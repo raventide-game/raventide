@@ -1,5 +1,8 @@
+import type { AxialCoord } from "../hex/coords.js";
 import type { PrngState } from "../prng.js";
+import type { Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
+export type { IVisibilityEngine } from "../hex/visibility.js";
 
 export const SEASONS = ["Spring", "Summer", "Autumn", "Winter"] as const;
 export type Season = (typeof SEASONS)[number];
@@ -23,6 +26,9 @@ export interface GameState {
   readonly season: Season;
   readonly prngState: PrngState;
   readonly factions: readonly FactionState[];
+  readonly warbands: readonly Warband[];
+  readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
+  readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
 }
 
 export interface NewGameConfig {
@@ -45,6 +51,12 @@ export type GameCommand =
       readonly type: "RECORD_DEED";
       readonly factionId: FactionId;
       readonly renownDelta: number;
+    }
+  | {
+      readonly type: "MOVE_WARBAND";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly path: readonly AxialCoord[];
     };
 
 export interface TurnBatch {
@@ -54,7 +66,7 @@ export interface TurnBatch {
 
 export interface TurnEvent {
   readonly turn: number;
-  readonly kind: "SEASON_ADVANCED" | "DEED_RECORDED";
+  readonly kind: "SEASON_ADVANCED" | "DEED_RECORDED" | "WARBAND_MOVED";
   readonly message: string;
 }
 

@@ -1,7 +1,22 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
+import type { AxialCoord } from "../hex/coords.js";
+import { computeFactionVisibility } from "../hex/visibility.js";
+import { HexMap } from "../maps/grid.js";
+import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import {
+  computeWarbandMaxMp,
+  computeWarbandObserver,
+  findAdjacentSpawnTile,
+  getFactionObservers,
+  REGIMENT_SPECS,
+  validateWarbandMove,
+  type Regiment,
+  type Warband
+} from "../systems/warbands.js";
+import {
   SEASONS,
+  type FactionId,
   type FactionState,
   type GameCommand,
   type GameState,
@@ -13,11 +28,41 @@ import {
 
 const DEFAULT_START_YEAR = 793;
 
+const builtinMapCache = new Map<string, HexMap>();
+
+function resolveMap(mapId: string, provided?: HexMap): HexMap | null {
+  if (provided) {
+    return provided;
+  }
+  const cached = builtinMapCache.get(mapId);
+  if (cached) {
+    return cached;
+  }
+  const def = getBuiltinMap(mapId);
+  if (!def) {
+    return null;
+  }
+  const built = HexMap.fromDefinition(def);
+  builtinMapCache.set(mapId, built);
+  return built;
+}
+
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function createInitialState(config: NewGameConfig): GameState {
+function makeStartingRegiment(id: string, kind: Regiment["kind"]): Regiment {
+  const spec = REGIMENT_SPECS[kind];
+  return {
+    id,
+    kind,
+    count: spec.maxCount,
+    maxCount: spec.maxCount,
+    xp: 0
+  };
+}
+
+export function createInitialState(config: NewGameConfig, customMap?: HexMap): GameState {
   const startYear = config.startYear ?? DEFAULT_START_YEAR;
   if (!Number.isSafeInteger(startYear)) {
     throw new RangeError(`startYear must be a safe integer, got ${startYear}`);
@@ -42,7 +87,71 @@ export function createInitialState(config: NewGameConfig): GameState {
       renown: 0
     }));
 
-  return {
+  const map = resolveMap(config.mapId, customMap);
+  const warbands: Warband[] = [];
+  const ownedSettlements: Record<FactionId, readonly AxialCoord[]> = {};
+  const exploredByFaction: Record<FactionId, readonly number[]> = {};
+  const occupied: AxialCoord[] = [];
+
+  for (let i = 0; i < factions.length; i++) {
+    const faction = factions[i]!;
+    const start = map && i < map.starts.length ? map.starts[i] : undefined;
+
+    if (map && start) {
+      const holdCoord: AxialCoord = { q: start.q, r: start.r };
+      ownedSettlements[faction.id] = [holdCoord];
+      occupied.push(holdCoord);
+
+      const hirdRegs: Regiment[] = [
+        makeStartingRegiment(`${faction.id}-hird-r1`, "HIRD_WARRIORS"),
+        makeStartingRegiment(`${faction.id}-hird-r2`, "HIRD_WARRIORS"),
+        makeStartingRegiment(`${faction.id}-hird-r3`, "ARCHERS")
+      ];
+      const hirdMaxMp = computeWarbandMaxMp(hirdRegs);
+      warbands.push({
+        id: `${faction.id}-hird`,
+        factionId: faction.id,
+        name: `${faction.name} Hird`,
+        coord: holdCoord,
+        regiments: hirdRegs,
+        commander: {
+          id: `${faction.id}-jarl`,
+          name: `Jarl of ${start.name}`,
+          bonusMp: 0,
+          bonusVision: 0
+        },
+        maxMp: hirdMaxMp,
+        remainingMp: hirdMaxMp,
+        embarked: false,
+        fleetMode: "naval_shallow"
+      });
+
+      const scoutCoord = findAdjacentSpawnTile(map, holdCoord, occupied);
+      occupied.push(scoutCoord);
+      const scoutRegs: Regiment[] = [
+        makeStartingRegiment(`${faction.id}-scout-r1`, "SCOUTS")
+      ];
+      const scoutMaxMp = computeWarbandMaxMp(scoutRegs);
+      warbands.push({
+        id: `${faction.id}-scout`,
+        factionId: faction.id,
+        name: `${faction.name} Scouts`,
+        coord: scoutCoord,
+        regiments: scoutRegs,
+        maxMp: scoutMaxMp,
+        remainingMp: scoutMaxMp,
+        embarked: false,
+        fleetMode: "naval_shallow"
+      });
+    } else {
+      ownedSettlements[faction.id] = [];
+    }
+    exploredByFaction[faction.id] = [];
+  }
+
+  warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+
+  const draftState: GameState = {
     schemaVersion: 1,
     seed,
     mapId: config.mapId,
@@ -51,7 +160,26 @@ export function createInitialState(config: NewGameConfig): GameState {
     seasonIndex: 0,
     season: SEASONS[0],
     prngState: rng.state(),
-    factions
+    factions,
+    warbands,
+    ownedSettlements,
+    exploredByFaction
+  };
+
+  if (!map) {
+    return draftState;
+  }
+
+  const initialExplored: Record<FactionId, readonly number[]> = {};
+  for (const faction of factions) {
+    const observers = getFactionObservers(draftState, map, faction.id);
+    const vis = computeFactionVisibility(map, [], observers);
+    initialExplored[faction.id] = vis.exploredIndices;
+  }
+
+  return {
+    ...draftState,
+    exploredByFaction: initialExplored
   };
 }
 
@@ -67,42 +195,144 @@ function compareCommands(a: GameCommand, b: GameCommand): number {
   return compareCodeUnits(canonicalStringify(a), canonicalStringify(b));
 }
 
-export function applyTurnBatch(state: GameState, batch: TurnBatch): TurnResult {
+function executeCommandInPlace(
+  state: GameState,
+  factionMap: Map<string, FactionState>,
+  warbandList: Warband[],
+  exploredMap: Record<FactionId, readonly number[]>,
+  cmd: GameCommand,
+  map: HexMap | null,
+  events: TurnEvent[]
+): void {
+  const faction = factionMap.get(cmd.factionId);
+  if (!faction) {
+    throw new Error(`Unknown factionId in command: ${cmd.factionId}`);
+  }
+
+  if (cmd.type === "RECORD_DEED") {
+    if (!Number.isSafeInteger(cmd.renownDelta)) {
+      throw new RangeError(`renownDelta must be a safe integer, got ${cmd.renownDelta}`);
+    }
+    const nextRenown = faction.renown + cmd.renownDelta;
+    if (!Number.isSafeInteger(nextRenown)) {
+      throw new RangeError(
+        `renown overflow for faction ${cmd.factionId}: ${faction.renown} + ${cmd.renownDelta}`
+      );
+    }
+    factionMap.set(cmd.factionId, {
+      ...faction,
+      renown: nextRenown
+    });
+    events.push({
+      turn: state.turn,
+      kind: "DEED_RECORDED",
+      message: `${faction.name} gained ${cmd.renownDelta} renown`
+    });
+    return;
+  }
+
+  if (cmd.type === "MOVE_WARBAND") {
+    if (!map) {
+      throw new Error(`Map '${state.mapId}' is required to execute MOVE_WARBAND`);
+    }
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in MOVE_WARBAND: ${cmd.warbandId}`);
+    }
+    const warband = warbandList[wbIdx]!;
+    if (warband.factionId !== cmd.factionId) {
+      throw new Error(
+        `Faction ${cmd.factionId} does not own warband ${cmd.warbandId} (owned by ${warband.factionId})`
+      );
+    }
+
+    const validated = validateWarbandMove(warbandList, map, warband, cmd.path);
+
+    // Reveal fog of war progressively along every tile traversed on the march
+    let explored = exploredMap[cmd.factionId] ?? [];
+    for (let step = 1; step < cmd.path.length; step++) {
+      const stepCoord = cmd.path[step]!;
+      const stepWarband: Warband = {
+        ...warband,
+        coord: { q: stepCoord.q, r: stepCoord.r }
+      };
+      const stepObserver = computeWarbandObserver(map, stepWarband);
+      if (stepObserver) {
+        explored = computeFactionVisibility(map, explored, [stepObserver]).exploredIndices;
+      }
+    }
+    exploredMap[cmd.factionId] = explored;
+
+    const movedWarband: Warband = {
+      ...warband,
+      coord: { q: validated.destination.q, r: validated.destination.r },
+      remainingMp: warband.remainingMp - validated.totalCost,
+      embarked: validated.embarked
+    };
+    warbandList[wbIdx] = movedWarband;
+
+    events.push({
+      turn: state.turn,
+      kind: "WARBAND_MOVED",
+      message: `${warband.name} marched to (${validated.destination.q}, ${validated.destination.r})`
+    });
+  }
+}
+
+/**
+ * Applies a single deterministic command within the current turn without advancing
+ * the season (used for live single-player movement & FoW exploration before End Turn).
+ */
+export function applyCommand(
+  state: GameState,
+  command: GameCommand,
+  customMap?: HexMap
+): TurnResult {
+  const map = resolveMap(state.mapId, customMap);
+  const events: TurnEvent[] = [];
+  const factionMap = new Map<string, FactionState>(state.factions.map((f) => [f.id, { ...f }]));
+  const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
+
+  executeCommandInPlace(state, factionMap, warbandList, exploredMap, command, map, events);
+
+  const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
+  warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
+
+  const nextState: GameState = {
+    ...state,
+    factions: nextFactions,
+    warbands: warbandList,
+    exploredByFaction: exploredMap
+  };
+
+  return {
+    state: nextState,
+    events,
+    stateHash: computeStateHash(nextState)
+  };
+}
+
+export function applyTurnBatch(
+  state: GameState,
+  batch: TurnBatch,
+  customMap?: HexMap
+): TurnResult {
   if (batch.turn !== state.turn) {
     throw new Error(`Turn mismatch: expected turn ${state.turn}, received ${batch.turn}`);
   }
 
+  const map = resolveMap(state.mapId, customMap);
   const events: TurnEvent[] = [];
   const factionMap = new Map<string, FactionState>(
     state.factions.map((f) => [f.id, { ...f }])
   );
+  const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
   for (const cmd of sortedCommands) {
-    const faction = factionMap.get(cmd.factionId);
-    if (!faction) {
-      throw new Error(`Unknown factionId in command: ${cmd.factionId}`);
-    }
-    if (cmd.type === "RECORD_DEED") {
-      if (!Number.isSafeInteger(cmd.renownDelta)) {
-        throw new RangeError(`renownDelta must be a safe integer, got ${cmd.renownDelta}`);
-      }
-      const nextRenown = faction.renown + cmd.renownDelta;
-      if (!Number.isSafeInteger(nextRenown)) {
-        throw new RangeError(
-          `renown overflow for faction ${cmd.factionId}: ${faction.renown} + ${cmd.renownDelta}`
-        );
-      }
-      factionMap.set(cmd.factionId, {
-        ...faction,
-        renown: nextRenown
-      });
-      events.push({
-        turn: state.turn,
-        kind: "DEED_RECORDED",
-        message: `${faction.name} gained ${cmd.renownDelta} renown`
-      });
-    }
+    executeCommandInPlace(state, factionMap, warbandList, exploredMap, cmd, map, events);
   }
 
   const rng = Xoshiro128StarStar.fromState(state.prngState);
@@ -114,26 +344,54 @@ export function applyTurnBatch(state: GameState, batch: TurnBatch): TurnResult {
   const nextSeason = SEASONS[nextSeasonIndex]!;
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
+  const replenishedWarbands: Warband[] = warbandList
+    .map((w) => ({ ...w, remainingMp: w.maxMp }))
+    .sort((a, b) => compareCodeUnits(a.id, b.id));
 
-  const nextState: GameState = {
+  const draftNext: GameState = {
     ...state,
     turn: state.turn + 1,
     year: nextYear,
     seasonIndex: nextSeasonIndex,
     season: nextSeason,
     prngState: rng.state(),
-    factions: nextFactions
+    factions: nextFactions,
+    warbands: replenishedWarbands,
+    exploredByFaction: exploredMap
   };
 
+  if (map) {
+    const refreshedExplored: Record<FactionId, readonly number[]> = {};
+    for (const faction of nextFactions) {
+      const observers = getFactionObservers(draftNext, map, faction.id);
+      const prev = exploredMap[faction.id] ?? [];
+      refreshedExplored[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
+    }
+    const nextState: GameState = {
+      ...draftNext,
+      exploredByFaction: refreshedExplored
+    };
+    events.push({
+      turn: nextState.turn,
+      kind: "SEASON_ADVANCED",
+      message: `${nextSeason}, Year ${nextYear}`
+    });
+    return {
+      state: nextState,
+      events,
+      stateHash: computeStateHash(nextState)
+    };
+  }
+
   events.push({
-    turn: nextState.turn,
+    turn: draftNext.turn,
     kind: "SEASON_ADVANCED",
     message: `${nextSeason}, Year ${nextYear}`
   });
 
   return {
-    state: nextState,
+    state: draftNext,
     events,
-    stateHash: computeStateHash(nextState)
+    stateHash: computeStateHash(draftNext)
   };
 }

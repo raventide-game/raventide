@@ -13,10 +13,11 @@ export {
   type TurnResult,
   type ISimEngine,
   type IPathfinder,
+  type IVisibilityEngine,
   type IBotPlanner,
   type IMapGenerator
 } from "./state/types.js";
-export { applyTurnBatch, createInitialState } from "./state/reducer.js";
+export { applyCommand, applyTurnBatch, createInitialState } from "./state/reducer.js";
 export { loadSimWasm } from "./wasm/simWasmBridge.js";
 
 export {
@@ -63,6 +64,38 @@ export {
   type PathResult,
   type ReachableTile
 } from "./hex/pathfinder.js";
+export {
+  VISIBILITY_FOG,
+  VISIBILITY_UNEXPLORED,
+  VISIBILITY_VISIBLE,
+  TsVisibilityEngine,
+  computeFactionVisibility,
+  hasLineOfSight,
+  isWarbandVisibleToFaction,
+  visibilityTierLabel,
+  type FactionVisibility,
+  type ObserverSpec,
+  type VisibilityLabel,
+  type VisibilityTier
+} from "./hex/visibility.js";
+export {
+  MAX_REGIMENTS_PER_WARBAND,
+  REGIMENT_SPECS,
+  computeWarbandMaxMp,
+  computeWarbandObserver,
+  findAdjacentSpawnTile,
+  getFactionObservers,
+  getWarbandMovementMode,
+  isScoutWarband,
+  isWarbandStealthed,
+  validateWarbandMove,
+  type Commander,
+  type Regiment,
+  type RegimentKind,
+  type RegimentSpec,
+  type ValidatedMove,
+  type Warband
+} from "./systems/warbands.js";
 export {
   MAP_SCHEMA_VERSION,
   type ElevationTier,
