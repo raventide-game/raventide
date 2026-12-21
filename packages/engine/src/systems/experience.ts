@@ -1,0 +1,380 @@
+import type { FactionState, TurnEvent } from "../state/types.js";
+import type { BuildingKind, Settlement, SettlementBuilding } from "./economy.js";
+import { hasTradition } from "./progression.js";
+import { MAX_REGIMENT_XP, REGIMENT_SPECS, type Regiment, type Warband } from "./warbands.js";
+
+export type RegimentRank = 1 | 2 | 3 | 4 | 5;
+export type WorkshopMasteryRank = 1 | 2 | 3 | 4 | 5;
+
+export const XP_RANK_THRESHOLDS: readonly [number, number, number, number, number] = [
+  0, 100, 250, 450, 700
+];
+
+export const TRAINING_CAP_FIELD_DRILL = 120;
+export const TRAINING_CAP_YARD = 200;
+export const TRAINING_CAP_MEAD_HALL = 260;
+export const TRAINING_CAP_MEAD_HALL_DOCTRINE = 300;
+
+export const TRAINING_GAIN_FIELD_DRILL = 20;
+export const TRAINING_GAIN_YARD = 25;
+export const TRAINING_GAIN_MEAD_HALL = 35;
+
+export const INACTIVITY_GRACE_TURNS = 8;
+export const VETERAN_MUSCLE_MEMORY_FLOOR_XP = 50;
+export const FIELD_DRILL_SILVER_UPKEEP = 5;
+
+export interface RankSpec {
+  readonly rank: RegimentRank;
+  readonly label: string;
+  readonly minXp: number;
+  readonly attackBonusPct: number;
+  readonly defenseBonusPct: number;
+  readonly moraleBonusPct: number;
+  readonly trait: string | null;
+  readonly decayPerTurn: number;
+}
+
+export const RANK_SPECS: Readonly<Record<RegimentRank, RankSpec>> = {
+  1: {
+    rank: 1,
+    label: "Levy",
+    minXp: 0,
+    attackBonusPct: 0,
+    defenseBonusPct: 0,
+    moraleBonusPct: 0,
+    trait: null,
+    decayPerTurn: 8
+  },
+  2: {
+    rank: 2,
+    label: "Seasoned",
+    minXp: 100,
+    attackBonusPct: 8,
+    defenseBonusPct: 8,
+    moraleBonusPct: 6,
+    trait: null,
+    decayPerTurn: 8
+  },
+  3: {
+    rank: 3,
+    label: "Blooded",
+    minXp: 250,
+    attackBonusPct: 16,
+    defenseBonusPct: 16,
+    moraleBonusPct: 12,
+    trait: "Shield-Hardened",
+    decayPerTurn: 9
+  },
+  4: {
+    rank: 4,
+    label: "Hird-Veteran",
+    minXp: 450,
+    attackBonusPct: 26,
+    defenseBonusPct: 24,
+    moraleBonusPct: 20,
+    trait: "Shield-Hardened",
+    decayPerTurn: 10
+  },
+  5: {
+    rank: 5,
+    label: "Einherjar",
+    minXp: 700,
+    attackBonusPct: 38,
+    defenseBonusPct: 34,
+    moraleBonusPct: 30,
+    trait: "Einherjar Veteran",
+    decayPerTurn: 12
+  }
+};
+
+export function getRegimentRank(xp: number): RegimentRank {
+  if (xp >= 700) return 5;
+  if (xp >= 450) return 4;
+  if (xp >= 250) return 3;
+  if (xp >= 100) return 2;
+  return 1;
+}
+
+export function computeRegimentCombatRating(regiment: Regiment): number {
+  const rank = getRegimentRank(regiment.xp);
+  const rankSpec = RANK_SPECS[rank];
+  const baseByKind: Readonly<Record<Regiment["kind"], number>> = {
+    HIRD_WARRIORS: 100,
+    SPEARMEN: 95,
+    ARCHERS: 90,
+    SCOUTS: 80,
+    HUSKARLS: 135
+  };
+  const base = baseByKind[regiment.kind];
+  const gearMultPct = 100 + regiment.gearTier * 15;
+  const rankMultPct = 100 + Math.floor((rankSpec.attackBonusPct + rankSpec.defenseBonusPct) / 2);
+  const strengthRatio = Math.floor((regiment.count * 100) / Math.max(1, regiment.maxCount));
+  return Math.floor((base * gearMultPct * rankMultPct * strengthRatio) / 1_000_000);
+}
+
+export interface WarbandTrainingStatus {
+  readonly isTraining: boolean;
+  readonly source: "NONE" | "FIELD_DRILL" | "TRAINING_YARD" | "MEAD_HALL";
+  readonly capXp: number;
+  readonly gainPerTurn: number;
+  readonly silverUpkeep: number;
+}
+
+export function getWarbandTrainingStatus(
+  warband: Warband,
+  faction: FactionState,
+  settlements: readonly Settlement[]
+): WarbandTrainingStatus {
+  const drillBonus = hasTradition(faction, "AXE_1") ? 5 : 0;
+
+  // Check if stationed inside a friendly settlement with a Training Yard / Mead Hall
+  if (!warband.embarked) {
+    const home = settlements.find(
+      (s) =>
+        s.factionId === warband.factionId &&
+        s.coord.q === warband.coord.q &&
+        s.coord.r === warband.coord.r
+    );
+    if (home) {
+      const yard = home.buildings.find((b) => b.kind === "TRAINING_YARD");
+      if (yard) {
+        if (yard.tier >= 2) {
+          const cap = hasTradition(faction, "AXE_2")
+            ? TRAINING_CAP_MEAD_HALL_DOCTRINE
+            : TRAINING_CAP_MEAD_HALL;
+          return {
+            isTraining: true,
+            source: "MEAD_HALL",
+            capXp: cap,
+            gainPerTurn: TRAINING_GAIN_MEAD_HALL + drillBonus,
+            silverUpkeep: 0
+          };
+        }
+        return {
+          isTraining: true,
+          source: "TRAINING_YARD",
+          capXp: TRAINING_CAP_YARD,
+          gainPerTurn: TRAINING_GAIN_YARD + drillBonus,
+          silverUpkeep: 0
+        };
+      }
+    }
+  }
+
+  if (warband.fieldDrill) {
+    return {
+      isTraining: true,
+      source: "FIELD_DRILL",
+      capXp: TRAINING_CAP_FIELD_DRILL,
+      gainPerTurn: TRAINING_GAIN_FIELD_DRILL + drillBonus,
+      silverUpkeep: FIELD_DRILL_SILVER_UPKEEP
+    };
+  }
+
+  return {
+    isTraining: false,
+    source: "NONE",
+    capXp: 0,
+    gainPerTurn: 0,
+    silverUpkeep: 0
+  };
+}
+
+export function resolveWarbandExperienceTurn(
+  turn: number,
+  factionMap: Map<string, FactionState>,
+  settlements: readonly Settlement[],
+  warbands: readonly Warband[],
+  events: TurnEvent[]
+): Warband[] {
+  const nextWarbands: Warband[] = [];
+
+  for (const wb of warbands) {
+    const faction = factionMap.get(wb.factionId);
+    if (!faction) {
+      nextWarbands.push(wb);
+      continue;
+    }
+
+    const training = getWarbandTrainingStatus(wb, faction, settlements);
+    let canTrain = training.isTraining;
+    let nextFieldDrill = wb.fieldDrill;
+
+    if (canTrain && training.source === "FIELD_DRILL") {
+      if (faction.treasury.silver >= training.silverUpkeep) {
+        factionMap.set(faction.id, {
+          ...faction,
+          treasury: {
+            ...faction.treasury,
+            silver: faction.treasury.silver - training.silverUpkeep
+          }
+        });
+      } else {
+        canTrain = false;
+        nextFieldDrill = false;
+        events.push({
+          turn,
+          kind: "TRAINING_HALTED",
+          message: `${wb.name} halted Field Drill (insufficient silver upkeep)`
+        });
+      }
+    }
+
+    let anyDecayed = false;
+    const nextRegiments: Regiment[] = wb.regiments.map((reg) => {
+      const nextTurnsSinceCombat = reg.turnsSinceCombat + 1;
+      const currentRank = getRegimentRank(reg.xp);
+      const nextPeakRank = (Math.max(reg.peakRank, currentRank) as RegimentRank);
+
+      if (canTrain) {
+        // Training raises XP strictly up to capXp, and halts decay completely (delta == 0) above cap
+        const gainedXp =
+          reg.xp < training.capXp
+            ? Math.min(training.capXp, Math.min(MAX_REGIMENT_XP, reg.xp + training.gainPerTurn))
+            : reg.xp;
+        const postRank = getRegimentRank(gainedXp);
+        return {
+          ...reg,
+          xp: gainedXp,
+          turnsSinceCombat: nextTurnsSinceCombat,
+          peakRank: Math.max(nextPeakRank, postRank) as RegimentRank
+        };
+      }
+
+      // Not training: apply inactivity decay strictly after INACTIVITY_GRACE_TURNS
+      if (nextTurnsSinceCombat > INACTIVITY_GRACE_TURNS) {
+        const floorXp = nextPeakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
+        const decay = RANK_SPECS[currentRank].decayPerTurn;
+        const nextXp = Math.max(floorXp, reg.xp - decay);
+        if (nextXp < reg.xp) {
+          anyDecayed = true;
+        }
+        return {
+          ...reg,
+          xp: nextXp,
+          turnsSinceCombat: nextTurnsSinceCombat,
+          peakRank: nextPeakRank
+        };
+      }
+
+      return {
+        ...reg,
+        turnsSinceCombat: nextTurnsSinceCombat,
+        peakRank: nextPeakRank
+      };
+    });
+
+    if (anyDecayed) {
+      events.push({
+        turn,
+        kind: "XP_DECAY",
+        message: `${wb.name} lost combat sharpness from prolonged peace`
+      });
+    }
+
+    // Field Drill consumes 100% of remaining MP for the upcoming turn while active
+    const nextRemainingMp =
+      canTrain && training.source === "FIELD_DRILL" ? 0 : wb.remainingMp;
+
+    nextWarbands.push({
+      ...wb,
+      fieldDrill: nextFieldDrill,
+      regiments: nextRegiments,
+      remainingMp: nextRemainingMp
+    });
+  }
+
+  return nextWarbands;
+}
+
+// --- Workshop Craftsman Mastery (Ranks 1-5) ---
+
+export const WORKSHOP_BUILDING_KINDS: readonly BuildingKind[] = [
+  "FARMSTEAD",
+  "WHARF",
+  "LUMBER_CAMP",
+  "IRON_MINE",
+  "TRADING_POST",
+  "TRAINING_YARD"
+];
+
+export const MAX_WORKSHOP_MASTERY_XP = 400;
+export const WORKSHOP_MASTERY_THRESHOLDS: readonly [number, number, number, number, number] = [
+  0, 50, 120, 220, 350
+];
+export const WORKSHOP_MASTERY_BONUS_PCT: Readonly<Record<WorkshopMasteryRank, number>> = {
+  1: 0,
+  2: 5,
+  3: 10,
+  4: 18,
+  5: 25
+};
+export const WORKSHOP_IDLE_GRACE_TURNS = 4;
+export const WORKSHOP_BASE_MASTERY_GAIN = 15;
+export const WORKSHOP_IDLE_DECAY = 10;
+
+export function isWorkshopBuilding(kind: BuildingKind): boolean {
+  return WORKSHOP_BUILDING_KINDS.includes(kind);
+}
+
+export function computeWorkshopMasteryRank(masteryXp: number): WorkshopMasteryRank {
+  if (masteryXp >= 350) return 5;
+  if (masteryXp >= 220) return 4;
+  if (masteryXp >= 120) return 3;
+  if (masteryXp >= 50) return 2;
+  return 1;
+}
+
+export function computeWorkshopMasteryBonusPct(masteryXp: number): number {
+  return WORKSHOP_MASTERY_BONUS_PCT[computeWorkshopMasteryRank(masteryXp)];
+}
+
+export function advanceBuildingMastery(
+  building: SettlementBuilding,
+  activeProduction: boolean,
+  masteryGainPct: number
+): SettlementBuilding {
+  if (!isWorkshopBuilding(building.kind)) {
+    return building;
+  }
+  if (activeProduction) {
+    const gain = Math.max(1, Math.floor((WORKSHOP_BASE_MASTERY_GAIN * masteryGainPct) / 100));
+    return {
+      ...building,
+      masteryXp: Math.min(MAX_WORKSHOP_MASTERY_XP, building.masteryXp + gain),
+      idleTurns: 0
+    };
+  }
+  const nextIdle = building.idleTurns + 1;
+  if (nextIdle > WORKSHOP_IDLE_GRACE_TURNS) {
+    return {
+      ...building,
+      masteryXp: Math.max(0, building.masteryXp - WORKSHOP_IDLE_DECAY),
+      idleTurns: nextIdle
+    };
+  }
+  return {
+    ...building,
+    idleTurns: nextIdle
+  };
+}
+
+export function degradeBuildingMasteryOnPillage(
+  buildings: readonly SettlementBuilding[],
+  resetAll: boolean
+): SettlementBuilding[] {
+  return buildings.map((b) => {
+    if (!isWorkshopBuilding(b.kind)) return b;
+    return {
+      ...b,
+      masteryXp: resetAll ? 0 : Math.floor(b.masteryXp / 3),
+      idleTurns: 0
+    };
+  });
+}
+
+export function describeRegimentRank(regiment: Regiment): string {
+  const rank = getRegimentRank(regiment.xp);
+  const spec = RANK_SPECS[rank];
+  return `R${rank} ${spec.label} (${REGIMENT_SPECS[regiment.kind].label})`;
+}

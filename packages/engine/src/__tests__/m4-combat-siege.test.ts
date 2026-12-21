@@ -895,9 +895,9 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
 
     // Tier 1 capital has capitalSlots=4, colonySlots=2. Give it 3 buildings + activeConstruction.
     const threeBuildings = [
-      { kind: "FARMSTEAD" as const, tier: 1 },
-      { kind: "GRANARY" as const, tier: 1 },
-      { kind: "LUMBER_CAMP" as const, tier: 1 }
+      { kind: "FARMSTEAD" as const, tier: 1, masteryXp: 0, idleTurns: 0 },
+      { kind: "GRANARY" as const, tier: 1, masteryXp: 0, idleTurns: 0 },
+      { kind: "LUMBER_CAMP" as const, tier: 1, masteryXp: 0, idleTurns: 0 }
     ];
     const activeBuild = {
       action: "BUILD" as const,

@@ -27,6 +27,12 @@ import {
   type Settlement,
   type SiegeYieldModifier
 } from "./economy.js";
+import {
+  degradeBuildingMasteryOnPillage,
+  getRegimentRank,
+  type RegimentRank
+} from "./experience.js";
+import { computeFactionWarbandMpBonus, hasScience } from "./progression.js";
 import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 const MAX_COMBAT_REGIMENTS_PER_SIDE = 12;
@@ -381,7 +387,7 @@ function collectSiegeGarrisonPlan(
         count: Math.min(r.count, r.maxCount),
         maxCount: r.maxCount,
         xp: r.xp,
-        gearTier: 0,
+        gearTier: r.gearTier,
         order
       });
     }
@@ -454,10 +460,17 @@ export function buildSiegeAssaultInput(
   }
 
   const cap = computeSettlementCapacity(settlement);
+  const defenderFaction = state.factions.find((f) => f.id === settlement.factionId);
+  const besiegerFaction = state.factions.find((f) => f.id === siege.besiegerFactionId);
+  const scienceFortBonus =
+    (defenderFaction && hasScience(defenderFaction, "ENG_PALISADES") ? 5 : 0) +
+    (defenderFaction && hasScience(defenderFaction, "ENG_STONE_KEEPS") ? 10 : 0);
+  const siegeCraftBonus =
+    besiegerFaction && hasScience(besiegerFaction, "ENG_SIEGE_CRAFT") ? 5 : 0;
   const equipmentReduction =
-    siege.rams * SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct +
-    siege.towers * SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct;
-  const effectiveFortPct = Math.max(0, cap.defenseBonusPct - equipmentReduction);
+    siege.rams * (SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct + siegeCraftBonus) +
+    siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
+  const effectiveFortPct = Math.max(0, cap.defenseBonusPct + scienceFortBonus - equipmentReduction);
 
   const rationSpec = RATIONING_SPECS[siege.rationing];
   const starvationExtra = settlement.food <= 0 ? 15 : 0;
@@ -474,7 +487,7 @@ export function buildSiegeAssaultInput(
       count: Math.min(r.count, r.maxCount),
       maxCount: r.maxCount,
       xp: r.xp,
-      gearTier: 0,
+      gearTier: r.gearTier,
       order: attackerOrder
     });
   }
@@ -544,7 +557,7 @@ export function buildSiegeSallyOutInput(
       count: Math.min(r.count, r.maxCount),
       maxCount: r.maxCount,
       xp: r.xp,
-      gearTier: 0,
+      gearTier: r.gearTier,
       order: "HOLD"
     });
   }
@@ -686,7 +699,8 @@ function validateLandBattleResult(
 function applyOutcomesToWarband(
   wb: Warband,
   outcomeById: ReadonlyMap<string, RegimentOutcome>,
-  consumeRemainingMp = false
+  consumeRemainingMp = false,
+  wbFaction?: FactionState
 ): Warband | null {
   const updatedRegs: Regiment[] = [];
   for (const reg of wb.regiments) {
@@ -699,12 +713,20 @@ function applyOutcomesToWarband(
     const nextCount = Math.min(reg.count, reg.maxCount, out.remainingCount);
     if (nextCount <= 0) continue;
     const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + out.xpGained);
-    updatedRegs.push({ ...reg, count: nextCount, xp: nextXp });
+    const nextPeakRank = Math.max(reg.peakRank, getRegimentRank(nextXp)) as RegimentRank;
+    updatedRegs.push({
+      ...reg,
+      count: nextCount,
+      xp: nextXp,
+      turnsSinceCombat: 0,
+      peakRank: nextPeakRank
+    });
   }
   if (updatedRegs.length === 0) {
     return null;
   }
-  const maxMp = computeWarbandMaxMp(updatedRegs, wb.commander);
+  const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction) : 0;
+  const maxMp = computeWarbandMaxMp(updatedRegs, wb.commander, factionBonusMp);
   return {
     ...wb,
     regiments: updatedRegs,
@@ -726,10 +748,11 @@ function transferSettlementOwnership(
   const maxSlots = nextIsCapital
     ? HALL_TIER_SPECS[settlement.hallTier].capitalSlots
     : HALL_TIER_SPECS[settlement.hallTier].colonySlots;
-  const nextBuildings =
+  const trimmedBuildings =
     settlement.buildings.length > maxSlots
       ? settlement.buildings.slice(0, maxSlots)
       : settlement.buildings;
+  const nextBuildings = degradeBuildingMasteryOnPillage(trimmedBuildings, mode === "storm");
 
   return {
     ...settlement,
@@ -877,8 +900,8 @@ export function applySiegeAssaultOutcome(
       continue;
     }
     const updated = isBesieger
-      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut)
-      : applyOutcomesToWarband(wb, garrisonOutcomes, false);
+      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut, factions?.get(wb.factionId))
+      : applyOutcomesToWarband(wb, garrisonOutcomes, false, factions?.get(wb.factionId));
     if (updated) {
       nextWarbands.push(updated);
     }
@@ -1014,7 +1037,8 @@ export function applyWarbandBattleOutcome(
   attackerWarbandId: string,
   defenderWarbandId: string,
   result: LandBattleResult,
-  events: TurnEvent[]
+  events: TurnEvent[],
+  factionMap?: ReadonlyMap<string, FactionState>
 ): void {
   const atk = warbands.find((w) => w.id === attackerWarbandId);
   const def = warbands.find((w) => w.id === defenderWarbandId);
@@ -1080,8 +1104,8 @@ export function applyWarbandBattleOutcome(
     }
     const updated =
       wb.id === attackerWarbandId
-        ? applyOutcomesToWarband(wb, attackerOutcomes, true)
-        : applyOutcomesToWarband(wb, defenderOutcomes, false);
+        ? applyOutcomesToWarband(wb, attackerOutcomes, true, factionMap?.get(wb.factionId))
+        : applyOutcomesToWarband(wb, defenderOutcomes, false, factionMap?.get(wb.factionId));
     if (updated) nextWarbands.push(updated);
   }
   warbands.length = 0;

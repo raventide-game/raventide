@@ -9,11 +9,20 @@ import {
   cancelSettlementConstruction,
   createStartingSettlement,
   INITIAL_FACTION_TREASURY,
+  pillageSettlement,
   resolveEconomyAndSeasonTurn,
   startSettlementConstruction,
   type Settlement,
   type SiegeYieldModifier
 } from "../systems/economy.js";
+import { resolveWarbandExperienceTurn } from "../systems/experience.js";
+import {
+  computeFactionWarbandMpBonus,
+  SCIENCE_SPECS,
+  TRADITION_SPECS,
+  unlockScienceNode,
+  unlockTraditionNode
+} from "../systems/progression.js";
 import {
   applySiegeAssaultOutcome,
   applyWarbandBattleOutcome,
@@ -79,7 +88,10 @@ function makeStartingRegiment(id: string, kind: Regiment["kind"]): Regiment {
     kind,
     count: spec.maxCount,
     maxCount: spec.maxCount,
-    xp: 0
+    xp: 0,
+    gearTier: 0,
+    turnsSinceCombat: 0,
+    peakRank: 1
   };
 }
 
@@ -106,7 +118,12 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
       name: f.name,
       isHuman: f.isHuman,
       renown: 0,
-      treasury: { ...INITIAL_FACTION_TREASURY }
+      research: 0,
+      treasury: { ...INITIAL_FACTION_TREASURY },
+      unlockedTraditions: [],
+      unlockedSciences: [],
+      unlockedGearTier: 0,
+      unlockedShipClass: "COASTAL" as const
     }));
 
   const map = resolveMap(config.mapId, customMap);
@@ -164,7 +181,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
         maxMp: hirdMaxMp,
         remainingMp: hirdMaxMp,
         embarked: false,
-        fleetMode: "naval_shallow"
+        fleetMode: "naval_shallow",
+        fieldDrill: false
       });
 
       const scoutSpawn = findAdjacentSpawnTile(map, holdCoord, occupied);
@@ -182,7 +200,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
         maxMp: scoutMaxMp,
         remainingMp: scoutMaxMp,
         embarked: scoutSpawn.embarked,
-        fleetMode: "naval_shallow"
+        fleetMode: "naval_shallow",
+        fieldDrill: false
       });
     } else {
       ownedSettlements[faction.id] = [];
@@ -437,8 +456,108 @@ function executeCommandInPlace(
       cmd.attackerWarbandId,
       cmd.defenderWarbandId,
       cmd.result,
-      events
+      events,
+      factionMap
     );
+    return false;
+  }
+
+  if (cmd.type === "UNLOCK_TRADITION") {
+    const nextFaction = unlockTraditionNode(faction, cmd.nodeId);
+    factionMap.set(cmd.factionId, nextFaction);
+    const mpBonus = computeFactionWarbandMpBonus(nextFaction);
+    for (let wi = 0; wi < warbandList.length; wi++) {
+      const wb = warbandList[wi]!;
+      if (wb.factionId !== cmd.factionId) continue;
+      const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
+      const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+      warbandList[wi] = {
+        ...wb,
+        maxMp: nextMaxMp,
+        remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "TRADITION_UNLOCKED",
+      message: `${faction.name} adopted ${TRADITION_SPECS[cmd.nodeId].label}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "UNLOCK_SCIENCE") {
+    const nextFaction = unlockScienceNode(faction, cmd.nodeId);
+    factionMap.set(cmd.factionId, nextFaction);
+    const mpBonus = computeFactionWarbandMpBonus(nextFaction);
+    const enableOcean = nextFaction.unlockedShipClass === "DRAKKAR";
+    for (let wi = 0; wi < warbandList.length; wi++) {
+      const wb = warbandList[wi]!;
+      if (wb.factionId !== cmd.factionId) continue;
+      const upgradedRegs = wb.regiments.map((r) =>
+        r.gearTier < nextFaction.unlockedGearTier
+          ? { ...r, gearTier: nextFaction.unlockedGearTier }
+          : r
+      );
+      const nextMaxMp = computeWarbandMaxMp(upgradedRegs, wb.commander, mpBonus);
+      const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+      warbandList[wi] = {
+        ...wb,
+        regiments: upgradedRegs,
+        fleetMode: enableOcean ? "naval_ocean" : wb.fleetMode,
+        maxMp: nextMaxMp,
+        remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "SCIENCE_UNLOCKED",
+      message: `${faction.name} mastered ${SCIENCE_SPECS[cmd.nodeId].label}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "SET_WARBAND_DRILL") {
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in SET_WARBAND_DRILL: ${cmd.warbandId}`);
+    }
+    const wb = warbandList[wbIdx]!;
+    if (wb.factionId !== cmd.factionId) {
+      throw new Error(`Faction ${cmd.factionId} does not own warband ${cmd.warbandId}`);
+    }
+    if (typeof cmd.enabled !== "boolean") {
+      throw new Error("enabled must be a boolean");
+    }
+    warbandList[wbIdx] = {
+      ...wb,
+      fieldDrill: cmd.enabled
+    };
+    events.push({
+      turn: state.turn,
+      kind: "WARBAND_DRILL_CHANGED",
+      message: `${wb.name} ${cmd.enabled ? "began" : "ended"} Field Drill`
+    });
+    return false;
+  }
+
+  if (cmd.type === "PILLAGE_SETTLEMENT") {
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in PILLAGE_SETTLEMENT: ${cmd.warbandId}`);
+    }
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in PILLAGE_SETTLEMENT: ${cmd.settlementId}`);
+    }
+    const res = pillageSettlement(faction, warbandList[wbIdx]!, settlementList[sIdx]!, map);
+    factionMap.set(cmd.factionId, res.faction);
+    warbandList[wbIdx] = res.warband;
+    settlementList[sIdx] = res.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "SETTLEMENT_PILLAGED",
+      message: `${res.warband.name} pillaged ${res.settlement.name} for ${res.silverLooted} Silver`
+    });
     return false;
   }
 
@@ -455,6 +574,9 @@ function executeCommandInPlace(
       throw new Error(
         `Faction ${cmd.factionId} does not own warband ${cmd.warbandId} (owned by ${warband.factionId})`
       );
+    }
+    if (warband.fieldDrill) {
+      throw new Error(`Cannot march ${warband.name} while Field Drill is active`);
     }
 
     const resolved = resolveWarbandMove(
@@ -733,9 +855,17 @@ export function applyTurnBatch(
     ownershipChanged = true;
   }
 
+  const experiencedWarbands = resolveWarbandExperienceTurn(
+    state.turn,
+    factionMap,
+    siegeResult.settlements,
+    siegeResult.warbands,
+    events
+  );
+
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = siegeResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextWarbands = siegeResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = experiencedWarbands.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)

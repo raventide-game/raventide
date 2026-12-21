@@ -8,6 +8,13 @@ import {
   type Settlement,
   type SettlementBuilding
 } from "../systems/economy.js";
+import { MAX_WORKSHOP_MASTERY_XP } from "../systems/experience.js";
+import {
+  SCIENCE_SPECS,
+  TRADITION_SPECS,
+  type ScienceId,
+  type TraditionId
+} from "../systems/progression.js";
 import {
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
@@ -139,7 +146,20 @@ function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
     return false;
   }
   const spec = BUILDING_SPECS[value.kind as BuildingKind];
-  return isSafeInt(value.tier) && value.tier >= 1 && value.tier <= spec.tiers.length;
+  if (!isSafeInt(value.tier) || value.tier < 1 || value.tier > spec.tiers.length) {
+    return false;
+  }
+  if (
+    !isSafeInt(value.masteryXp) ||
+    value.masteryXp < 0 ||
+    value.masteryXp > MAX_WORKSHOP_MASTERY_XP
+  ) {
+    return false;
+  }
+  if (!isSafeInt(value.idleTurns) || value.idleTurns < 0) {
+    return false;
+  }
+  return true;
 }
 
 function isValidActiveConstruction(
@@ -235,6 +255,9 @@ function isValidRegiment(value: unknown): boolean {
   }
   if (!isSafeInt(value.count) || value.count < 0 || value.count > value.maxCount) return false;
   if (!isSafeInt(value.xp) || value.xp < 0 || value.xp > MAX_REGIMENT_XP) return false;
+  if (!isSafeInt(value.gearTier) || value.gearTier < 0 || value.gearTier > 3) return false;
+  if (!isSafeInt(value.turnsSinceCombat) || value.turnsSinceCombat < 0) return false;
+  if (!isSafeInt(value.peakRank) || value.peakRank < 1 || value.peakRank > 5) return false;
   return true;
 }
 
@@ -273,6 +296,7 @@ function isValidWarband(value: unknown): boolean {
   if (!isSafeInt(value.remainingMp) || value.remainingMp < 0) return false;
   if (typeof value.embarked !== "boolean") return false;
   if (value.fleetMode !== "naval_shallow" && value.fleetMode !== "naval_ocean") return false;
+  if (typeof value.fieldDrill !== "boolean") return false;
   return true;
 }
 
@@ -332,7 +356,51 @@ function isValidGameState(state: unknown): state is GameState {
     if (!isNonEmptyString(faction.id) || typeof faction.name !== "string") return false;
     if (typeof faction.isHuman !== "boolean") return false;
     if (!isSafeInt(faction.renown)) return false;
+    if (!isSafeInt(faction.research) || faction.research < 0) return false;
     if (!isValidResourceBundle(faction.treasury)) return false;
+    if (!Array.isArray(faction.unlockedTraditions)) return false;
+    const tradSet = new Set<string>();
+    for (const tid of faction.unlockedTraditions) {
+      if (typeof tid !== "string" || !Object.hasOwn(TRADITION_SPECS, tid) || tradSet.has(tid)) {
+        return false;
+      }
+      tradSet.add(tid);
+    }
+    for (const tid of tradSet) {
+      const prereq = TRADITION_SPECS[tid as TraditionId].prereq;
+      if (prereq && !tradSet.has(prereq)) return false;
+    }
+    if (!Array.isArray(faction.unlockedSciences)) return false;
+    const sciSet = new Set<string>();
+    let expectedGearTier = 0;
+    for (const sid of faction.unlockedSciences) {
+      if (typeof sid !== "string" || !Object.hasOwn(SCIENCE_SPECS, sid) || sciSet.has(sid)) {
+        return false;
+      }
+      sciSet.add(sid);
+      const g = SCIENCE_SPECS[sid as ScienceId].unlocksGearTier;
+      if (g !== undefined && g > expectedGearTier) expectedGearTier = g;
+    }
+    for (const sid of sciSet) {
+      const prereq = SCIENCE_SPECS[sid as ScienceId].prereq;
+      if (prereq && !sciSet.has(prereq)) return false;
+    }
+    if (
+      !isSafeInt(faction.unlockedGearTier) ||
+      faction.unlockedGearTier < 0 ||
+      faction.unlockedGearTier > 3 ||
+      faction.unlockedGearTier !== expectedGearTier
+    ) {
+      return false;
+    }
+    const expectedShip = sciSet.has("SHIP_DRAKKAR")
+      ? "DRAKKAR"
+      : sciSet.has("SHIP_KNARR")
+        ? "KNARR"
+        : sciSet.has("SHIP_KARVE")
+          ? "KARVE"
+          : "COASTAL";
+    if (faction.unlockedShipClass !== expectedShip) return false;
     if (factionIds.has(faction.id)) return false;
     factionIds.add(faction.id);
   }

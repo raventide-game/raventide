@@ -1,7 +1,26 @@
-import type { AxialCoord } from "../hex/coords.js";
+import { hexDistance, type AxialCoord } from "../hex/coords.js";
+import { isLandPassable } from "../hex/terrain.js";
+import type { HexMap } from "../maps/grid.js";
 import type { MapTile } from "../maps/schema.js";
 import type { FactionId, FactionState, Season, TurnEvent } from "../state/types.js";
-import type { Warband } from "./warbands.js";
+import {
+  advanceBuildingMastery,
+  computeWorkshopMasteryBonusPct,
+  degradeBuildingMasteryOnPillage,
+  isWorkshopBuilding
+} from "./experience.js";
+import {
+  computeFactionResearchPerTurn,
+  computeFactionWarbandMpBonus,
+  getFactionCohesionBonus,
+  getFactionCropBonusPct,
+  getFactionMasteryGainPct,
+  getFactionWinterAttritionScalePct,
+  getFactionWinterFoodReliefPct,
+  hasScience,
+  hasTradition
+} from "./progression.js";
+import { computeWarbandMaxMp, type Warband } from "./warbands.js";
 
 export interface ResourceBundle {
   readonly timber: number;
@@ -608,6 +627,8 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
 export interface SettlementBuilding {
   readonly kind: BuildingKind;
   readonly tier: number;
+  readonly masteryXp: number;
+  readonly idleTurns: number;
 }
 
 export interface ActiveConstruction {
@@ -755,7 +776,8 @@ export interface SettlementYieldPreview {
 export function computeSettlementYield(
   settlement: Settlement,
   season: Season,
-  siegeModifier: SiegeYieldModifier | null = null
+  siegeModifier: SiegeYieldModifier | null = null,
+  faction?: FactionState
 ): SettlementYieldPreview {
   const mod = SEASON_MODIFIERS[season];
   let cropBase = 24 + Math.floor(settlement.karls / 8);
@@ -765,21 +787,46 @@ export function computeSettlementYield(
   let stone = 6;
   let silver = 18 + Math.floor(settlement.karls / 6);
   let renown = settlement.hallTier >= 2 ? settlement.hallTier - 1 : 0;
-  let cohesionBonus = 0;
+  let cohesionBonus = faction ? getFactionCohesionBonus(faction) : 0;
   let thrallBonusPct = 100;
 
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
     if (!spec) continue;
-    cropBase += spec.cropFood;
-    fishBase += spec.fishingFood;
-    timber += spec.timber;
-    iron += spec.iron;
-    stone += spec.stone;
-    silver += spec.silver;
+    const masteryPct = isWorkshopBuilding(b.kind)
+      ? 100 + computeWorkshopMasteryBonusPct(b.masteryXp)
+      : 100;
+    cropBase += Math.floor((spec.cropFood * masteryPct) / 100);
+    fishBase += Math.floor((spec.fishingFood * masteryPct) / 100);
+    timber += Math.floor((spec.timber * masteryPct) / 100);
+    iron += Math.floor((spec.iron * masteryPct) / 100);
+    stone += Math.floor((spec.stone * masteryPct) / 100);
+    silver += Math.floor((spec.silver * masteryPct) / 100);
     renown += spec.renown;
     cohesionBonus += spec.cohesionBonus;
     thrallBonusPct += spec.thrallOutputBonusPct;
+  }
+
+  if (faction) {
+    if (hasTradition(faction, "THING_2")) {
+      renown += 2;
+    }
+    const cropBonusPct = getFactionCropBonusPct(faction);
+    if (cropBonusPct > 0) {
+      cropBase = Math.floor((cropBase * (100 + cropBonusPct)) / 100);
+    }
+    if (hasTradition(faction, "HEARTH_3")) {
+      timber = Math.floor((timber * 110) / 100);
+      iron = Math.floor((iron * 110) / 100);
+      stone = Math.floor((stone * 110) / 100);
+      silver = Math.floor((silver * 110) / 100);
+    }
+    let tradeBonusPct = 0;
+    if (hasScience(faction, "SHIP_KNARR")) tradeBonusPct += 10;
+    if (settlement.hasHarbor && hasTradition(faction, "SEA_2")) tradeBonusPct += 5;
+    if (tradeBonusPct > 0) {
+      silver = Math.floor((silver * (100 + tradeBonusPct)) / 100);
+    }
   }
 
   // Thralls contribute strong raw food/timber output at low food upkeep
@@ -793,7 +840,13 @@ export function computeSettlementYield(
     Math.ceil(settlement.thralls / 20) +
     Math.ceil(settlement.refugees / 10) +
     4;
-  let foodConsumed = Math.ceil((baseBurn * mod.foodBurnPct) / 100);
+  const winterReliefPct =
+    season === "Winter" && faction ? getFactionWinterFoodReliefPct(faction) : 0;
+  const effectiveBurnPct = Math.max(
+    50,
+    Math.floor((mod.foodBurnPct * (100 - winterReliefPct)) / 100)
+  );
+  let foodConsumed = Math.ceil((baseBurn * effectiveBurnPct) / 100);
   let netFood = foodProduced - foodConsumed;
 
   let adjustedSilver = Math.max(0, Math.floor((silver * mod.tradeSilverPct) / 100));
@@ -814,7 +867,9 @@ export function computeSettlementYield(
 
   const totalPop = Math.max(1, settlement.karls + settlement.thralls + settlement.refugees);
   const culturalTension = Math.floor((settlement.refugees * 30) / totalPop);
-  const slaveRisk = computeSlaveRevoltRiskPct(settlement);
+  const rawSlaveRisk = computeSlaveRevoltRiskPct(settlement);
+  const slaveRisk =
+    faction && hasTradition(faction, "THING_3") ? Math.max(0, rawSlaveRisk - 8) : rawSlaveRisk;
   const cohesionTarget = Math.max(
     0,
     Math.min(100, 68 + cohesionBonus - culturalTension - Math.floor(slaveRisk / 3))
@@ -1031,6 +1086,63 @@ export function cancelSettlementConstruction(
   };
 }
 
+export function pillageSettlement(
+  faction: FactionState,
+  warband: Warband,
+  settlement: Settlement,
+  map: HexMap | null
+): { faction: FactionState; warband: Warband; settlement: Settlement; silverLooted: number } {
+  if (warband.factionId !== faction.id) {
+    throw new Error(`Warband ${warband.id} not owned by faction ${faction.id}`);
+  }
+  if (warband.embarked) {
+    throw new Error("Embarked warbands cannot pillage a settlement directly");
+  }
+  if (warband.remainingMp <= 0) {
+    throw new Error(`Warband ${warband.name} has no remaining MP to pillage`);
+  }
+  if (settlement.factionId === faction.id) {
+    throw new Error("Cannot pillage your own settlement");
+  }
+  if (hexDistance(warband.coord, settlement.coord) !== 1) {
+    throw new Error(
+      `Warband ${warband.name} must be adjacent to ${settlement.name} to pillage`
+    );
+  }
+  if (map) {
+    const wbTile = map.getTile(warband.coord);
+    if (!wbTile || !isLandPassable(wbTile)) {
+      throw new Error(`Warband ${warband.name} must stand on passable land to pillage`);
+    }
+  }
+  const baseLoot = 20 + settlement.hallTier * 10 + settlement.buildings.length * 6;
+  const lootBonusPct = hasTradition(faction, "AXE_3") ? 110 : 100;
+  const silverLooted = Math.floor((baseLoot * lootBonusPct) / 100);
+  const nextBuildings = degradeBuildingMasteryOnPillage(settlement.buildings, false);
+
+  return {
+    faction: {
+      ...faction,
+      renown: assertSafeInt(faction.renown + 5, `renown (${faction.id})`),
+      treasury: {
+        ...faction.treasury,
+        silver: assertSafeInt(faction.treasury.silver + silverLooted, "treasury.silver")
+      }
+    },
+    warband: {
+      ...warband,
+      remainingMp: 0
+    },
+    settlement: {
+      ...settlement,
+      cohesion: Math.max(0, settlement.cohesion - 12),
+      food: Math.max(0, settlement.food - 15),
+      buildings: nextBuildings
+    },
+    silverLooted
+  };
+}
+
 export function resolveEconomyAndSeasonTurn(
   turn: number,
   resolvingSeason: Season,
@@ -1052,9 +1164,13 @@ export function resolveEconomyAndSeasonTurn(
 
     const siegeMod = siegesBySettlement?.get(s.id) ?? null;
     const isBesieged = siegeMod !== null;
-    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod);
+    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod, faction);
     let hallTier = s.hallTier;
-    let buildings = [...s.buildings];
+    const masteryGainPct = getFactionMasteryGainPct(faction);
+    const activeProduction = !isBesieged && s.karls + s.thralls > 0;
+    let buildings: SettlementBuilding[] = s.buildings.map((b) =>
+      advanceBuildingMastery(b, activeProduction, masteryGainPct)
+    );
     let activeConstruction = s.activeConstruction;
 
     if (activeConstruction) {
@@ -1071,9 +1187,20 @@ export function resolveEconomyAndSeasonTurn(
           const kind = activeConstruction.buildingKind;
           const idx = buildings.findIndex((b) => b.kind === kind);
           if (idx >= 0) {
-            buildings[idx] = { kind, tier: activeConstruction.targetTier };
+            const existing = buildings[idx]!;
+            buildings[idx] = {
+              kind,
+              tier: activeConstruction.targetTier,
+              masteryXp: existing.masteryXp,
+              idleTurns: existing.idleTurns
+            };
           } else {
-            buildings.push({ kind, tier: activeConstruction.targetTier });
+            buildings.push({
+              kind,
+              tier: activeConstruction.targetTier,
+              masteryXp: 0,
+              idleTurns: 0
+            });
             buildings.sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
           }
           const spec = BUILDING_SPECS[kind].tiers[activeConstruction.targetTier - 1];
@@ -1100,6 +1227,8 @@ export function resolveEconomyAndSeasonTurn(
       activeConstruction
     };
     const cap = computeSettlementCapacity(draftAfterBuild);
+    const stoneKeepGranaryBonus = hasScience(faction, "ENG_STONE_KEEPS") ? 60 : 0;
+    const effectiveGranaryCap = cap.granaryCap + stoneKeepGranaryBonus;
 
     // Besieged settlements have food & cohesion handled authoritatively by resolveSiegesForTurn
     let nextFood = s.food;
@@ -1112,7 +1241,7 @@ export function resolveEconomyAndSeasonTurn(
     if (!isBesieged) {
       const rawFood = s.food + yieldInfo.netFood;
       const famine = rawFood < 0;
-      nextFood = Math.max(0, Math.min(cap.granaryCap, rawFood));
+      nextFood = Math.max(0, Math.min(effectiveGranaryCap, rawFood));
 
       if (famine) {
         nextCohesion = Math.max(0, nextCohesion - 10);
@@ -1137,12 +1266,13 @@ export function resolveEconomyAndSeasonTurn(
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {
-        const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / 4)));
+        const assimDiv = hasTradition(faction, "THING_2") ? 2 : 4;
+        const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / assimDiv)));
         nextRefugees -= assimilated;
         nextKarls += assimilated;
       }
     } else {
-      nextFood = Math.max(0, Math.min(cap.granaryCap, s.food));
+      nextFood = Math.max(0, Math.min(effectiveGranaryCap, s.food));
     }
 
     // Clamp total population to popCap strictly
@@ -1169,9 +1299,10 @@ export function resolveEconomyAndSeasonTurn(
       })
     });
 
+    const recoveryPerTurn = hasScience(faction, "AGRI_HERBAL_MED") ? 40 : 20;
     const nextGarrisonCasualties = isBesieged
       ? s.garrisonCasualties
-      : Math.max(0, s.garrisonCasualties - 20);
+      : Math.max(0, s.garrisonCasualties - recoveryPerTurn);
 
     nextSettlements.push({
       ...draftAfterBuild,
@@ -1184,11 +1315,23 @@ export function resolveEconomyAndSeasonTurn(
     });
   }
 
+  // Accumulate Scholar research points per faction
+  for (const [fId, fState] of factionMap.entries()) {
+    const resGain = computeFactionResearchPerTurn(fState, nextSettlements);
+    if (resGain > 0) {
+      factionMap.set(fId, {
+        ...fState,
+        research: assertSafeInt(fState.research + resGain, `research (${fId})`)
+      });
+    }
+  }
+
   // Apply winter attrition to warbands stationed outside friendly settlements & replenish seasonal MP
   const resolvingMod = SEASON_MODIFIERS[resolvingSeason];
   const nextWarbands: Warband[] = [];
 
   for (const wb of warbands) {
+    const wbFaction = factionMap.get(wb.factionId);
     const sheltered = nextSettlements.some(
       (s) =>
         s.factionId === wb.factionId &&
@@ -1196,12 +1339,17 @@ export function resolveEconomyAndSeasonTurn(
         s.coord.r === wb.coord.r
     );
 
+    const attritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
+    const effectiveWinterAttrition = Math.floor(
+      (resolvingMod.winterAttritionPct * attritionScale) / 100
+    );
+
     let nextRegiments = wb.regiments;
-    if (resolvingMod.winterAttritionPct > 0 && !sheltered) {
+    if (effectiveWinterAttrition > 0 && !sheltered) {
       let sufferedLoss = false;
       nextRegiments = wb.regiments.map((reg) => {
         if (reg.count <= 10) return reg;
-        const loss = Math.max(1, Math.floor((reg.count * resolvingMod.winterAttritionPct) / 100));
+        const loss = Math.max(1, Math.floor((reg.count * effectiveWinterAttrition) / 100));
         const nextCount = Math.max(10, reg.count - loss);
         if (nextCount < reg.count) sufferedLoss = true;
         return { ...reg, count: nextCount };
@@ -1215,9 +1363,12 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
-    const seasonalMp = computeSeasonalWarbandMaxMp(wb, nextSeason);
+    const factionMpBonus = wbFaction ? computeFactionWarbandMpBonus(wbFaction) : 0;
+    const recomputedMaxMp = computeWarbandMaxMp(nextRegiments, wb.commander, factionMpBonus);
+    const seasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
     nextWarbands.push({
       ...wb,
+      maxMp: recomputedMaxMp,
       regiments: nextRegiments,
       remainingMp: seasonalMp
     });

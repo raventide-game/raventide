@@ -86,6 +86,9 @@ export interface Regiment {
   readonly count: number;
   readonly maxCount: number;
   readonly xp: number;
+  readonly gearTier: number;
+  readonly turnsSinceCombat: number;
+  readonly peakRank: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface Commander {
@@ -106,11 +109,13 @@ export interface Warband {
   readonly remainingMp: number;
   readonly embarked: boolean;
   readonly fleetMode: "naval_shallow" | "naval_ocean";
+  readonly fieldDrill: boolean;
 }
 
 export function computeWarbandMaxMp(
   regiments: readonly Regiment[],
-  commander?: Commander
+  commander?: Commander,
+  factionBonusMp: number = 0
 ): number {
   if (regiments.length < 1 || regiments.length > MAX_REGIMENTS_PER_WARBAND) {
     throw new RangeError(
@@ -124,7 +129,7 @@ export function computeWarbandMaxMp(
       slowest = mp;
     }
   }
-  const bonus = commander ? commander.bonusMp : 0;
+  const bonus = (commander ? commander.bonusMp : 0) + factionBonusMp;
   return Math.max(MIN_STEP_COST, slowest + bonus);
 }
 

@@ -570,10 +570,10 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
               ...s,
               hallTier: 1,
               buildings: [
-                { kind: "FARMSTEAD", tier: 1 },
-                { kind: "GRANARY", tier: 1 },
-                { kind: "LUMBER_CAMP", tier: 1 },
-                { kind: "IRON_MINE", tier: 1 }
+                { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 },
+                { kind: "GRANARY", tier: 1, masteryXp: 0, idleTurns: 0 },
+                { kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 },
+                { kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 }
               ]
             }
           : s
@@ -912,8 +912,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
         {
           ...cap,
           buildings: [
-            { kind: "FARMSTEAD", tier: 1 },
-            { kind: "FARMSTEAD", tier: 1 }
+            { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 }
           ]
         }
       ]
@@ -928,11 +928,11 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
           ...cap,
           hallTier: 1,
           buildings: [
-            { kind: "FARMSTEAD", tier: 1 },
-            { kind: "GRANARY", tier: 1 },
-            { kind: "LUMBER_CAMP", tier: 1 },
-            { kind: "IRON_MINE", tier: 1 },
-            { kind: "PALISADE", tier: 1 }
+            { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "GRANARY", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "PALISADE", tier: 1, masteryXp: 0, idleTurns: 0 }
           ]
         }
       ]
@@ -963,7 +963,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       settlements: [
         {
           ...cap,
-          buildings: [{ kind: "FARMSTEAD", tier: 1 }],
+          buildings: [{ kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 }],
           activeConstruction: {
             action: "BUILD",
             buildingKind: "FARMSTEAD",
@@ -983,10 +983,10 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
           ...cap,
           hallTier: 1,
           buildings: [
-            { kind: "FARMSTEAD", tier: 1 },
-            { kind: "GRANARY", tier: 1 },
-            { kind: "LUMBER_CAMP", tier: 1 },
-            { kind: "IRON_MINE", tier: 1 }
+            { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "GRANARY", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 },
+            { kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 }
           ],
           activeConstruction: {
             action: "BUILD",

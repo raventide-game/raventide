@@ -78,7 +78,10 @@ function makeRegiment(id: string, kind: Regiment["kind"]): Regiment {
     kind,
     count: spec.maxCount,
     maxCount: spec.maxCount,
-    xp: 0
+    xp: 0,
+    gearTier: 0,
+    turnsSinceCombat: 0,
+    peakRank: 1
   };
 }
 
@@ -225,7 +228,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 40,
       remainingMp: 40,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
 
     expect(isWarbandStealthed(ambushMap, hiddenEnemy)).toBe(true);
@@ -276,7 +280,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 60,
       remainingMp: 60,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
 
     const startState = {
@@ -412,7 +417,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 20,
       remainingMp: 20,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
     const friendlyWb: Warband = {
       id: "bjorn-2",
@@ -423,7 +429,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 60,
       remainingMp: 60,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
     const enemyWb: Warband = {
       id: "astrid-1",
@@ -434,7 +441,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 40,
       remainingMp: 40,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
 
     const baseState = createInitialState({
@@ -534,7 +542,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 40,
       remainingMp: 40,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
     const bjornWb: Warband = {
       id: "bjorn-hird",
@@ -545,7 +554,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 40,
       remainingMp: 40,
       embarked: false,
-      fleetMode: "naval_shallow"
+      fleetMode: "naval_shallow",
+      fieldDrill: false
     };
 
     const baseState = createInitialState({
@@ -827,7 +837,8 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       maxMp: 60,
       remainingMp: 60,
       embarked: false,
-      fleetMode: "naval_ocean"
+      fleetMode: "naval_ocean",
+      fieldDrill: false
     };
     const shallowWb: Warband = { ...oceanWb, id: "fjord-raiders", fleetMode: "naval_shallow" };
 

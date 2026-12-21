@@ -2,11 +2,13 @@ import type {
   LandBattleInput,
   LandBattleResult,
   NavalBattleInput,
-  NavalBattleResult
+  NavalBattleResult,
+  ShipClass
 } from "../combat/types.js";
 import type { AxialCoord } from "../hex/coords.js";
 import type { PrngState } from "../prng.js";
 import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
+import type { ScienceId, TraditionId } from "../systems/progression.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
 import type { Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
@@ -17,12 +19,19 @@ export type Season = (typeof SEASONS)[number];
 
 export type FactionId = string;
 
+export type UnlockedShipClass = "COASTAL" | ShipClass;
+
 export interface FactionState {
   readonly id: FactionId;
   readonly name: string;
   readonly isHuman: boolean;
   readonly renown: number;
+  readonly research: number;
   readonly treasury: FactionTreasury;
+  readonly unlockedTraditions: readonly TraditionId[];
+  readonly unlockedSciences: readonly ScienceId[];
+  readonly unlockedGearTier: number;
+  readonly unlockedShipClass: UnlockedShipClass;
 }
 
 export interface GameState {
@@ -117,6 +126,28 @@ export type GameCommand =
       readonly attackerWarbandId: string;
       readonly defenderWarbandId: string;
       readonly result: LandBattleResult;
+    }
+  | {
+      readonly type: "UNLOCK_TRADITION";
+      readonly factionId: FactionId;
+      readonly nodeId: TraditionId;
+    }
+  | {
+      readonly type: "UNLOCK_SCIENCE";
+      readonly factionId: FactionId;
+      readonly nodeId: ScienceId;
+    }
+  | {
+      readonly type: "SET_WARBAND_DRILL";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly enabled: boolean;
+    }
+  | {
+      readonly type: "PILLAGE_SETTLEMENT";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly settlementId: string;
     };
 
 export interface TurnBatch {
@@ -143,7 +174,13 @@ export interface TurnEvent {
     | "SIEGE_LIFTED"
     | "SIEGE_SURRENDER"
     | "SETTLEMENT_CAPTURED"
-    | "BATTLE_RESOLVED";
+    | "BATTLE_RESOLVED"
+    | "TRADITION_UNLOCKED"
+    | "SCIENCE_UNLOCKED"
+    | "WARBAND_DRILL_CHANGED"
+    | "TRAINING_HALTED"
+    | "XP_DECAY"
+    | "SETTLEMENT_PILLAGED";
   readonly message: string;
 }
 
