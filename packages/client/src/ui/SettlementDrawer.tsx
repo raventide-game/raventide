@@ -19,6 +19,7 @@ import {
   RATIONING_SPECS,
   WORKSHOP_IDLE_GRACE_TURNS,
   type BuildingKind,
+  type DiplomaticRelation,
   type FactionState,
   type FactionTreasury,
   type FaithBuildingCheckResult,
@@ -34,6 +35,7 @@ export interface SettlementDrawerProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
   readonly faction?: FactionState | undefined;
+  readonly diplomaticRelations?: readonly DiplomaticRelation[] | undefined;
   readonly season: Season;
   readonly currentTurn: number;
   readonly activeSiege?: SiegeState | null;
@@ -65,6 +67,7 @@ export function SettlementDrawer({
   settlement,
   treasury,
   faction,
+  diplomaticRelations,
   season,
   currentTurn,
   activeSiege = null,
@@ -92,7 +95,13 @@ export function SettlementDrawer({
   const siegeModifier = activeSiege
     ? getSiegeYieldModifier(settlement, activeSiege, season, faction)
     : null;
-  const yieldInfo = computeSettlementYield(settlement, season, siegeModifier, faction);
+  const yieldInfo = computeSettlementYield(
+    settlement,
+    season,
+    siegeModifier,
+    faction,
+    diplomaticRelations
+  );
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
     settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;

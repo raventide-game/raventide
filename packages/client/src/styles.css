@@ -1639,3 +1639,140 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+/* M7 Diplomacy & Covert Politics Modal */
+.diplomacy-modal-box {
+  width: min(1080px, 95vw);
+  max-height: 92vh;
+  padding: 16px 20px;
+  gap: 12px;
+}
+
+.diplomacy-modal-box:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.dip-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dip-proposals-list,
+.dip-factions-list,
+.dip-covert-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dip-proposal-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.dip-proposal-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dip-faction-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.dip-faction-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.dip-faction-identity,
+.dip-faction-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dip-treaties-row,
+.dip-pending-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dip-treaty-chip {
+  gap: 6px;
+}
+
+.dip-break-btn {
+  padding: 1px 6px;
+  font-size: 0.64rem;
+}
+
+.dip-action-row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dip-war-btn {
+  border-color: rgba(248, 81, 73, 0.55);
+  color: #ffaaa3;
+}
+
+.dip-war-btn:hover:not(:disabled) {
+  background: rgba(248, 81, 73, 0.22);
+  border-color: rgba(248, 81, 73, 0.85);
+}
+
+.dip-covert-controls {
+  justify-content: space-between;
+}
+
+.dip-select-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.dip-select {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(135, 180, 219, 0.35);
+  background: rgba(12, 21, 30, 0.92);
+  color: #e4eef7;
+  font-size: 0.78rem;
+}
+
+.dip-covert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dip-covert-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dip-covert-card p.hud-muted {
+  margin: 0;
+}
+
+@media (max-width: 780px) {
+  .dip-covert-grid {
+    grid-template-columns: 1fr;
+  }
+}

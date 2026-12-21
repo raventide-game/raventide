@@ -50,8 +50,11 @@ import {
   visibilityTierLabel,
   Xoshiro128StarStar,
   type AxialCoord,
+  type BreakableTreatyKind,
   type BuildingKind,
   type ChosenFaithPath,
+  type CovertMissionKind,
+  type FactionId,
   type FactionVisibility,
   type GameState,
   type ISimEngine,
@@ -61,6 +64,7 @@ import {
   type MovementMode,
   type NorseCultFocus,
   type PathResult,
+  type ProposalTreatyKind,
   type RationingPolicy,
   type ReachableTile,
   type ScienceId,
@@ -87,9 +91,11 @@ import {
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
+import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
+import { BotWorkerClient } from "./workers/botWorkerClient";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
 
@@ -104,7 +110,12 @@ const INITIAL_CONFIG = {
   mapId: "twin-fjords",
   factions: [
     { id: HUMAN_FACTION_ID, name: "Clan Bjorn", isHuman: true },
-    { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+    {
+      id: "clan-astrid",
+      name: "Clan Astrid",
+      isHuman: false,
+      botPersonality: "MERCHANT_JARL" as const
+    }
   ]
 } as const;
 
@@ -175,10 +186,14 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const autoSaveSeqRef = useRef<number>(0);
+  const botWorkerRef = useRef<BotWorkerClient | null>(null);
+  const stateGenRef = useRef<number>(0);
+  const advancingTurnRef = useRef<boolean>(false);
 
   const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
+  const [advancingTurn, setAdvancingTurn] = useState<boolean>(false);
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
   const [progressionModalOpen, setProgressionModalOpen] = useState<boolean>(false);
   const [progressionStatus, setProgressionStatus] = useState<{
@@ -192,6 +207,11 @@ export function App() {
   }>({ kind: "", message: "" });
   const [dilemmaModalOpen, setDilemmaModalOpen] = useState<boolean>(false);
   const [dilemmaStatus, setDilemmaStatus] = useState<{
+    kind: "ok" | "err" | "";
+    message: string;
+  }>({ kind: "", message: "" });
+  const [diplomacyModalOpen, setDiplomacyModalOpen] = useState<boolean>(false);
+  const [diplomacyStatus, setDiplomacyStatus] = useState<{
     kind: "ok" | "err" | "";
     message: string;
   }>({ kind: "", message: "" });
@@ -725,25 +745,57 @@ export function App() {
     }
   }, []);
 
-  const handleAdvanceSeason = () => {
-    if (battleModalOpen && battleModalLocked) return;
-    const res = applyTurnBatch(
-      gameState,
-      {
-        turn: gameState.turn,
-        commands: [{ type: "RECORD_DEED", factionId: HUMAN_FACTION_ID, renownDelta: 5 }]
-      },
-      hexMap
-    );
-    setGameState(res.state);
-    setMoveFeedback("");
-    setSiegeFeedback({ kind: "", message: "" });
-    setSaveStatus({ kind: "", message: "" });
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaStatus({ kind: "", message: "" });
-    persistAutoSave(res.state);
+  useEffect(() => {
+    const client = new BotWorkerClient();
+    botWorkerRef.current = client;
+    return () => {
+      client.dispose();
+      botWorkerRef.current = null;
+    };
+  }, []);
+
+  const handleAdvanceSeason = async () => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    advancingTurnRef.current = true;
+    setAdvancingTurn(true);
+    const snapshotState = gameState;
+    const snapshotGen = stateGenRef.current;
+    try {
+      const workerClient = botWorkerRef.current;
+      const botCommands = workerClient
+        ? (await workerClient.planAllBotsTurn(snapshotState, hexMap)).commands
+        : [];
+      if (stateGenRef.current !== snapshotGen) {
+        return;
+      }
+      const res = applyTurnBatch(
+        snapshotState,
+        {
+          turn: snapshotState.turn,
+          commands: [
+            { type: "RECORD_DEED", factionId: HUMAN_FACTION_ID, renownDelta: 5 },
+            ...botCommands
+          ]
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setMoveFeedback("");
+      setSiegeFeedback({ kind: "", message: "" });
+      setSaveStatus({ kind: "", message: "" });
+      setConstructionMessage({ kind: "", message: "" });
+      setProgressionStatus({ kind: "", message: "" });
+      setReligionStatus({ kind: "", message: "" });
+      setDilemmaStatus({ kind: "", message: "" });
+      setDiplomacyStatus({ kind: "", message: "" });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    } finally {
+      advancingTurnRef.current = false;
+      setAdvancingTurn(false);
+    }
   };
 
   const openSettlementDrawer = (settlementId: string) => {
@@ -754,6 +806,8 @@ export function App() {
     setReligionStatus({ kind: "", message: "" });
     setDilemmaModalOpen(false);
     setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -771,6 +825,10 @@ export function App() {
     setProgressionStatus({ kind: "", message: "" });
   }, []);
 
+  const clearDiplomacyStatus = useCallback(() => {
+    setDiplomacyStatus({ kind: "", message: "" });
+  }, []);
+
   const openProgressionModal = () => {
     if (battleModalOpen && battleModalLocked) return;
     setOpenSettlementId(null);
@@ -779,6 +837,8 @@ export function App() {
     setReligionStatus({ kind: "", message: "" });
     setDilemmaModalOpen(false);
     setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -800,6 +860,8 @@ export function App() {
     setProgressionStatus({ kind: "", message: "" });
     setDilemmaModalOpen(false);
     setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -821,6 +883,8 @@ export function App() {
     setProgressionStatus({ kind: "", message: "" });
     setReligionModalOpen(false);
     setReligionStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -834,6 +898,29 @@ export function App() {
     setDilemmaModalOpen(false);
   }, []);
 
+  const openDiplomacyModal = () => {
+    if (battleModalOpen && battleModalLocked) return;
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+    setDiplomacyStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(true);
+  };
+
+  const closeDiplomacyModal = useCallback(() => {
+    setDiplomacyStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+  }, []);
+
   const openSandboxBattleModal = () => {
     if (battleModalOpen && battleModalLocked) return;
     setOpenSettlementId(null);
@@ -844,6 +931,8 @@ export function App() {
     setReligionStatus({ kind: "", message: "" });
     setDilemmaModalOpen(false);
     setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
     setBattleModalLocked(false);
@@ -1186,6 +1275,150 @@ export function App() {
     }
   };
 
+  const handleProposeTreaty = (targetFactionId: FactionId, treaty: ProposalTreatyKind) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "PROPOSE_TREATY",
+          factionId: HUMAN_FACTION_ID,
+          targetFactionId,
+          treaty
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setDiplomacyStatus({
+        kind: "ok",
+        message: res.events[res.events.length - 1]?.message ?? "Treaty proposed"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDiplomacyStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleRespondTreaty = (proposalId: string, accept: boolean) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "RESPOND_TREATY",
+          factionId: HUMAN_FACTION_ID,
+          proposalId,
+          accept
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setDiplomacyStatus({
+        kind: "ok",
+        message:
+          res.events[res.events.length - 1]?.message ??
+          (accept ? "Treaty accepted" : "Treaty rejected")
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDiplomacyStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleDeclareWar = (targetFactionId: FactionId) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "DECLARE_WAR",
+          factionId: HUMAN_FACTION_ID,
+          targetFactionId
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setDiplomacyStatus({
+        kind: "ok",
+        message: res.events.map((e) => e.message).join(" · ") || "War declared"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDiplomacyStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleBreakTreaty = (targetFactionId: FactionId, treaty: BreakableTreatyKind) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "BREAK_TREATY",
+          factionId: HUMAN_FACTION_ID,
+          targetFactionId,
+          treaty
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setDiplomacyStatus({
+        kind: "ok",
+        message: res.events[res.events.length - 1]?.message ?? "Treaty broken"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDiplomacyStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleExecuteCovertOp = (
+    targetFactionId: FactionId,
+    targetSettlementId: string,
+    mission: CovertMissionKind,
+    thirdFactionId?: FactionId
+  ) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "EXECUTE_COVERT_OP",
+          factionId: HUMAN_FACTION_ID,
+          targetFactionId,
+          targetSettlementId,
+          mission,
+          ...(thirdFactionId ? { thirdFactionId } : {})
+        },
+        hexMap
+      );
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      const lastReport = res.state.covertLog[res.state.covertLog.length - 1];
+      setDiplomacyStatus({
+        kind: lastReport?.succeeded ? "ok" : "err",
+        message: res.events.map((e) => e.message).join(" · ") || "Covert operation resolved"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDiplomacyStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
   const handleBuildSiegeEquipment = (siegeId: string, equipment: SiegeEquipmentKind) => {
     if (battleModalOpen && battleModalLocked) return;
     try {
@@ -1298,6 +1531,8 @@ export function App() {
       setReligionStatus({ kind: "", message: "" });
       setDilemmaModalOpen(false);
       setDilemmaStatus({ kind: "", message: "" });
+      setDiplomacyModalOpen(false);
+      setDiplomacyStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1333,6 +1568,8 @@ export function App() {
       setReligionStatus({ kind: "", message: "" });
       setDilemmaModalOpen(false);
       setDilemmaStatus({ kind: "", message: "" });
+      setDiplomacyModalOpen(false);
+      setDiplomacyStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1399,6 +1636,7 @@ export function App() {
       });
       return false;
     }
+    stateGenRef.current += 1;
     setOpenSettlementId(null);
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
@@ -1406,6 +1644,8 @@ export function App() {
     setReligionStatus({ kind: "", message: "" });
     setDilemmaModalOpen(false);
     setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -1642,7 +1882,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M6</span>
+          <span className="hud-badge">M7</span>
         </div>
 
         <div className="hud-row">
@@ -1845,6 +2085,28 @@ export function App() {
             </button>
           )}
 
+        {humanFaction && (
+          <button
+            type="button"
+            className="hud-btn-secondary hud-progression-btn"
+            data-testid="open-diplomacy-btn"
+            disabled={battleModalOpen && battleModalLocked}
+            onClick={openDiplomacyModal}
+          >
+            <span>Diplomacy &amp; Covert</span>
+            {(() => {
+              const incomingCount = gameState.diplomaticProposals.filter(
+                (p) => p.toFactionId === HUMAN_FACTION_ID
+              ).length;
+              return incomingCount > 0 ? (
+                <span className="hud-ready-badge" data-testid="diplomacy-proposal-count">
+                  {incomingCount}
+                </span>
+              ) : null;
+            })()}
+          </button>
+        )}
+
         <button
           type="button"
           className="hud-btn-secondary"
@@ -1960,10 +2222,10 @@ export function App() {
           type="button"
           className="hud-btn"
           data-testid="advance-season-btn"
-          disabled={battleModalOpen && battleModalLocked}
-          onClick={handleAdvanceSeason}
+          disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+          onClick={() => void handleAdvanceSeason()}
         >
-          Advance Season
+          {advancingTurn ? "Resolving Bots..." : "Advance Season"}
         </button>
 
         <div className="hud-section-label">Encrypted Saves (.raventide)</div>
@@ -2473,6 +2735,7 @@ export function App() {
           settlement={openSettlement}
           treasury={humanFaction.treasury}
           faction={humanFaction}
+          diplomaticRelations={gameState.diplomaticRelations}
           season={gameState.season}
           currentTurn={gameState.turn}
           activeSiege={openSettlementSiege}
@@ -2526,6 +2789,21 @@ export function App() {
           statusMessage={dilemmaStatus}
           onResolveDilemma={handleResolveDilemma}
           onClose={closeDilemmaModal}
+        />
+      )}
+
+      {diplomacyModalOpen && humanFaction && (
+        <DiplomacyModal
+          state={gameState}
+          humanFaction={humanFaction}
+          statusMessage={diplomacyStatus}
+          onProposeTreaty={handleProposeTreaty}
+          onRespondTreaty={handleRespondTreaty}
+          onDeclareWar={handleDeclareWar}
+          onBreakTreaty={handleBreakTreaty}
+          onExecuteCovertOp={handleExecuteCovertOp}
+          onClearStatus={clearDiplomacyStatus}
+          onClose={closeDiplomacyModal}
         />
       )}
 
