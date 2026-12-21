@@ -242,36 +242,48 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
                 attackers[i].crew = attackers[i].crew.saturating_sub(d);
             }
 
-            let atk_spd = atk_idx.iter().map(|&i| attackers[i].stats.speed).max().unwrap_or(30);
-            let def_spd = def_idx.iter().map(|&i| defenders[i].stats.speed).max().unwrap_or(30);
-            let atk_kites = input.attacker_tactic == NavalTactic::ArrowExchange;
-            let def_kites = input.defender_tactic == NavalTactic::ArrowExchange;
-            let close: u32 = if atk_kites && def_kites {
-                if total_arrows(&attackers) > 0 || total_arrows(&defenders) > 0 {
-                    0
+            let atk_idx_after = active_ship_indices(&attackers);
+            let def_idx_after = active_ship_indices(&defenders);
+            if !atk_idx_after.is_empty() && !def_idx_after.is_empty() {
+                let atk_kites = input.attacker_tactic == NavalTactic::ArrowExchange;
+                let def_kites = input.defender_tactic == NavalTactic::ArrowExchange;
+                let atk_spd = if atk_kites {
+                    atk_idx_after.iter().map(|&i| attackers[i].stats.speed).min().unwrap_or(30)
+                } else {
+                    atk_idx_after.iter().map(|&i| attackers[i].stats.speed).max().unwrap_or(30)
+                };
+                let def_spd = if def_kites {
+                    def_idx_after.iter().map(|&i| defenders[i].stats.speed).min().unwrap_or(30)
+                } else {
+                    def_idx_after.iter().map(|&i| defenders[i].stats.speed).max().unwrap_or(30)
+                };
+                let close: u32 = if atk_kites && def_kites {
+                    if total_arrows(&attackers) > 0 || total_arrows(&defenders) > 0 {
+                        0
+                    } else {
+                        (atk_spd.max(def_spd) * 18).clamp(420, 1_100)
+                    }
+                } else if atk_kites && !def_kites {
+                    if total_arrows(&attackers) == 0 {
+                        (def_spd * 18).clamp(320, 1_100)
+                    } else if def_spd > atk_spd {
+                        ((def_spd - atk_spd) * 24 + 400).clamp(400, 1_100)
+                    } else {
+                        180
+                    }
+                } else if def_kites && !atk_kites {
+                    if total_arrows(&defenders) == 0 {
+                        (atk_spd * 18).clamp(320, 1_100)
+                    } else if atk_spd > def_spd {
+                        ((atk_spd - def_spd) * 24 + 400).clamp(400, 1_100)
+                    } else {
+                        180
+                    }
                 } else {
                     (atk_spd.max(def_spd) * 18).clamp(420, 1_100)
-                }
-            } else if atk_kites && !def_kites {
-                if total_arrows(&attackers) == 0 {
-                    (def_spd * 18).clamp(320, 1_100)
-                } else if def_spd > atk_spd {
-                    ((def_spd - atk_spd) * 24 + 400).clamp(400, 1_100)
-                } else {
-                    180
-                }
-            } else if def_kites && !atk_kites {
-                if total_arrows(&defenders) == 0 {
-                    (atk_spd * 18).clamp(320, 1_100)
-                } else if atk_spd > def_spd {
-                    ((atk_spd - def_spd) * 24 + 400).clamp(400, 1_100)
-                } else {
-                    180
-                }
-            } else {
-                (atk_spd.max(def_spd) * 18).clamp(420, 1_100)
-            };
-            distance_bp = distance_bp.saturating_sub(close);
+                };
+                distance_bp = distance_bp.saturating_sub(close);
+            }
         } else if !ram_executed
             && (input.attacker_tactic == NavalTactic::Ram || input.defender_tactic == NavalTactic::Ram)
         {
@@ -618,5 +630,62 @@ mod tests {
             ..dup
         };
         assert!(simulate_naval_battle(&dup_across).is_err());
+    }
+
+    #[test]
+    fn kiting_fleet_speed_uses_slowest_ship_so_knarr_cannot_kite_drakkar_via_karve() {
+        let input = NavalBattleInput {
+            seed: 31415,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::ArrowExchange,
+            defender_tactic: NavalTactic::GrappleAndBoard,
+            attackers: vec![
+                ship("karve-1", ShipClass::Karve, 90, 40),
+                ship("knarr-1", ShipClass::Knarr, 110, 40),
+            ],
+            defenders: vec![ship("drakkar-1", ShipClass::Drakkar, 140, 60)],
+        };
+        let res = simulate_naval_battle(&input).unwrap();
+        // Kiting fleet includes Knarr (speed 28 in CoastalFjord) vs pursuing Drakkar (speed 54).
+        // Fleet speed for kiting must use min (28), so Drakkar closes rapidly:
+        // ((54 - 28) * 24 + 400) = 1024 -> distance drops from 1800 to 776 on tick 1!
+        assert!(
+            res.frames[0].distance_bp <= 900,
+            "Drakkar (54) must rapidly close on kiting Karve+Knarr fleet (min speed 28), got distance {}",
+            res.frames[0].distance_bp
+        );
+    }
+
+    #[test]
+    fn ship_eliminated_in_arrow_volley_does_not_contribute_speed_that_same_tick() {
+        let test_input = NavalBattleInput {
+            seed: 42,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::GrappleAndBoard,
+            defender_tactic: NavalTactic::ArrowExchange,
+            attackers: vec![
+                ship("fragile-karve", ShipClass::Karve, 90, 1),
+                ship("slow-knarr", ShipClass::Knarr, 110, 60),
+            ],
+            defenders: vec![
+                ship("d1", ShipClass::Drakkar, 140, 60),
+                ship("d2", ShipClass::Drakkar, 140, 60),
+                ship("d3", ShipClass::Drakkar, 140, 60),
+                ship("d4", ShipClass::Drakkar, 140, 60),
+                ship("d5", ShipClass::Drakkar, 140, 60),
+                ship("d6", ShipClass::Drakkar, 140, 60),
+                ship("d7", ShipClass::Drakkar, 140, 60),
+                ship("d8", ShipClass::Drakkar, 140, 60),
+            ],
+        };
+        let res = simulate_naval_battle(&test_input).unwrap();
+        // Fragile Karve is hit on tick 1 and drops to 0 crew; only Knarr (speed 28) remains active
+        // against kiting Drakkars (speed 54), so tick 1 close must be 180 (dist = 1620), not 496 (dist = 1304).
+        assert_eq!(
+            res.frames[0].distance_bp, 1_620,
+            "Derelict Karve from tick 1 arrow volley must not boost closing speed on tick 1"
+        );
     }
 }
