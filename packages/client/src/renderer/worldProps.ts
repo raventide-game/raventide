@@ -5,7 +5,76 @@ import type { TerrainPatternSet } from "./terrainPatterns";
 
 export interface WorldPropsBundle {
   readonly group: THREE.Group;
+  readonly pickablePeakMesh: THREE.InstancedMesh | null;
+  readonly peakTileIndices: Int32Array;
   dispose(): void;
+}
+
+function minDistanceToTileRivers(
+  riverEdges: number,
+  cx: number,
+  cz: number,
+  px: number,
+  pz: number,
+  hexRadius: number
+): number {
+  if (riverEdges === 0) {
+    return Infinity;
+  }
+  let minDistSq = Infinity;
+  for (let d = 0; d < 6; d++) {
+    if (!hasRiverOnEdge(riverEdges, d as HexDirection)) continue;
+    const a0 = (d * Math.PI) / 3 - Math.PI / 6;
+    const a1 = (d * Math.PI) / 3 + Math.PI / 6;
+    const ax = cx + Math.cos(a0) * hexRadius;
+    const az = cz + Math.sin(a0) * hexRadius;
+    const bx = cx + Math.cos(a1) * hexRadius;
+    const bz = cz + Math.sin(a1) * hexRadius;
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz;
+    const t =
+      lenSq > 1e-8
+        ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq))
+        : 0;
+    const dx = px - (ax + abx * t);
+    const dz = pz - (az + abz * t);
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minDistSq) minDistSq = dSq;
+  }
+  return Math.sqrt(minDistSq);
+}
+
+function findSafePropPosition(
+  field: TerrainField,
+  riverEdges: number,
+  cx: number,
+  cz: number,
+  angle: number,
+  dist: number
+): { x: number; y: number; z: number } | null {
+  const minRiverClearance = 0.28 * field.hexRadius;
+  const minLandY = WATER_LEVEL + 0.14;
+
+  // Try initial offset, then gently nudged inward / opposite side away from river & water
+  const candidates: ReadonlyArray<[number, number]> = [
+    [cx + Math.cos(angle) * dist, cz + Math.sin(angle) * dist],
+    [cx + Math.cos(angle) * (dist * 0.55), cz + Math.sin(angle) * (dist * 0.55)],
+    [cx - Math.cos(angle) * (dist * 0.5), cz - Math.sin(angle) * (dist * 0.5)]
+  ];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const [px, pz] = candidates[i]!;
+    if (minDistanceToTileRivers(riverEdges, cx, cz, px, pz, field.hexRadius) < minRiverClearance) {
+      continue;
+    }
+    const py = field.sampleHeight(px, pz);
+    if (py < minLandY) {
+      continue;
+    }
+    return { x: px, y: py, z: pz };
+  }
+  return null;
 }
 
 /**
@@ -253,7 +322,10 @@ export function createWorldProps(
       color: 0x0e151d,
       transparent: true,
       opacity: 0.26,
-      depthWrite: false
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
     })
   );
 
@@ -330,10 +402,10 @@ export function createWorldProps(
         const seedA = hashCoords(tile.q * 17 + k * 3, tile.r * 31 - k);
         const seedB = hashCoords(tile.q * 29 - k, tile.r * 13 + k * 5);
         const angle = (k / count) * Math.PI * 2 + seedA * 0.85;
-        const dist = count === 7 ? 0.12 + seedB * 0.56 : 0.16 + seedB * 0.48;
-        const tx = cx + Math.cos(angle) * dist;
-        const tz = cz + Math.sin(angle) * dist;
-        const ty = Math.max(WATER_LEVEL + 0.08, field.sampleHeight(tx, tz));
+        const dist = (count === 7 ? 0.12 + seedB * 0.56 : 0.16 + seedB * 0.48) * field.hexRadius;
+        const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
+        if (!pos) continue;
+        const { x: tx, y: ty, z: tz } = pos;
         const scale = (count === 7 ? 0.78 : 0.68) + seedA * 0.44;
         const leanX = (seedB - 0.5) * 0.08;
         const leanZ = (seedA - 0.5) * 0.08;
@@ -368,15 +440,23 @@ export function createWorldProps(
       }
     }
 
+    trunkMesh.count = tIdx;
+    foliageMesh.count = tIdx;
+    foliageOutline.count = tIdx;
+    treeShadows.count = tIdx;
     trunkMesh.instanceMatrix.needsUpdate = true;
     foliageMesh.instanceMatrix.needsUpdate = true;
     foliageOutline.instanceMatrix.needsUpdate = true;
     treeShadows.instanceMatrix.needsUpdate = true;
     if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
-    group.add(treeShadows, trunkMesh, foliageMesh, foliageOutline);
+    if (tIdx > 0) {
+      group.add(treeShadows, trunkMesh, foliageMesh, foliageOutline);
+    }
   }
 
   // 2. Sculpted Craggy Alpine Mountain Peaks & Buttresses
+  let pickablePeakMesh: THREE.InstancedMesh | null = null;
+  let peakTileIndices = new Int32Array(0);
   if (peakCount > 0) {
     const rockGeom = track(buildCraggyPeakRock());
     const rockOutlineGeom = track(createSubtleOutlineGeometry(rockGeom, 0.03));
@@ -398,6 +478,7 @@ export function createWorldProps(
     const rockMesh = track(new THREE.InstancedMesh(rockGeom, rockMat, peakCount));
     const rockOutline = track(new THREE.InstancedMesh(rockOutlineGeom, outlineMat, peakCount));
     const snowMesh = track(new THREE.InstancedMesh(snowGeom, snowMat, peakCount));
+    peakTileIndices = new Int32Array(peakCount);
 
     let pIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -410,7 +491,7 @@ export function createWorldProps(
       const hVar = 0.82 + hashCoords(tile.q, tile.r) * 0.42;
       const rot = hashCoords(tile.r * 5, tile.q * 7) * Math.PI * 2;
 
-      dummy.position.set(cx, cy - 0.34, cz);
+      dummy.position.set(cx, cy - 0.42, cz);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.set(1.05, hVar, 1.05);
       dummy.updateMatrix();
@@ -420,12 +501,15 @@ export function createWorldProps(
       dummy.scale.set(1.06, hVar, 1.06);
       dummy.updateMatrix();
       snowMesh.setMatrixAt(pIdx, dummy.matrix);
+      peakTileIndices[pIdx] = i;
       pIdx += 1;
     }
 
     rockMesh.instanceMatrix.needsUpdate = true;
+    rockMesh.computeBoundingSphere();
     rockOutline.instanceMatrix.needsUpdate = true;
     snowMesh.instanceMatrix.needsUpdate = true;
+    pickablePeakMesh = rockMesh;
     group.add(rockMesh, rockOutline, snowMesh);
   }
 
@@ -490,10 +574,10 @@ export function createWorldProps(
         const sA = hashCoords(tile.q * 19 + k, tile.r * 23 - k);
         const sB = hashCoords(tile.q * 7 - k, tile.r * 41 + k);
         const angle = (k / count) * Math.PI * 2 + sA * 1.4;
-        const dist = 0.22 + sB * 0.42;
-        const bx = cx + Math.cos(angle) * dist;
-        const bz = cz + Math.sin(angle) * dist;
-        const by = field.sampleHeight(bx, bz);
+        const dist = (0.22 + sB * 0.42) * field.hexRadius;
+        const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
+        if (!pos) continue;
+        const { x: bx, y: by, z: bz } = pos;
 
         // Make occasional highland rocks taller like ancient standing stones
         const isStandingStone = tile.terrain === "HILLS" && k === 0 && sA > 0.72;
@@ -514,9 +598,12 @@ export function createWorldProps(
       }
     }
 
+    boulderMesh.count = bIdx;
     boulderMesh.instanceMatrix.needsUpdate = true;
     if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
-    group.add(boulderMesh);
+    if (bIdx > 0) {
+      group.add(boulderMesh);
+    }
   }
 
   // 5. Subtle Farmland Accents (Sparse Rustic Norse Timber Barns)
@@ -556,10 +643,10 @@ export function createWorldProps(
       const cz = field.tileCenters[i * 3 + 2]!;
       const sA = hashCoords(tile.q * 13, tile.r * 29);
       const angle = sA * Math.PI * 2;
-      const dist = 0.18 + sA * 0.22;
-      const hx = cx + Math.cos(angle) * dist;
-      const hz = cz + Math.sin(angle) * dist;
-      const hy = field.sampleHeight(hx, hz);
+      const dist = (0.18 + sA * 0.22) * field.hexRadius;
+      const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
+      if (!pos) continue;
+      const { x: hx, y: hy, z: hz } = pos;
 
       dummy.position.set(hx, hy - 0.01, hz);
       dummy.rotation.set(0, sA * Math.PI, 0);
@@ -571,10 +658,15 @@ export function createWorldProps(
       fIdx += 1;
     }
 
+    barnWallMesh.count = fIdx;
+    barnRoofMesh.count = fIdx;
+    barnOutlineMesh.count = fIdx;
     barnWallMesh.instanceMatrix.needsUpdate = true;
     barnRoofMesh.instanceMatrix.needsUpdate = true;
     barnOutlineMesh.instanceMatrix.needsUpdate = true;
-    group.add(barnWallMesh, barnRoofMesh, barnOutlineMesh);
+    if (fIdx > 0) {
+      group.add(barnWallMesh, barnRoofMesh, barnOutlineMesh);
+    }
   }
 
   // 6. Norse Settlements (Mead Hall, Cottages, Timber Palisade, Beacon, Pier & Moored Longship)
@@ -725,7 +817,7 @@ export function createWorldProps(
         shipOutline.setMatrixAt(hIdx, dummy.matrix);
 
         dummy.position.set(shipX, WATER_LEVEL + 0.22, shipZ);
-        dummy.rotation.set(0, -angle + Math.PI / 2, 0);
+        dummy.rotation.set(0, -angle, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         sailMesh.setMatrixAt(hIdx, dummy.matrix);
@@ -759,11 +851,10 @@ export function createWorldProps(
     }
   }
 
-  // Suppress unused import lint if river helpers are referenced later
-  void hasRiverOnEdge;
-
   return {
     group,
+    pickablePeakMesh,
+    peakTileIndices,
     dispose(): void {
       for (const d of disposables) {
         d.dispose();

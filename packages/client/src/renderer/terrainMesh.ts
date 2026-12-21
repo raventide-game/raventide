@@ -59,11 +59,13 @@ vec2 worldToAxialRounded(vec2 p, float radius) {
 }
 
 vec4 computeHexGridMask(vec2 worldXZ) {
+  float sqrt3 = 1.7320508075688772;
+  float halfSqrt3 = 0.8660254037844386;
+  float fw = max(length(fwidth(worldXZ)) / (uHexRadius * halfSqrt3), 0.0025);
+
   if (uGridMode < 0.5) {
     return vec4(0.0);
   }
-  float sqrt3 = 1.7320508075688772;
-  float halfSqrt3 = 0.8660254037844386;
 
   vec2 qr = worldToAxialRounded(worldXZ, uHexRadius);
   vec2 cell = qr - uAxialMin;
@@ -89,7 +91,6 @@ vec4 computeHexGridMask(vec2 worldXZ) {
   float edgeNorm = max(d0, max(d1, d2)) / apothem;
   float distToEdge = max(0.0, 1.0 - edgeNorm);
 
-  float fw = max(fwidth(distToEdge), 0.0025);
   float isBold = step(1.5, uGridMode);
 
   // Bold mode gives a clear, thicker dark charcoal-black hex outline; subtle gives a light ink line
@@ -174,25 +175,30 @@ void main() {
   vec2 uvEarth = wp * 0.35;
   vec2 uvMacro = wp * 0.055;
 
-  // Triplanar-style cliff UV prevents vertical stretching on steep terraced cliff walls
-  vec2 uvCliff = vec2((wp.x + wp.y) * 0.34, vWorldPos.y * 0.62);
+  // Horizontal triplanar side blend prevents smearing along NE/SW-facing cliff terraces
+  vec3 texCliffX = texture2D(uCliffTex, vec2(wp.x * 0.34, vWorldPos.y * 0.62)).rgb;
+  vec3 texCliffZ = texture2D(uCliffTex, vec2(wp.y * 0.34, vWorldPos.y * 0.62)).rgb;
+  float nx2 = N.x * N.x;
+  float nz2 = N.z * N.z;
+  float sideSum = nx2 + nz2;
+  float cliffSideBlend = sideSum > 1e-4 ? (nx2 / sideSum) : 0.5;
+  vec3 texCliff = mix(texCliffX, texCliffZ, cliffSideBlend);
 
   vec3 texMeadow = texture2D(uMeadowTex, uvMeadow).rgb;
   vec3 texWood = texture2D(uWoodlandTex, uvWood).rgb;
   vec3 texHigh = texture2D(uHighlandTex, uvHigh).rgb;
-  vec3 texCliff = texture2D(uCliffTex, uvCliff).rgb;
   vec3 texEarth = texture2D(uEarthTex, uvEarth).rgb;
   vec3 texMacro = texture2D(uMacroTex, uvMacro).rgb;
 
-  // Biome-tinted repeatable patterns
-  vec3 colFarm = texMeadow * vec3(1.12, 1.08, 0.94);
-  vec3 colLightForest = mix(texWood, texMeadow, 0.28) * vec3(1.02, 1.1, 0.96);
-  vec3 colDenseForest = texWood * vec3(0.84, 0.94, 0.86);
-  vec3 colHills = mix(texHigh, texCliff, 0.22) * vec3(1.1, 1.05, 0.96);
-  vec3 colMountains = mix(texCliff, texHigh, 0.2) * vec3(0.98, 1.02, 1.08);
-  vec3 colTundra = mix(texHigh, texEarth, 0.26) * vec3(1.02, 1.08, 1.1);
-  vec3 colSettlement = mix(texEarth, texMeadow, 0.18) * vec3(1.14, 1.02, 0.88);
-  vec3 colSeabed = mix(texEarth, texCliff, 0.45) * vec3(0.48, 0.65, 0.75);
+  // Biome-tinted repeatable patterns (linear-space multipliers calibrated for ACES Filmic + sRGB)
+  vec3 colFarm = texMeadow * vec3(1.06, 1.02, 0.84);
+  vec3 colLightForest = mix(texWood, texMeadow, 0.28) * vec3(0.95, 1.04, 0.88);
+  vec3 colDenseForest = texWood * vec3(0.74, 0.86, 0.78);
+  vec3 colHills = mix(texHigh, texCliff, 0.22) * vec3(1.02, 0.98, 0.88);
+  vec3 colMountains = mix(texCliff, texHigh, 0.2) * vec3(0.92, 0.96, 1.04);
+  vec3 colTundra = mix(texHigh, texEarth, 0.26) * vec3(0.96, 1.02, 1.06);
+  vec3 colSettlement = mix(texEarth, texMeadow, 0.18) * vec3(1.06, 0.94, 0.80);
+  vec3 colSeabed = mix(texEarth, texCliff, 0.45) * vec3(0.32, 0.50, 0.62);
 
   vec3 albedo =
     colFarm * vBiome0.x +
@@ -206,34 +212,34 @@ void main() {
 
   // Mountain pass packed-stone trail tint
   if (vExtra.x > 0.02) {
-    vec3 passCol = mix(texEarth, texCliff, 0.35) * vec3(1.04, 0.98, 0.88);
+    vec3 passCol = mix(texEarth, texCliff, 0.35) * vec3(0.98, 0.92, 0.82);
     albedo = mix(albedo, passCol, smoothstep(0.08, 0.65, vExtra.x));
   }
 
   // Humankind-style terraced cliff faces: steep slopes automatically expose stratified basalt rock
   float slope = clamp(1.0 - N.y, 0.0, 1.0);
   float cliffMask = smoothstep(0.14, 0.42, slope);
-  vec3 cliffRock = texCliff * vec3(0.86, 0.9, 0.96);
+  vec3 cliffRock = texCliff * vec3(0.76, 0.82, 0.90);
   albedo = mix(albedo, cliffRock, cliffMask * 0.88);
 
   // Coastal shoreline sand/pebble & damp waterline band
   float aboveWater = vWorldPos.y - uWaterLevel;
   float beachBand = (1.0 - smoothstep(0.02, 0.26, abs(aboveWater - 0.06))) * (1.0 - cliffMask * 0.75);
-  vec3 beachCol = texEarth * vec3(1.12, 1.04, 0.86);
-  albedo = mix(albedo, beachCol, beachBand * 0.62);
+  vec3 beachCol = texEarth * vec3(1.06, 0.98, 0.78);
+  albedo = mix(albedo, beachCol, beachBand * 0.58);
 
   // Wet darkened shoreline rim right at water contact
   float wetRim = 1.0 - smoothstep(0.0, 0.11, abs(aboveWater));
-  albedo *= mix(1.0, 0.76, wetRim * 0.75);
+  albedo *= mix(1.0, 0.62, wetRim * 0.78);
 
   // Alpine snow caps on high ridges & cold peaks (avoiding sheer vertical cliff walls)
   float snowHeight = smoothstep(1.62, 2.08, vWorldPos.y + (texMacro.r - 0.5) * 0.32);
   float snowMask = snowHeight * (1.0 - smoothstep(0.28, 0.56, slope)) * clamp(vExtra.y * 1.4 + 0.25, 0.0, 1.0);
-  vec3 snowCol = vec3(0.89, 0.93, 0.97) * (0.94 + texMacro.g * 0.12);
+  vec3 snowCol = vec3(0.74, 0.82, 0.92) * (0.92 + texMacro.g * 0.16);
   albedo = mix(albedo, snowCol, snowMask * 0.88);
 
   // Subtle large-scale watercolor/parchment wash to unify repeated tile patterns
-  albedo *= mix(vec3(0.88, 0.9, 0.93), vec3(1.12, 1.09, 1.03), texMacro);
+  albedo *= mix(vec3(0.84, 0.87, 0.91), vec3(1.16, 1.12, 1.05), texMacro);
 
   // Stylized warm-sun + cool-shadow lighting with subtle 3-band comic cel ramp
   vec3 L = normalize(uSunDir);
@@ -245,24 +251,24 @@ void main() {
   float litDiff = mix(ndl, celSoft, 0.42) * vShadowAO;
 
   float hemiFactor = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 ambient = mix(uGroundColor, uSkyColor, hemiFactor) * (0.68 + 0.32 * vShadowAO);
+  vec3 ambient = mix(uGroundColor, uSkyColor, hemiFactor) * (0.36 + 0.28 * vShadowAO);
 
-  // Subtle cool rim highlight along ridges & cliff lips
+  // Subtle cool rim highlight along ridges & cliff lips (linear space)
   vec3 V = normalize(cameraPosition - vWorldPos);
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * smoothstep(0.25, 0.85, N.y + 0.35);
 
-  vec3 color = albedo * (ambient + uSunColor * litDiff * 1.18) + vec3(0.32, 0.44, 0.56) * rim * 0.14;
+  vec3 color = albedo * (ambient + uSunColor * litDiff * 1.12) + vec3(0.08, 0.16, 0.27) * rim * 0.16;
 
-  // Restrained comic ink accent at cliff terrace edges / crevices (never overdone)
+  // Restrained comic ink accent at cliff terrace edges / crevices (linear space)
   float creaseEdge = smoothstep(0.18, 0.32, slope) * (1.0 - smoothstep(0.36, 0.58, slope));
-  float inkCrease = clamp(creaseEdge * 0.18 + (1.0 - vShadowAO) * 0.1, 0.0, 0.24);
-  color = mix(color, vec3(0.08, 0.1, 0.13), inkCrease);
+  float inkCrease = clamp(creaseEdge * 0.22 + (1.0 - vShadowAO) * 0.14, 0.0, 0.32);
+  color = mix(color, vec3(0.006, 0.009, 0.014), inkCrease);
 
-  // Always-available crisp analytical dark hex-grid border
+  // Always-available crisp analytical dark hex-grid border (linear space)
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    color = mix(color, color * 1.14 + vec3(0.03), hexGrid.y);
-    color = mix(color, vec3(0.055, 0.068, 0.086), hexGrid.x);
+    color = mix(color, color * 1.2 + vec3(0.012), hexGrid.y);
+    color = mix(color, vec3(0.004, 0.006, 0.009), hexGrid.x);
   }
 
   // Atmospheric Nordic fjord fog
@@ -270,6 +276,8 @@ void main() {
   color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
   gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 

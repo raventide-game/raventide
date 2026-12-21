@@ -56,10 +56,10 @@ void main() {
   vec2 wp = vWorldPos.xz;
   float depth = max(vDepth, 0.0);
 
-  // Depth-tinted Nordic fjord palette: emerald-teal shallows -> deep slate-indigo sea
-  vec3 shallowCol = vec3(0.18, 0.49, 0.58);
-  vec3 midCol = vec3(0.11, 0.32, 0.47);
-  vec3 deepCol = vec3(0.065, 0.175, 0.295);
+  // Depth-tinted Nordic fjord palette in linear space (calibrated for ACES Filmic + sRGB)
+  vec3 shallowCol = vec3(0.032, 0.22, 0.31);
+  vec3 midCol = vec3(0.015, 0.095, 0.205);
+  vec3 deepCol = vec3(0.008, 0.032, 0.082);
 
   float tShallow = smoothstep(0.02, 0.26, depth);
   float tDeep = smoothstep(0.24, 0.62, depth);
@@ -70,11 +70,11 @@ void main() {
   float waveA = wavePattern(wp * 0.95, uTime);
   float waveB = wavePattern(wp * 2.15 + vec2(3.7, -2.1), uTime * 0.8);
   float waveMask = smoothstep(0.66, 0.82, waveA * 0.65 + waveB * 0.35);
-  waterCol = mix(waterCol, waterCol + vec3(0.09, 0.14, 0.18), waveMask * 0.55);
+  waterCol = mix(waterCol, waterCol + vec3(0.025, 0.058, 0.088), waveMask * 0.62);
 
   // Subtle dark painted wave troughs for comic/illustrated depth
   float troughMask = 1.0 - smoothstep(0.16, 0.32, waveA);
-  waterCol *= mix(1.0, 0.86, troughMask * 0.55);
+  waterCol *= mix(1.0, 0.78, troughMask * 0.55);
 
   // Hand-drawn stylized shoreline foam rings where terrain meets water
   float shorePhase = sin(depth * 36.0 - uTime * 1.6 + waveB * 2.4);
@@ -82,17 +82,17 @@ void main() {
   float secondaryFoam =
     (1.0 - smoothstep(0.04, 0.21, depth)) * smoothstep(0.55, 0.85, shorePhase) * 0.52;
   float foam = clamp(primaryFoam + secondaryFoam, 0.0, 1.0);
-  waterCol = mix(waterCol, vec3(0.84, 0.92, 0.96), foam);
+  waterCol = mix(waterCol, vec3(0.68, 0.83, 0.92), foam);
 
   // Subtle dark ink shoreline contour right at the shallow edge
-  float shoreInk = (1.0 - smoothstep(0.0, 0.032, depth)) * 0.32;
-  waterCol = mix(waterCol, vec3(0.06, 0.09, 0.13), shoreInk);
+  float shoreInk = (1.0 - smoothstep(0.0, 0.032, depth)) * 0.36;
+  waterCol = mix(waterCol, vec3(0.004, 0.008, 0.014), shoreInk);
 
   // Consistent analytical hex grid across map water tiles
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    waterCol = mix(waterCol, waterCol + vec3(0.05, 0.08, 0.1), hexGrid.y * 0.8);
-    waterCol = mix(waterCol, vec3(0.045, 0.065, 0.095), hexGrid.x * 0.88);
+    waterCol = mix(waterCol, waterCol + vec3(0.012, 0.024, 0.036), hexGrid.y * 0.85);
+    waterCol = mix(waterCol, vec3(0.003, 0.005, 0.009), hexGrid.x * 0.9);
   }
 
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
@@ -106,6 +106,8 @@ void main() {
   }
 
   gl_FragColor = vec4(waterCol, alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -136,17 +138,17 @@ void main() {
   // vUv.y in [0, 1] across river width; 0.5 is center channel
   float across = abs(vUv.y - 0.5) * 2.0;
 
-  // Stylized flowing river water with bright center current & dark ink riverbanks
-  vec3 bankInk = vec3(0.09, 0.12, 0.15);
-  vec3 bankSand = vec3(0.46, 0.42, 0.33);
-  vec3 riverEdge = vec3(0.14, 0.43, 0.58);
-  vec3 riverMid = vec3(0.28, 0.66, 0.8);
+  // Stylized flowing river water with bright center current & dark ink riverbanks (linear space)
+  vec3 bankInk = vec3(0.008, 0.013, 0.019);
+  vec3 bankSand = vec3(0.175, 0.145, 0.092);
+  vec3 riverEdge = vec3(0.022, 0.175, 0.315);
+  vec3 riverMid = vec3(0.068, 0.415, 0.625);
 
   float flow = sin(vUv.x * 16.0 - uTime * 2.8 + sin(vUv.y * 9.0) * 0.8) * 0.5 + 0.5;
   float streak = smoothstep(0.68, 0.92, flow) * (1.0 - smoothstep(0.25, 0.68, across));
 
   vec3 col = mix(riverMid, riverEdge, smoothstep(0.2, 0.72, across));
-  col = mix(col, vec3(0.78, 0.92, 0.98), streak * 0.45);
+  col = mix(col, vec3(0.58, 0.84, 0.96), streak * 0.5);
 
   // Subtle muddy/rocky bank rim + restrained ink outline at river edge
   float bankBand = smoothstep(0.72, 0.88, across);
@@ -160,6 +162,8 @@ void main() {
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
   gl_FragColor = vec4(col, alpha * 0.95);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -183,7 +187,7 @@ function buildWaterGeometry(field: TerrainField): THREE.BufferGeometry {
 
   const positions = new Float32Array(vertCount * 3);
   const depths = new Float32Array(vertCount);
-  const skirtFar = 115;
+  const skirtFar = Math.max(115, spanX * 0.5 + 80, spanZ * 0.5 + 80);
 
   const xs = new Float32Array(cols);
   xs[0] = field.bounds.centerX - skirtFar;
@@ -248,7 +252,8 @@ function buildRiversGeometry(field: TerrainField): THREE.BufferGeometry | null {
     return null;
   }
 
-  const halfWidth = 0.165;
+  const baseHalfWidth = 0.165 * field.hexRadius;
+  const capExtend = 0.065 * field.hexRadius;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -257,27 +262,103 @@ function buildRiversGeometry(field: TerrainField): THREE.BufferGeometry | null {
     const pts = poly.points;
     if (pts.length < 2) continue;
 
+    // Build extended centerline with tapered start and end caps for smooth rounded tips
+    const pStart = pts[0]!;
+    const pSecond = pts[1]!;
+    const startDx = pSecond.x - pStart.x;
+    const startDz = pSecond.z - pStart.z;
+    const startLen = Math.hypot(startDx, startDz) || 1;
+    const startCapX = pStart.x - (startDx / startLen) * capExtend;
+    const startCapZ = pStart.z - (startDz / startLen) * capExtend;
+    const startCapY = Math.max(WATER_LEVEL + 0.025, field.sampleHeight(startCapX, startCapZ) + 0.032);
+
+    const pEnd = pts[pts.length - 1]!;
+    const pPrevEnd = pts[pts.length - 2]!;
+    const endDx = pEnd.x - pPrevEnd.x;
+    const endDz = pEnd.z - pPrevEnd.z;
+    const endLen = Math.hypot(endDx, endDz) || 1;
+    const endCapX = pEnd.x + (endDx / endLen) * capExtend;
+    const endCapZ = pEnd.z + (endDz / endLen) * capExtend;
+    const endCapY = Math.max(WATER_LEVEL + 0.025, field.sampleHeight(endCapX, endCapZ) + 0.032);
+
+    const extPts: Array<{ x: number; y: number; z: number; widthScale: number }> = [
+      { x: startCapX, y: startCapY, z: startCapZ, widthScale: 0.18 }
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      // Taper gently from narrow mountain/spring source toward full channel width
+      const tChain = i / (pts.length - 1);
+      const sourceTaper = i === 0 ? 0.62 : i === 1 ? 0.84 : 1.0;
+      const mouthTaper = i === pts.length - 1 ? 0.88 : 1.0;
+      const downstreamGrowth = 0.86 + 0.22 * tChain;
+      extPts.push({
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        widthScale: sourceTaper * mouthTaper * downstreamGrowth
+      });
+    }
+    extPts.push({ x: endCapX, y: endCapY, z: endCapZ, widthScale: 0.22 });
+
     const baseVertex = positions.length / 3;
     let accumLen = 0;
 
-    for (let i = 0; i < pts.length; i++) {
-      const cur = pts[i]!;
-      const prev = pts[Math.max(0, i - 1)]!;
-      const next = pts[Math.min(pts.length - 1, i + 1)]!;
-
+    for (let i = 0; i < extPts.length; i++) {
+      const cur = extPts[i]!;
       if (i > 0) {
+        const prev = extPts[i - 1]!;
         accumLen += Math.hypot(cur.x - prev.x, cur.z - prev.z);
       }
 
-      const tx = next.x - prev.x;
-      const tz = next.z - prev.z;
-      const tLen = Math.hypot(tx, tz) || 1;
-      const nx = -tz / tLen;
-      const nz = tx / tLen;
+      // Compute mitered normal at interior vertices to eliminate pinched corners
+      let nx = 0;
+      let nz = 1;
+      let miterScale = 1.0;
 
-      // Slight width flare at endpoints ensures adjacent river edges overlap smoothly
-      const w = i === 0 || i === pts.length - 1 ? halfWidth * 1.12 : halfWidth;
+      if (i === 0) {
+        const next = extPts[1]!;
+        const tx = next.x - cur.x;
+        const tz = next.z - cur.z;
+        const len = Math.hypot(tx, tz) || 1;
+        nx = -tz / len;
+        nz = tx / len;
+      } else if (i === extPts.length - 1) {
+        const prev = extPts[i - 1]!;
+        const tx = cur.x - prev.x;
+        const tz = cur.z - prev.z;
+        const len = Math.hypot(tx, tz) || 1;
+        nx = -tz / len;
+        nz = tx / len;
+      } else {
+        const prev = extPts[i - 1]!;
+        const next = extPts[i + 1]!;
+        const inX = cur.x - prev.x;
+        const inZ = cur.z - prev.z;
+        const inLen = Math.hypot(inX, inZ) || 1;
+        const nInX = -inZ / inLen;
+        const nInZ = inX / inLen;
 
+        const outX = next.x - cur.x;
+        const outZ = next.z - cur.z;
+        const outLen = Math.hypot(outX, outZ) || 1;
+        const nOutX = -outZ / outLen;
+        const nOutZ = outX / outLen;
+
+        const mx = nInX + nOutX;
+        const mz = nInZ + nOutZ;
+        const mLen = Math.hypot(mx, mz);
+        if (mLen > 1e-4) {
+          nx = mx / mLen;
+          nz = mz / mLen;
+          const dot = nx * nInX + nz * nInZ;
+          miterScale = Math.min(1.55, 1 / Math.max(0.55, dot));
+        } else {
+          nx = nInX;
+          nz = nInZ;
+        }
+      }
+
+      const w = baseHalfWidth * cur.widthScale * miterScale;
       const lx = cur.x - nx * w;
       const lz = cur.z - nz * w;
       const rx = cur.x + nx * w;

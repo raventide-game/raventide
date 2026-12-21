@@ -417,7 +417,9 @@ function buildMacroWashPattern(size = 256): THREE.CanvasTexture {
   }
 
   ctx.globalAlpha = 1;
-  return finalizeTileTexture(canvas);
+  const tex = finalizeTileTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
 }
 
 /**

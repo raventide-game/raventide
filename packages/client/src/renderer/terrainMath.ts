@@ -1,7 +1,6 @@
 import {
   axialToWorld,
   hasRiverOnEdge,
-  HEX_DIRECTIONS,
   worldToAxial,
   type AxialCoord,
   type HexDirection,
@@ -360,14 +359,96 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
     return tileIndexLookup[row * widthQ + col]!;
   };
 
-  const sampleHeightCore = (
-    x: number,
-    z: number,
-    sx: number,
-    sz: number,
-    cq: number,
-    cr: number
-  ): number => {
+  const apothem = hexRadius * HALF_SQRT3;
+  const invApothem = 1 / apothem;
+  const riverCarveRadius = 0.35 * hexRadius;
+  const riverCarveRadiusSq = riverCarveRadius * riverCarveRadius;
+
+  const applyTileHeightDetail = (x: number, z: number, baseH: number): number => {
+    let h = baseH;
+    worldToAxialFast(x, z);
+    const exactQ = outQ;
+    const exactR = outR;
+    const exactIdx = lookupIndex(exactQ, exactR);
+    const exactTile = exactIdx >= 0 ? hexMap.tiles[exactIdx]! : null;
+
+    const cx = hexRadius * SQRT3 * (exactQ + exactR * 0.5);
+    const cz = hexRadius * 1.5 * exactR;
+    const lx = x - cx;
+    const lz = z - cz;
+    const d0 = Math.abs(lx);
+    const d1 = Math.abs(0.5 * lx + HALF_SQRT3 * lz);
+    const d2 = Math.abs(-0.5 * lx + HALF_SQRT3 * lz);
+    const edgeNorm = Math.max(d0, d1, d2) * invApothem;
+    const edgeFade = smoothstep(0.98, 0.52, edgeNorm);
+
+    if (exactTile) {
+      const amp = tileRoughnessAmp(exactTile);
+      const effectiveAmp = 0.05 + (amp - 0.05) * edgeFade;
+      const detail = fbm2D(x * 0.85, z * 0.85);
+
+      if (exactTile.terrain === "DEEP_SEA" || exactTile.terrain === "COAST") {
+        h += detail * effectiveAmp;
+        const maxWaterFloor = exactTile.terrain === "COAST" ? WATER_LEVEL - 0.08 : WATER_LEVEL - 0.32;
+        if (h > maxWaterFloor) {
+          h = h + (maxWaterFloor - h) * edgeFade;
+        }
+      } else {
+        const radial = Math.min(1, Math.sqrt(lx * lx + lz * lz) * invRadius);
+
+        if (exactTile.terrain === "MOUNTAINS" && !exactTile.isPass) {
+          const peakLift = (1 - radial * radial) * 0.42 * edgeFade;
+          const ridge = Math.abs(fbm2D(x * 1.45 + 3.1, z * 1.45 - 2.3)) * 0.26 * edgeFade;
+          h += peakLift + ridge + detail * (0.05 + (amp * 0.6 - 0.05) * edgeFade);
+        } else if (exactTile.terrain === "MOUNTAINS" && exactTile.isPass) {
+          const saddleDip = (1 - radial) * -0.14 * edgeFade;
+          h += saddleDip + detail * effectiveAmp;
+        } else if (exactTile.terrain === "HILLS") {
+          const mound = (1 - radial * radial) * 0.16 * edgeFade;
+          h += mound + detail * effectiveAmp;
+        } else {
+          h += detail * effectiveAmp;
+        }
+
+        if (exactTile.riverEdges !== 0) {
+          let minRiverDistSq = Infinity;
+          for (let d = 0; d < 6; d++) {
+            if ((exactTile.riverEdges & (1 << d)) === 0) continue;
+            const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, d as HexDirection, hexRadius);
+            const dSq = pointToSegmentDistSq(x, z, ax, az, bx, bz);
+            if (dSq < minRiverDistSq) minRiverDistSq = dSq;
+          }
+          if (minRiverDistSq < riverCarveRadiusSq) {
+            const carve = smoothstep(riverCarveRadius, 0.0, Math.sqrt(minRiverDistSq));
+            h -= carve * 0.11;
+          }
+        }
+
+        const landFloor = WATER_LEVEL + 0.12;
+        if (h < landFloor) {
+          const landFloorFade = smoothstep(0.76, 0.38, edgeNorm);
+          h = h + (landFloor - h) * landFloorFade;
+        }
+      }
+    } else {
+      const outFloor = WATER_LEVEL - 0.35;
+      if (h > outFloor) {
+        h = h + (outFloor - h) * edgeFade;
+      }
+    }
+
+    return h;
+  };
+
+  const sampleHeight = (x: number, z: number): number => {
+    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
+    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
+    const sx = x + warpX;
+    const sz = z + warpZ;
+    worldToAxialFast(sx, sz);
+    const cq = outQ;
+    const cr = outR;
+
     const cIdx = lookupIndex(cq, cr);
     const centerH = cIdx >= 0 ? tileBaseHeights[cIdx]! : OUT_OF_MAP_HEIGHT;
 
@@ -399,77 +480,8 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       }
     }
 
-    let h = totalW > 1e-5 ? weightedH / totalW : centerH;
-
-    worldToAxialFast(x, z);
-    const exactQ = outQ;
-    const exactR = outR;
-    const exactIdx = lookupIndex(exactQ, exactR);
-    const exactTile = exactIdx >= 0 ? hexMap.tiles[exactIdx]! : null;
-
-    if (exactTile) {
-      const amp = tileRoughnessAmp(exactTile);
-      const detail = fbm2D(x * 0.85, z * 0.85);
-
-      if (exactTile.terrain === "DEEP_SEA" || exactTile.terrain === "COAST") {
-        h += detail * amp;
-        const maxWaterFloor = exactTile.terrain === "COAST" ? WATER_LEVEL - 0.08 : WATER_LEVEL - 0.32;
-        if (h > maxWaterFloor) {
-          h = maxWaterFloor;
-        }
-      } else {
-        const cx = hexRadius * SQRT3 * (exactQ + exactR * 0.5);
-        const cz = hexRadius * 1.5 * exactR;
-        const rdx = x - cx;
-        const rdz = z - cz;
-        const radial = Math.min(1, Math.sqrt(rdx * rdx + rdz * rdz) * invRadius);
-
-        if (exactTile.terrain === "MOUNTAINS" && !exactTile.isPass) {
-          const peakLift = (1 - radial * radial) * 0.42;
-          const ridge = Math.abs(fbm2D(x * 1.45 + 3.1, z * 1.45 - 2.3)) * 0.26;
-          h += peakLift + ridge + detail * amp * 0.6;
-        } else if (exactTile.terrain === "MOUNTAINS" && exactTile.isPass) {
-          const saddleDip = (1 - radial) * -0.14;
-          h += saddleDip + detail * amp;
-        } else if (exactTile.terrain === "HILLS") {
-          const mound = (1 - radial * radial) * 0.16;
-          h += mound + detail * amp;
-        } else {
-          h += detail * amp;
-        }
-
-        if (exactTile.riverEdges !== 0) {
-          let minRiverDistSq = Infinity;
-          for (let d = 0; d < 6; d++) {
-            if ((exactTile.riverEdges & (1 << d)) === 0) continue;
-            const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, d as HexDirection, hexRadius);
-            const dSq = pointToSegmentDistSq(x, z, ax, az, bx, bz);
-            if (dSq < minRiverDistSq) minRiverDistSq = dSq;
-          }
-          if (minRiverDistSq < 0.12) {
-            const carve = smoothstep(0.35, 0.0, Math.sqrt(minRiverDistSq));
-            h -= carve * 0.11;
-          }
-        }
-
-        if (radial < 0.62 && h < WATER_LEVEL + 0.12) {
-          h = WATER_LEVEL + 0.12;
-        }
-      }
-    } else {
-      h = Math.min(h, WATER_LEVEL - 0.35);
-    }
-
-    return h;
-  };
-
-  const sampleHeight = (x: number, z: number): number => {
-    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
-    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
-    const sx = x + warpX;
-    const sz = z + warpZ;
-    worldToAxialFast(sx, sz);
-    return sampleHeightCore(x, z, sx, sz, outQ, outR);
+    const baseH = totalW > 1e-5 ? weightedH / totalW : centerH;
+    return applyTileHeightDetail(x, z, baseH);
   };
 
   /**
@@ -561,61 +573,8 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       }
     }
 
-    let h = totalHW > 1e-5 ? weightedH / totalHW : centerH;
-    worldToAxialFast(x, z);
-    const exactQ = outQ;
-    const exactR = outR;
-    const exactIdx = lookupIndex(exactQ, exactR);
-    const exactTile = exactIdx >= 0 ? hexMap.tiles[exactIdx]! : null;
-
-    if (exactTile) {
-      const amp = tileRoughnessAmp(exactTile);
-      const detail = fbm2D(x * 0.85, z * 0.85);
-
-      if (exactTile.terrain === "DEEP_SEA" || exactTile.terrain === "COAST") {
-        h += detail * amp;
-        const maxWaterFloor = exactTile.terrain === "COAST" ? WATER_LEVEL - 0.08 : WATER_LEVEL - 0.32;
-        if (h > maxWaterFloor) h = maxWaterFloor;
-      } else {
-        const cx = hexRadius * SQRT3 * (exactQ + exactR * 0.5);
-        const cz = hexRadius * 1.5 * exactR;
-        const rdx = x - cx;
-        const rdz = z - cz;
-        const radial = Math.min(1, Math.sqrt(rdx * rdx + rdz * rdz) * invRadius);
-
-        if (exactTile.terrain === "MOUNTAINS" && !exactTile.isPass) {
-          const peakLift = (1 - radial * radial) * 0.42;
-          const ridge = Math.abs(fbm2D(x * 1.45 + 3.1, z * 1.45 - 2.3)) * 0.26;
-          h += peakLift + ridge + detail * amp * 0.6;
-        } else if (exactTile.terrain === "MOUNTAINS" && exactTile.isPass) {
-          h += (1 - radial) * -0.14 + detail * amp;
-        } else if (exactTile.terrain === "HILLS") {
-          h += (1 - radial * radial) * 0.16 + detail * amp;
-        } else {
-          h += detail * amp;
-        }
-
-        if (exactTile.riverEdges !== 0) {
-          let minRiverDistSq = Infinity;
-          for (let d = 0; d < 6; d++) {
-            if ((exactTile.riverEdges & (1 << d)) === 0) continue;
-            const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, d as HexDirection, hexRadius);
-            const dSq = pointToSegmentDistSq(x, z, ax, az, bx, bz);
-            if (dSq < minRiverDistSq) minRiverDistSq = dSq;
-          }
-          if (minRiverDistSq < 0.12) {
-            const carve = smoothstep(0.35, 0.0, Math.sqrt(minRiverDistSq));
-            h -= carve * 0.11;
-          }
-        }
-
-        if (radial < 0.62 && h < WATER_LEVEL + 0.12) {
-          h = WATER_LEVEL + 0.12;
-        }
-      }
-    } else {
-      h = Math.min(h, WATER_LEVEL - 0.35);
-    }
+    const baseH = totalHW > 1e-5 ? weightedH / totalHW : centerH;
+    const h = applyTileHeightDetail(x, z, baseH);
 
     heights[idx] = h;
     const invBW = totalBW > 1e-5 ? 1 / totalBW : 1;
@@ -651,11 +610,13 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
   };
 
   const sampleBiome = (x: number, z: number): BiomeSample => {
-    const warpX = fbm2D(x * 0.72 + 21.7, z * 0.72 - 9.2) * 0.16 * hexRadius;
-    const warpZ = fbm2D(x * 0.72 - 14.3, z * 0.72 + 17.5) * 0.16 * hexRadius;
+    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
+    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
     const sx = x + warpX;
     const sz = z + warpZ;
-    const centerCoord = worldToAxial(sx, sz, hexRadius);
+    worldToAxialFast(sx, sz);
+    const cq = outQ;
+    const cr = outR;
 
     let farmland = 0;
     let lightForest = 0;
@@ -669,55 +630,40 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
     let snowW = 0;
     let totalW = 0;
 
-    for (let k = -1; k < 6; k++) {
-      const q = k === -1 ? centerCoord.q : centerCoord.q + HEX_DIRECTIONS[k]!.q;
-      const r = k === -1 ? centerCoord.r : centerCoord.r + HEX_DIRECTIONS[k]!.r;
-      const tile = lookupTile(q, r);
+    for (let k = 0; k < 7; k++) {
+      const q = cq + dirQ[k]!;
+      const r = cr + dirR[k]!;
+      const tIdx = lookupIndex(q, r);
       const wx = hexRadius * SQRT3 * (q + r * 0.5);
       const wz = hexRadius * 1.5 * r;
-      const dist = Math.hypot(sx - wx, sz - wz) / hexRadius;
+      const dx = sx - wx;
+      const dz = sz - wz;
+      const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
       const w0 = smoothstep(1.18, 0.36, dist);
       const w = w0 * w0;
       if (w <= 1e-5) continue;
       totalW += w;
 
-      if (!tile) {
+      if (tIdx < 0) {
         waterCoast += w;
-        continue;
-      }
-
-      switch (tile.terrain) {
-        case "FARMLAND":
-          farmland += w;
-          break;
-        case "LIGHT_FOREST":
-          lightForest += w;
-          break;
-        case "DENSE_FOREST":
-          denseForest += w;
-          break;
-        case "HILLS":
-          hills += w;
-          break;
-        case "MOUNTAINS":
+      } else {
+        const tid = tileTerrainIds[tIdx]!;
+        if (tid === 2) farmland += w;
+        else if (tid === 3) lightForest += w;
+        else if (tid === 4) denseForest += w;
+        else if (tid === 5) hills += w;
+        else if (tid === 6) {
           mountains += w;
-          if (tile.isPass) {
-            passW += w;
-          } else {
-            snowW += w;
-          }
-          break;
-        case "TUNDRA":
+          if (tileIsPass[tIdx] === 1) passW += w;
+          else snowW += w;
+        } else if (tid === 7) {
           tundra += w;
           snowW += w * 0.25;
-          break;
-        case "SETTLEMENT":
+        } else if (tid === 8) {
           settlement += w;
-          break;
-        case "COAST":
-        case "DEEP_SEA":
+        } else {
           waterCoast += w;
-          break;
+        }
       }
     }
 
@@ -749,17 +695,223 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
   };
 }
 
+export interface Vec3Like {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface TerrainRaycastHit {
+  readonly distance: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly surface: "terrain" | "water";
+}
+
+export function raycastTerrain(
+  rayOrigin: Vec3Like,
+  rayDir: Vec3Like,
+  field: TerrainField
+): TerrainRaycastHit | null {
+  const dirLen = Math.hypot(rayDir.x, rayDir.y, rayDir.z);
+  if (dirLen <= 1e-8) {
+    return null;
+  }
+  const dx = rayDir.x / dirLen;
+  const dy = rayDir.y / dirLen;
+  const dz = rayDir.z / dirLen;
+  const ox = rayOrigin.x;
+  const oy = rayOrigin.y;
+  const oz = rayOrigin.z;
+
+  const pad = field.hexRadius * 3.2;
+  const minX = field.bounds.minX - pad;
+  const maxX = field.bounds.maxX + pad;
+  const minZ = field.bounds.minZ - pad;
+  const maxZ = field.bounds.maxZ + pad;
+  const minY = -1.5;
+  const maxY = 4.2;
+
+  let tMin = -Infinity;
+  let tMax = Infinity;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (ox < minX || ox > maxX) return null;
+  } else {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv;
+    let t2 = (maxX - ox) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+  }
+
+  if (Math.abs(dy) < 1e-8) {
+    if (oy < minY || oy > maxY) return null;
+  } else {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv;
+    let t2 = (maxY - oy) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (oz < minZ || oz > maxZ) return null;
+  } else {
+    const inv = 1 / dz;
+    let t1 = (minZ - oz) * inv;
+    let t2 = (maxZ - oz) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+  }
+
+  if (tMax < 0 || tMin > tMax) {
+    return null;
+  }
+
+  const tStart = Math.max(0, tMin);
+  const tEnd = tMax;
+
+  let tWater = Infinity;
+  if (Math.abs(dy) > 1e-6) {
+    const tw = (WATER_LEVEL - oy) / dy;
+    if (tw >= tStart && tw <= tEnd) {
+      const wx = ox + dx * tw;
+      const wz = oz + dz * tw;
+      if (wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ) {
+        tWater = tw;
+      }
+    }
+  }
+
+  const marchEnd = Math.min(tEnd, tWater);
+  const baseStep = 0.14 * field.hexRadius;
+  const span = marchEnd - tStart;
+  const step = Math.max(baseStep, span / 240);
+
+  let prevT = tStart;
+  const startX = ox + dx * prevT;
+  const startY = oy + dy * prevT;
+  const startZ = oz + dz * prevT;
+  if (startY <= field.sampleHeight(startX, startZ)) {
+    return {
+      distance: prevT,
+      x: startX,
+      y: field.sampleHeight(startX, startZ),
+      z: startZ,
+      surface: "terrain"
+    };
+  }
+
+  while (prevT < marchEnd) {
+    const currT = Math.min(prevT + step, marchEnd);
+    const cx = ox + dx * currT;
+    const cy = oy + dy * currT;
+    const cz = oz + dz * currT;
+
+    if (cy <= field.sampleHeight(cx, cz)) {
+      let lo = prevT;
+      let hi = currT;
+      for (let b = 0; b < 8; b++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = ox + dx * mid;
+        const my = oy + dy * mid;
+        const mz = oz + dz * mid;
+        if (my <= field.sampleHeight(mx, mz)) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+      const hitT = (lo + hi) * 0.5;
+      const hx = ox + dx * hitT;
+      const hz = oz + dz * hitT;
+      return {
+        distance: hitT,
+        x: hx,
+        y: field.sampleHeight(hx, hz),
+        z: hz,
+        surface: "terrain"
+      };
+    }
+
+    if (currT >= marchEnd) {
+      break;
+    }
+    prevT = currT;
+  }
+
+  if (Number.isFinite(tWater)) {
+    return {
+      distance: tWater,
+      x: ox + dx * tWater,
+      y: WATER_LEVEL,
+      z: oz + dz * tWater,
+      surface: "water"
+    };
+  }
+
+  return null;
+}
+
 export interface RiverPoint3D {
   readonly x: number;
   readonly y: number;
   readonly z: number;
 }
 
-export interface RiverEdgePolyline {
+export interface RiverEdgeRef {
   readonly q: number;
   readonly r: number;
   readonly dir: HexDirection;
+}
+
+export interface RiverEdgePolyline {
+  readonly edgeCount: number;
+  readonly edges: readonly RiverEdgeRef[];
   readonly points: readonly RiverPoint3D[];
+}
+
+interface RiverGraphVertex {
+  readonly key: string;
+  readonly x: number;
+  readonly z: number;
+  readonly edges: number[];
+}
+
+interface RiverGraphEdge {
+  readonly id: number;
+  readonly v0: number;
+  readonly v1: number;
+  readonly ref: RiverEdgeRef;
+}
+
+function catmullRom1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
 }
 
 export function computeRiverEdgePolylines(
@@ -767,9 +919,27 @@ export function computeRiverEdgePolylines(
   field: TerrainField,
   hexRadius = HEX_RADIUS
 ): RiverEdgePolyline[] {
-  const result: RiverEdgePolyline[] = [];
-  const subdivisions = 4;
+  const invR = 1 / hexRadius;
+  const vertexByKey = new Map<string, number>();
+  const vertices: RiverGraphVertex[] = [];
+  const seenEdgeKeys = new Set<string>();
+  const edges: RiverGraphEdge[] = [];
 
+  const getOrCreateVertex = (x: number, z: number): number => {
+    const qx = Math.round(x * invR * 10_000);
+    const qz = Math.round(z * invR * 10_000);
+    const key = `${qx},${qz}`;
+    const existing = vertexByKey.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const id = vertices.length;
+    vertices.push({ key, x, z, edges: [] });
+    vertexByKey.set(key, id);
+    return id;
+  };
+
+  // Deduplicate all canonical river edges across hexMap tiles
   for (let i = 0; i < hexMap.tiles.length; i++) {
     const tile = hexMap.tiles[i]!;
     if (tile.riverEdges === 0) continue;
@@ -777,33 +947,192 @@ export function computeRiverEdgePolylines(
     const cx = field.tileCenters[i * 3]!;
     const cz = field.tileCenters[i * 3 + 2]!;
 
-    for (let d = 0; d < 3; d++) {
+    for (let d = 0; d < 6; d++) {
       const dir = d as HexDirection;
       if (!hasRiverOnEdge(tile.riverEdges, dir)) continue;
 
       const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, dir, hexRadius);
-      const dx = bx - ax;
-      const dz = bz - az;
+      const v0 = getOrCreateVertex(ax, az);
+      const v1 = getOrCreateVertex(bx, bz);
+      const lo = v0 < v1 ? v0 : v1;
+      const hi = v0 < v1 ? v1 : v0;
+      const edgeKey = `${lo}|${hi}`;
+      if (seenEdgeKeys.has(edgeKey)) continue;
+      seenEdgeKeys.add(edgeKey);
+
+      const id = edges.length;
+      edges.push({
+        id,
+        v0,
+        v1,
+        ref: { q: tile.q, r: tile.r, dir }
+      });
+      vertices[v0]!.edges.push(id);
+      vertices[v1]!.edges.push(id);
+    }
+  }
+
+  if (edges.length === 0) {
+    return [];
+  }
+
+  const usedEdge = new Uint8Array(edges.length);
+  const rawChains: Array<{ verts: number[]; edgeRefs: RiverEdgeRef[] }> = [];
+
+  const traceChainFrom = (startVertex: number, firstEdgeId: number): void => {
+    const verts: number[] = [startVertex];
+    const edgeRefs: RiverEdgeRef[] = [];
+
+    let prevV = startVertex;
+    let curEdgeId = firstEdgeId;
+
+    while (curEdgeId !== -1) {
+      usedEdge[curEdgeId] = 1;
+      const edge = edges[curEdgeId]!;
+      const nextV = edge.v0 === prevV ? edge.v1 : edge.v0;
+      verts.push(nextV);
+      edgeRefs.push(edge.ref);
+
+      const candidates = vertices[nextV]!.edges;
+      let bestEdgeId = -1;
+      let bestDot = -2;
+
+      const pPrev = vertices[prevV]!;
+      const pCurr = vertices[nextV]!;
+      const inX = pCurr.x - pPrev.x;
+      const inZ = pCurr.z - pPrev.z;
+      const inLen = Math.hypot(inX, inZ) || 1;
+      const uInX = inX / inLen;
+      const uInZ = inZ / inLen;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const candId = candidates[i]!;
+        if (usedEdge[candId] === 1) continue;
+        const candEdge = edges[candId]!;
+        const candNextV = candEdge.v0 === nextV ? candEdge.v1 : candEdge.v0;
+        const pCand = vertices[candNextV]!;
+        const outX = pCand.x - pCurr.x;
+        const outZ = pCand.z - pCurr.z;
+        const outLen = Math.hypot(outX, outZ) || 1;
+        const dot = (uInX * outX + uInZ * outZ) / outLen;
+        if (dot > bestDot) {
+          bestDot = dot;
+          bestEdgeId = candId;
+        }
+      }
+
+      prevV = nextV;
+      curEdgeId = bestEdgeId;
+    }
+
+    rawChains.push({ verts, edgeRefs });
+  };
+
+  // Start from endpoints and junctions (degree !== 2) first for maximal natural chains
+  for (let v = 0; v < vertices.length; v++) {
+    const vEdges = vertices[v]!.edges;
+    if (vEdges.length === 2) continue;
+    for (let i = 0; i < vEdges.length; i++) {
+      const eId = vEdges[i]!;
+      if (usedEdge[eId] === 0) {
+        traceChainFrom(v, eId);
+      }
+    }
+  }
+
+  // Handle any closed loops (all remaining vertices have degree 2)
+  for (let eId = 0; eId < edges.length; eId++) {
+    if (usedEdge[eId] === 0) {
+      traceChainFrom(edges[eId]!.v0, eId);
+    }
+  }
+
+  const subdivisions = 4;
+  const result: RiverEdgePolyline[] = [];
+
+  for (const chain of rawChains) {
+    const verts = chain.verts;
+    const edgeRefs = chain.edgeRefs;
+
+    // Orient chain downhill: higher elevation endpoint -> lower elevation / coast
+    const startV = vertices[verts[0]!]!;
+    const endV = vertices[verts[verts.length - 1]!]!;
+    const startH = field.sampleHeight(startV.x, startV.z);
+    const endH = field.sampleHeight(endV.x, endV.z);
+
+    let shouldReverse = false;
+    if (Math.abs(startH - endH) > 0.015) {
+      shouldReverse = startH < endH;
+    } else if (verts.length > 2) {
+      const mid = Math.floor(verts.length / 2);
+      let firstHalfSum = 0;
+      for (let i = 0; i < mid; i++) {
+        const vv = vertices[verts[i]!]!;
+        firstHalfSum += field.sampleHeight(vv.x, vv.z);
+      }
+      let secondHalfSum = 0;
+      for (let i = verts.length - mid; i < verts.length; i++) {
+        const vv = vertices[verts[i]!]!;
+        secondHalfSum += field.sampleHeight(vv.x, vv.z);
+      }
+      shouldReverse = firstHalfSum < secondHalfSum;
+    }
+
+    if (shouldReverse) {
+      verts.reverse();
+      edgeRefs.reverse();
+    }
+
+    const points: RiverPoint3D[] = [];
+    const edgeCount = edgeRefs.length;
+
+    if (edgeCount === 1) {
+      const a = vertices[verts[0]!]!;
+      const b = vertices[verts[1]!]!;
+      const ref = edgeRefs[0]!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len;
       const nz = dx / len;
-      const wobbleSign = hashCoords(tile.q * 7 + d, tile.r * 13 - d) > 0.5 ? 1 : -1;
-      const wobbleAmp = (0.045 + hashCoords(tile.r * 19 + d, tile.q * 5) * 0.045) * wobbleSign;
+      const wobbleSign = hashCoords(ref.q * 7 + ref.dir, ref.r * 13 - ref.dir) > 0.5 ? 1 : -1;
+      const wobbleAmp =
+        (0.04 + hashCoords(ref.r * 19 + ref.dir, ref.q * 5) * 0.04) * hexRadius * wobbleSign;
 
-      const points: RiverPoint3D[] = [];
       for (let s = 0; s <= subdivisions; s++) {
         const t = s / subdivisions;
-        // Sin curve keeps exact endpoints (t=0, t=1) joined cleanly across adjacent river edges
         const offset = Math.sin(t * Math.PI) * wobbleAmp;
-        const px = ax + dx * t + nx * offset;
-        const pz = az + dz * t + nz * offset;
+        const px = a.x + dx * t + nx * offset;
+        const pz = a.z + dz * t + nz * offset;
         const groundY = field.sampleHeight(px, pz);
         const py = Math.max(WATER_LEVEL + 0.025, groundY + 0.032);
         points.push({ x: px, y: py, z: pz });
       }
+    } else {
+      // Smooth Catmull-Rom spline through chain vertices, preserving exact endpoints
+      for (let seg = 0; seg < edgeCount; seg++) {
+        const p0 = vertices[verts[Math.max(0, seg - 1)]!]!;
+        const p1 = vertices[verts[seg]!]!;
+        const p2 = vertices[verts[seg + 1]!]!;
+        const p3 = vertices[verts[Math.min(verts.length - 1, seg + 2)]!]!;
 
-      result.push({ q: tile.q, r: tile.r, dir, points });
+        const startSub = seg === 0 ? 0 : 1;
+        for (let s = startSub; s <= subdivisions; s++) {
+          const t = s / subdivisions;
+          const px = catmullRom1D(p0.x, p1.x, p2.x, p3.x, t);
+          const pz = catmullRom1D(p0.z, p1.z, p2.z, p3.z, t);
+          const groundY = field.sampleHeight(px, pz);
+          const py = Math.max(WATER_LEVEL + 0.025, groundY + 0.032);
+          points.push({ x: px, y: py, z: pz });
+        }
+      }
     }
+
+    result.push({
+      edgeCount,
+      edges: edgeRefs,
+      points
+    });
   }
 
   return result;

@@ -80,6 +80,7 @@ export function App() {
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
   const [wasmDetails, setWasmDetails] = useState<string>("Initializing sim-wasm...");
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [webglDetails, setWebglDetails] = useState<string>("");
 
   const [selectedTile, setSelectedTile] = useState<MapTile | null>(() => {
     const start0 = TWIN_FJORDS_MAP.starts[0];
@@ -89,6 +90,8 @@ export function App() {
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("bold");
+  const hexGridModeRef = useRef<HexGridMode>(hexGridMode);
+  hexGridModeRef.current = hexGridMode;
   const [cameraState, setCameraState] = useState<CameraViewState>({
     targetX: 0,
     targetZ: 0,
@@ -151,10 +154,12 @@ export function App() {
     const el = canvasHostRef.current;
     if (!el) {
       setWebglStatus("error");
+      setWebglDetails("Canvas host element unavailable");
       return undefined;
     }
     try {
       const handle = mountWorldScene(el, hexMap, {
+        initialGridMode: hexGridModeRef.current,
         onSelectHex: (tile, isPathClick) => {
           if (isPathClick) {
             setTargetTile(tile);
@@ -179,12 +184,16 @@ export function App() {
         handle.selectHex(start0);
       }
       setWebglStatus("ready");
+      setWebglDetails("");
       return () => {
         sceneRef.current = null;
         handle.dispose();
       };
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("Failed to initialize WebGL world scene:", err);
       setWebglStatus("error");
+      setWebglDetails(message);
       return undefined;
     }
   }, [hexMap]);
@@ -280,10 +289,19 @@ export function App() {
           <span
             className={`hud-value ${webglStatus === "ready" ? "ok" : webglStatus === "error" ? "err" : ""}`}
             data-testid="webgl-status"
+            title={webglDetails || undefined}
           >
             {webglStatus}
           </span>
         </div>
+        {webglDetails && (
+          <div className="hud-row">
+            <span>WebGL Error</span>
+            <span className="hud-value err" data-testid="webgl-details">
+              {webglDetails}
+            </span>
+          </div>
+        )}
 
         <div className="hud-hash" data-testid="state-hash">
           {stateHash}
@@ -524,8 +542,11 @@ export function App() {
             data-testid="grid-mode-btn"
             onClick={() => {
               const next = cycleHexGridMode(hexGridMode);
-              setHexGridMode(next);
-              sceneRef.current?.setHexGridMode(next);
+              if (sceneRef.current) {
+                sceneRef.current.setHexGridMode(next);
+              } else {
+                setHexGridMode(next);
+              }
             }}
             title="Cycle Hex Grid Border (G)"
           >
