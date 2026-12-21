@@ -24,3 +24,9 @@ Follow these rules for all work in this repository.
 - Not every change requires tests, but whenever tests are written, follow TDD.
 - Write tests before implementing new functionality or modifying existing behavior; do not write functional tests after completing the implementation.
 - This rule applies to feature and regression tests; milestone performance benchmarks follow Rule 2.
+
+## 5. Milestone Push and CI Verification
+- After completing each milestone, push the changes to trigger CI.
+- Watch the CI run until it completes.
+- If CI fails, fix the issues, push the fix, and watch CI again until it passes.
+- Do not start the next milestone until CI is green.
