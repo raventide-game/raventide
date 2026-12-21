@@ -1,10 +1,8 @@
-name: Build, Verify & Deploy to GitHub Pages
+name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
+    tags: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -56,13 +54,11 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v3
         with:
           path: packages/client/dist
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
