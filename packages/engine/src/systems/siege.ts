@@ -19,7 +19,7 @@ import type {
 } from "../combat/types.js";
 import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
 import { GATE_SABOTAGE_FORT_PENALTY_PCT } from "./covert.js";
-import { isHostileActionBlockedByTreaty } from "./diplomacy.js";
+import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
 import {
   canAfford,
   computeSeasonalWarbandMaxMp,
@@ -526,7 +526,7 @@ export function buildSiegeAssaultInput(
     siege.rams * (SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct + siegeCraftBonus) +
     siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
   const gateSabotagePenalty =
-    settlement.gateSabotagedUntilTurn >= state.turn ? GATE_SABOTAGE_FORT_PENALTY_PCT : 0;
+    state.turn < settlement.gateSabotagedUntilTurn ? GATE_SABOTAGE_FORT_PENALTY_PCT : 0;
   const effectiveFortPct = Math.max(
     0,
     cap.defenseBonusPct - equipmentReduction - gateSabotagePenalty
@@ -850,7 +850,8 @@ function transferSettlementOwnership(
     garrisonCasualties: 0,
     lastAssaultedTurn: 0,
     lastSalliedTurn: 0,
-    lastPillagedTurn: 0
+    lastPillagedTurn: 0,
+    gateSabotagedUntilTurn: 0
   };
 }
 
@@ -1215,7 +1216,8 @@ export function applyWarbandBattleOutcome(
   result: LandBattleResult,
   events: TurnEvent[],
   factionMap?: Map<FactionId, FactionState>,
-  season: Season = "Spring"
+  season: Season = "Spring",
+  diplomaticRelations?: readonly DiplomaticRelation[]
 ): void {
   const atk = warbands.find((w) => w.id === attackerWarbandId);
   const def = warbands.find((w) => w.id === defenderWarbandId);
@@ -1230,6 +1232,17 @@ export function applyWarbandBattleOutcome(
   }
   if (atk.factionId === def.factionId) {
     throw new Error("Cannot resolve battle between friendly warbands");
+  }
+  if (diplomaticRelations) {
+    const treatyBlock = isHostileActionBlockedByTreaty(
+      diplomaticRelations,
+      factionId,
+      def.factionId,
+      turn
+    );
+    if (treatyBlock.blocked) {
+      throw new Error(treatyBlock.reason ?? "Cannot engage in battle due to active treaty");
+    }
   }
   if (atk.remainingMp <= 0) {
     throw new Error(`Attacking warband ${atk.name} has no remaining MP to initiate battle`);

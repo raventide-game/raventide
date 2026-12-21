@@ -253,7 +253,8 @@ export function appendCovertReport(
 
 export function isValidCovertCooldown(
   value: unknown,
-  factionIds: ReadonlySet<string>
+  factionIds: ReadonlySet<string>,
+  currentTurn?: number
 ): value is CovertCooldownEntry {
   if (!isPlainObject(value)) return false;
   for (const key of Object.keys(value)) {
@@ -264,6 +265,12 @@ export function isValidCovertCooldown(
   if (!isNonEmptyString(targetFactionId) || !factionIds.has(targetFactionId)) return false;
   if (actorFactionId === targetFactionId) return false;
   if (!isSafeInt(readyTurn) || readyTurn < 1) return false;
+  if (currentTurn !== undefined) {
+    if (!isSafeInt(currentTurn) || currentTurn < 0) return false;
+    if (readyTurn <= currentTurn || readyTurn > currentTurn + COVERT_COOLDOWN_TURNS) {
+      return false;
+    }
+  }
   return true;
 }
 

@@ -23,6 +23,7 @@ import {
   DILEMMA_BY_ID,
   encodeSaveFile,
   FAITH_PATH_SPECS,
+  GATE_SABOTAGE_FORT_PENALTY_PCT,
   getFactionObservers,
   getRegimentRank,
   getWarbandMovementMode,
@@ -30,6 +31,7 @@ import {
   hasSiegeDefenders,
   hexDistance,
   HexMap,
+  isHostileActionBlockedByTreaty,
   isScoutWarband,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
@@ -417,6 +419,9 @@ export function App() {
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
+      if (advancingTurnRef.current) {
+        return false;
+      }
       if (warband.fieldDrill) {
         setMoveFeedback(`Cannot march ${warband.name} while Field Drill is active`);
         return false;
@@ -465,6 +470,7 @@ export function App() {
           },
           hexMap
         );
+        stateGenRef.current += 1;
         setGameState(res.state);
         setSelectedTile(destTile);
         setSelectedWarbandId(warband.id);
@@ -493,9 +499,12 @@ export function App() {
     () => {}
   );
   selectHandlerRef.current = (tile, isPathClick, isRightClick = false) => {
-    if (isRightClick && tile && activeWarband && activeWarband.factionId === HUMAN_FACTION_ID) {
-      const moved = executeWarbandMove(activeWarband, tile);
-      if (moved) return;
+    if (isRightClick) {
+      if (advancingTurnRef.current) return;
+      if (tile && activeWarband && activeWarband.factionId === HUMAN_FACTION_ID) {
+        const moved = executeWarbandMove(activeWarband, tile);
+        if (moved) return;
+      }
     }
     if (isPathClick) {
       setTargetTile(tile);
@@ -717,6 +726,18 @@ export function App() {
     );
   }, [activeWarband, gameState.settlements, gameState.sieges]);
 
+  const hostileTreatyBlock = useMemo(() => {
+    if (!adjacentBesiegeableSettlement) {
+      return { blocked: false as const };
+    }
+    return isHostileActionBlockedByTreaty(
+      gameState.diplomaticRelations,
+      HUMAN_FACTION_ID,
+      adjacentBesiegeableSettlement.factionId,
+      gameState.turn
+    );
+  }, [adjacentBesiegeableSettlement, gameState.diplomaticRelations, gameState.turn]);
+
   const persistAutoSave = useCallback((stateToSave: GameState, preSealed?: Uint8Array): void => {
     const sim = simRef.current;
     if (!sim) return;
@@ -799,7 +820,7 @@ export function App() {
   };
 
   const openSettlementDrawer = (settlementId: string) => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
     setReligionModalOpen(false);
@@ -830,7 +851,7 @@ export function App() {
   }, []);
 
   const openProgressionModal = () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setReligionModalOpen(false);
@@ -853,7 +874,7 @@ export function App() {
   }, []);
 
   const openReligionModal = () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
@@ -876,7 +897,7 @@ export function App() {
   }, []);
 
   const openDilemmaModal = () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
@@ -899,7 +920,7 @@ export function App() {
   }, []);
 
   const openDiplomacyModal = () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
@@ -922,7 +943,7 @@ export function App() {
   }, []);
 
   const openSandboxBattleModal = () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
@@ -948,6 +969,7 @@ export function App() {
   }, []);
 
   const handleBuildStructure = (settlementId: string, buildingKind: BuildingKind) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -960,6 +982,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
         kind: "ok",
@@ -974,6 +997,7 @@ export function App() {
   };
 
   const handleUpgradeStructure = (settlementId: string, buildingKind: BuildingKind) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -986,6 +1010,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
         kind: "ok",
@@ -1000,6 +1025,7 @@ export function App() {
   };
 
   const handleUpgradeHall = (settlementId: string) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1011,6 +1037,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
         kind: "ok",
@@ -1025,6 +1052,7 @@ export function App() {
   };
 
   const handleCancelConstruction = (settlementId: string) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1035,6 +1063,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({ kind: "ok", message: "Construction cancelled (50% refunded)" });
     } catch (err) {
@@ -1046,6 +1075,7 @@ export function App() {
   };
 
   const handleSetSiegeRations = (settlementId: string, policy: RationingPolicy) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1057,6 +1087,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
         kind: "ok",
@@ -1071,6 +1102,7 @@ export function App() {
   };
 
   const handleStartSiege = (warbandId: string, settlementId: string) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1082,8 +1114,9 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
-      const msg = res.events[0]?.message ?? "Siege begun";
+      const msg = res.events.map((e) => e.message).join(" · ") || "Siege begun";
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "ok", message: msg });
     } catch (err) {
@@ -1094,6 +1127,7 @@ export function App() {
   };
 
   const handlePillageSettlement = (warbandId: string, settlementId: string) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1105,8 +1139,9 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
-      const msg = res.events[0]?.message ?? "Settlement pillaged";
+      const msg = res.events.map((e) => e.message).join(" · ") || "Settlement pillaged";
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "ok", message: msg });
     } catch (err) {
@@ -1117,6 +1152,7 @@ export function App() {
   };
 
   const handleToggleWarbandDrill = (warband: Warband) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1128,6 +1164,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setMoveFeedback(res.events[0]?.message ?? "Field Drill updated");
     } catch (err) {
@@ -1136,6 +1173,7 @@ export function App() {
   };
 
   const handleUnlockTradition = (nodeId: TraditionId) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1146,6 +1184,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setProgressionStatus({
         kind: "ok",
@@ -1161,6 +1200,7 @@ export function App() {
   };
 
   const handleUnlockScience = (nodeId: ScienceId) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1171,6 +1211,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setProgressionStatus({
         kind: "ok",
@@ -1186,6 +1227,7 @@ export function App() {
   };
 
   const handleSelectCult = (cult: Exclude<NorseCultFocus, "NONE">) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1196,6 +1238,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setReligionStatus({
         kind: "ok",
@@ -1211,6 +1254,7 @@ export function App() {
   };
 
   const handleChooseFaithPath = (faithPath: ChosenFaithPath) => {
+    if (advancingTurnRef.current) return;
     try {
       const pendingCrisis = humanFaction?.pendingDilemmas.find(
         (p) => p.dilemmaId === "CHRISTIAN_ARRIVAL"
@@ -1235,6 +1279,7 @@ export function App() {
             },
             hexMap
           );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setReligionStatus({
         kind: "ok",
@@ -1250,6 +1295,7 @@ export function App() {
   };
 
   const handleResolveDilemma = (instanceId: string, optionId: string) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1261,6 +1307,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       setDilemmaStatus({
         kind: "ok",
@@ -1276,6 +1323,7 @@ export function App() {
   };
 
   const handleProposeTreaty = (targetFactionId: FactionId, treaty: ProposalTreatyKind) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1303,6 +1351,7 @@ export function App() {
   };
 
   const handleRespondTreaty = (proposalId: string, accept: boolean) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1332,6 +1381,7 @@ export function App() {
   };
 
   const handleDeclareWar = (targetFactionId: FactionId) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1358,6 +1408,7 @@ export function App() {
   };
 
   const handleBreakTreaty = (targetFactionId: FactionId, treaty: BreakableTreatyKind) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1390,6 +1441,7 @@ export function App() {
     mission: CovertMissionKind,
     thirdFactionId?: FactionId
   ) => {
+    if (advancingTurnRef.current) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1420,7 +1472,7 @@ export function App() {
   };
 
   const handleBuildSiegeEquipment = (siegeId: string, equipment: SiegeEquipmentKind) => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1432,6 +1484,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[0]?.message ?? "Siege equipment built";
       setMoveFeedback(msg);
@@ -1444,7 +1497,7 @@ export function App() {
   };
 
   const handleLiftSiege = (siegeId: string) => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1455,6 +1508,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[0]?.message ?? "Siege lifted";
       setMoveFeedback(msg);
@@ -1467,7 +1521,7 @@ export function App() {
   };
 
   const handleOpenSiegeAssault = (siege: SiegeState) => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       if (!hasSiegeDefenders(gameState, siege)) {
@@ -1507,6 +1561,7 @@ export function App() {
           },
           hexMap
         );
+        stateGenRef.current += 1;
         setGameState(res.state);
         const msg =
           res.events[res.events.length - 1]?.message ??
@@ -1550,7 +1605,7 @@ export function App() {
   };
 
   const handleOpenSiegeSallyOut = (siege: SiegeState) => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       const input = buildSiegeSallyOutInput(
@@ -1589,6 +1644,9 @@ export function App() {
   const handleCommitSiegeBattle = (
     result: LandBattleResult
   ): { readonly ok: boolean; readonly message?: string } => {
+    if (advancingTurnRef.current) {
+      return { ok: false, message: "Turn advance in progress" };
+    }
     if (!battleModalSiegeMeta) {
       return { ok: false, message: "No active siege battle context" };
     }
@@ -1604,6 +1662,7 @@ export function App() {
         },
         hexMap
       );
+      stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[res.events.length - 1]?.message ?? "Battle outcome applied";
       setMoveFeedback(msg);
@@ -1666,6 +1725,7 @@ export function App() {
   };
 
   const handleDownloadSave = () => {
+    if (advancingTurnRef.current) return;
     const sim = simRef.current;
     if (!sim) {
       setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
@@ -1693,7 +1753,7 @@ export function App() {
   const handleUploadSaveFile = async (ev: ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = "";
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     if (!file) return;
     const sim = simRef.current;
     if (!sim) {
@@ -1702,6 +1762,7 @@ export function App() {
     }
     try {
       const bytes = await readUploadedFileBytes(file);
+      if (advancingTurnRef.current) return;
       const decoded = decodeSaveFile(sim, bytes);
       applyLoadedState(decoded.state, file.name, decoded.header.mapId);
     } catch (err) {
@@ -1713,7 +1774,7 @@ export function App() {
   };
 
   const handleLoadAutoSave = async () => {
-    if (battleModalOpen && battleModalLocked) return;
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     const sim = simRef.current;
     if (!sim) {
       setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
@@ -1722,6 +1783,7 @@ export function App() {
     try {
       await autoSaveChainRef.current;
       const stored = await readAutoSave();
+      if (advancingTurnRef.current) return;
       if (!stored) {
         setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
         return;
@@ -1770,6 +1832,7 @@ export function App() {
   };
 
   const handleMarchSelected = () => {
+    if (advancingTurnRef.current) return;
     if (!activeWarband || !targetTile) return;
     executeWarbandMove(activeWarband, targetTile);
   };
@@ -1990,7 +2053,7 @@ export function App() {
                   type="button"
                   className="hud-warband-btn"
                   data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
-                  disabled={battleModalOpen && battleModalLocked}
+                  disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
                   onClick={() => openSettlementDrawer(s.id)}
                 >
                   <span className="hud-wb-name">
@@ -2026,7 +2089,7 @@ export function App() {
           type="button"
           className="hud-btn-secondary hud-progression-btn"
           data-testid="open-progression-btn"
-          disabled={!humanFaction || (battleModalOpen && battleModalLocked)}
+          disabled={advancingTurn || !humanFaction || (battleModalOpen && battleModalLocked)}
           onClick={openProgressionModal}
         >
           <span>Progression Trees</span>
@@ -2042,7 +2105,7 @@ export function App() {
             type="button"
             className="hud-btn-secondary hud-progression-btn"
             data-testid="open-religion-btn"
-            disabled={battleModalOpen && battleModalLocked}
+            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
             onClick={openReligionModal}
           >
             <span>
@@ -2069,7 +2132,7 @@ export function App() {
               type="button"
               className={`hud-btn-secondary hud-progression-btn ${humanFaction.pendingDilemmas.length > 0 ? "hud-dilemma-alert" : ""}`}
               data-testid="open-dilemma-btn"
-              disabled={battleModalOpen && battleModalLocked}
+              disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
               onClick={openDilemmaModal}
             >
               <span>
@@ -2090,7 +2153,7 @@ export function App() {
             type="button"
             className="hud-btn-secondary hud-progression-btn"
             data-testid="open-diplomacy-btn"
-            disabled={battleModalOpen && battleModalLocked}
+            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
             onClick={openDiplomacyModal}
           >
             <span>Diplomacy &amp; Covert</span>
@@ -2111,7 +2174,7 @@ export function App() {
           type="button"
           className="hud-btn-secondary"
           data-testid="open-battle-sim-btn"
-          disabled={wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
+          disabled={advancingTurn || wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
           onClick={openSandboxBattleModal}
         >
           Tactical Battle Sim (WASM)
@@ -2154,13 +2217,25 @@ export function App() {
                       Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
                       {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
                     </div>
+                    {target && target.gateSabotagedUntilTurn > gameState.turn && (
+                      <div
+                        className="drill-pill decay"
+                        data-testid={`siege-gate-sabotaged-${sg.id}`}
+                        style={{ marginTop: 4, textAlign: "left" }}
+                      >
+                        Gates Sabotaged (-{GATE_SABOTAGE_FORT_PENALTY_PCT}% Fort until T
+                        {target.gateSabotagedUntilTurn})
+                      </div>
+                    )}
                     {sg.besiegerFactionId === HUMAN_FACTION_ID && (
                       <div className="hud-chip-row">
                         <button
                           type="button"
                           className="hud-chip"
                           data-testid={`build-ram-${sg.id}`}
-                          disabled={!canBuildRam || (battleModalOpen && battleModalLocked)}
+                          disabled={
+                            advancingTurn || !canBuildRam || (battleModalOpen && battleModalLocked)
+                          }
                           title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                         >
@@ -2170,7 +2245,11 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`build-tower-${sg.id}`}
-                          disabled={!canBuildTower || (battleModalOpen && battleModalLocked)}
+                          disabled={
+                            advancingTurn ||
+                            !canBuildTower ||
+                            (battleModalOpen && battleModalLocked)
+                          }
                           title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                         >
@@ -2180,7 +2259,9 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`assault-siege-${sg.id}`}
-                          disabled={!canAssault || (battleModalOpen && battleModalLocked)}
+                          disabled={
+                            advancingTurn || !canAssault || (battleModalOpen && battleModalLocked)
+                          }
                           title={
                             assaultedThisTurn
                               ? "Already assaulted this turn"
@@ -2196,7 +2277,7 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`lift-siege-${sg.id}`}
-                          disabled={battleModalOpen && battleModalLocked}
+                          disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
                           onClick={() => handleLiftSiege(sg.id)}
                         >
                           Lift
@@ -2234,7 +2315,7 @@ export function App() {
             type="button"
             className="hud-chip"
             data-testid="save-file-btn"
-            disabled={wasmStatus !== "ready"}
+            disabled={advancingTurn || wasmStatus !== "ready"}
             onClick={handleDownloadSave}
           >
             Save .raventide
@@ -2243,7 +2324,9 @@ export function App() {
             type="button"
             className="hud-chip"
             data-testid="load-file-trigger-btn"
-            disabled={wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
+            disabled={
+              advancingTurn || wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)
+            }
             onClick={() => fileInputRef.current?.click()}
           >
             Load .raventide
@@ -2252,7 +2335,12 @@ export function App() {
             type="button"
             className="hud-chip"
             data-testid="load-autosave-btn"
-            disabled={wasmStatus !== "ready" || !autoSaveMeta || (battleModalOpen && battleModalLocked)}
+            disabled={
+              advancingTurn ||
+              wasmStatus !== "ready" ||
+              !autoSaveMeta ||
+              (battleModalOpen && battleModalLocked)
+            }
             onClick={() => void handleLoadAutoSave()}
             title={
               autoSaveMeta
@@ -2491,7 +2579,7 @@ export function App() {
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="toggle-drill-btn"
-                  disabled={drillDisableReason !== undefined}
+                  disabled={advancingTurn || drillDisableReason !== undefined}
                   title={drillTooltip}
                   onClick={() => handleToggleWarbandDrill(activeWarband)}
                 >
@@ -2502,40 +2590,71 @@ export function App() {
             <div className="hud-muted">
               Right-Click any highlighted hex to march or embark.
             </div>
-            {adjacentBesiegeableSettlement && (
-              <button
-                type="button"
-                className="hud-btn"
-                data-testid="start-siege-btn"
-                disabled={activeWarband.fieldDrill}
-                title={
-                  activeWarband.fieldDrill
-                    ? "Disable Field Drill before laying siege"
-                    : undefined
-                }
-                onClick={() => handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)}
-              >
-                Lay Siege to {adjacentBesiegeableSettlement.name}
-              </button>
-            )}
+            {adjacentBesiegeableSettlement && (() => {
+              const siegeDisabledReasons: string[] = [];
+              if (hostileTreatyBlock.blocked) {
+                siegeDisabledReasons.push(
+                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
+                );
+              }
+              if (activeWarband.fieldDrill) {
+                siegeDisabledReasons.push("Disable Field Drill before laying siege");
+              }
+              if (activeWarband.remainingMp <= 0) {
+                siegeDisabledReasons.push("Requires remaining movement points to lay siege");
+              }
+              if (adjacentBesiegeableSettlement.lastPillagedTurn === gameState.turn) {
+                siegeDisabledReasons.push(
+                  `Cannot lay siege to ${adjacentBesiegeableSettlement.name} on the same turn it was pillaged`
+                );
+              }
+              const siegeDisabledTitle =
+                siegeDisabledReasons.length > 0 ? siegeDisabledReasons.join(" · ") : undefined;
+              return (
+                <button
+                  type="button"
+                  className="hud-btn"
+                  data-testid="start-siege-btn"
+                  disabled={advancingTurn || siegeDisabledReasons.length > 0}
+                  title={siegeDisabledTitle}
+                  onClick={() =>
+                    handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)
+                  }
+                >
+                  Lay Siege to {adjacentBesiegeableSettlement.name}
+                </button>
+              );
+            })()}
             {adjacentBesiegeableSettlement && (() => {
               const pillageOnCooldown =
                 adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
                 gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 2;
-              const pillageDisabledReason = activeWarband.fieldDrill
-                ? "Disable Field Drill before pillaging"
-                : activeWarband.remainingMp <= 0
-                  ? "Requires remaining movement points to pillage"
-                  : pillageOnCooldown
-                    ? "Settlement was recently pillaged (2-turn cooldown)"
-                    : undefined;
+              const pillageDisabledReasons: string[] = [];
+              if (hostileTreatyBlock.blocked) {
+                pillageDisabledReasons.push(
+                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
+                );
+              }
+              if (activeWarband.fieldDrill) {
+                pillageDisabledReasons.push("Disable Field Drill before pillaging");
+              }
+              if (activeWarband.remainingMp <= 0) {
+                pillageDisabledReasons.push("Requires remaining movement points to pillage");
+              }
+              if (pillageOnCooldown) {
+                pillageDisabledReasons.push("Settlement was recently pillaged (2-turn cooldown)");
+              }
+              const pillageDisabledTitle =
+                pillageDisabledReasons.length > 0
+                  ? pillageDisabledReasons.join(" · ")
+                  : undefined;
               return (
                 <button
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="pillage-settlement-btn"
-                  disabled={pillageDisabledReason !== undefined}
-                  title={pillageDisabledReason}
+                  disabled={advancingTurn || pillageDisabledReasons.length > 0}
+                  title={pillageDisabledTitle}
                   onClick={() =>
                     handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
                   }
@@ -2576,6 +2695,7 @@ export function App() {
             type="button"
             className="hud-btn"
             data-testid="march-warband-btn"
+            disabled={advancingTurn}
             onClick={handleMarchSelected}
           >
             March {activeWarband?.name} Here

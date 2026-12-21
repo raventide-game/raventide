@@ -11,13 +11,17 @@ import {
   type UnlockedShipClass
 } from "../state/types.js";
 import {
+  GATE_SABOTAGE_DURATION_TURNS,
   isValidCovertCooldown,
   isValidCovertReport,
   MAX_COVERT_LOG_ENTRIES
 } from "../systems/covert.js";
 import {
+  diplomacyPairKey,
+  isHostileActionBlockedByTreaty,
   isValidDiplomaticProposal,
-  isValidDiplomaticRelation
+  isValidDiplomaticRelation,
+  type DiplomaticRelation
 } from "../systems/diplomacy.js";
 import {
   DILEMMA_BY_ID
@@ -524,7 +528,9 @@ function isValidGameState(state: unknown): state is GameState {
     if (
       s.lastAssaultedTurn > state.turn ||
       s.lastSalliedTurn > state.turn ||
-      s.lastPillagedTurn > state.turn
+      s.lastPillagedTurn > state.turn ||
+      (s.gateSabotagedUntilTurn !== 0 &&
+        s.gateSabotagedUntilTurn > state.turn + GATE_SABOTAGE_DURATION_TURNS)
     ) {
       return false;
     }
@@ -563,26 +569,65 @@ function isValidGameState(state: unknown): state is GameState {
 
   if (!Array.isArray(state.diplomaticRelations)) return false;
   const seenPairKeys = new Set<string>();
+  const relationByPairKey = new Map<string, DiplomaticRelation>();
+  const vassalSet = new Set<string>();
+  const overlordSet = new Set<string>();
   for (const rel of state.diplomaticRelations) {
     if (!isValidDiplomaticRelation(rel, factionIds, state.turn)) return false;
     if (seenPairKeys.has(rel.pairKey)) return false;
     seenPairKeys.add(rel.pairKey);
+    relationByPairKey.set(rel.pairKey, rel);
+    if (rel.vassalId !== null && rel.overlordId !== null) {
+      if (vassalSet.has(rel.vassalId)) return false;
+      vassalSet.add(rel.vassalId);
+      overlordSet.add(rel.overlordId);
+    }
   }
   const expectedPairCount = (factionIds.size * (factionIds.size - 1)) / 2;
   if (seenPairKeys.size !== expectedPairCount) return false;
+  for (const vassalId of vassalSet) {
+    if (overlordSet.has(vassalId)) return false;
+  }
 
   if (!Array.isArray(state.diplomaticProposals)) return false;
   const seenProposalIds = new Set<string>();
+  const seenProposalTriples = new Set<string>();
   for (const prop of state.diplomaticProposals) {
     if (!isValidDiplomaticProposal(prop, factionIds, state.turn)) return false;
     if (seenProposalIds.has(prop.id)) return false;
     seenProposalIds.add(prop.id);
+
+    const tripleKey = `${prop.fromFactionId}::${prop.toFactionId}::${prop.treaty}`;
+    if (seenProposalTriples.has(tripleKey)) return false;
+    seenProposalTriples.add(tripleKey);
+
+    const rel = relationByPairKey.get(diplomacyPairKey(prop.fromFactionId, prop.toFactionId));
+    if (!rel) return false;
+    if (prop.treaty === "PEACE_TREATY") {
+      if (rel.status !== "WAR") return false;
+    } else {
+      if (rel.status === "WAR") return false;
+      if (prop.treaty === "VASSALAGE") {
+        if (rel.vassalId !== null) return false;
+        if (vassalSet.has(prop.toFactionId)) return false;
+        if (vassalSet.has(prop.fromFactionId)) return false;
+        if (overlordSet.has(prop.toFactionId)) return false;
+      } else {
+        if (rel.treaties.includes(prop.treaty)) return false;
+        if (
+          (prop.treaty === "NAP" || prop.treaty === "DEFENSIVE_PACT") &&
+          rel.treaties.includes("ALLIANCE")
+        ) {
+          return false;
+        }
+      }
+    }
   }
 
   if (!Array.isArray(state.covertCooldowns)) return false;
   const seenCooldownPairs = new Set<string>();
   for (const cd of state.covertCooldowns) {
-    if (!isValidCovertCooldown(cd, factionIds)) return false;
+    if (!isValidCovertCooldown(cd, factionIds, state.turn)) return false;
     const key = `${cd.actorFactionId}::${cd.targetFactionId}`;
     if (seenCooldownPairs.has(key)) return false;
     seenCooldownPairs.add(key);
@@ -637,6 +682,16 @@ function isValidGameState(state: unknown): state is GameState {
     if (targetSettlement.lastPillagedTurn === state.turn) return false;
     if (!factionIds.has(siege.besiegerFactionId)) return false;
     if (siege.besiegerFactionId === targetSettlement.factionId) return false;
+    if (
+      isHostileActionBlockedByTreaty(
+        state.diplomaticRelations as DiplomaticRelation[],
+        siege.besiegerFactionId,
+        targetSettlement.factionId,
+        state.turn
+      ).blocked
+    ) {
+      return false;
+    }
 
     const besiegerWarband = warbandById.get(siege.besiegerWarbandId);
     if (!besiegerWarband) return false;

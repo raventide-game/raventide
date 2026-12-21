@@ -775,7 +775,7 @@ export function DiplomacyModal({
                     ) : (
                       targetSettlements.map((settlement) => (
                         <option key={settlement.id} value={settlement.id}>
-                          {settlement.name} (Cohesion {settlement.cohesion})
+                          {settlement.name}
                         </option>
                       ))
                     )}
@@ -837,6 +837,9 @@ export function DiplomacyModal({
                   } else if (!targetSettlement) {
                     disabledReasons.push("Selected rival controls no settlements");
                   }
+                  if (mission === "SOW_DISCORD" && thirdPartyRivals.length === 0) {
+                    disabledReasons.push("Requires at least two rival realms");
+                  }
                   if (isCovertOnCooldown) {
                     disabledReasons.push(`On cooldown until Turn ${covertReadyTurn}`);
                   }
@@ -873,13 +876,12 @@ export function DiplomacyModal({
                           title={tooltip}
                           onClick={() => {
                             if (!effectiveTargetFactionId || !effectiveTargetSettlementId) return;
+                            if (mission === "SOW_DISCORD" && !effectiveThirdFactionId) return;
                             onExecuteCovertOp(
                               effectiveTargetFactionId,
                               effectiveTargetSettlementId,
                               mission,
-                              mission === "SOW_DISCORD" && effectiveThirdFactionId
-                                ? effectiveThirdFactionId
-                                : undefined
+                              mission === "SOW_DISCORD" ? effectiveThirdFactionId : undefined
                             );
                           }}
                         >

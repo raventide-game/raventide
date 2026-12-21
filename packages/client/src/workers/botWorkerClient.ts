@@ -23,8 +23,6 @@ interface PendingRequest {
 }
 
 export class BotWorkerClient {
-  readonly mode: "worker" | "sync";
-
   private readonly fallbackPlanner = new TsBotPlanner();
   private readonly pending = new Map<number, PendingRequest>();
   private readonly timeoutMs: number;
@@ -34,13 +32,11 @@ export class BotWorkerClient {
 
   constructor(timeoutMs = DEFAULT_TIMEOUT_MS) {
     this.timeoutMs = timeoutMs;
-    const worker = this.createWorker();
-    if (worker !== null) {
-      this.worker = worker;
-      this.mode = "worker";
-    } else {
-      this.mode = "sync";
-    }
+    this.worker = this.createWorker();
+  }
+
+  get mode(): "worker" | "sync" {
+    return this.worker !== null ? "worker" : "sync";
   }
 
   planAllBotsTurn(state: GameState, fallbackMap: HexMap): Promise<BotWorkerResult> {

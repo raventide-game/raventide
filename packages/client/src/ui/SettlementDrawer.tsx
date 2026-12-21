@@ -11,6 +11,7 @@ import {
   computeWorkshopMasteryBonusPct,
   computeWorkshopMasteryRank,
   CONVERSION_UNREST_COHESION_PENALTY,
+  GATE_SABOTAGE_FORT_PENALTY_PCT,
   getSiegeYieldModifier,
   HALL_TIER_SPECS,
   isWorkshopBuilding,
@@ -125,6 +126,10 @@ export function SettlementDrawer({
   })();
 
   const totalPop = settlement.karls + settlement.thralls + settlement.refugees;
+  const isGateSabotaged = settlement.gateSabotagedUntilTurn > currentTurn;
+  const effectiveDefenseBonusPct = isGateSabotaged
+    ? Math.max(0, capacity.defenseBonusPct - GATE_SABOTAGE_FORT_PENALTY_PCT)
+    : capacity.defenseBonusPct;
 
   return (
     <div className="settlement-overlay" data-testid="settlement-drawer">
@@ -137,8 +142,18 @@ export function SettlementDrawer({
             <div className="hud-subtitle">
               {hallSpec.label} (Tier {settlement.hallTier}/5) · Slots{" "}
               {settlement.buildings.length}/{capacity.maxSlots} · Defense +
-              {capacity.defenseBonusPct}%{settlement.hasHarbor ? " · Harbor" : ""}
+              {effectiveDefenseBonusPct}%{settlement.hasHarbor ? " · Harbor" : ""}
             </div>
+            {isGateSabotaged && (
+              <div
+                className="drill-pill decay"
+                data-testid="settlement-gate-sabotaged"
+                style={{ marginTop: 4, textAlign: "left" }}
+              >
+                Gates Sabotaged (-{GATE_SABOTAGE_FORT_PENALTY_PCT}% Fort until T
+                {settlement.gateSabotagedUntilTurn})
+              </div>
+            )}
           </div>
           <button
             type="button"

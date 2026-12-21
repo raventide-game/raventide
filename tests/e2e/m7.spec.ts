@@ -1,11 +1,21 @@
-import { unlinkSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  createInitialState,
+  encodeSaveFile,
+  HexMap,
+  loadSimWasm,
+  TWIN_FJORDS_MAP,
+  type GameState
+} from "@raventide/engine";
 
 test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encrypted Save Persistence", async ({
   page
 }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
+  const workerUrls: string[] = [];
 
   page.on("console", (msg) => {
     if (msg.type() === "error") {
@@ -15,16 +25,34 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   page.on("pageerror", (err) => {
     pageErrors.push(err.message);
   });
+  page.on("worker", (worker) => {
+    workerUrls.push(worker.url());
+  });
 
   await page.goto("/");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.locator(".hud-badge")).toHaveText("M7");
 
-  // 1. Open Diplomacy & Covert Modal and propose Trade Pact to Merchant Jarl (Clan Astrid)
+  // Verify real Bot AI Web Worker was spawned
+  await expect
+    .poll(() => workerUrls.some((url) => /botWorker/i.test(url)))
+    .toBe(true);
+
+  // 1. Adopt Cult of Odin so its +15% spy bonus appears in DiplomacyModal
+  await page.getByTestId("open-religion-btn").click();
+  await expect(page.getByTestId("religion-modal")).toBeVisible();
+  await page.getByTestId("select-cult-ODIN").click();
+  await expect(page.getByTestId("cult-active-ODIN")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("religion-modal")).toHaveCount(0);
+
+  // 2. Open Diplomacy & Covert Modal and propose Trade Pact to Merchant Jarl (Clan Astrid)
   await page.getByTestId("open-diplomacy-btn").click();
   await expect(page.getByTestId("diplomacy-modal")).toBeVisible();
   await expect(page.getByTestId("diplomacy-modal-title")).toHaveText("Diplomacy & Covert Politics");
+  await expect(page.getByTestId("diplomacy-subtitle")).toContainText("Spy +15%");
+  await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+0% Trade");
   await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("Merchant Jarl");
 
   const cameraBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
@@ -46,7 +74,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("diplomacy-modal")).toHaveCount(0);
 
-  // 2. Advance Season -> Bot AI Web Worker runs Clan Astrid (Merchant Jarl) and accepts Trade Pact!
+  // 3. Advance Season -> Bot AI Web Worker runs Clan Astrid (Merchant Jarl) and accepts Trade Pact!
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
 
@@ -56,7 +84,12 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+8% Trade");
   await page.screenshot({ path: "test-results/m7-diplomacy-treaties.png" });
 
-  // 3. Switch to Covert Ops tab -> verify status clear, 5 missions, and dispatch GATHER_INTEL
+  // Break Trade Pact -> removes chip and drops +8% Trade back to +0% Trade
+  await page.getByTestId("break-treaty-clan-astrid-TRADE_PACT").click();
+  await expect(page.getByTestId("break-treaty-clan-astrid-TRADE_PACT")).toHaveCount(0);
+  await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+0% Trade");
+
+  // 4. Switch to Covert Ops tab -> verify status clear, 5 missions, SOW_DISCORD 2-faction guard, no cohesion leak, and GATHER_INTEL
   await page.getByTestId("dip-tab-covert").click();
   await expect(page.getByTestId("diplomacy-covert-panel")).toBeVisible();
   await expect(page.getByTestId("diplomacy-status")).toHaveCount(0);
@@ -72,6 +105,14 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await expect(page.getByTestId(`covert-mission-${m}`)).toBeVisible();
   }
 
+  await expect(page.getByTestId("covert-target-settlement")).toContainText("Ulfheim");
+  await expect(page.getByTestId("covert-target-settlement")).not.toContainText("Cohesion");
+  await expect(page.getByTestId("execute-covert-SOW_DISCORD")).toBeDisabled();
+  await expect(page.getByTestId("execute-covert-SOW_DISCORD")).toHaveAttribute(
+    "title",
+    /Requires at least two rival realms/
+  );
+
   await page.getByTestId("execute-covert-GATHER_INTEL").click();
   await expect(page.getByTestId("diplomacy-status")).toBeVisible();
   await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 4");
@@ -79,7 +120,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("covert-log-list")).toContainText("Gather Intel");
   await page.screenshot({ path: "test-results/m7-covert-ops.png" });
 
-  // 4. Switch back to Treaties tab -> test Declare War + Offer Peace
+  // 5. Switch back to Treaties tab -> test Declare War + Offer Peace
   await page.getByTestId("dip-tab-treaties").click();
   await page.getByTestId("declare-war-clan-astrid").click();
   await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("WAR");
@@ -88,8 +129,9 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("propose-clan-astrid-PEACE_TREATY")).toBeDisabled();
   await page.keyboard.press("Escape");
 
-  // 5. Save & reload .raventide roundtrip preserves M7 War state, Peace proposal, Covert cooldown & log
+  // 6. Save & reload .raventide roundtrip + staged incoming proposals, NAP siege/pillage block, and gate sabotage UI
   const roundtripPath = "test-results/m7-roundtrip.raventide";
+  const stagedDiplomaticPath = "test-results/m7-staged-diplomacy.raventide";
   try {
     const dlPromise = page.waitForEvent("download");
     await page.getByTestId("save-file-btn").click();
@@ -108,11 +150,119 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 4");
     await expect(page.getByTestId("covert-log-list")).toContainText("Gather Intel");
     await page.keyboard.press("Escape");
+
+    // Stage .raventide save with:
+    // - Two incoming proposals from Clan Astrid (TRADE_PACT to reject, NAP to accept)
+    // - Clan Bjorn's hird positioned adjacent to Ulfheim
+    // - Active gate sabotage (until Turn 3) on Hrafnsvik & Ulfheim to verify SettlementDrawer and Siege card badges
+    const wasmBytes = readFileSync(path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm"));
+    const sim = await loadSimWasm(wasmBytes);
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const baseState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          {
+            id: "clan-astrid",
+            name: "Clan Astrid",
+            isHuman: false,
+            botPersonality: "MERCHANT_JARL"
+          }
+        ]
+      },
+      hexMap
+    );
+    const ulfheim = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const stagedState: GameState = {
+      ...baseState,
+      warbands: baseState.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? { ...w, coord: { q: ulfheim.coord.q + 1, r: ulfheim.coord.r }, embarked: false }
+          : w
+      ),
+      settlements: baseState.settlements.map((s) => ({
+        ...s,
+        gateSabotagedUntilTurn: 3
+      })),
+      diplomaticProposals: [
+        {
+          id: "prop-astrid-trade",
+          fromFactionId: "clan-astrid",
+          toFactionId: "clan-bjorn",
+          treaty: "TRADE_PACT",
+          createdTurn: 1,
+          expiresTurn: 4
+        },
+        {
+          id: "prop-astrid-nap",
+          fromFactionId: "clan-astrid",
+          toFactionId: "clan-bjorn",
+          treaty: "NAP",
+          createdTurn: 1,
+          expiresTurn: 4
+        }
+      ]
+    };
+    writeFileSync(stagedDiplomaticPath, encodeSaveFile(sim, stagedState, { mode: "sp" }));
+    await page.getByTestId("load-file-input").setInputFiles(stagedDiplomaticPath);
+
+    // Verify SettlementDrawer gate sabotage badge
+    await page.getByTestId("open-settlement-btn").click();
+    await expect(page.getByTestId("settlement-gate-sabotaged")).toBeVisible();
+    await expect(page.getByTestId("settlement-gate-sabotaged")).toContainText(
+      "Gates Sabotaged (-20% Fort until T3)"
+    );
+    await page.getByTestId("close-settlement-btn").click();
+
+    // Verify incoming proposals: reject TRADE_PACT, accept NAP
+    await expect(page.getByTestId("diplomacy-proposal-count")).toHaveText("2");
+    await page.getByTestId("open-diplomacy-btn").click();
+    await expect(page.getByTestId("incoming-proposal-prop-astrid-trade")).toBeVisible();
+    await expect(page.getByTestId("incoming-proposal-prop-astrid-nap")).toBeVisible();
+
+    await page.getByTestId("reject-proposal-prop-astrid-trade").click();
+    await expect(page.getByTestId("incoming-proposal-prop-astrid-trade")).toHaveCount(0);
+    await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+0% Trade");
+
+    await page.getByTestId("accept-proposal-prop-astrid-nap").click();
+    await expect(page.getByTestId("incoming-proposal-prop-astrid-nap")).toHaveCount(0);
+    await expect(page.getByTestId("break-treaty-clan-astrid-NAP")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Active NAP disables start-siege-btn & pillage-settlement-btn with treaty tooltip when adjacent to Ulfheim
+    await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+    await expect(page.getByTestId("start-siege-btn")).toBeDisabled();
+    await expect(page.getByTestId("start-siege-btn")).toHaveAttribute(
+      "title",
+      /Non-Aggression Pact/i
+    );
+    await expect(page.getByTestId("pillage-settlement-btn")).toBeDisabled();
+    await expect(page.getByTestId("pillage-settlement-btn")).toHaveAttribute(
+      "title",
+      /Non-Aggression Pact/i
+    );
+
+    // Break NAP -> siege becomes enabled -> start siege and verify gate sabotage badge on Active Siege card
+    await page.getByTestId("open-diplomacy-btn").click();
+    await page.getByTestId("break-treaty-clan-astrid-NAP").click();
+    await expect(page.getByTestId("break-treaty-clan-astrid-NAP")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByTestId("start-siege-btn")).toBeEnabled();
+    await page.getByTestId("start-siege-btn").click();
+    await expect(page.getByTestId(`siege-gate-sabotaged-siege-${ulfheim.id}-t1`)).toBeVisible();
+    await expect(page.getByTestId(`siege-gate-sabotaged-siege-${ulfheim.id}-t1`)).toContainText(
+      "Gates Sabotaged (-20% Fort until T3)"
+    );
   } finally {
-    try {
-      unlinkSync(roundtripPath);
-    } catch {
-      // ignore cleanup error
+    for (const p of [roundtripPath, stagedDiplomaticPath]) {
+      try {
+        unlinkSync(p);
+      } catch {
+        // ignore cleanup error
+      }
     }
   }
 

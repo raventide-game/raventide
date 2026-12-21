@@ -29,8 +29,13 @@ import {
   type DilemmaOptionSpec
 } from "../systems/dilemmaCatalog.js";
 import {
+  areAtWar,
+  breakTreaty,
   declareWar,
+  diplomacyPairKey,
   findRelation,
+  hasAnyVassals,
+  hasExistingOverlord,
   isHostileActionBlockedByTreaty,
   proposeTreaty,
   respondToTreatyProposal,
@@ -237,6 +242,10 @@ interface BatchShadow {
   readonly silverByFaction: Map<FactionId, number>;
   readonly warbandCoords: Map<string, AxialCoord>;
   readonly faithByFaction: Map<FactionId, FaithPath>;
+  futureWarPairs: Set<string>;
+  futurePeacePairs: Set<string>;
+  futureTargetedSettlementIds: Set<string>;
+  futureLiftedSiegeIds: Set<string>;
 }
 
 const MAX_PATH_SEARCH_DISTANCE = 26;
@@ -324,8 +333,287 @@ function createBatchShadow(state: GameState): BatchShadow {
     targetedEnemySettlementIds: new Set<string>(),
     silverByFaction,
     warbandCoords,
-    faithByFaction
+    faithByFaction,
+    futureWarPairs: new Set<string>(),
+    futurePeacePairs: new Set<string>(),
+    futureTargetedSettlementIds: new Set<string>(),
+    futureLiftedSiegeIds: new Set<string>()
   };
+}
+
+function preQueuedCommandOrder(cmd: GameCommand): number {
+  if (cmd.type === "SET_WARBAND_DRILL") return cmd.enabled ? 3 : 0;
+  if (
+    cmd.type === "DECLARE_WAR" ||
+    cmd.type === "BREAK_TREATY" ||
+    cmd.type === "PROPOSE_TREATY" ||
+    cmd.type === "RESPOND_TREATY" ||
+    cmd.type === "CHOOSE_FAITH_PATH" ||
+    cmd.type === "RESOLVE_DILEMMA" ||
+    cmd.type === "SET_CULT_FOCUS" ||
+    cmd.type === "UNLOCK_SCIENCE" ||
+    cmd.type === "UNLOCK_TRADITION" ||
+    cmd.type === "EXECUTE_COVERT_OP"
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+function applyPreQueuedCommandToShadow(
+  shadow: BatchShadow,
+  state: GameState,
+  cmd: GameCommand
+): void {
+  const dummyEvents: { push(e: unknown): number } = { push: () => 0 };
+  try {
+    if (cmd.type === "DECLARE_WAR") {
+      if (!areAtWar(shadow.relations, cmd.factionId, cmd.targetFactionId)) {
+        const res = declareWar(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          cmd.targetFactionId,
+          state.turn,
+          dummyEvents
+        );
+        shadow.relations = res.relations;
+        shadow.proposals = res.proposals;
+      }
+      return;
+    }
+    if (cmd.type === "BREAK_TREATY") {
+      const res = breakTreaty(
+        shadow.relations,
+        cmd.factionId,
+        cmd.targetFactionId,
+        cmd.treaty,
+        state.turn,
+        dummyEvents
+      );
+      shadow.relations = res.relations;
+      return;
+    }
+    if (cmd.type === "PROPOSE_TREATY") {
+      if (
+        canProposeTreatyNow(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          cmd.targetFactionId,
+          cmd.treaty
+        )
+      ) {
+        const res = proposeTreaty(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          cmd.targetFactionId,
+          cmd.treaty,
+          state.turn,
+          dummyEvents
+        );
+        shadow.proposals = res.proposals;
+      }
+      return;
+    }
+    if (cmd.type === "RESPOND_TREATY") {
+      const prop = shadow.proposals.find((p) => p.id === cmd.proposalId);
+      if (!prop || prop.toFactionId !== cmd.factionId) return;
+      if (cmd.accept && !canAcceptProposalNow(shadow.relations, prop, cmd.factionId)) return;
+      const res = respondToTreatyProposal(
+        shadow.relations,
+        shadow.proposals,
+        cmd.factionId,
+        cmd.proposalId,
+        cmd.accept,
+        state.turn,
+        dummyEvents
+      );
+      shadow.relations = res.relations;
+      shadow.proposals = res.proposals;
+      if (res.peaceSignedPair) {
+        const [pa, pb] = res.peaceSignedPair;
+        shadow.sieges = shadow.sieges.filter((sg) => {
+          const target = state.settlements.find((s) => s.id === sg.settlementId);
+          if (!target) return false;
+          return !(
+            (sg.besiegerFactionId === pa && target.factionId === pb) ||
+            (sg.besiegerFactionId === pb && target.factionId === pa)
+          );
+        });
+      }
+      return;
+    }
+    if (cmd.type === "CHOOSE_FAITH_PATH") {
+      shadow.faithByFaction.set(cmd.factionId, cmd.faithPath);
+      return;
+    }
+    if (cmd.type === "RESOLVE_DILEMMA") {
+      const faction = state.factions.find((f) => f.id === cmd.factionId);
+      const pending = faction?.pendingDilemmas.find((p) => p.instanceId === cmd.instanceId);
+      const spec = pending ? DILEMMA_BY_ID[pending.dilemmaId] : undefined;
+      const opt = spec?.options.find((o) => o.id === cmd.optionId);
+      if (opt?.immediate.setFaithPath) {
+        shadow.faithByFaction.set(cmd.factionId, opt.immediate.setFaithPath);
+      }
+      return;
+    }
+    if (cmd.type === "LIFT_SIEGE") {
+      shadow.sieges = shadow.sieges.filter((s) => s.id !== cmd.siegeId);
+      return;
+    }
+    if (cmd.type === "START_SIEGE") {
+      const target = state.settlements.find((s) => s.id === cmd.settlementId);
+      if (!target || target.factionId === cmd.factionId) return;
+      if (
+        isHostileActionBlockedByTreaty(
+          shadow.relations,
+          cmd.factionId,
+          target.factionId,
+          state.turn
+        ).blocked
+      ) {
+        return;
+      }
+      if (!areAtWar(shadow.relations, cmd.factionId, target.factionId)) {
+        const warRes = declareWar(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          target.factionId,
+          state.turn,
+          dummyEvents
+        );
+        shadow.relations = warRes.relations;
+        shadow.proposals = warRes.proposals;
+      }
+      shadow.targetedEnemySettlementIds.add(cmd.settlementId);
+      if (!shadow.sieges.some((s) => s.settlementId === cmd.settlementId)) {
+        shadow.sieges.push({
+          id: `siege-${cmd.settlementId}-t${state.turn}`,
+          settlementId: cmd.settlementId,
+          besiegerFactionId: cmd.factionId,
+          besiegerWarbandId: cmd.warbandId,
+          turnsUnderSiege: 0,
+          rationing: "FULL",
+          coastalBlockaded: false,
+          rams: 0,
+          towers: 0
+        });
+      }
+      return;
+    }
+    if (cmd.type === "PILLAGE_SETTLEMENT") {
+      const target = state.settlements.find((s) => s.id === cmd.settlementId);
+      if (!target || target.factionId === cmd.factionId) return;
+      if (
+        isHostileActionBlockedByTreaty(
+          shadow.relations,
+          cmd.factionId,
+          target.factionId,
+          state.turn
+        ).blocked
+      ) {
+        return;
+      }
+      if (!areAtWar(shadow.relations, cmd.factionId, target.factionId)) {
+        const warRes = declareWar(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          target.factionId,
+          state.turn,
+          dummyEvents
+        );
+        shadow.relations = warRes.relations;
+        shadow.proposals = warRes.proposals;
+      }
+      shadow.pillagedSettlementIds.add(cmd.settlementId);
+      shadow.targetedEnemySettlementIds.add(cmd.settlementId);
+      const victimSilver = shadow.silverByFaction.get(target.factionId) ?? 0;
+      const baseLoot = 20 + target.hallTier * 10 + target.buildings.length * 6;
+      const stolen = Math.min(victimSilver, baseLoot);
+      shadow.silverByFaction.set(target.factionId, Math.max(0, victimSilver - stolen));
+      return;
+    }
+    if (cmd.type === "APPLY_WARBAND_BATTLE") {
+      const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
+      if (!def || def.factionId === cmd.factionId) return;
+      if (
+        !isHostileActionBlockedByTreaty(
+          shadow.relations,
+          cmd.factionId,
+          def.factionId,
+          state.turn
+        ).blocked &&
+        !areAtWar(shadow.relations, cmd.factionId, def.factionId)
+      ) {
+        const warRes = declareWar(
+          shadow.relations,
+          shadow.proposals,
+          cmd.factionId,
+          def.factionId,
+          state.turn,
+          dummyEvents
+        );
+        shadow.relations = warRes.relations;
+        shadow.proposals = warRes.proposals;
+      }
+      return;
+    }
+    if (cmd.type === "MOVE_WARBAND" && cmd.path.length >= 2) {
+      const dest = cmd.path[cmd.path.length - 1]!;
+      shadow.warbandCoords.set(cmd.warbandId, { q: dest.q, r: dest.r });
+    }
+  } catch {
+    // Ignore malformed pre-queued commands during lookahead shadow seeding
+  }
+}
+
+function populateFuturePreQueuedConflicts(
+  shadow: BatchShadow,
+  state: GameState,
+  preQueuedCommands: readonly GameCommand[],
+  currentFactionId: FactionId
+): void {
+  shadow.futureWarPairs = new Set<string>();
+  shadow.futurePeacePairs = new Set<string>();
+  shadow.futureTargetedSettlementIds = new Set<string>();
+  shadow.futureLiftedSiegeIds = new Set<string>();
+
+  for (const cmd of preQueuedCommands) {
+    if (compareCodeUnits(cmd.factionId, currentFactionId) <= 0) continue;
+    if (cmd.type === "DECLARE_WAR" && cmd.factionId !== cmd.targetFactionId) {
+      shadow.futureWarPairs.add(diplomacyPairKey(cmd.factionId, cmd.targetFactionId));
+    } else if (cmd.type === "RESPOND_TREATY" && cmd.accept) {
+      const prop = state.diplomaticProposals.find((p) => p.id === cmd.proposalId);
+      if (prop && prop.treaty === "PEACE_TREATY") {
+        const pairKey = diplomacyPairKey(prop.fromFactionId, prop.toFactionId);
+        shadow.futurePeacePairs.add(pairKey);
+        for (const sg of shadow.sieges) {
+          const target = state.settlements.find((s) => s.id === sg.settlementId);
+          if (!target) continue;
+          if (
+            (sg.besiegerFactionId === prop.fromFactionId &&
+              target.factionId === prop.toFactionId) ||
+            (sg.besiegerFactionId === prop.toFactionId &&
+              target.factionId === prop.fromFactionId)
+          ) {
+            shadow.futureLiftedSiegeIds.add(sg.id);
+          }
+        }
+      }
+    } else if (cmd.type === "START_SIEGE" || cmd.type === "PILLAGE_SETTLEMENT") {
+      shadow.futureTargetedSettlementIds.add(cmd.settlementId);
+      const target = state.settlements.find((s) => s.id === cmd.settlementId);
+      if (target && target.factionId !== cmd.factionId) {
+        shadow.futureWarPairs.add(diplomacyPairKey(cmd.factionId, target.factionId));
+      }
+    } else if (cmd.type === "LIFT_SIEGE") {
+      shadow.futureLiftedSiegeIds.add(cmd.siegeId);
+    }
+  }
 }
 
 function computeFactionStrengths(state: GameState): Map<FactionId, number> {
@@ -345,18 +633,6 @@ function computeFactionStrengths(state: GameState): Map<FactionId, number> {
     strengths.set(s.factionId, (strengths.get(s.factionId) ?? 0) + holdPower);
   }
   return strengths;
-}
-
-function hasExistingOverlord(
-  relations: readonly DiplomaticRelation[],
-  factionId: FactionId
-): boolean {
-  for (const rel of relations) {
-    if (rel.status !== "WAR" && rel.vassalId === factionId && rel.overlordId !== null) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function isFaithRival(a: FaithPath, b: FaithPath): boolean {
@@ -406,7 +682,12 @@ function canProposeTreatyNow(
   }
   if (rel.status === "WAR") return false;
   if (treaty === "VASSALAGE") {
-    return rel.vassalId === null && !hasExistingOverlord(relations, toId);
+    return (
+      rel.vassalId === null &&
+      !hasExistingOverlord(relations, toId) &&
+      !hasExistingOverlord(relations, fromId) &&
+      !hasAnyVassals(relations, toId)
+    );
   }
   if (rel.treaties.includes(treaty)) return false;
   if ((treaty === "NAP" || treaty === "DEFENSIVE_PACT") && rel.treaties.includes("ALLIANCE")) {
@@ -427,7 +708,12 @@ function canAcceptProposalNow(
   }
   if (rel.status === "WAR") return false;
   if (proposal.treaty === "VASSALAGE") {
-    return rel.vassalId === null && !hasExistingOverlord(relations, responderId);
+    return (
+      rel.vassalId === null &&
+      !hasExistingOverlord(relations, responderId) &&
+      !hasExistingOverlord(relations, proposal.fromFactionId) &&
+      !hasAnyVassals(relations, responderId)
+    );
   }
   const activeTreaty: ActiveTreatyKind = proposal.treaty;
   if (rel.treaties.includes(activeTreaty)) return false;
@@ -627,7 +913,11 @@ export class TsBotPlanner implements IBotPlanner {
     return this.planSingleBotTurn(state, map, faction, shadow, strengths);
   }
 
-  planAllBotsTurn(state: GameState, map: HexMap): readonly GameCommand[] {
+  planAllBotsTurn(
+    state: GameState,
+    map: HexMap,
+    preQueuedCommands?: readonly GameCommand[]
+  ): readonly GameCommand[] {
     const botFactions = state.factions
       .filter((f) => !f.isHuman)
       .sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -639,10 +929,46 @@ export class TsBotPlanner implements IBotPlanner {
     const strengths = computeFactionStrengths(state);
     const allCommands: GameCommand[] = [];
 
-    for (const faction of botFactions) {
-      const cmds = this.planSingleBotTurn(state, map, faction, shadow, strengths);
-      for (const cmd of cmds) {
-        allCommands.push(cmd);
+    const preQueuedByFaction = new Map<FactionId, GameCommand[]>();
+    if (preQueuedCommands && preQueuedCommands.length > 0) {
+      for (const cmd of preQueuedCommands) {
+        let list = preQueuedByFaction.get(cmd.factionId);
+        if (!list) {
+          list = [];
+          preQueuedByFaction.set(cmd.factionId, list);
+        }
+        list.push(cmd);
+      }
+      for (const list of preQueuedByFaction.values()) {
+        list.sort(
+          (a, b) =>
+            preQueuedCommandOrder(a) - preQueuedCommandOrder(b) ||
+            compareCodeUnits(a.type, b.type)
+        );
+      }
+    }
+
+    const botById = new Map<FactionId, FactionState>(botFactions.map((f) => [f.id, f]));
+    const orderedIds = Array.from(
+      new Set<FactionId>([...botById.keys(), ...preQueuedByFaction.keys()])
+    ).sort(compareCodeUnits);
+
+    for (const fId of orderedIds) {
+      const preList = preQueuedByFaction.get(fId);
+      if (preList) {
+        for (const cmd of preList) {
+          applyPreQueuedCommandToShadow(shadow, state, cmd);
+        }
+      }
+      const botFaction = botById.get(fId);
+      if (botFaction) {
+        if (preQueuedCommands && preQueuedCommands.length > 0) {
+          populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId);
+        }
+        const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths);
+        for (const cmd of cmds) {
+          allCommands.push(cmd);
+        }
       }
     }
 
@@ -761,6 +1087,8 @@ export class TsBotPlanner implements IBotPlanner {
       let bestScore = -Infinity;
 
       for (const rival of otherFactions) {
+        const pairKey = diplomacyPairKey(factionId, rival.id);
+        if (shadow.futureWarPairs.has(pairKey) || shadow.futurePeacePairs.has(pairKey)) continue;
         const rel = findRelation(shadow.relations, factionId, rival.id);
         if (!rel || rel.status === "WAR") continue;
         if (rel.status === "PEACE" && state.turn < rel.peaceUntilTurn) continue;
@@ -902,6 +1230,7 @@ export class TsBotPlanner implements IBotPlanner {
       myStrength,
       strengths,
       otherFactions,
+      settlementsByFaction,
       incomingProposers,
       shadow,
       rng
@@ -939,7 +1268,10 @@ export class TsBotPlanner implements IBotPlanner {
     // -----------------------------------------------------------------------
     // PHASE 1E: RESOLVE_DILEMMA (runs before SET_CULT_FOCUS, UNLOCK_SCIENCE, UNLOCK_TRADITION)
     // -----------------------------------------------------------------------
-    for (const pending of faction.pendingDilemmas) {
+    const sortedPendingDilemmas = [...faction.pendingDilemmas].sort((a, b) =>
+      compareCodeUnits(a.instanceId, b.instanceId)
+    );
+    for (const pending of sortedPendingDilemmas) {
       const spec = Object.hasOwn(DILEMMA_BY_ID, pending.dilemmaId)
         ? DILEMMA_BY_ID[pending.dilemmaId]
         : undefined;
@@ -1000,6 +1332,8 @@ export class TsBotPlanner implements IBotPlanner {
       if (respondedProposers.has(proposal.fromFactionId)) continue;
       if (proposal.treaty === "VASSALAGE" && respondedToVassalage) continue;
       if (!shadow.proposals.some((p) => p.id === proposal.id)) continue;
+      const pairKey = diplomacyPairKey(factionId, proposal.fromFactionId);
+      if (shadow.futureWarPairs.has(pairKey) || shadow.futurePeacePairs.has(pairKey)) continue;
 
       const rel = findRelation(shadow.relations, factionId, proposal.fromFactionId);
       if (!rel) continue;
@@ -1126,6 +1460,14 @@ export class TsBotPlanner implements IBotPlanner {
     for (const sg of shadow.sieges) {
       if (sg.besiegerFactionId !== factionId) continue;
       if (!shadow.initialSiegeIds.has(sg.id)) continue;
+      if (shadow.futureLiftedSiegeIds.has(sg.id)) continue;
+      const sgTarget = state.settlements.find((s) => s.id === sg.settlementId);
+      if (
+        sgTarget &&
+        shadow.futurePeacePairs.has(diplomacyPairKey(factionId, sgTarget.factionId))
+      ) {
+        continue;
+      }
 
       if (
         sg.rams < SIEGE_EQUIPMENT_SPECS.RAM.maxCount &&
@@ -1212,8 +1554,8 @@ export class TsBotPlanner implements IBotPlanner {
     );
 
     const drillCap = computeFactionTrainingCap(shadowFactionForCap, "FIELD_DRILL");
-    const lostThorOnConversion =
-      faction.religion.cultFocus === "THOR" && shadowReligion.faithPath === "CHRISTIAN";
+    const lostThorBonus =
+      faction.religion.cultFocus === "THOR" && shadowReligion.cultFocus !== "THOR";
 
     for (const wb of ownedWarbands) {
       const isBesieging = shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id);
@@ -1246,7 +1588,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
 
       let effectiveRemainingMp = wb.remainingMp;
-      if (wb.embarked && lostThorOnConversion) {
+      if (wb.embarked && lostThorBonus) {
         const reducedBonus = Math.max(0, computeFactionWarbandMpBonus(faction, true) - 4);
         const reducedMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, reducedBonus);
         effectiveRemainingMp = Math.min(
@@ -1589,6 +1931,7 @@ export class TsBotPlanner implements IBotPlanner {
     myStrength: number,
     strengths: ReadonlyMap<FactionId, number>,
     otherFactions: readonly FactionState[],
+    settlementsByFaction: ReadonlyMap<FactionId, Settlement[]>,
     incomingProposers: ReadonlySet<FactionId>,
     shadow: BatchShadow,
     rng: Xoshiro128StarStar
@@ -1605,6 +1948,9 @@ export class TsBotPlanner implements IBotPlanner {
     for (const target of rotated) {
       if (planned.length >= maxProposals) break;
       if (incomingProposers.has(target.id)) continue;
+      if ((settlementsByFaction.get(target.id)?.length ?? 0) === 0) continue;
+      const pairKey = diplomacyPairKey(factionId, target.id);
+      if (shadow.futureWarPairs.has(pairKey) || shadow.futurePeacePairs.has(pairKey)) continue;
 
       const rel = findRelation(shadow.relations, factionId, target.id);
       if (!rel) continue;
@@ -1687,7 +2033,9 @@ export class TsBotPlanner implements IBotPlanner {
           state.turn >= 4 &&
           myStrength >= targetStrength * 1.35 &&
           rel.vassalId === null &&
-          !hasExistingOverlord(shadow.relations, target.id)
+          !hasExistingOverlord(shadow.relations, target.id) &&
+          !hasExistingOverlord(shadow.relations, factionId) &&
+          !hasAnyVassals(shadow.relations, target.id)
         ) {
           candidate = "VASSALAGE";
         }
@@ -2019,6 +2367,8 @@ export class TsBotPlanner implements IBotPlanner {
     for (const s of enemySettlements) {
       if (hexDistance(wb.coord, s.coord) !== 1) continue;
       if (shadow.targetedEnemySettlementIds.has(s.id)) continue;
+      if (shadow.futureTargetedSettlementIds.has(s.id)) continue;
+      if (shadow.futurePeacePairs.has(diplomacyPairKey(factionId, s.factionId))) continue;
       if (shadow.sieges.some((sg) => sg.settlementId === s.id)) continue;
       const blocked = isHostileActionBlockedByTreaty(
         shadow.relations,

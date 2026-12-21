@@ -22,13 +22,20 @@ import {
 } from "../systems/covert.js";
 import {
   adjustDiplomaticTrust,
+  areAtWar,
   breakTreaty,
   createInitialDiplomaticRelations,
   declareWar,
+  diplomacyPairKey,
+  findRelation,
+  hasAnyVassals,
+  hasExistingOverlord,
   isHostileActionBlockedByTreaty,
   proposeTreaty,
   resolveDiplomacyTurn,
   respondToTreatyProposal,
+  type ActiveTreatyKind,
+  type BreakableTreatyKind,
   type DiplomaticProposal,
   type DiplomaticRelation
 } from "../systems/diplomacy.js";
@@ -123,6 +130,13 @@ function resolveMap(mapId: string, provided?: HexMap): HexMap | null {
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function assertSafeInt(val: number, label: string): number {
+  if (!Number.isSafeInteger(val)) {
+    throw new RangeError(`${label} overflow: ${val}`);
+  }
+  return val;
 }
 
 function makeStartingRegiment(id: string, kind: Regiment["kind"]): Regiment {
@@ -345,6 +359,12 @@ function compareCommands(a: GameCommand, b: GameCommand): number {
   if (byType !== 0) {
     return byType;
   }
+  if (a.type === "MOVE_WARBAND" && b.type === "MOVE_WARBAND") {
+    const byWarband = compareCodeUnits(a.warbandId, b.warbandId);
+    if (byWarband !== 0) {
+      return byWarband;
+    }
+  }
   const byTier = commandUnlockTier(a) - commandUnlockTier(b);
   if (byTier !== 0) {
     return byTier;
@@ -380,6 +400,137 @@ interface M7MutableContext {
   rng: Xoshiro128StarStar;
 }
 
+interface BatchConflictTracker {
+  readonly warDeclaredByPair: Map<string, FactionId>;
+  readonly peaceSignedByPair: Map<string, FactionId>;
+  readonly prunedProposals: Map<string, FactionId>;
+  readonly acceptedTreatiesByPair: Map<string, Map<ActiveTreatyKind, FactionId>>;
+  readonly vassalageChangedByFaction: Map<FactionId, FactionId>;
+  readonly brokenTreatiesByPair: Map<string, Map<BreakableTreatyKind, FactionId>>;
+  readonly liftedSiegesById: Map<string, FactionId>;
+  readonly liftedSiegesBySettlement: Map<string, FactionId>;
+  readonly siegedSettlements: Map<string, FactionId>;
+  readonly pillagedSettlements: Map<string, FactionId>;
+  readonly capturedSettlements: Map<string, FactionId>;
+}
+
+function createBatchConflictTracker(): BatchConflictTracker {
+  return {
+    warDeclaredByPair: new Map<string, FactionId>(),
+    peaceSignedByPair: new Map<string, FactionId>(),
+    prunedProposals: new Map<string, FactionId>(),
+    acceptedTreatiesByPair: new Map<string, Map<ActiveTreatyKind, FactionId>>(),
+    vassalageChangedByFaction: new Map<FactionId, FactionId>(),
+    brokenTreatiesByPair: new Map<string, Map<BreakableTreatyKind, FactionId>>(),
+    liftedSiegesById: new Map<string, FactionId>(),
+    liftedSiegesBySettlement: new Map<string, FactionId>(),
+    siegedSettlements: new Map<string, FactionId>(),
+    pillagedSettlements: new Map<string, FactionId>(),
+    capturedSettlements: new Map<string, FactionId>()
+  };
+}
+
+function recordProposalPrunes(
+  tracker: BatchConflictTracker | undefined,
+  before: readonly DiplomaticProposal[],
+  after: readonly DiplomaticProposal[],
+  actorId: FactionId
+): void {
+  if (!tracker) return;
+  const afterIds = new Set(after.map((p) => p.id));
+  for (const p of before) {
+    if (!afterIds.has(p.id) && !tracker.prunedProposals.has(p.id)) {
+      tracker.prunedProposals.set(p.id, actorId);
+    }
+  }
+}
+
+function recordRemovedSieges(
+  tracker: BatchConflictTracker | undefined,
+  before: readonly SiegeState[],
+  after: readonly SiegeState[],
+  actorId: FactionId
+): void {
+  if (!tracker) return;
+  const afterIds = new Set(after.map((s) => s.id));
+  for (const s of before) {
+    if (!afterIds.has(s.id)) {
+      if (!tracker.liftedSiegesById.has(s.id)) {
+        tracker.liftedSiegesById.set(s.id, actorId);
+      }
+      if (!tracker.liftedSiegesBySettlement.has(s.settlementId)) {
+        tracker.liftedSiegesBySettlement.set(s.settlementId, actorId);
+      }
+    }
+  }
+}
+
+function hasOtherFactionHostileBlock(
+  tracker: BatchConflictTracker,
+  actorId: FactionId,
+  targetFactionId: FactionId
+): boolean {
+  if (actorId === targetFactionId) return false;
+  const pairKey = diplomacyPairKey(actorId, targetFactionId);
+  const peaceBy = tracker.peaceSignedByPair.get(pairKey);
+  if (peaceBy !== undefined && peaceBy !== actorId) return true;
+
+  const accepted = tracker.acceptedTreatiesByPair.get(pairKey);
+  if (accepted) {
+    const napBy = accepted.get("NAP");
+    if (napBy !== undefined && napBy !== actorId) return true;
+    const allyBy = accepted.get("ALLIANCE");
+    if (allyBy !== undefined && allyBy !== actorId) return true;
+  }
+
+  const vActor = tracker.vassalageChangedByFaction.get(actorId);
+  if (vActor !== undefined && vActor !== actorId) return true;
+  const vTarget = tracker.vassalageChangedByFaction.get(targetFactionId);
+  if (vTarget !== undefined && vTarget !== actorId) return true;
+
+  return false;
+}
+
+function autoDeclareWarIfNeeded(
+  m7: M7MutableContext,
+  factionMap: Map<string, FactionState>,
+  actorId: FactionId,
+  targetFactionId: FactionId,
+  turn: number,
+  events: TurnEvent[],
+  batchTracker: BatchConflictTracker | undefined
+): void {
+  if (actorId === targetFactionId || areAtWar(m7.relations, actorId, targetFactionId)) {
+    return;
+  }
+  const prevProposals = m7.proposals;
+  const warRes = declareWar(m7.relations, m7.proposals, actorId, targetFactionId, turn, events);
+  m7.relations = warRes.relations;
+  m7.proposals = warRes.proposals;
+  if (warRes.treacheryRenownPenalty > 0) {
+    const actor = factionMap.get(actorId);
+    if (actor) {
+      factionMap.set(actorId, {
+        ...actor,
+        renown: assertSafeInt(actor.renown - warRes.treacheryRenownPenalty, "renown")
+      });
+    }
+  }
+  if (batchTracker) {
+    const primaryKey = diplomacyPairKey(actorId, targetFactionId);
+    if (!batchTracker.warDeclaredByPair.has(primaryKey)) {
+      batchTracker.warDeclaredByPair.set(primaryKey, actorId);
+    }
+    for (const allyId of warRes.alliesCalledToWar) {
+      const allyKey = diplomacyPairKey(actorId, allyId);
+      if (!batchTracker.warDeclaredByPair.has(allyKey)) {
+        batchTracker.warDeclaredByPair.set(allyKey, actorId);
+      }
+    }
+    recordProposalPrunes(batchTracker, prevProposals, m7.proposals, actorId);
+  }
+}
+
 function executeCommandInPlace(
   state: GameState,
   factionMap: Map<string, FactionState>,
@@ -392,7 +543,8 @@ function executeCommandInPlace(
   cmd: GameCommand,
   map: HexMap | null,
   events: TurnEvent[],
-  allowOccupancyHalt: boolean
+  allowOccupancyHalt: boolean,
+  batchTracker?: BatchConflictTracker
 ): boolean {
   const faction = factionMap.get(cmd.factionId);
   if (!faction) {
@@ -462,6 +614,52 @@ function executeCommandInPlace(
     if (!map) {
       throw new Error(`Map '${state.mapId}' is required to execute START_SIEGE`);
     }
+    const targetSettlement = settlementList.find((s) => s.id === cmd.settlementId);
+    const attackerWb = warbandList.find((w) => w.id === cmd.warbandId);
+    if (
+      batchTracker &&
+      targetSettlement &&
+      attackerWb &&
+      attackerWb.factionId === cmd.factionId &&
+      !attackerWb.fieldDrill &&
+      !attackerWb.embarked &&
+      attackerWb.remainingMp > 0 &&
+      hexDistance(attackerWb.coord, targetSettlement.coord) === 1
+    ) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      if (targetSettlement.factionId !== cmd.factionId) {
+        if (
+          isHostileActionBlockedByTreaty(
+            m7.relations,
+            cmd.factionId,
+            targetSettlement.factionId,
+            state.turn
+          ).blocked &&
+          hasOtherFactionHostileBlock(batchTracker, cmd.factionId, targetSettlement.factionId)
+        ) {
+          return false;
+        }
+        const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+        if (
+          siegedBy !== undefined &&
+          siegedBy !== cmd.factionId &&
+          siegeList.some((s) => s.settlementId === cmd.settlementId)
+        ) {
+          return false;
+        }
+        const pillagedBy = batchTracker.pillagedSettlements.get(cmd.settlementId);
+        if (
+          pillagedBy !== undefined &&
+          pillagedBy !== cmd.factionId &&
+          targetSettlement.lastPillagedTurn === state.turn
+        ) {
+          return false;
+        }
+      }
+    }
     const viewState: GameState = {
       ...state,
       settlements: settlementList,
@@ -470,17 +668,36 @@ function executeCommandInPlace(
       diplomaticRelations: m7.relations
     };
     const siege = startSiege(viewState, map, cmd.factionId, cmd.warbandId, cmd.settlementId);
-    const settlement = settlementList.find((s) => s.id === cmd.settlementId);
+    if (targetSettlement) {
+      autoDeclareWarIfNeeded(
+        m7,
+        factionMap,
+        cmd.factionId,
+        targetSettlement.factionId,
+        state.turn,
+        events,
+        batchTracker
+      );
+    }
     siegeList.push(siege);
+    if (batchTracker && !batchTracker.siegedSettlements.has(cmd.settlementId)) {
+      batchTracker.siegedSettlements.set(cmd.settlementId, cmd.factionId);
+    }
     events.push({
       turn: state.turn,
       kind: "SIEGE_STARTED",
-      message: `${faction.name} laid siege to ${settlement?.name ?? cmd.settlementId}`
+      message: `${faction.name} laid siege to ${targetSettlement?.name ?? cmd.settlementId}`
     });
     return false;
   }
 
   if (cmd.type === "SET_SIEGE_RATIONS") {
+    if (batchTracker && !siegeList.some((s) => s.settlementId === cmd.settlementId)) {
+      const liftedBy = batchTracker.liftedSiegesBySettlement.get(cmd.settlementId);
+      if (liftedBy !== undefined && liftedBy !== cmd.factionId) {
+        return false;
+      }
+    }
     const updated = setSiegeRations(
       settlementList,
       siegeList,
@@ -501,6 +718,12 @@ function executeCommandInPlace(
   if (cmd.type === "BUILD_SIEGE_EQUIPMENT") {
     const idx = siegeList.findIndex((s) => s.id === cmd.siegeId);
     if (idx === -1) {
+      if (batchTracker) {
+        const liftedBy = batchTracker.liftedSiegesById.get(cmd.siegeId);
+        if (liftedBy !== undefined && liftedBy !== cmd.factionId) {
+          return false;
+        }
+      }
       throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
     }
     const built = buildSiegeEquipment(faction, siegeList[idx]!, cmd.equipment);
@@ -517,6 +740,12 @@ function executeCommandInPlace(
   if (cmd.type === "LIFT_SIEGE") {
     const idx = siegeList.findIndex((s) => s.id === cmd.siegeId);
     if (idx === -1) {
+      if (batchTracker) {
+        const liftedBy = batchTracker.liftedSiegesById.get(cmd.siegeId);
+        if (liftedBy !== undefined && liftedBy !== cmd.factionId) {
+          return false;
+        }
+      }
       throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
     }
     const siege = siegeList[idx]!;
@@ -524,7 +753,9 @@ function executeCommandInPlace(
       throw new Error(`Faction ${cmd.factionId} does not control siege ${cmd.siegeId}`);
     }
     const targetSettlement = settlementList.find((s) => s.id === siege.settlementId);
+    const prevSieges = [...siegeList];
     siegeList.splice(idx, 1);
+    recordRemovedSieges(batchTracker, prevSieges, siegeList, cmd.factionId);
     events.push({
       turn: state.turn,
       kind: "SIEGE_LIFTED",
@@ -534,6 +765,14 @@ function executeCommandInPlace(
   }
 
   if (cmd.type === "RESOLVE_SIEGE_ASSAULT") {
+    const targetSiege = siegeList.find((s) => s.id === cmd.siegeId);
+    if (!targetSiege && batchTracker) {
+      const liftedBy = batchTracker.liftedSiegesById.get(cmd.siegeId);
+      if (liftedBy !== undefined && liftedBy !== cmd.factionId) {
+        return false;
+      }
+    }
+    const prevSieges = [...siegeList];
     const outcome = applySiegeAssaultOutcome(
       state.turn,
       settlementList,
@@ -548,10 +787,34 @@ function executeCommandInPlace(
       factionMap,
       state.season
     );
+    recordRemovedSieges(batchTracker, prevSieges, siegeList, cmd.factionId);
+    if (outcome.ownershipChanged && targetSiege && batchTracker) {
+      batchTracker.capturedSettlements.set(targetSiege.settlementId, cmd.factionId);
+    }
     return outcome.ownershipChanged;
   }
 
   if (cmd.type === "APPLY_WARBAND_BATTLE") {
+    const atkWb = warbandList.find((w) => w.id === cmd.attackerWarbandId);
+    const defWb = warbandList.find((w) => w.id === cmd.defenderWarbandId);
+    if (atkWb && defWb && atkWb.factionId === cmd.factionId && atkWb.factionId !== defWb.factionId) {
+      const treatyBlock = isHostileActionBlockedByTreaty(
+        m7.relations,
+        cmd.factionId,
+        defWb.factionId,
+        state.turn
+      );
+      if (treatyBlock.blocked) {
+        if (
+          batchTracker &&
+          hasOtherFactionHostileBlock(batchTracker, cmd.factionId, defWb.factionId)
+        ) {
+          return false;
+        }
+        throw new Error(treatyBlock.reason ?? "Cannot engage in battle due to active treaty");
+      }
+    }
+    const prevSieges = [...siegeList];
     applyWarbandBattleOutcome(
       state.turn,
       settlementList,
@@ -564,8 +827,21 @@ function executeCommandInPlace(
       cmd.result,
       events,
       factionMap,
-      state.season
+      state.season,
+      m7.relations
     );
+    recordRemovedSieges(batchTracker, prevSieges, siegeList, cmd.factionId);
+    if (atkWb && defWb && atkWb.factionId === cmd.factionId && atkWb.factionId !== defWb.factionId) {
+      autoDeclareWarIfNeeded(
+        m7,
+        factionMap,
+        cmd.factionId,
+        defWb.factionId,
+        state.turn,
+        events,
+        batchTracker
+      );
+    }
     return false;
   }
 
@@ -784,7 +1060,50 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in PILLAGE_SETTLEMENT: ${cmd.settlementId}`);
     }
+    const attackerWb = warbandList[wbIdx]!;
     const targetSettlement = settlementList[sIdx]!;
+    if (
+      batchTracker &&
+      attackerWb.factionId === cmd.factionId &&
+      !attackerWb.fieldDrill &&
+      !attackerWb.embarked &&
+      attackerWb.remainingMp > 0 &&
+      hexDistance(attackerWb.coord, targetSettlement.coord) === 1
+    ) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      if (targetSettlement.factionId !== cmd.factionId) {
+        if (
+          isHostileActionBlockedByTreaty(
+            m7.relations,
+            cmd.factionId,
+            targetSettlement.factionId,
+            state.turn
+          ).blocked &&
+          hasOtherFactionHostileBlock(batchTracker, cmd.factionId, targetSettlement.factionId)
+        ) {
+          return false;
+        }
+        const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+        if (
+          siegedBy !== undefined &&
+          siegedBy !== cmd.factionId &&
+          siegeList.some((s) => s.settlementId === cmd.settlementId)
+        ) {
+          return false;
+        }
+        const pillagedBy = batchTracker.pillagedSettlements.get(cmd.settlementId);
+        if (
+          pillagedBy !== undefined &&
+          pillagedBy !== cmd.factionId &&
+          targetSettlement.lastPillagedTurn === state.turn
+        ) {
+          return false;
+        }
+      }
+    }
     const treatyBlock = isHostileActionBlockedByTreaty(
       m7.relations,
       cmd.factionId,
@@ -798,7 +1117,7 @@ function executeCommandInPlace(
     const res = pillageSettlement(
       state.turn,
       faction,
-      warbandList[wbIdx]!,
+      attackerWb,
       targetSettlement,
       map,
       victimFaction,
@@ -810,6 +1129,18 @@ function executeCommandInPlace(
     }
     warbandList[wbIdx] = res.warband;
     settlementList[sIdx] = res.settlement;
+    autoDeclareWarIfNeeded(
+      m7,
+      factionMap,
+      cmd.factionId,
+      targetSettlement.factionId,
+      state.turn,
+      events,
+      batchTracker
+    );
+    if (batchTracker && !batchTracker.pillagedSettlements.has(cmd.settlementId)) {
+      batchTracker.pillagedSettlements.set(cmd.settlementId, cmd.factionId);
+    }
     events.push({
       turn: state.turn,
       kind: "SETTLEMENT_PILLAGED",
@@ -951,6 +1282,51 @@ function executeCommandInPlace(
   }
 
   if (cmd.type === "PROPOSE_TREATY") {
+    if (batchTracker && cmd.factionId !== cmd.targetFactionId) {
+      const rel = findRelation(m7.relations, cmd.factionId, cmd.targetFactionId);
+      if (rel) {
+        const pairKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+        if (cmd.treaty === "PEACE_TREATY" && rel.status !== "WAR") {
+          const peaceBy = batchTracker.peaceSignedByPair.get(pairKey);
+          if (peaceBy !== undefined && peaceBy !== cmd.factionId) {
+            return false;
+          }
+        } else if (cmd.treaty !== "PEACE_TREATY" && rel.status === "WAR") {
+          const warBy = batchTracker.warDeclaredByPair.get(pairKey);
+          if (warBy !== undefined && warBy !== cmd.factionId) {
+            return false;
+          }
+        } else if (cmd.treaty === "VASSALAGE") {
+          const vcFrom = batchTracker.vassalageChangedByFaction.get(cmd.factionId);
+          const vcTo = batchTracker.vassalageChangedByFaction.get(cmd.targetFactionId);
+          if (
+            ((vcFrom !== undefined && vcFrom !== cmd.factionId) ||
+              (vcTo !== undefined && vcTo !== cmd.factionId)) &&
+            (rel.vassalId !== null ||
+              hasExistingOverlord(m7.relations, cmd.targetFactionId) ||
+              hasExistingOverlord(m7.relations, cmd.factionId) ||
+              hasAnyVassals(m7.relations, cmd.targetFactionId))
+          ) {
+            return false;
+          }
+        } else if (cmd.treaty !== "PEACE_TREATY") {
+          const acceptedMap = batchTracker.acceptedTreatiesByPair.get(pairKey);
+          if (acceptedMap) {
+            const sameBy = acceptedMap.get(cmd.treaty);
+            const allyBy =
+              cmd.treaty === "NAP" || cmd.treaty === "DEFENSIVE_PACT"
+                ? acceptedMap.get("ALLIANCE")
+                : undefined;
+            if (
+              (sameBy !== undefined && sameBy !== cmd.factionId) ||
+              (allyBy !== undefined && allyBy !== cmd.factionId)
+            ) {
+              return false;
+            }
+          }
+        }
+      }
+    }
     const res = proposeTreaty(
       m7.relations,
       m7.proposals,
@@ -965,6 +1341,15 @@ function executeCommandInPlace(
   }
 
   if (cmd.type === "RESPOND_TREATY") {
+    const existingProp = m7.proposals.find((p) => p.id === cmd.proposalId);
+    if (!existingProp && batchTracker) {
+      const pruner = batchTracker.prunedProposals.get(cmd.proposalId);
+      if (pruner !== undefined && pruner !== cmd.factionId) {
+        return false;
+      }
+    }
+    const prevProposals = m7.proposals;
+    const prevSieges = [...siegeList];
     const res = respondToTreatyProposal(
       m7.relations,
       m7.proposals,
@@ -976,6 +1361,25 @@ function executeCommandInPlace(
     );
     m7.relations = res.relations;
     m7.proposals = res.proposals;
+    recordProposalPrunes(batchTracker, prevProposals, m7.proposals, cmd.factionId);
+    if (cmd.accept && existingProp && batchTracker) {
+      const pairKey = diplomacyPairKey(existingProp.fromFactionId, existingProp.toFactionId);
+      if (existingProp.treaty === "PEACE_TREATY") {
+        if (!batchTracker.peaceSignedByPair.has(pairKey)) {
+          batchTracker.peaceSignedByPair.set(pairKey, cmd.factionId);
+        }
+      } else if (existingProp.treaty === "VASSALAGE") {
+        batchTracker.vassalageChangedByFaction.set(existingProp.fromFactionId, cmd.factionId);
+        batchTracker.vassalageChangedByFaction.set(existingProp.toFactionId, cmd.factionId);
+      } else {
+        let pairMap = batchTracker.acceptedTreatiesByPair.get(pairKey);
+        if (!pairMap) {
+          pairMap = new Map<ActiveTreatyKind, FactionId>();
+          batchTracker.acceptedTreatiesByPair.set(pairKey, pairMap);
+        }
+        pairMap.set(existingProp.treaty, cmd.factionId);
+      }
+    }
     if (res.peaceSignedPair) {
       const [pa, pb] = res.peaceSignedPair;
       for (let i = siegeList.length - 1; i >= 0; i--) {
@@ -994,11 +1398,22 @@ function executeCommandInPlace(
           });
         }
       }
+      recordRemovedSieges(batchTracker, prevSieges, siegeList, cmd.factionId);
     }
     return false;
   }
 
   if (cmd.type === "DECLARE_WAR") {
+    if (batchTracker && cmd.factionId !== cmd.targetFactionId) {
+      const pairKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+      if (areAtWar(m7.relations, cmd.factionId, cmd.targetFactionId)) {
+        const declarer = batchTracker.warDeclaredByPair.get(pairKey);
+        if (declarer !== undefined && declarer !== cmd.factionId) {
+          return false;
+        }
+      }
+    }
+    const prevProposals = m7.proposals;
     const res = declareWar(
       m7.relations,
       m7.proposals,
@@ -1012,13 +1427,39 @@ function executeCommandInPlace(
     if (res.treacheryRenownPenalty > 0) {
       factionMap.set(cmd.factionId, {
         ...faction,
-        renown: faction.renown - res.treacheryRenownPenalty
+        renown: assertSafeInt(faction.renown - res.treacheryRenownPenalty, "renown")
       });
+    }
+    if (batchTracker) {
+      const primaryKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+      if (!batchTracker.warDeclaredByPair.has(primaryKey)) {
+        batchTracker.warDeclaredByPair.set(primaryKey, cmd.factionId);
+      }
+      for (const allyId of res.alliesCalledToWar) {
+        const allyKey = diplomacyPairKey(cmd.factionId, allyId);
+        if (!batchTracker.warDeclaredByPair.has(allyKey)) {
+          batchTracker.warDeclaredByPair.set(allyKey, cmd.factionId);
+        }
+      }
+      recordProposalPrunes(batchTracker, prevProposals, m7.proposals, cmd.factionId);
     }
     return false;
   }
 
   if (cmd.type === "BREAK_TREATY") {
+    if (batchTracker && cmd.factionId !== cmd.targetFactionId) {
+      const pairKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+      if (areAtWar(m7.relations, cmd.factionId, cmd.targetFactionId)) {
+        const declarer = batchTracker.warDeclaredByPair.get(pairKey);
+        if (declarer !== undefined && declarer !== cmd.factionId) {
+          return false;
+        }
+      }
+      const brokenBy = batchTracker.brokenTreatiesByPair.get(pairKey)?.get(cmd.treaty);
+      if (brokenBy !== undefined && brokenBy !== cmd.factionId) {
+        return false;
+      }
+    }
     const res = breakTreaty(
       m7.relations,
       cmd.factionId,
@@ -1031,8 +1472,17 @@ function executeCommandInPlace(
     if (res.renownPenalty > 0) {
       factionMap.set(cmd.factionId, {
         ...faction,
-        renown: faction.renown - res.renownPenalty
+        renown: assertSafeInt(faction.renown - res.renownPenalty, "renown")
       });
+    }
+    if (batchTracker) {
+      const pairKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+      let pairMap = batchTracker.brokenTreatiesByPair.get(pairKey);
+      if (!pairMap) {
+        pairMap = new Map<BreakableTreatyKind, FactionId>();
+        batchTracker.brokenTreatiesByPair.set(pairKey, pairMap);
+      }
+      pairMap.set(cmd.treaty, cmd.factionId);
     }
     return false;
   }
@@ -1071,6 +1521,43 @@ function executeCommandInPlace(
       throw new Error(
         `Insufficient silver for ${spec.label}: need ${spec.silverCost}, have ${faction.treasury.silver}`
       );
+    }
+
+    let sowDiscordTarget: FactionId | undefined;
+    if (cmd.mission === "SOW_DISCORD") {
+      if (cmd.thirdFactionId !== undefined) {
+        if (
+          cmd.thirdFactionId === cmd.factionId ||
+          cmd.thirdFactionId === cmd.targetFactionId ||
+          !factionMap.has(cmd.thirdFactionId)
+        ) {
+          throw new Error(
+            `Invalid thirdFactionId '${cmd.thirdFactionId}' for Sow Discord`
+          );
+        }
+        sowDiscordTarget = cmd.thirdFactionId;
+      } else {
+        let bestPartner: FactionId | null = null;
+        let bestTrust = -Infinity;
+        for (const rel of m7.relations) {
+          if (rel.factionA !== cmd.targetFactionId && rel.factionB !== cmd.targetFactionId) {
+            continue;
+          }
+          const other = rel.factionA === cmd.targetFactionId ? rel.factionB : rel.factionA;
+          if (other === cmd.factionId) continue;
+          if (
+            rel.trust > bestTrust ||
+            (rel.trust === bestTrust && (bestPartner === null || other < bestPartner))
+          ) {
+            bestTrust = rel.trust;
+            bestPartner = other;
+          }
+        }
+        if (bestPartner === null) {
+          throw new Error("Sow Discord requires at least one third-party faction");
+        }
+        sowDiscordTarget = bestPartner;
+      }
     }
 
     const targetSettlement = settlementList[sIdx]!;
@@ -1121,32 +1608,7 @@ function executeCommandInPlace(
         };
         summary = `Saboteurs burned ${burned} Food in ${targetSettlement.name}'s granaries`;
       } else if (cmd.mission === "SOW_DISCORD") {
-        let discordTarget = cmd.thirdFactionId;
-        if (
-          !discordTarget ||
-          discordTarget === cmd.targetFactionId ||
-          discordTarget === cmd.factionId ||
-          !factionMap.has(discordTarget)
-        ) {
-          // Pick target's highest-trust third party (excluding actor)
-          let bestPartner: FactionId | null = null;
-          let bestTrust = -Infinity;
-          for (const rel of m7.relations) {
-            if (rel.factionA !== cmd.targetFactionId && rel.factionB !== cmd.targetFactionId) {
-              continue;
-            }
-            const other = rel.factionA === cmd.targetFactionId ? rel.factionB : rel.factionA;
-            if (other === cmd.factionId) continue;
-            if (
-              rel.trust > bestTrust ||
-              (rel.trust === bestTrust && (bestPartner === null || other < bestPartner))
-            ) {
-              bestTrust = rel.trust;
-              bestPartner = other;
-            }
-          }
-          discordTarget = bestPartner ?? cmd.factionId;
-        }
+        const discordTarget = sowDiscordTarget!;
         m7.relations = adjustDiplomaticTrust(
           m7.relations,
           cmd.targetFactionId,
@@ -1198,7 +1660,7 @@ function executeCommandInPlace(
       );
       nextActor = {
         ...nextActor,
-        renown: nextActor.renown - 4
+        renown: assertSafeInt(nextActor.renown - 4, "renown")
       };
       events.push({
         turn: state.turn,
@@ -1214,8 +1676,17 @@ function executeCommandInPlace(
       cmd.targetFactionId,
       state.turn + COVERT_COOLDOWN_TURNS
     );
+    const baseReportId = `cov-${state.turn}-${cmd.factionId}-${cmd.targetFactionId}-${cmd.mission}`;
+    let reportId = baseReportId;
+    if (m7.covertLog.some((r) => r.id === reportId)) {
+      let seq = 2;
+      while (m7.covertLog.some((r) => r.id === `${baseReportId}-${seq}`)) {
+        seq += 1;
+      }
+      reportId = `${baseReportId}-${seq}`;
+    }
     const report: CovertOpReport = {
-      id: `cov-${state.turn}-${cmd.factionId}-${cmd.targetFactionId}-${cmd.mission}-${m7.covertLog.length}`,
+      id: reportId,
       turn: state.turn,
       actorFactionId: cmd.factionId,
       targetFactionId: cmd.targetFactionId,
@@ -1354,6 +1825,7 @@ export function applyTurnBatch(
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
+  const batchTracker = createBatchConflictTracker();
   let ownershipChanged = false;
   for (const cmd of sortedCommands) {
     if (
@@ -1369,7 +1841,8 @@ export function applyTurnBatch(
         cmd,
         map,
         events,
-        true
+        true,
+        batchTracker
       )
     ) {
       ownershipChanged = true;
@@ -1415,6 +1888,10 @@ export function applyTurnBatch(
   }
 
   // Resolve settlements, harvests, construction completions, winter attrition & seasonal MP
+  const activeFactionIds = new Set<FactionId>(settlementList.map((s) => s.factionId));
+  const activeTradeRelations = m7.relations.filter(
+    (r) => activeFactionIds.has(r.factionA) && activeFactionIds.has(r.factionB)
+  );
   const econResult = resolveEconomyAndSeasonTurn(
     state.turn,
     state.season,
@@ -1424,7 +1901,7 @@ export function applyTurnBatch(
     warbandList,
     events,
     siegesBySettlement,
-    m7.relations
+    activeTradeRelations
   );
 
   const siegeResult = resolveSiegesForTurn(
@@ -1490,11 +1967,17 @@ export function applyTurnBatch(
     if (paid <= 0) continue;
     factionMap.set(vassal.id, {
       ...vassal,
-      treasury: { ...vassal.treasury, silver: vassal.treasury.silver - paid }
+      treasury: {
+        ...vassal.treasury,
+        silver: assertSafeInt(vassal.treasury.silver - paid, "treasury.silver")
+      }
     });
     factionMap.set(overlord.id, {
       ...overlord,
-      treasury: { ...overlord.treasury, silver: overlord.treasury.silver + paid }
+      treasury: {
+        ...overlord.treasury,
+        silver: assertSafeInt(overlord.treasury.silver + paid, "treasury.silver")
+      }
     });
   }
   const nextCovertCooldowns = pruneExpiredCovertCooldowns(m7.covertCooldowns, nextTurn);

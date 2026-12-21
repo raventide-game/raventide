@@ -7,7 +7,9 @@ import {
   applyTurnBatch,
   buildSiegeAssaultInput,
   computeCovertSuccessPct,
+  computeFactionDiplomacyTradeBonusPct,
   computeSettlementYield,
+  COVERT_COOLDOWN_TURNS,
   createInitialState,
   decodeSaveFile,
   encodeSaveFile,
@@ -15,10 +17,15 @@ import {
   GATE_SABOTAGE_DURATION_TURNS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
   HexMap,
+  hexNeighbors,
+  isLandPassable,
   loadSimWasm,
+  TsBotPlanner,
   TWIN_FJORDS_MAP,
   type FactionState,
-  type GameState
+  type GameCommand,
+  type GameState,
+  type LandBattleResult
 } from "../index.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -351,12 +358,6 @@ describe("M7 Diplomacy & Covert Politics", () => {
     );
 
     // 3. Verify all 5 missions can execute & succeed across deterministic seeds (with low target cohesion = 95% success!)
-    const lowCohesionBase: GameState = {
-      ...odinState,
-      settlements: odinState.settlements.map((s) =>
-        s.id === astridHold.id ? { ...s, cohesion: 20, food: 120, thralls: 45 } : s
-      )
-    };
     for (const mission of [
       "GATHER_INTEL",
       "SABOTAGE_STORES",
@@ -420,7 +421,6 @@ describe("M7 Diplomacy & Covert Politics", () => {
       }
       expect(succeeded).toBe(true);
     }
-    expect(lowCohesionBase.settlements.length).toBe(3);
   });
 
   it("round-trips M7 diplomacy & covert state via encrypted save codec and rejects tampered M7 fields", async () => {
@@ -475,5 +475,927 @@ describe("M7 Diplomacy & Covert Politics", () => {
       )
     };
     expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badGate))).toThrow();
+
+    // Tampered future gateSabotagedUntilTurn beyond duration -> rejected
+    const badFutureGate: GameState = {
+      ...cur,
+      settlements: cur.settlements.map((s, idx) =>
+        idx === 0
+          ? { ...s, gateSabotagedUntilTurn: cur.turn + GATE_SABOTAGE_DURATION_TURNS + 1 }
+          : s
+      )
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badFutureGate))).toThrow();
+
+    // Tampered expired or overly distant covert cooldown readyTurn -> rejected
+    const badCooldownExpired: GameState = {
+      ...cur,
+      covertCooldowns: [
+        { actorFactionId: "clan-bjorn", targetFactionId: "clan-astrid", readyTurn: cur.turn }
+      ]
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badCooldownExpired))).toThrow();
+
+    const badCooldownFar: GameState = {
+      ...cur,
+      covertCooldowns: [
+        {
+          actorFactionId: "clan-bjorn",
+          targetFactionId: "clan-astrid",
+          readyTurn: cur.turn + COVERT_COOLDOWN_TURNS + 1
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badCooldownFar))).toThrow();
+
+    // Tampered extra keys in DiplomaticRelation & DiplomaticProposal -> rejected
+    const badRelExtraKey: GameState = {
+      ...cur,
+      diplomaticRelations: cur.diplomaticRelations.map((r, idx) =>
+        idx === 0 ? ({ ...r, extraField: 1 } as typeof r) : r
+      )
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badRelExtraKey))).toThrow();
+
+    const badPropExtraKey: GameState = {
+      ...cur,
+      diplomaticProposals: cur.diplomaticProposals.map((p, idx) =>
+        idx === 0 ? ({ ...p, extraField: 1 } as typeof p) : p
+      )
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badPropExtraKey))).toThrow();
+
+    // Tampered ALLIANCE paired with NAP or DEFENSIVE_PACT -> rejected
+    const badAlliancePair: GameState = {
+      ...cur,
+      diplomaticRelations: cur.diplomaticRelations.map((r, idx) =>
+        idx === 0 ? { ...r, treaties: ["ALLIANCE", "NAP"] } : r
+      )
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badAlliancePair))).toThrow();
+
+    // Tampered vassalage chain (astrid vassal of bjorn, harald vassal of astrid) -> rejected
+    const badVassalChain: GameState = {
+      ...cur,
+      diplomaticProposals: [],
+      diplomaticRelations: cur.diplomaticRelations.map((r) => {
+        if (r.pairKey === "clan-astrid::clan-bjorn") {
+          return { ...r, overlordId: "clan-bjorn", vassalId: "clan-astrid" };
+        }
+        if (r.pairKey === "clan-astrid::clan-harald") {
+          return { ...r, overlordId: "clan-astrid", vassalId: "clan-harald" };
+        }
+        return r;
+      })
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badVassalChain))).toThrow();
+
+    // Tampered multi-overlord (astrid vassal of both bjorn and harald) -> rejected
+    const badMultiOverlord: GameState = {
+      ...cur,
+      diplomaticProposals: [],
+      diplomaticRelations: cur.diplomaticRelations.map((r) => {
+        if (r.pairKey === "clan-astrid::clan-bjorn") {
+          return { ...r, overlordId: "clan-bjorn", vassalId: "clan-astrid" };
+        }
+        if (r.pairKey === "clan-astrid::clan-harald") {
+          return { ...r, overlordId: "clan-harald", vassalId: "clan-astrid" };
+        }
+        return r;
+      })
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badMultiOverlord))).toThrow();
+
+    // Tampered inconsistent proposal (PEACE_TREATY while not at WAR) -> rejected
+    const badPeaceProp: GameState = {
+      ...cur,
+      diplomaticProposals: [
+        {
+          id: "prop-bad-peace",
+          fromFactionId: "clan-bjorn",
+          toFactionId: "clan-astrid",
+          treaty: "PEACE_TREATY",
+          createdTurn: cur.turn,
+          expiresTurn: cur.turn + 3
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badPeaceProp))).toThrow();
+
+    // Tampered duplicate (fromFactionId, toFactionId, treaty) proposals with distinct IDs -> rejected
+    const badDupProp: GameState = {
+      ...cur,
+      diplomaticProposals: [
+        cur.diplomaticProposals[0]!,
+        { ...cur.diplomaticProposals[0]!, id: `${cur.diplomaticProposals[0]!.id}-dup` }
+      ]
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badDupProp))).toThrow();
+
+    // Tampered active siege violating NAP -> rejected
+    const badSiegeWithNap: GameState = {
+      ...cur,
+      diplomaticProposals: [],
+      diplomaticRelations: cur.diplomaticRelations.map((r) =>
+        r.pairKey === "clan-astrid::clan-bjorn" ? { ...r, treaties: ["NAP"] } : r
+      ),
+      warbands: cur.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? { ...w, coord: { q: astridHold.coord.q + 1, r: astridHold.coord.r }, embarked: false }
+          : w
+      ),
+      sieges: [
+        {
+          id: "siege-illegal-nap",
+          settlementId: astridHold.id,
+          besiegerFactionId: "clan-bjorn",
+          besiegerWarbandId: "clan-bjorn-hird",
+          turnsUnderSiege: 0,
+          rationing: "FULL",
+          coastalBlockaded: false,
+          rams: 0,
+          towers: 0
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badSiegeWithNap))).toThrow();
+  });
+
+  it("enforces treaty blocks on APPLY_WARBAND_BATTLE and auto-declares war with call-to-arms on unblocked hostile actions", () => {
+    const { state, map } = makeThreeFactionState(7201);
+    const bjornWb = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const astridWb = state.warbands.find((w) => w.id === "clan-astrid-hird")!;
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+    const makeBattleResult = (
+      atk: typeof bjornWb,
+      def: typeof astridWb
+    ): LandBattleResult => ({
+      winner: "ATTACKER",
+      ticks: 10,
+      attackerCasualties: 0,
+      defenderCasualties: 15,
+      skippedOpeningVolley: false,
+      attackers: atk.regiments.map((r) => ({
+        id: r.id,
+        remainingCount: r.count,
+        kills: 5,
+        routed: false,
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 9000,
+        xpGained: 10
+      })),
+      defenders: def.regiments.map((r) => ({
+        id: r.id,
+        remainingCount: Math.max(1, r.count - 5),
+        kills: 0,
+        routed: true,
+        remainingStaminaBp: 4000,
+        remainingMoraleBp: 2000,
+        xpGained: 5
+      })),
+      frames: []
+    });
+
+    // Sign NAP between Bjorn and Astrid -> APPLY_WARBAND_BATTLE must throw
+    let withNap = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "NAP" },
+      map
+    ).state;
+    withNap = applyCommand(
+      withNap,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: withNap.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    const adjNap: GameState = {
+      ...withNap,
+      warbands: withNap.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? { ...w, coord: { q: astridWb.coord.q + 1, r: astridWb.coord.r }, embarked: false }
+          : w
+      )
+    };
+    expect(() =>
+      applyCommand(
+        adjNap,
+        {
+          type: "APPLY_WARBAND_BATTLE",
+          factionId: "clan-bjorn",
+          attackerWarbandId: "clan-bjorn-hird",
+          defenderWarbandId: "clan-astrid-hird",
+          result: makeBattleResult(bjornWb, astridWb)
+        },
+        map
+      )
+    ).toThrow(/non-aggression|treaty/i);
+
+    // Setup: Astrid has TRADE_PACT with Bjorn and DEFENSIVE_PACT with Harald (not at war, not blocked)
+    let setup = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "TRADE_PACT" },
+      map
+    ).state;
+    setup = applyCommand(
+      setup,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: setup.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    setup = applyCommand(
+      setup,
+      { type: "PROPOSE_TREATY", factionId: "clan-harald", targetFactionId: "clan-astrid", treaty: "DEFENSIVE_PACT" },
+      map
+    ).state;
+    setup = applyCommand(
+      setup,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: setup.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+
+    const adjacentBase: GameState = {
+      ...setup,
+      warbands: setup.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? { ...w, coord: { q: astridHold.coord.q + 1, r: astridHold.coord.r }, embarked: false }
+          : w
+      )
+    };
+
+    // 1. START_SIEGE on non-WAR faction auto-transitions to WAR, clears TRADE_PACT, triggers Harald's call-to-arms
+    const siegeRes = applyCommand(
+      adjacentBase,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      map
+    );
+    const siegeRel = findRelation(siegeRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!;
+    expect(siegeRel.status).toBe("WAR");
+    expect(siegeRel.treaties).toEqual([]);
+    expect(findRelation(siegeRes.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("WAR");
+    expect(siegeRes.events.some((e) => e.kind === "WAR_DECLARED")).toBe(true);
+    expect(siegeRes.events.some((e) => e.kind === "TREATY_TRIGGERED")).toBe(true);
+
+    // 2. PILLAGE_SETTLEMENT on non-WAR faction auto-transitions to WAR and triggers call-to-arms
+    const pillageRes = applyCommand(
+      adjacentBase,
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      map
+    );
+    expect(findRelation(pillageRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.status).toBe("WAR");
+    expect(findRelation(pillageRes.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("WAR");
+
+    // 3. APPLY_WARBAND_BATTLE on non-WAR faction auto-transitions to WAR and triggers call-to-arms
+    const battleRes = applyCommand(
+      adjacentBase,
+      {
+        type: "APPLY_WARBAND_BATTLE",
+        factionId: "clan-bjorn",
+        attackerWarbandId: "clan-bjorn-hird",
+        defenderWarbandId: "clan-astrid-hird",
+        result: makeBattleResult(bjornWb, astridWb)
+      },
+      map
+    );
+    expect(findRelation(battleRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.status).toBe("WAR");
+    expect(findRelation(battleRes.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("WAR");
+  });
+
+  it("prevents vassalage chains and 3-faction cycles on proposal and acceptance, and prunes invalidated vassalage proposals", () => {
+    const { state, map } = makeThreeFactionState(7202);
+
+    // Propose cycle candidates before any acceptance: Bjorn->Astrid, Astrid->Harald, Harald->Bjorn
+    let cur = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "VASSALAGE" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-astrid", targetFactionId: "clan-harald", treaty: "VASSALAGE" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-harald", targetFactionId: "clan-bjorn", treaty: "VASSALAGE" },
+      map
+    ).state;
+
+    // Astrid accepts Bjorn's vassalage -> Astrid is now a vassal, Bjorn is now an overlord
+    const bjornToAstrid = cur.diplomaticProposals.find(
+      (p) => p.fromFactionId === "clan-bjorn" && p.toFactionId === "clan-astrid"
+    )!;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: bjornToAstrid.id, accept: true },
+      map
+    ).state;
+
+    // Both Astrid->Harald (vassal taking vassal) and Harald->Bjorn (overlord becoming vassal) must be pruned!
+    expect(cur.diplomaticProposals.filter((p) => p.treaty === "VASSALAGE")).toHaveLength(0);
+
+    // Direct proposals that would form a chain or cycle must now be rejected
+    expect(() =>
+      applyCommand(
+        cur,
+        { type: "PROPOSE_TREATY", factionId: "clan-astrid", targetFactionId: "clan-harald", treaty: "VASSALAGE" },
+        map
+      )
+    ).toThrow(/vassal|overlord/i);
+
+    expect(() =>
+      applyCommand(
+        cur,
+        { type: "PROPOSE_TREATY", factionId: "clan-harald", targetFactionId: "clan-bjorn", treaty: "VASSALAGE" },
+        map
+      )
+    ).toThrow(/vassal|overlord/i);
+
+    // Overlord Bjorn CAN still take a second vassal (star topology: Bjorn -> Harald)
+    const starProp = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-harald", treaty: "VASSALAGE" },
+      map
+    ).state;
+    expect(starProp.diplomaticProposals).toHaveLength(1);
+  });
+
+  it("rejects SOW_DISCORD in 2-faction matches or with invalid thirdFactionId before charging silver or rolling RNG", () => {
+    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const twoFaction = createInitialState(
+      {
+        seed: 7203,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false, botPersonality: "MERCHANT_JARL" }
+        ]
+      },
+      map
+    );
+    const astridHold = twoFaction.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+    expect(() =>
+      applyCommand(
+        twoFaction,
+        {
+          type: "EXECUTE_COVERT_OP",
+          factionId: "clan-bjorn",
+          targetFactionId: "clan-astrid",
+          targetSettlementId: astridHold.id,
+          mission: "SOW_DISCORD"
+        },
+        map
+      )
+    ).toThrow("Sow Discord requires at least one third-party faction");
+
+    const { state: threeFaction } = makeThreeFactionState(7204);
+    const astridHold3 = threeFaction.settlements.find((s) => s.factionId === "clan-astrid")!;
+    for (const badThird of ["clan-bjorn", "clan-astrid", "non-existent"]) {
+      expect(() =>
+        applyCommand(
+          threeFaction,
+          {
+            type: "EXECUTE_COVERT_OP",
+            factionId: "clan-bjorn",
+            targetFactionId: "clan-astrid",
+            targetSettlementId: astridHold3.id,
+            mission: "SOW_DISCORD",
+            thirdFactionId: badThird
+          },
+          map
+        )
+      ).toThrow(/thirdFactionId|third-party/i);
+    }
+  });
+
+  it("handles simultaneous cross-faction TurnBatch conflicts cleanly while rejecting single-faction illegal commands", () => {
+    const { state, map } = makeThreeFactionState(7205);
+    const haraldHold = state.settlements.find((s) => s.factionId === "clan-harald")!;
+
+    // 1. Mutual DECLARE_WAR in same batch -> succeeds without throwing
+    const mutualWar = applyTurnBatch(
+      state,
+      {
+        turn: state.turn,
+        commands: [
+          { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+          { type: "DECLARE_WAR", factionId: "clan-harald", targetFactionId: "clan-bjorn" }
+        ]
+      },
+      map
+    );
+    expect(findRelation(mutualWar.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("WAR");
+
+    // 2. Single-faction duplicate DECLARE_WAR in same batch -> MUST still throw
+    expect(() =>
+      applyTurnBatch(
+        state,
+        {
+          turn: state.turn,
+          commands: [
+            { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+            { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" }
+          ]
+        },
+        map
+      )
+    ).toThrow(/already at war/i);
+
+    // 3. Bjorn DECLARE_WAR + Harald RESPOND_TREATY & PROPOSE_TREATY in same batch -> skips invalidated bot commands cleanly
+    const withProp = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-harald", treaty: "TRADE_PACT" },
+      map
+    ).state;
+    const warVsTreaty = applyTurnBatch(
+      withProp,
+      {
+        turn: withProp.turn,
+        commands: [
+          { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+          {
+            type: "RESPOND_TREATY",
+            factionId: "clan-harald",
+            proposalId: withProp.diplomaticProposals[0]!.id,
+            accept: true
+          },
+          { type: "PROPOSE_TREATY", factionId: "clan-harald", targetFactionId: "clan-bjorn", treaty: "NAP" }
+        ]
+      },
+      map
+    );
+    expect(findRelation(warVsTreaty.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("WAR");
+
+    // 4. Bjorn accepts PEACE_TREATY + Harald BUILD_SIEGE_EQUIPMENT & START_SIEGE in same batch -> skips cleanly
+    let atWar = applyCommand(
+      state,
+      { type: "DECLARE_WAR", factionId: "clan-harald", targetFactionId: "clan-bjorn" },
+      map
+    ).state;
+    const bjornHold = atWar.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const bjornLandAdj = hexNeighbors(bjornHold.coord).find((c) => {
+      const tile = map.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    })!;
+    atWar = {
+      ...atWar,
+      warbands: atWar.warbands.map((w) =>
+        w.id === "clan-harald-hird"
+          ? { ...w, coord: bjornLandAdj, embarked: false }
+          : w
+      )
+    };
+    atWar = applyCommand(
+      atWar,
+      { type: "START_SIEGE", factionId: "clan-harald", warbandId: "clan-harald-hird", settlementId: bjornHold.id },
+      map
+    ).state;
+    atWar = applyCommand(
+      atWar,
+      { type: "PROPOSE_TREATY", factionId: "clan-harald", targetFactionId: "clan-bjorn", treaty: "PEACE_TREATY" },
+      map
+    ).state;
+    const peaceBatch = applyTurnBatch(
+      atWar,
+      {
+        turn: atWar.turn,
+        commands: [
+          {
+            type: "RESPOND_TREATY",
+            factionId: "clan-bjorn",
+            proposalId: atWar.diplomaticProposals[0]!.id,
+            accept: true
+          },
+          {
+            type: "BUILD_SIEGE_EQUIPMENT",
+            factionId: "clan-harald",
+            siegeId: atWar.sieges[0]!.id,
+            equipment: "RAM"
+          }
+        ]
+      },
+      map
+    );
+    expect(peaceBatch.state.sieges).toHaveLength(0);
+    expect(findRelation(peaceBatch.state.diplomaticRelations, "clan-bjorn", "clan-harald")!.status).toBe("PEACE");
+
+    // 5. Two different factions pillaging/sieging the same hold in the same batch -> second skipped cleanly
+    const haraldLandAdjs = hexNeighbors(haraldHold.coord).filter((c) => {
+      const tile = map.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    });
+    const dualRaidState: GameState = {
+      ...state,
+      warbands: state.warbands.map((w) => {
+        if (w.id === "clan-astrid-hird") {
+          return { ...w, coord: haraldLandAdjs[0]!, embarked: false };
+        }
+        if (w.id === "clan-bjorn-hird") {
+          return { ...w, coord: haraldLandAdjs[1]!, embarked: false };
+        }
+        return w;
+      })
+    };
+    const dualRaid = applyTurnBatch(
+      dualRaidState,
+      {
+        turn: dualRaidState.turn,
+        commands: [
+          { type: "PILLAGE_SETTLEMENT", factionId: "clan-astrid", warbandId: "clan-astrid-hird", settlementId: haraldHold.id },
+          { type: "START_SIEGE", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", settlementId: haraldHold.id }
+        ]
+      },
+      map
+    );
+    expect(dualRaid.events.some((e) => e.kind === "SETTLEMENT_PILLAGED")).toBe(true);
+
+    // 6. TsBotPlanner.planAllBotsTurn accepts preQueuedCommands and avoids conflicting commands
+    const planner = new TsBotPlanner();
+    const preQueued: GameCommand[] = [
+      { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-astrid" }
+    ];
+    const botCmds = planner.planAllBotsTurn(withProp, map, preQueued);
+    expect(
+      botCmds.some(
+        (c) =>
+          c.factionId === "clan-astrid" &&
+          (c.type === "PROPOSE_TREATY" || c.type === "DECLARE_WAR") &&
+          c.targetFactionId === "clan-bjorn"
+      )
+    ).toBe(false);
+    const combined = applyTurnBatch(
+      withProp,
+      { turn: withProp.turn, commands: [...preQueued, ...botCmds] },
+      map
+    );
+    expect(findRelation(combined.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.status).toBe("WAR");
+  });
+
+  it("expires BRIBE_GATEKEEPER after exactly 2 turns (T and T+1) and clears it on settlement capture", () => {
+    const { state, map } = makeThreeFactionState(7206);
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const siegeState: GameState = {
+      ...state,
+      turn: 5,
+      warbands: state.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? { ...w, coord: { q: astridHold.coord.q + 1, r: astridHold.coord.r }, embarked: false }
+          : w
+      ),
+      settlements: state.settlements.map((s) =>
+        s.id === astridHold.id ? { ...s, gateSabotagedUntilTurn: 5 + GATE_SABOTAGE_DURATION_TURNS } : s
+      ),
+      sieges: [
+        {
+          id: "siege-gate-expiry",
+          settlementId: astridHold.id,
+          besiegerFactionId: "clan-bjorn",
+          besiegerWarbandId: "clan-bjorn-hird",
+          turnsUnderSiege: 0,
+          rationing: "FULL",
+          rams: 0,
+          towers: 0,
+          coastalBlockaded: false
+        }
+      ]
+    };
+
+    const plainFort = buildSiegeAssaultInput(
+      { ...siegeState, settlements: state.settlements },
+      siegeState.sieges[0]!,
+      map,
+      "SHIELD_WALL",
+      "SHIELD_WALL"
+    ).fortificationPct;
+
+    // Active on turn T (5) and turn T+1 (6)
+    expect(
+      buildSiegeAssaultInput(siegeState, siegeState.sieges[0]!, map, "SHIELD_WALL", "SHIELD_WALL")
+        .fortificationPct
+    ).toBe(plainFort - GATE_SABOTAGE_FORT_PENALTY_PCT);
+    expect(
+      buildSiegeAssaultInput(
+        { ...siegeState, turn: 6 },
+        siegeState.sieges[0]!,
+        map,
+        "SHIELD_WALL",
+        "SHIELD_WALL"
+      ).fortificationPct
+    ).toBe(plainFort - GATE_SABOTAGE_FORT_PENALTY_PCT);
+
+    // Expired on turn T+2 (7)
+    expect(
+      buildSiegeAssaultInput(
+        { ...siegeState, turn: 7 },
+        siegeState.sieges[0]!,
+        map,
+        "SHIELD_WALL",
+        "SHIELD_WALL"
+      ).fortificationPct
+    ).toBe(plainFort);
+
+    // Capturing the settlement resets gateSabotagedUntilTurn to 0
+    const assaultInput = buildSiegeAssaultInput(
+      siegeState,
+      siegeState.sieges[0]!,
+      map,
+      "SHIELD_WALL",
+      "SHIELD_WALL"
+    );
+    const captured = applyCommand(
+      siegeState,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-bjorn",
+        siegeId: siegeState.sieges[0]!.id,
+        result: {
+          winner: "ATTACKER",
+          ticks: 12,
+          attackerCasualties: 0,
+          defenderCasualties: 100,
+          skippedOpeningVolley: false,
+          attackers: assaultInput.attackers.map((r) => ({
+            id: r.id,
+            remainingCount: r.count,
+            kills: 10,
+            routed: false,
+            remainingStaminaBp: 8000,
+            remainingMoraleBp: 9000,
+            xpGained: 10
+          })),
+          defenders: assaultInput.defenders.map((r) => ({
+            id: r.id,
+            remainingCount: 0,
+            kills: 0,
+            routed: true,
+            remainingStaminaBp: 0,
+            remainingMoraleBp: 0,
+            xpGained: 0
+          })),
+          frames: []
+        }
+      },
+      map
+    ).state;
+    const capturedHold = captured.settlements.find((s) => s.id === astridHold.id)!;
+    expect(capturedHold.factionId).toBe("clan-bjorn");
+    expect(capturedHold.gateSabotagedUntilTurn).toBe(0);
+  });
+
+  it("does not pull an aggressor's own vassal into war against its overlord via defensive call-to-arms", () => {
+    const { state, map } = makeThreeFactionState(7207);
+
+    // Astrid becomes Bjorn's vassal AND also has a DEFENSIVE_PACT with Harald
+    let cur = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "VASSALAGE" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: cur.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-astrid", targetFactionId: "clan-harald", treaty: "DEFENSIVE_PACT" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-harald", proposalId: cur.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+
+    // Bjorn (overlord) declares war on Harald -> Astrid (Bjorn's vassal) must NOT be pulled into war against Bjorn
+    const warRes = applyCommand(
+      cur,
+      { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+      map
+    );
+    const bjornAstrid = findRelation(warRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!;
+    expect(bjornAstrid.status).not.toBe("WAR");
+    expect(bjornAstrid.vassalId).toBe("clan-astrid");
+    expect(bjornAstrid.overlordId).toBe("clan-bjorn");
+  });
+
+  it("checks war trust deltas, covert log unique IDs past 24, safe-int bounds, and eliminated faction trade exclusion", () => {
+    const { state, map } = makeThreeFactionState(7208);
+
+    // 1. Trust deltas: NEUTRAL = -20, breaking NAP = -30, breaking ALLIANCE = -35
+    const neutralWar = applyCommand(
+      state,
+      { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+      map
+    ).state;
+    expect(findRelation(neutralWar.diplomaticRelations, "clan-bjorn", "clan-harald")!.trust).toBe(-20);
+
+    let withNap = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-harald", treaty: "NAP" },
+      map
+    ).state;
+    withNap = applyCommand(
+      withNap,
+      { type: "RESPOND_TREATY", factionId: "clan-harald", proposalId: withNap.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    const napTrustBefore = findRelation(withNap.diplomaticRelations, "clan-bjorn", "clan-harald")!.trust;
+    const napWar = applyCommand(
+      withNap,
+      { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+      map
+    ).state;
+    expect(findRelation(napWar.diplomaticRelations, "clan-bjorn", "clan-harald")!.trust).toBe(
+      napTrustBefore - 30
+    );
+
+    let withAlliance = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-harald", treaty: "ALLIANCE" },
+      map
+    ).state;
+    withAlliance = applyCommand(
+      withAlliance,
+      { type: "RESPOND_TREATY", factionId: "clan-harald", proposalId: withAlliance.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    const allyTrustBefore = findRelation(withAlliance.diplomaticRelations, "clan-bjorn", "clan-harald")!.trust;
+    const allyWar = applyCommand(
+      withAlliance,
+      { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+      map
+    ).state;
+    expect(findRelation(allyWar.diplomaticRelations, "clan-bjorn", "clan-harald")!.trust).toBe(
+      allyTrustBefore - 35
+    );
+
+    // 2. assertSafeInt guards on M7 renown deduction & vassal tribute silver addition
+    const minRenownNap = withFaction(withNap, "clan-bjorn", { renown: Number.MIN_SAFE_INTEGER });
+    expect(() =>
+      applyCommand(
+        minRenownNap,
+        { type: "DECLARE_WAR", factionId: "clan-bjorn", targetFactionId: "clan-harald" },
+        map
+      )
+    ).toThrow(RangeError);
+
+    let vassalState = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "VASSALAGE" },
+      map
+    ).state;
+    vassalState = applyCommand(
+      vassalState,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalState.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    const maxSilverOverlord = withFaction(vassalState, "clan-bjorn", {
+      treasury: { timber: 100, iron: 100, stone: 100, silver: Number.MAX_SAFE_INTEGER }
+    });
+    expect(() =>
+      applyTurnBatch(maxSilverOverlord, { turn: maxSilverOverlord.turn, commands: [] }, map)
+    ).toThrow(RangeError);
+
+    // 3. Covert report ID does not freeze at -24 when log is full
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const fullLog = Array.from({ length: 24 }, (_, idx) => ({
+      id: `cov-${idx + 1}-clan-bjorn-clan-astrid-GATHER_INTEL`,
+      turn: idx + 1,
+      actorFactionId: "clan-bjorn",
+      targetFactionId: "clan-astrid",
+      targetSettlementId: astridHold.id,
+      mission: "GATHER_INTEL" as const,
+      succeeded: true,
+      detected: false,
+      summary: "Intel gathered"
+    }));
+    const fullLogState: GameState = {
+      ...state,
+      turn: 30,
+      covertLog: fullLog
+    };
+    const nextCov = applyCommand(
+      fullLogState,
+      {
+        type: "EXECUTE_COVERT_OP",
+        factionId: "clan-bjorn",
+        targetFactionId: "clan-astrid",
+        targetSettlementId: astridHold.id,
+        mission: "GATHER_INTEL"
+      },
+      map
+    ).state;
+    expect(nextCov.covertLog[nextCov.covertLog.length - 1]!.id).toBe(
+      "cov-30-clan-bjorn-clan-astrid-GATHER_INTEL"
+    );
+
+    // 4. Eliminated 0-settlement faction excluded from diplomacy trade bonus
+    let tradeState = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "TRADE_PACT" },
+      map
+    ).state;
+    tradeState = applyCommand(
+      tradeState,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: tradeState.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    expect(
+      computeFactionDiplomacyTradeBonusPct(
+        tradeState.diplomaticRelations,
+        "clan-bjorn",
+        new Set(["clan-bjorn", "clan-harald"])
+      )
+    ).toBe(0);
+    expect(
+      computeFactionDiplomacyTradeBonusPct(
+        tradeState.diplomaticRelations,
+        "clan-bjorn",
+        new Set(["clan-bjorn", "clan-astrid", "clan-harald"])
+      )
+    ).toBe(8);
+  });
+
+  it("caps embarked bot MP when switching cult away from THOR, sorts pendingDilemmas by instanceId, and skips eliminated factions in bot treaty proposals", () => {
+    const { state, map } = makeThreeFactionState(7209);
+    const planner = new TsBotPlanner();
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+    // Give clan-astrid (MERCHANT_JARL -> desires FREYR) current cult THOR, an embarked warband at full THOR naval MP,
+    // two pending dilemmas out of instanceId order, and remove clan-harald's settlements (eliminated).
+    const coastTile = map.tiles.find((t) => t.terrain === "COAST")!;
+    const botState: GameState = {
+      ...state,
+      turn: 10,
+      factions: state.factions.map((f) =>
+        f.id === "clan-astrid"
+          ? {
+              ...f,
+              religion: {
+                ...f.religion,
+                cultFocus: "THOR",
+                cultSwitchCooldownUntilTurn: 0
+              },
+              pendingDilemmas: [
+                {
+                  instanceId: "dil-10-b",
+                  dilemmaId: "REFUGEE_BOATS",
+                  factionId: "clan-astrid",
+                  settlementId: astridHold.id,
+                  createdTurn: 10
+                },
+                {
+                  instanceId: "dil-10-a",
+                  dilemmaId: "WINTER_FAMINE",
+                  factionId: "clan-astrid",
+                  settlementId: astridHold.id,
+                  createdTurn: 10
+                }
+              ]
+            }
+          : f
+      ),
+      settlements: state.settlements.filter((s) => s.factionId !== "clan-harald"),
+      ownedSettlements: {
+        ...state.ownedSettlements,
+        "clan-harald": []
+      },
+      warbands: state.warbands.map((w) =>
+        w.id === "clan-astrid-scout"
+          ? {
+              ...w,
+              coord: { q: coastTile.q, r: coastTile.r },
+              embarked: true,
+              maxMp: w.maxMp + 4,
+              remainingMp: w.maxMp + 4
+            }
+          : w
+      )
+    };
+
+    const cmds = planner.planFactionTurn(botState, map, "clan-astrid");
+
+    // 1. RESOLVE_DILEMMA commands must be emitted in ascending instanceId order
+    const dilemmaCmds = cmds.filter((c) => c.type === "RESOLVE_DILEMMA");
+    expect(dilemmaCmds.map((c) => c.instanceId)).toEqual(["dil-10-a", "dil-10-b"]);
+
+    // 2. No PROPOSE_TREATY targeting eliminated 0-settlement clan-harald
+    expect(
+      cmds.some((c) => c.type === "PROPOSE_TREATY" && c.targetFactionId === "clan-harald")
+    ).toBe(false);
+
+    // 3. Switching from THOR -> FREYR + moving embarked scout must execute in applyTurnBatch without exceeding MP
+    const res = applyTurnBatch(botState, { turn: botState.turn, commands: cmds }, map);
+    expect(res.state.factions.find((f) => f.id === "clan-astrid")!.religion.cultFocus).toBe("FREYR");
   });
 });

@@ -252,12 +252,24 @@ function getFactionSilver(lookup: FactionSilverLookup, factionId: FactionId): nu
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
 }
 
-function hasExistingOverlord(
+export function hasExistingOverlord(
   relations: readonly DiplomaticRelation[],
   factionId: FactionId
 ): boolean {
   for (const rel of relations) {
     if (rel.status !== "WAR" && rel.vassalId === factionId && rel.overlordId !== null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasAnyVassals(
+  relations: readonly DiplomaticRelation[],
+  factionId: FactionId
+): boolean {
+  for (const rel of relations) {
+    if (rel.status !== "WAR" && rel.overlordId === factionId && rel.vassalId !== null) {
       return true;
     }
   }
@@ -418,7 +430,8 @@ export function isHostileActionBlockedByTreaty(
 
 export function computeFactionDiplomacyTradeBonusPct(
   relations: readonly DiplomaticRelation[],
-  factionId: FactionId
+  factionId: FactionId,
+  activeFactionIds?: ReadonlySet<FactionId>
 ): number {
   let tradePactBonus = 0;
   let allianceBonus = 0;
@@ -426,6 +439,8 @@ export function computeFactionDiplomacyTradeBonusPct(
   for (const rel of relations) {
     if (rel.status === "WAR") continue;
     if (rel.factionA !== factionId && rel.factionB !== factionId) continue;
+    const partnerId = rel.factionA === factionId ? rel.factionB : rel.factionA;
+    if (activeFactionIds && !activeFactionIds.has(partnerId)) continue;
 
     if (tradePactBonus < MAX_TRADE_PACT_BONUS_PCT && rel.treaties.includes("TRADE_PACT")) {
       tradePactBonus = Math.min(
@@ -503,6 +518,12 @@ export function proposeTreaty(
       }
       if (hasExistingOverlord(relations, toId)) {
         throw new Error(`${toId} is already a vassal of another realm`);
+      }
+      if (hasExistingOverlord(relations, fromId)) {
+        throw new Error(`${fromId} is already a vassal and cannot take vassals`);
+      }
+      if (hasAnyVassals(relations, toId)) {
+        throw new Error(`${toId} is already an overlord and cannot become a vassal`);
       }
     } else {
       if (rel.treaties.includes(treaty)) {
@@ -653,6 +674,12 @@ export function respondToTreatyProposal(
     if (hasExistingOverlord(relations, responderId)) {
       throw new Error(`${responderId} is already a vassal of another realm`);
     }
+    if (hasExistingOverlord(relations, fromId)) {
+      throw new Error(`${fromId} is already a vassal and cannot take vassals`);
+    }
+    if (hasAnyVassals(relations, responderId)) {
+      throw new Error(`${responderId} is already an overlord and cannot become a vassal`);
+    }
 
     const nextRel: DiplomaticRelation = {
       ...rel,
@@ -668,7 +695,9 @@ export function respondToTreatyProposal(
           p.id !== proposalId &&
           !(
             p.treaty === "VASSALAGE" &&
-            (p.toFactionId === responderId ||
+            (p.fromFactionId === responderId ||
+              p.toFactionId === responderId ||
+              p.toFactionId === fromId ||
               isSamePair(p.fromFactionId, p.toFactionId, fromId, toId))
           )
       )
@@ -773,13 +802,13 @@ export function declareWar(
     rel.vassalId !== null;
 
   let treacheryRenownPenalty = 0;
-  let trustDelta = -30;
+  let trustDelta = -20;
   if (breakingAlliance) {
     treacheryRenownPenalty = 15;
     trustDelta = -35;
   } else if (breakingTruceOrPact) {
     treacheryRenownPenalty = 10;
-    trustDelta = -25;
+    trustDelta = -30;
   }
 
   const relationMap = new Map<string, DiplomaticRelation>();
@@ -836,6 +865,7 @@ export function declareWar(
     if (!allyAggRel) continue;
     if (allyAggRel.status === "WAR") continue;
     if (allyAggRel.treaties.includes("ALLIANCE")) continue;
+    if (allyAggRel.vassalId === allyId && allyAggRel.overlordId === aggressorId) continue;
 
     const triggeredRel: DiplomaticRelation = {
       ...allyAggRel,
@@ -1065,6 +1095,29 @@ export function resolveDiplomacyTurn(
   };
 }
 
+const RELATION_KEYS = new Set([
+  "pairKey",
+  "factionA",
+  "factionB",
+  "status",
+  "trust",
+  "treaties",
+  "vassalId",
+  "overlordId",
+  "peaceUntilTurn",
+  "warStartedTurn",
+  "lastActionTurn"
+]);
+
+const PROPOSAL_KEYS = new Set([
+  "id",
+  "fromFactionId",
+  "toFactionId",
+  "treaty",
+  "createdTurn",
+  "expiresTurn"
+]);
+
 export function isValidDiplomaticRelation(
   value: unknown,
   factionIds: ReadonlySet<string>,
@@ -1072,6 +1125,9 @@ export function isValidDiplomaticRelation(
 ): value is DiplomaticRelation {
   if (!isSafeInt(currentTurn) || currentTurn < 0) return false;
   if (!isPlainObject(value)) return false;
+  for (const key of Object.keys(value)) {
+    if (!RELATION_KEYS.has(key)) return false;
+  }
 
   const {
     pairKey,
@@ -1122,6 +1178,12 @@ export function isValidDiplomaticRelation(
     }
     seenTreaties.add(t);
   }
+  if (
+    seenTreaties.has("ALLIANCE") &&
+    (seenTreaties.has("NAP") || seenTreaties.has("DEFENSIVE_PACT"))
+  ) {
+    return false;
+  }
 
   if (vassalId !== null && typeof vassalId !== "string") return false;
   if (overlordId !== null && typeof overlordId !== "string") return false;
@@ -1162,6 +1224,9 @@ export function isValidDiplomaticProposal(
 ): value is DiplomaticProposal {
   if (!isSafeInt(currentTurn) || currentTurn < 0) return false;
   if (!isPlainObject(value)) return false;
+  for (const key of Object.keys(value)) {
+    if (!PROPOSAL_KEYS.has(key)) return false;
+  }
 
   const { id, fromFactionId, toFactionId, treaty, createdTurn, expiresTurn } = value;
 

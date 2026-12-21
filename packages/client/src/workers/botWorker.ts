@@ -1,6 +1,5 @@
 import {
   HexMap,
-  TWIN_FJORDS_MAP,
   TsBotPlanner,
   getBuiltinMap,
   type GameCommand,
@@ -28,7 +27,10 @@ const planner = new TsBotPlanner();
 const mapCache = new Map<string, HexMap>();
 
 function getOrBuildMap(mapId: string): HexMap {
-  const definition = getBuiltinMap(mapId) ?? TWIN_FJORDS_MAP;
+  const definition = getBuiltinMap(mapId);
+  if (definition === undefined) {
+    throw new Error(`Unknown built-in map: ${mapId}`);
+  }
   const cached = mapCache.get(definition.id);
   if (cached !== undefined) {
     return cached;

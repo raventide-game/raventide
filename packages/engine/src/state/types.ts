@@ -318,7 +318,11 @@ export interface ISimEngine {
 export interface IBotPlanner {
   readonly backend: "ts" | "wasm";
   planFactionTurn(state: GameState, map: HexMap, factionId: FactionId): readonly GameCommand[];
-  planAllBotsTurn(state: GameState, map: HexMap): readonly GameCommand[];
+  planAllBotsTurn(
+    state: GameState,
+    map: HexMap,
+    preQueuedCommands?: readonly GameCommand[]
+  ): readonly GameCommand[];
 }
 
 /** Swappable hot-path interface for procedural map generation (M8). */
