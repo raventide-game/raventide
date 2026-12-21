@@ -201,7 +201,7 @@ export function App() {
   };
 
   const handleFocusStart = (slot: number) => {
-    const start = hexMap.starts[slot];
+    const start = hexMap.starts.find((s) => s.slot === slot);
     if (!start) return;
     const tile = hexMap.getTile(start) ?? null;
     setSelectedTile(tile);
@@ -219,6 +219,8 @@ export function App() {
 
   const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
   const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
+  const activeModeLabel =
+    MOVEMENT_MODES.find((m) => m.id === movementMode)?.label ?? movementMode;
 
   return (
     <div className="app-shell">
@@ -336,7 +338,9 @@ export function App() {
                 /{" "}
                 {selectedTile.hasHarbor
                   ? "Harbor"
-                  : formatMoveCost(selectedSpec.navalMoveCost)}
+                  : selectedSpec.oceanOnly && selectedSpec.navalMoveCost !== null
+                    ? `${formatMoveCost(selectedSpec.navalMoveCost)} (Ocean)`
+                    : formatMoveCost(selectedSpec.navalMoveCost)}
               </span>
             </div>
             <div className="hud-row">
@@ -399,7 +403,7 @@ export function App() {
                 nodes)
               </>
             ) : (
-              <>No valid {movementMode} route to ({targetTile?.q}, {targetTile?.r})</>
+              <>No valid {activeModeLabel} route to ({targetTile?.q}, {targetTile?.r})</>
             )
           ) : (
             <>Select a hex, then Shift+Click a destination</>

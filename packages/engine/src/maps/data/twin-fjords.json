@@ -2099,23 +2099,23 @@
     {
       "q": 3,
       "r": 12,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
       "q": 4,
       "r": 12,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "FARMLAND",
+      "elevation": 1,
       "riverEdges": 1
     },
     {
       "q": 5,
       "r": 12,
-      "terrain": "HILLS",
-      "elevation": 2,
-      "riverEdges": 24
+      "terrain": "FARMLAND",
+      "elevation": 1,
+      "riverEdges": 28
     },
     {
       "q": 6,
@@ -2267,23 +2267,23 @@
     {
       "q": 3,
       "r": 13,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
       "q": 4,
       "r": 13,
-      "terrain": "HILLS",
-      "elevation": 2,
-      "riverEdges": 0
+      "terrain": "FARMLAND",
+      "elevation": 1,
+      "riverEdges": 35
     },
     {
       "q": 5,
       "r": 13,
       "terrain": "LIGHT_FOREST",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 8
     },
     {
       "q": 6,
@@ -2444,14 +2444,14 @@
       "r": 14,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 1
     },
     {
       "q": 4,
       "r": 14,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 24
     },
     {
       "q": 5,

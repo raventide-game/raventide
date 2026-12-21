@@ -142,8 +142,8 @@ export function mountWorldScene(
   hexMap: HexMap,
   callbacks: WorldSceneCallbacks = {}
 ): WorldSceneHandle {
-  const width = container.clientWidth || window.innerWidth;
-  const height = container.clientHeight || window.innerHeight;
+  const width = Math.max(1, container.clientWidth || window.innerWidth);
+  const height = Math.max(1, container.clientHeight || window.innerHeight);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0c1926);
@@ -223,7 +223,7 @@ export function mountWorldScene(
       metalness: 0.06
     })
   );
-  const hexMesh = new THREE.InstancedMesh(hexGeom, hexMat, hexMap.tiles.length);
+  const hexMesh = track(new THREE.InstancedMesh(hexGeom, hexMat, hexMap.tiles.length));
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
 
@@ -289,8 +289,8 @@ export function mountWorldScene(
     const foliageMat = track(
       new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.9 })
     );
-    const trunkMesh = new THREE.InstancedMesh(trunkGeom, trunkMat, treeCount);
-    const foliageMesh = new THREE.InstancedMesh(foliageGeom, foliageMat, treeCount);
+    const trunkMesh = track(new THREE.InstancedMesh(trunkGeom, trunkMat, treeCount));
+    const foliageMesh = track(new THREE.InstancedMesh(foliageGeom, foliageMat, treeCount));
 
     let tIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -342,8 +342,8 @@ export function mountWorldScene(
     const snowMat = track(
       new THREE.MeshStandardMaterial({ color: 0xe6eff7, flatShading: true, roughness: 0.75 })
     );
-    const rockMesh = new THREE.InstancedMesh(rockGeom, rockMat, peakCount);
-    const snowMesh = new THREE.InstancedMesh(snowGeom, snowMat, peakCount);
+    const rockMesh = track(new THREE.InstancedMesh(rockGeom, rockMat, peakCount));
+    const snowMesh = track(new THREE.InstancedMesh(snowGeom, snowMat, peakCount));
 
     let pIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -377,7 +377,7 @@ export function mountWorldScene(
     const cragMat = track(
       new THREE.MeshStandardMaterial({ color: 0x7e8386, flatShading: true, roughness: 0.9 })
     );
-    const cragMesh = new THREE.InstancedMesh(cragGeom, cragMat, passRockCount);
+    const cragMesh = track(new THREE.InstancedMesh(cragGeom, cragMat, passRockCount));
     let idx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
       const tile = hexMap.tiles[i]!;
@@ -404,7 +404,7 @@ export function mountWorldScene(
     const hillMat = track(
       new THREE.MeshStandardMaterial({ color: 0x767c63, flatShading: true, roughness: 0.92 })
     );
-    const hillMesh = new THREE.InstancedMesh(hillGeom, hillMat, hillCapCount);
+    const hillMesh = track(new THREE.InstancedMesh(hillGeom, hillMat, hillCapCount));
     let hIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
       const tile = hexMap.tiles[i]!;
@@ -444,16 +444,18 @@ export function mountWorldScene(
         flatShading: true
       })
     );
-    const hallMesh = new THREE.InstancedMesh(hallGeom, hallMat, settlementCount);
-    const roofMesh = new THREE.InstancedMesh(roofGeom, roofMat, settlementCount);
-    const beaconMesh = new THREE.InstancedMesh(beaconGeom, beaconMat, settlementCount);
+    const hallMesh = track(new THREE.InstancedMesh(hallGeom, hallMat, settlementCount));
+    const roofMesh = track(new THREE.InstancedMesh(roofGeom, roofMat, settlementCount));
+    const beaconMesh = track(new THREE.InstancedMesh(beaconGeom, beaconMat, settlementCount));
 
-    const pierGeom = track(new THREE.BoxGeometry(0.45, 0.08, 0.18));
-    const pierMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x6b4c30, flatShading: true, roughness: 0.9 })
-    );
-    const pierMesh =
-      harborCount > 0 ? new THREE.InstancedMesh(pierGeom, pierMat, harborCount) : null;
+    let pierMesh: THREE.InstancedMesh | null = null;
+    if (harborCount > 0) {
+      const pierGeom = track(new THREE.BoxGeometry(0.45, 0.08, 0.18));
+      const pierMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x6b4c30, flatShading: true, roughness: 0.9 })
+      );
+      pierMesh = track(new THREE.InstancedMesh(pierGeom, pierMat, harborCount));
+    }
 
     let sIdx = 0;
     let pIdx = 0;
@@ -521,7 +523,7 @@ export function mountWorldScene(
         metalness: 0.2
       })
     );
-    const riverMesh = new THREE.InstancedMesh(riverGeom, riverMat, riverEdgeCount);
+    const riverMesh = track(new THREE.InstancedMesh(riverGeom, riverMat, riverEdgeCount));
     let rIdx = 0;
     const edgeDist = (HEX_RADIUS * SQRT3) / 2;
 
@@ -634,6 +636,7 @@ export function mountWorldScene(
       targetZ + Math.cos(yaw) * horiz
     );
     camera.lookAt(targetX, 0.4, targetZ);
+    camera.updateMatrixWorld(true);
   };
 
   const emitCameraChange = (): void => {
@@ -721,6 +724,15 @@ export function mountWorldScene(
   };
 
   const onPointerMove = (ev: PointerEvent): void => {
+    if (!pointerDown && ev.target !== dom) {
+      if (lastHoveredKey !== "") {
+        lastHoveredKey = "";
+        placeRingOnTile(hoverRing, null);
+        callbacks.onHoverHex?.(null);
+      }
+      return;
+    }
+
     if (pointerDown) {
       const dx = ev.clientX - lastPointerX;
       const dy = ev.clientY - lastPointerY;
@@ -787,6 +799,9 @@ export function mountWorldScene(
   };
 
   const onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) {
+      return;
+    }
     if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) {
       return;
     }
@@ -808,23 +823,34 @@ export function mountWorldScene(
     keysHeld.delete(ev.key.toLowerCase());
   };
 
+  const onInteractionReset = (): void => {
+    keysHeld.clear();
+    pointerDown = false;
+    dragged = false;
+  };
+
   const dom = renderer.domElement;
   dom.addEventListener("pointerdown", onPointerDown);
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onInteractionReset);
+  window.addEventListener("blur", onInteractionReset);
   dom.addEventListener("wheel", onWheel, { passive: false });
   dom.addEventListener("contextmenu", onContextMenu);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
 
   const onResize = (): void => {
-    const w = container.clientWidth || window.innerWidth;
-    const h = container.clientHeight || window.innerHeight;
+    const w = Math.max(1, container.clientWidth || window.innerWidth);
+    const h = Math.max(1, container.clientHeight || window.innerHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
   };
   window.addEventListener("resize", onResize);
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => onResize()) : null;
+  resizeObserver?.observe(container);
 
   // Render Loop
   let disposed = false;
@@ -942,7 +968,7 @@ export function mountWorldScene(
       if (idx === -1) return null;
       const v = new THREE.Vector3(
         worldPositions[idx * 3]!,
-        worldPositions[idx * 3 + 1]! * 0.5,
+        worldPositions[idx * 3 + 1]!,
         worldPositions[idx * 3 + 2]!
       );
       v.project(camera);
@@ -962,16 +988,18 @@ export function mountWorldScene(
       dom.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onInteractionReset);
+      window.removeEventListener("blur", onInteractionReset);
       dom.removeEventListener("wheel", onWheel);
       dom.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
+      resizeObserver?.disconnect();
       clearPathVisuals();
       for (const d of disposables) {
         d.dispose();
       }
-      renderer.forceContextLoss();
       renderer.dispose();
       renderer.domElement.remove();
     }

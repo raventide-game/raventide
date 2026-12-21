@@ -21,6 +21,7 @@ export { loadSimWasm } from "./wasm/simWasmBridge.js";
 
 export {
   HEX_DIRECTIONS,
+  MAX_ABS_COORD,
   axialEquals,
   axialKey,
   axialToWorld,
@@ -57,6 +58,7 @@ export {
   type VisibilityEffect
 } from "./hex/terrain.js";
 export {
+  MAX_PATH_COST,
   TsPathfinder,
   type PathResult,
   type ReachableTile

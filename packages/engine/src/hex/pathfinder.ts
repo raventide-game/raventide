@@ -2,6 +2,8 @@ import { hexDistanceCoords, type AxialCoord } from "./coords.js";
 import { isTileValidForMode, MIN_STEP_COST, type MovementMode } from "./terrain.js";
 import type { HexMap } from "../maps/grid.js";
 
+export const MAX_PATH_COST = 1_000_000_000;
+
 export interface PathResult {
   readonly found: boolean;
   readonly path: readonly AxialCoord[];
@@ -271,6 +273,9 @@ export class TsPathfinder implements IPathfinder {
           continue;
         }
         const tentativeG = currentG + stepCost;
+        if (tentativeG > MAX_PATH_COST) {
+          continue;
+        }
         if (gStamp[nextIdx] !== stamp || tentativeG < gScore[nextIdx]!) {
           gScore[nextIdx] = tentativeG;
           gStamp[nextIdx] = stamp;
@@ -292,8 +297,10 @@ export class TsPathfinder implements IPathfinder {
     maxCost: number,
     mode: MovementMode
   ): readonly ReachableTile[] {
-    if (!Number.isSafeInteger(maxCost) || maxCost < 0) {
-      throw new RangeError(`maxCost must be a non-negative safe integer, got ${maxCost}`);
+    if (!Number.isSafeInteger(maxCost) || maxCost < 0 || maxCost > MAX_PATH_COST) {
+      throw new RangeError(
+        `maxCost must be a safe integer in [0, ${MAX_PATH_COST}], got ${maxCost}`
+      );
     }
     const startIdx = map.getTileIndex(start.q, start.r);
     if (startIdx === -1) {

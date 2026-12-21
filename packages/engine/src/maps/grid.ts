@@ -1,6 +1,7 @@
 import {
   compareAxial,
   HEX_DIRECTIONS,
+  MAX_ABS_COORD,
   normalizeZero,
   type AxialCoord,
   type HexDirection
@@ -53,10 +54,26 @@ export class HexMap {
       if (!Number.isSafeInteger(t.q) || !Number.isSafeInteger(t.r)) {
         throw new RangeError(`Tile coordinates must be safe integers, got (${t.q}, ${t.r})`);
       }
+      if (Math.abs(t.q) > MAX_ABS_COORD || Math.abs(t.r) > MAX_ABS_COORD) {
+        throw new RangeError(
+          `Tile coordinates (${t.q}, ${t.r}) exceed MAX_ABS_COORD (${MAX_ABS_COORD})`
+        );
+      }
       if (t.q < minQ) minQ = t.q;
       if (t.q > maxQ) maxQ = t.q;
       if (t.r < minR) minR = t.r;
       if (t.r > maxR) maxR = t.r;
+    }
+
+    for (const s of definition.starts) {
+      if (!Number.isSafeInteger(s.q) || !Number.isSafeInteger(s.r)) {
+        throw new RangeError(`Start coordinates must be safe integers, got (${s.q}, ${s.r})`);
+      }
+      if (Math.abs(s.q) > MAX_ABS_COORD || Math.abs(s.r) > MAX_ABS_COORD) {
+        throw new RangeError(
+          `Start coordinates (${s.q}, ${s.r}) exceed MAX_ABS_COORD (${MAX_ABS_COORD})`
+        );
+      }
     }
 
     const spanQ = maxQ - minQ + 1;
@@ -66,11 +83,13 @@ export class HexMap {
     }
 
     const sortedTiles: MapTile[] = [...definition.tiles]
-      .map((t) => ({
-        ...t,
-        q: normalizeZero(t.q),
-        r: normalizeZero(t.r)
-      }))
+      .map((t) =>
+        Object.freeze({
+          ...t,
+          q: normalizeZero(t.q),
+          r: normalizeZero(t.r)
+        })
+      )
       .sort(compareAxial);
 
     const indexGrid = new Int32Array(spanQ * spanR);
@@ -111,8 +130,19 @@ export class HexMap {
     this.description = definition.description;
     this.minPlayers = definition.minPlayers;
     this.maxPlayers = definition.maxPlayers;
-    this.tiles = sortedTiles;
-    this.starts = [...definition.starts].sort((a, b) => a.slot - b.slot);
+    this.tiles = Object.freeze(sortedTiles);
+    this.starts = Object.freeze(
+      [...definition.starts]
+        .map((s) =>
+          Object.freeze({
+            slot: normalizeZero(s.slot),
+            q: normalizeZero(s.q),
+            r: normalizeZero(s.r),
+            name: s.name
+          })
+        )
+        .sort((a, b) => a.slot - b.slot)
+    );
     this.minQ = minQ;
     this.maxQ = maxQ;
     this.minR = minR;
@@ -130,6 +160,9 @@ export class HexMap {
   }
 
   getTileIndex(q: number, r: number): number {
+    if (!Number.isInteger(q) || !Number.isInteger(r)) {
+      return -1;
+    }
     if (q < this.minQ || q > this.maxQ || r < this.minR || r > this.maxR) {
       return -1;
     }
@@ -147,6 +180,16 @@ export class HexMap {
   }
 
   getNeighborIndex(tileIndex: number, dir: HexDirection): number {
+    if (
+      !Number.isInteger(tileIndex) ||
+      tileIndex < 0 ||
+      tileIndex >= this.tiles.length ||
+      !Number.isInteger(dir) ||
+      dir < 0 ||
+      dir >= 6
+    ) {
+      return -1;
+    }
     return this.neighborIndices[tileIndex * 6 + dir]!;
   }
 
@@ -155,7 +198,7 @@ export class HexMap {
     if (idx === -1) {
       return undefined;
     }
-    const nIdx = this.neighborIndices[idx * 6 + dir]!;
+    const nIdx = this.getNeighborIndex(idx, dir);
     return nIdx === -1 ? undefined : this.tiles[nIdx];
   }
 

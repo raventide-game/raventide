@@ -273,8 +273,12 @@ export function computeStepCost(
       if (from.terrain === "COAST" && to.terrain === "COAST") {
         return TERRAIN_SPECS.COAST.navalMoveCost!;
       }
-      if ((fromLand && to.terrain === "COAST") || (from.terrain === "COAST" && toLand)) {
+      if (fromLand && to.terrain === "COAST") {
         return EMBARK_COST;
+      }
+      if (from.terrain === "COAST" && toLand) {
+        const toSpec = TERRAIN_SPECS[to.terrain];
+        return toSpec.landMoveCost! + Math.max(0, to.elevation - 1) * ELEVATION_CLIMB_COST;
       }
       return null;
     }

@@ -34,6 +34,9 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.getByTestId("mode-naval_shallow").click();
   await expect(page.getByTestId("path-summary")).toContainText("Route: 36 steps · 36.0 MP");
 
+  // Switch back to Land mode before direct canvas picking & Shift+Click path preview
+  await page.getByTestId("mode-land").click();
+
   // Click directly on the 3D canvas center to verify raycast hex picking
   const canvas = page.locator('[data-testid="canvas-host"] canvas');
   const box = await canvas.boundingBox();
@@ -43,9 +46,14 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.mouse.click(centerX, centerY);
 
   // Selected hex must change away from Hrafnsvik (2, 4) to a central tile
-  const pickedCoords = (await page.getByTestId("selected-hex-coords").textContent())?.trim() ?? "";
-  expect(pickedCoords).toMatch(/^\(-?\d+, -?\d+\)$/);
-  expect(pickedCoords).not.toBe("(2, 4)");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText(/^\(-?\d+, -?\d+\)$/);
+  await expect(page.getByTestId("selected-hex-coords")).not.toHaveText("(2, 4)");
+
+  // Direct Shift+Click on another hex on the canvas previews a path
+  await page.keyboard.down("Shift");
+  await page.mouse.click(centerX + 70, centerY - 30);
+  await page.keyboard.up("Shift");
+  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · /);
 
   // Verify camera pan, zoom, and rotate controls
   const initialCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
@@ -54,16 +62,23 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.getByTestId("cam-zoom-in").click();
   await page.getByTestId("cam-rotate-right").click();
 
+  await expect(page.getByTestId("camera-state")).not.toHaveText(initialCam);
+  await expect(page.getByTestId("camera-state")).toContainText("Zoom 20.0");
+  await expect(page.getByTestId("camera-state")).toContainText("Yaw 0.35");
   const movedCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
-  expect(movedCam).not.toBe(initialCam);
-  expect(movedCam).toContain("Zoom 20.0");
-  expect(movedCam).toContain("Yaw 0.35");
 
-  // Also test mouse wheel zoom on the canvas
+  // Test mouse wheel zoom on the canvas
   await page.mouse.move(centerX, centerY);
   await page.mouse.wheel(0, -120);
+  await expect(page.getByTestId("camera-state")).not.toHaveText(movedCam);
   const wheelCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
-  expect(wheelCam).not.toBe(movedCam);
+
+  // Test pointer-drag camera pan on the canvas
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(centerX - 80, centerY - 50, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId("camera-state")).not.toHaveText(wheelCam);
 
   // Capture zoomed & rotated close-up screenshot for visual inspection
   await page.screenshot({ path: "test-results/m1-zoomed-rotated.png" });

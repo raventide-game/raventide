@@ -18,6 +18,8 @@ export const HEX_DIRECTIONS: readonly AxialCoord[] = [
   { q: 1, r: -1 }
 ] as const;
 
+export const MAX_ABS_COORD = 16_384;
+
 const SQRT3 = Math.sqrt(3);
 
 export function normalizeZero(n: number): number {
@@ -70,11 +72,19 @@ export function hexNeighbors(coord: AxialCoord): AxialCoord[] {
   }));
 }
 
+function assertHexDirection(dir: HexDirection): void {
+  if (!Number.isInteger(dir) || dir < 0 || dir > 5) {
+    throw new RangeError(`HexDirection must be an integer in [0, 5], got ${String(dir)}`);
+  }
+}
+
 export function hasRiverOnEdge(riverEdges: number, dir: HexDirection): boolean {
+  assertHexDirection(dir);
   return (riverEdges & (1 << dir)) !== 0;
 }
 
 export function setRiverOnEdge(riverEdges: number, dir: HexDirection): number {
+  assertHexDirection(dir);
   return (riverEdges | (1 << dir)) & 0x3f;
 }
 
@@ -107,9 +117,17 @@ export function hexSpiral(center: AxialCoord, maxRadius: number): AxialCoord[] {
   }
   const results: AxialCoord[] = [];
   for (let r = 0; r <= maxRadius; r++) {
-    results.push(...hexRing(center, r));
+    for (const coord of hexRing(center, r)) {
+      results.push(coord);
+    }
   }
   return results;
+}
+
+function assertPositiveHexRadius(hexRadius: number): void {
+  if (!Number.isFinite(hexRadius) || hexRadius <= 0) {
+    throw new RangeError(`hexRadius must be a finite positive number, got ${hexRadius}`);
+  }
 }
 
 /**
@@ -117,6 +135,7 @@ export function hexSpiral(center: AxialCoord, maxRadius: number): AxialCoord[] {
  * Not used inside deterministic simulation math; intended for rendering and picking.
  */
 export function axialToWorld(coord: AxialCoord, hexRadius: number): { x: number; z: number } {
+  assertPositiveHexRadius(hexRadius);
   const x = hexRadius * SQRT3 * (coord.q + coord.r / 2);
   const z = hexRadius * 1.5 * coord.r;
   return { x, z };
@@ -126,6 +145,7 @@ export function axialToWorld(coord: AxialCoord, hexRadius: number): { x: number;
  * Converts 3D horizontal plane (x, z) back to the nearest pointy-top axial (q, r).
  */
 export function worldToAxial(x: number, z: number, hexRadius: number): AxialCoord {
+  assertPositiveHexRadius(hexRadius);
   const qf = ((SQRT3 / 3) * x - (1 / 3) * z) / hexRadius;
   const rf = ((2 / 3) * z) / hexRadius;
   const sf = -qf - rf;

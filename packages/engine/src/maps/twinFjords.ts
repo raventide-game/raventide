@@ -38,8 +38,8 @@ const TWIN_FJORDS_ROWS: readonly string[] = [
   "f.cc..fFF.....FFf..cc..f", // row 9
   "c.cc..fF...S...Ff..cc.cc", // row 10 <- Midgard Crossing (col 11)
   "c..S..f.........f..S..cc", // row 11 <- Skagahold (col 3) & Kaldurstrand (col 19)
-  "cc.cc..f..hhh..f..cc.cc~", // row 12
-  "~ccccc..f.hfh.f..ccccc~~", // row 13
+  "cc.cc..f.h..h..f..cc.cc~", // row 12 <- Valley river corridor flanked by southern hills
+  "~ccccc..fh.fh.f..ccccc~~", // row 13
   "~~ccccc.........ccccc~~~", // row 14
   "~~~cccccc.ccc.cccccc~~~~", // row 15
   "~~~~~cccccc~cccccc~~~~~~", // row 16
@@ -107,7 +107,7 @@ const RIVER_OFFSET_PAIRS: ReadonlyArray<
     [16, 3],
     [17, 3]
   ],
-  // Central valley river winding continuously past Midgard Crossing
+  // Central valley river winding continuously past Midgard Crossing to the southern bay
   [
     [10, 8],
     [11, 8]
@@ -143,6 +143,22 @@ const RIVER_OFFSET_PAIRS: ReadonlyArray<
   [
     [10, 12],
     [11, 12]
+  ],
+  [
+    [11, 12],
+    [10, 13]
+  ],
+  [
+    [10, 13],
+    [11, 13]
+  ],
+  [
+    [10, 13],
+    [11, 14]
+  ],
+  [
+    [10, 14],
+    [11, 14]
   ]
 ];
 
@@ -262,16 +278,18 @@ function buildTwinFjordsMap(): MapDefinition {
     tileB.riverEdges = setRiverOnEdge(tileB.riverEdges, oppositeDirection(matchedDir));
   }
 
-  const starts: StartPosition[] = [
-    { slot: 0, ...offsetToAxial(4, 4), name: "Hrafnsvik" },
-    { slot: 1, ...offsetToAxial(18, 4), name: "Ulfheim" },
-    { slot: 2, ...offsetToAxial(3, 11), name: "Skagahold" },
-    { slot: 3, ...offsetToAxial(19, 11), name: "Kaldurstrand" }
-  ];
+  const starts: readonly StartPosition[] = Object.freeze([
+    Object.freeze({ slot: 0, ...offsetToAxial(4, 4), name: "Hrafnsvik" }),
+    Object.freeze({ slot: 1, ...offsetToAxial(18, 4), name: "Ulfheim" }),
+    Object.freeze({ slot: 2, ...offsetToAxial(3, 11), name: "Skagahold" }),
+    Object.freeze({ slot: 3, ...offsetToAxial(19, 11), name: "Kaldurstrand" })
+  ]);
 
-  const tiles: MapTile[] = [...mutableTiles.values()];
+  const tiles: readonly MapTile[] = Object.freeze(
+    [...mutableTiles.values()].map((t) => Object.freeze(t))
+  );
 
-  return {
+  return Object.freeze({
     schemaVersion: MAP_SCHEMA_VERSION,
     id: "twin-fjords",
     name: "Twin Fjords",
@@ -281,7 +299,7 @@ function buildTwinFjordsMap(): MapDefinition {
     maxPlayers: 4,
     tiles,
     starts
-  };
+  });
 }
 
 export const TWIN_FJORDS_MAP: MapDefinition = buildTwinFjordsMap();

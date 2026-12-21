@@ -6,7 +6,9 @@ import {
   axialToWorld,
   compareAxial,
   computeStateHash,
+  computeStepCost,
   ELEVATION_CLIMB_COST,
+  EMBARK_COST,
   getBuiltinMap,
   hasRiverOnEdge,
   HEX_DIRECTIONS,
@@ -16,7 +18,10 @@ import {
   hexRing,
   hexSpiral,
   HexMap,
+  isWaterTerrain,
   MAP_SCHEMA_VERSION,
+  MAX_ABS_COORD,
+  MAX_PATH_COST,
   MOVE_COST_SCALE,
   oppositeDirection,
   parseMapJson,
@@ -28,7 +33,9 @@ import {
   TWIN_FJORDS_MAP,
   validateMap,
   worldToAxial,
+  Xoshiro128StarStar,
   type AxialCoord,
+  type HexDirection,
   type MapDefinition,
   type MapTile
 } from "../index.js";
@@ -434,5 +441,323 @@ describe("M1 Deterministic Pathfinding (Rivers, Elevation, Passes, Naval)", () =
     expect(() => pathfinder.findReachable(detourMap, { q: 0, r: 0 }, -1, "land")).toThrow(
       RangeError
     );
+  });
+});
+
+describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Determinism)", () => {
+  const pathfinder = new TsPathfinder();
+
+  it("charges terrain + climb disembarkation cost in amphibious mode while keeping embark at EMBARK_COST", () => {
+    const coast = makeTile(0, 0, "COAST", 0);
+    const farmland = makeTile(1, 0, "FARMLAND", 1);
+    const denseForest = makeTile(1, 0, "DENSE_FOREST", 1);
+    const hills = makeTile(1, 0, "HILLS", 2);
+    const pass = makeTile(1, 0, "MOUNTAINS", 3, { isPass: true });
+
+    // Land -> Coast remains EMBARK_COST (10)
+    expect(computeStepCost(farmland, coast, 3, "amphibious")).toBe(EMBARK_COST);
+    expect(computeStepCost(hills, coast, 3, "amphibious")).toBe(EMBARK_COST);
+
+    // Coast -> Land charges landMoveCost + max(0, elevation - 1) * ELEVATION_CLIMB_COST
+    expect(computeStepCost(coast, farmland, 0, "amphibious")).toBe(10);
+    expect(computeStepCost(coast, denseForest, 0, "amphibious")).toBe(20);
+    expect(computeStepCost(coast, hills, 0, "amphibious")).toBe(25);
+    expect(computeStepCost(coast, pass, 0, "amphibious")).toBe(40);
+
+    // Coast -> Coast stays naval coast cost
+    expect(computeStepCost(coast, makeTile(1, 0, "COAST", 0), 0, "amphibious")).toBe(
+      TERRAIN_SPECS.COAST.navalMoveCost
+    );
+  });
+
+  it("blocks direct harbor-to-harbor overland ship transitions while allowing harbor -> coast -> harbor", () => {
+    const harborMap = HexMap.fromDefinition({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "harbor-test",
+      name: "Harbor Test",
+      description: "Adjacent harbor settlements",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        makeTile(0, 0, "SETTLEMENT", 1, { settlementName: "Port A", hasHarbor: true }),
+        makeTile(1, 0, "SETTLEMENT", 1, { settlementName: "Port B", hasHarbor: true }),
+        makeTile(0, 1, "COAST", 0)
+      ],
+      starts: [
+        { slot: 0, q: 0, r: 0, name: "Port A" },
+        { slot: 1, q: 1, r: 0, name: "Port B" }
+      ]
+    });
+
+    const portA = harborMap.getTileAt(0, 0)!;
+    const portB = harborMap.getTileAt(1, 0)!;
+    expect(computeStepCost(portA, portB, 0, "naval_shallow")).toBeNull();
+    expect(computeStepCost(portA, portB, 0, "naval_ocean")).toBeNull();
+
+    // Must detour through COAST (0, 1) instead of sailing overland directly (0,0)->(1,0)
+    const shallow = pathfinder.findPath(harborMap, { q: 0, r: 0 }, { q: 1, r: 0 }, "naval_shallow");
+    expect(shallow.found).toBe(true);
+    expect(shallow.path).toEqual([
+      { q: 0, r: 0 },
+      { q: 0, r: 1 },
+      { q: 1, r: 0 }
+    ]);
+
+    const ocean = pathfinder.findPath(harborMap, { q: 0, r: 0 }, { q: 1, r: 0 }, "naval_ocean");
+    expect(ocean.found).toBe(true);
+    expect(ocean.path).toEqual([
+      { q: 0, r: 0 },
+      { q: 0, r: 1 },
+      { q: 1, r: 0 }
+    ]);
+  });
+
+  it("handles malformed and adversarial inputs in validateMap without throwing TypeError", () => {
+    // Non-plain objects and wrong top-level types
+    expect(validateMap(null as unknown as MapDefinition).valid).toBe(false);
+    expect(validateMap([] as unknown as MapDefinition).valid).toBe(false);
+    expect(validateMap("not-a-map" as unknown as MapDefinition).valid).toBe(false);
+
+    const wrongTopLevel = validateMap({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: 123,
+      name: { bad: true },
+      description: 456,
+      minPlayers: "2",
+      maxPlayers: null,
+      tiles: null,
+      starts: "bad"
+    } as unknown as MapDefinition);
+    expect(wrongTopLevel.valid).toBe(false);
+    expect(wrongTopLevel.errors.length).toBeGreaterThanOrEqual(5);
+
+    // Malformed tile & start properties
+    const malformedDetails = validateMap({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "malformed",
+      name: "Malformed",
+      description: 42,
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        null,
+        {
+          q: 0,
+          r: 0,
+          terrain: "MOUNTAINS",
+          elevation: 3,
+          riverEdges: 0,
+          isPass: "true",
+          settlementName: "BadPeak"
+        },
+        {
+          q: 1,
+          r: 0,
+          terrain: "SETTLEMENT",
+          elevation: 1,
+          riverEdges: 0,
+          hasHarbor: 1,
+          settlementName: "   "
+        },
+        {
+          q: 2,
+          r: 0,
+          terrain: "COAST",
+          elevation: 0,
+          riverEdges: 1 << 3
+        }
+      ],
+      starts: [
+        { slot: 0, q: "0", r: 0, name: "" },
+        { slot: 2, q: 1, r: 0, name: "SkippedSlot" }
+      ]
+    } as unknown as MapDefinition);
+    expect(malformedDetails.valid).toBe(false);
+    expect(malformedDetails.errors.some((e) => /description/i.test(e))).toBe(true);
+    expect(malformedDetails.errors.some((e) => /isPass/i.test(e))).toBe(true);
+    expect(malformedDetails.errors.some((e) => /hasHarbor/i.test(e))).toBe(true);
+    expect(malformedDetails.errors.some((e) => /settlementName/i.test(e))).toBe(true);
+    expect(malformedDetails.errors.some((e) => /water.*river/i.test(e))).toBe(true);
+    expect(malformedDetails.errors.some((e) => /slot/i.test(e))).toBe(true);
+  });
+
+  it("canonicalizes parseMapJson output, stripping unknown keys, __proto__, and -0", () => {
+    const rawJson = JSON.stringify({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "clean-map",
+      name: "Clean Map",
+      description: "Canonicalization check",
+      minPlayers: 2,
+      maxPlayers: 2,
+      extraTopField: "evil",
+      tiles: [
+        {
+          q: 0,
+          r: 0,
+          terrain: "SETTLEMENT",
+          elevation: 1,
+          riverEdges: 0,
+          settlementName: "Alpha",
+          unknownTileProp: 999
+        },
+        {
+          q: 1,
+          r: 0,
+          terrain: "SETTLEMENT",
+          elevation: 1,
+          riverEdges: 0,
+          settlementName: "Beta"
+        }
+      ],
+      starts: [
+        { slot: 0, q: 0, r: 0, name: "Alpha", rogue: true },
+        { slot: 1, q: 1, r: 0, name: "Beta" }
+      ]
+    }).replace('"q":0,"r":0', '"q":-0,"r":-0,"__proto__":{"polluted":true}');
+
+    const parsed = parseMapJson(rawJson);
+    expect(Object.hasOwn(parsed, "extraTopField")).toBe(false);
+    expect(Object.hasOwn(parsed.tiles[0]!, "unknownTileProp")).toBe(false);
+    expect(Object.hasOwn(parsed.tiles[0]!, "__proto__")).toBe(false);
+    expect(Object.hasOwn(parsed.tiles[0]!, "isPass")).toBe(false);
+    expect(Object.hasOwn(parsed.starts[0]!, "rogue")).toBe(false);
+    expect(Object.is(parsed.tiles[0]!.q, 0)).toBe(true);
+    expect(Object.is(parsed.tiles[0]!.r, 0)).toBe(true);
+
+    // Rejects invalid map JSON cleanly without throwing uncaught TypeError
+    expect(() => parseMapJson('{"schemaVersion":"ravenswake.map.v1","id":123}')).toThrow(
+      /Invalid map JSON/
+    );
+  });
+
+  it("protects getBuiltinMap from Object.prototype property lookups", () => {
+    expect(getBuiltinMap("constructor")).toBeUndefined();
+    expect(getBuiltinMap("toString")).toBeUndefined();
+    expect(getBuiltinMap("__proto__")).toBeUndefined();
+    expect(getBuiltinMap("hasOwnProperty")).toBeUndefined();
+  });
+
+  it("guards HexMap.getTileIndex and getNeighborIndex against NaN, floats, and out-of-bounds indices", () => {
+    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    expect(map.getTileIndex(Number.NaN, 0)).toBe(-1);
+    expect(map.getTileIndex(0, Number.NaN)).toBe(-1);
+    expect(map.getTileIndex(1, 0.5)).toBe(-1);
+    expect(map.getTileIndex(1.5, 0)).toBe(-1);
+    expect(map.getTileIndex(Number.POSITIVE_INFINITY, 0)).toBe(-1);
+
+    expect(map.getNeighborIndex(-1, 0)).toBe(-1);
+    expect(map.getNeighborIndex(map.tiles.length, 0)).toBe(-1);
+    expect(map.getNeighborIndex(0, -1 as HexDirection)).toBe(-1);
+    expect(map.getNeighborIndex(0, 6 as HexDirection)).toBe(-1);
+    expect(map.getNeighborIndex(0, Number.NaN as HexDirection)).toBe(-1);
+
+    const nanPath = pathfinder.findPath(map, { q: Number.NaN, r: 0 }, { q: 2, r: 4 }, "land");
+    expect(nanPath.found).toBe(false);
+    const floatPath = pathfinder.findPath(map, { q: 2.5, r: 4 }, { q: 2, r: 4 }, "land");
+    expect(floatPath.found).toBe(false);
+  });
+
+  it("enforces MAX_ABS_COORD and MAX_PATH_COST overflow bounds", () => {
+    expect(MAX_ABS_COORD).toBe(16_384);
+    expect(MAX_PATH_COST).toBe(1_000_000_000);
+    const tooFarCoord = MAX_ABS_COORD + 1;
+    const overflowDef: MapDefinition = {
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "overflow-map",
+      name: "Overflow Map",
+      description: "Coord out of Int32-safe bounds",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        makeTile(tooFarCoord, 0, "SETTLEMENT", 1, { settlementName: "FarA" }),
+        makeTile(tooFarCoord + 1, 0, "SETTLEMENT", 1, { settlementName: "FarB" })
+      ],
+      starts: [
+        { slot: 0, q: tooFarCoord, r: 0, name: "FarA" },
+        { slot: 1, q: tooFarCoord + 1, r: 0, name: "FarB" }
+      ]
+    };
+
+    const val = validateMap(overflowDef);
+    expect(val.valid).toBe(false);
+    expect(val.errors.some((e) => /MAX_ABS_COORD/i.test(e))).toBe(true);
+    expect(() => HexMap.fromDefinition(overflowDef)).toThrow(RangeError);
+
+    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    expect(() =>
+      pathfinder.findReachable(map, TWIN_FJORDS_MAP.starts[0]!, MAX_PATH_COST + 1, "land")
+    ).toThrow(RangeError);
+  });
+
+  it("produces bit-identical paths regardless of input tile array permutation", () => {
+    const rng = Xoshiro128StarStar.fromSeed(987654);
+    const shuffledTiles = [...TWIN_FJORDS_MAP.tiles];
+    for (let i = shuffledTiles.length - 1; i > 0; i--) {
+      const j = rng.nextInt(i + 1);
+      const tmp = shuffledTiles[i]!;
+      shuffledTiles[i] = shuffledTiles[j]!;
+      shuffledTiles[j] = tmp;
+    }
+
+    const baseMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const shuffledMap = HexMap.fromDefinition({
+      ...TWIN_FJORDS_MAP,
+      tiles: shuffledTiles
+    });
+
+    const modes = ["land", "naval_shallow", "naval_ocean", "amphibious"] as const;
+    for (const mode of modes) {
+      for (let i = 0; i < baseMap.starts.length; i++) {
+        for (let j = i + 1; j < baseMap.starts.length; j++) {
+          const a = baseMap.starts[i]!;
+          const b = baseMap.starts[j]!;
+          expect(pathfinder.findPath(shuffledMap, a, b, mode)).toEqual(
+            pathfinder.findPath(baseMap, a, b, mode)
+          );
+        }
+      }
+    }
+  });
+
+  it("routes Twin Fjords central river continuously through elevation-1 valley tiles to the row 15 bay", () => {
+    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+
+    // No water tile may carry river edges
+    for (const tile of map.tiles) {
+      if (isWaterTerrain(tile.terrain)) {
+        expect(tile.riverEdges).toBe(0);
+      }
+    }
+
+    // Central valley corridor rows 9..14 at cols 10 and 11 must all be elevation 1 and carry river edges
+    for (let row = 9; row <= 14; row++) {
+      for (const col of [10, 11]) {
+        const q = col - Math.floor(row / 2);
+        const tile = map.getTileAt(q, row);
+        expect(tile).toBeDefined();
+        expect(tile!.elevation).toBe(1);
+        expect(tile!.riverEdges).toBeGreaterThan(0);
+      }
+    }
+
+    // Southern river terminus (col 10, row 14) must border COAST at (col 10, row 15)
+    const mouthCoast = map.getTileAt(10 - Math.floor(15 / 2), 15);
+    expect(mouthCoast?.terrain).toBe("COAST");
+
+    // TWIN_FJORDS_MAP and HexMap collections must be frozen
+    expect(Object.isFrozen(TWIN_FJORDS_MAP)).toBe(true);
+    expect(Object.isFrozen(TWIN_FJORDS_MAP.tiles)).toBe(true);
+    expect(Object.isFrozen(TWIN_FJORDS_MAP.tiles[0])).toBe(true);
+    expect(Object.isFrozen(TWIN_FJORDS_MAP.starts)).toBe(true);
+    expect(Object.isFrozen(map.tiles)).toBe(true);
+    expect(Object.isFrozen(map.starts)).toBe(true);
+  });
+
+  it("validates hexRadius and river edge direction arguments in coords helpers", () => {
+    expect(() => axialToWorld({ q: 0, r: 0 }, 0)).toThrow(RangeError);
+    expect(() => axialToWorld({ q: 0, r: 0 }, -1)).toThrow(RangeError);
+    expect(() => worldToAxial(0, 0, Number.NaN)).toThrow(RangeError);
+    expect(() => hasRiverOnEdge(0, 6 as HexDirection)).toThrow(RangeError);
+    expect(() => setRiverOnEdge(0, -1 as HexDirection)).toThrow(RangeError);
   });
 });
