@@ -20,12 +20,20 @@ import {
   type Season
 } from "@raventide/engine";
 
+export interface LiveSiegeBattleMeta {
+  readonly siegeId: string;
+  readonly label: string;
+  readonly isSallyOut: boolean;
+}
+
 export interface BattleModalProps {
   readonly sim: ISimEngine;
   readonly season: Season;
   readonly seed: number;
-  readonly initialLandInput?: LandBattleInput | null;
-  readonly initialTab?: "land" | "naval";
+  readonly initialLandInput?: LandBattleInput | null | undefined;
+  readonly liveSiegeMeta?: LiveSiegeBattleMeta | null | undefined;
+  readonly initialTab?: "land" | "naval" | undefined;
+  readonly onCommitLandBattle?: ((result: LandBattleResult) => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -128,16 +136,48 @@ const DEFAULT_NAVAL_DEFENDERS: readonly NavalShipInput[] = [
   { id: "astrid-karve", shipClass: "KARVE", hullHp: 85, maxHullHp: 85, crewCount: 30, crewMax: 30, crewXp: 60, gearTier: 0 }
 ];
 
+interface LandBattleContext {
+  readonly seed: number;
+  readonly attackerElevation: number;
+  readonly defenderElevation: number;
+  readonly riverCrossing: boolean;
+  readonly isLiveSiege: boolean;
+}
+
+function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: number): LandBattleContext {
+  if (input) {
+    return {
+      seed: input.seed >>> 0,
+      attackerElevation: input.attackerElevation,
+      defenderElevation: input.defenderElevation,
+      riverCrossing: input.riverCrossing,
+      isLiveSiege: true
+    };
+  }
+  return {
+    seed: fallbackSeed >>> 0,
+    attackerElevation: 1,
+    defenderElevation: 1,
+    riverCrossing: false,
+    isLiveSiege: false
+  };
+}
+
 export function BattleModal({
   sim,
   season,
   seed,
   initialLandInput = null,
+  liveSiegeMeta = null,
   initialTab = "land",
+  onCommitLandBattle,
   onClose
 }: BattleModalProps) {
   const [tab, setTab] = useState<"land" | "naval">(initialTab);
   const [presetId, setPresetId] = useState<string>(initialLandInput ? "custom-siege" : LAND_PRESETS[0]!.id);
+  const [battleContext, setBattleContext] = useState<LandBattleContext>(() =>
+    contextFromLandInput(initialLandInput, seed)
+  );
   const [terrain, setTerrain] = useState<CombatTerrainKind>(
     initialLandInput?.terrain ?? LAND_PRESETS[0]!.terrain
   );
@@ -168,6 +208,7 @@ export function BattleModal({
   // Results & Replay state
   const [landResult, setLandResult] = useState<LandBattleResult | null>(null);
   const [navalResult, setNavalResult] = useState<NavalBattleResult | null>(null);
+  const [committedOutcome, setCommittedOutcome] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [frameIndex, setFrameIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -175,6 +216,41 @@ export function BattleModal({
   const activeResult = tab === "land" ? landResult : navalResult;
   const activeFrames = activeResult?.frames ?? [];
   const currentFrame = activeFrames[Math.min(frameIndex, Math.max(0, activeFrames.length - 1))] ?? null;
+  const activeSeedDisplay =
+    tab === "land" ? (battleContext.seed >>> 0) : ((seed ^ 0x51a9) >>> 0);
+
+  // Sync modal state whenever initialLandInput or initialTab props change
+  useEffect(() => {
+    setTab(initialTab);
+    setLandResult(null);
+    setNavalResult(null);
+    setCommittedOutcome(false);
+    setFrameIndex(0);
+    setIsPlaying(false);
+    setErrorMsg("");
+    if (initialLandInput) {
+      setPresetId("custom-siege");
+      setBattleContext(contextFromLandInput(initialLandInput, seed));
+      setTerrain(initialLandInput.terrain);
+      setFortificationPct(initialLandInput.fortificationPct);
+      setDefenderRationPenaltyPct(initialLandInput.defenderRationPenaltyPct);
+      setAttackerDoctrine(initialLandInput.attackerDoctrine);
+      setDefenderDoctrine(initialLandInput.defenderDoctrine);
+      setAttackers(initialLandInput.attackers);
+      setDefenders(initialLandInput.defenders);
+    } else {
+      const defPreset = LAND_PRESETS[0]!;
+      setPresetId(defPreset.id);
+      setBattleContext(contextFromLandInput(null, seed));
+      setTerrain(defPreset.terrain);
+      setFortificationPct(defPreset.fortificationPct);
+      setDefenderRationPenaltyPct(defPreset.defenderRationPenaltyPct);
+      setAttackerDoctrine(defPreset.attackerDoctrine);
+      setDefenderDoctrine(defPreset.defenderDoctrine);
+      setAttackers(defPreset.attackers);
+      setDefenders(defPreset.defenders);
+    }
+  }, [initialLandInput, initialTab, seed]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
@@ -188,20 +264,43 @@ export function BattleModal({
 
   useEffect(() => {
     if (!isPlaying || activeFrames.length === 0) return undefined;
-    const id = window.setInterval(() => {
-      setFrameIndex((prev) => {
-        if (prev >= activeFrames.length - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
+    if (frameIndex >= activeFrames.length - 1) {
+      setIsPlaying(false);
+      return undefined;
+    }
+    const id = window.setTimeout(() => {
+      setFrameIndex((prev) => Math.min(activeFrames.length - 1, prev + 1));
     }, 650);
-    return () => window.clearInterval(id);
-  }, [isPlaying, activeFrames.length]);
+    return () => window.clearTimeout(id);
+  }, [isPlaying, frameIndex, activeFrames.length]);
+
+  const applyLiveSiegeScenario = (): void => {
+    if (!initialLandInput) return;
+    setPresetId("custom-siege");
+    setBattleContext(contextFromLandInput(initialLandInput, seed));
+    setTerrain(initialLandInput.terrain);
+    setFortificationPct(initialLandInput.fortificationPct);
+    setDefenderRationPenaltyPct(initialLandInput.defenderRationPenaltyPct);
+    setAttackerDoctrine(initialLandInput.attackerDoctrine);
+    setDefenderDoctrine(initialLandInput.defenderDoctrine);
+    setAttackers(initialLandInput.attackers);
+    setDefenders(initialLandInput.defenders);
+    setLandResult(null);
+    setCommittedOutcome(false);
+    setFrameIndex(0);
+    setIsPlaying(false);
+    setErrorMsg("");
+  };
 
   const applyPreset = (preset: LandPreset): void => {
     setPresetId(preset.id);
+    setBattleContext({
+      seed: seed >>> 0,
+      attackerElevation: 1,
+      defenderElevation: 1,
+      riverCrossing: false,
+      isLiveSiege: false
+    });
     setTerrain(preset.terrain);
     setFortificationPct(preset.fortificationPct);
     setDefenderRationPenaltyPct(preset.defenderRationPenaltyPct);
@@ -210,6 +309,7 @@ export function BattleModal({
     setAttackers(preset.attackers);
     setDefenders(preset.defenders);
     setLandResult(null);
+    setCommittedOutcome(false);
     setFrameIndex(0);
     setIsPlaying(false);
     setErrorMsg("");
@@ -223,12 +323,12 @@ export function BattleModal({
     setErrorMsg("");
     try {
       const req: LandBattleInput = {
-        seed: (initialLandInput?.seed ?? seed) >>> 0,
+        seed: battleContext.seed >>> 0,
         terrain,
         season,
-        attackerElevation: initialLandInput?.attackerElevation ?? 1,
-        defenderElevation: initialLandInput?.defenderElevation ?? 1,
-        riverCrossing: initialLandInput?.riverCrossing ?? false,
+        attackerElevation: battleContext.attackerElevation,
+        defenderElevation: battleContext.defenderElevation,
+        riverCrossing: battleContext.riverCrossing,
         fortificationPct,
         defenderRationPenaltyPct,
         attackerDoctrine,
@@ -238,6 +338,7 @@ export function BattleModal({
       };
       const res = sim.simulateLandBattle(req);
       setLandResult(res);
+      setCommittedOutcome(false);
       setFrameIndex(0);
       setIsPlaying(false);
     } catch (err) {
@@ -283,8 +384,8 @@ export function BattleModal({
             <div className="hud-title" data-testid="battle-modal-title">
               War Council · Tactical Combat Simulator
             </div>
-            <div className="hud-subtitle">
-              Deterministic Rust/WASM Fixed-Point Resolution · {season} · Seed #{seed}
+            <div className="hud-subtitle" data-testid="battle-modal-seed">
+              Deterministic Rust/WASM Fixed-Point Resolution · {season} · Seed #{activeSeedDisplay}
             </div>
           </div>
           <div className="battle-header-actions">
@@ -335,6 +436,16 @@ export function BattleModal({
               <div className="settlement-section">
                 <div className="hud-section-label">Battlefield Scenario</div>
                 <div className="hud-chip-row">
+                  {initialLandInput && (
+                    <button
+                      type="button"
+                      className={`hud-chip ${presetId === "custom-siege" ? "active" : ""}`}
+                      data-testid="preset-live-siege"
+                      onClick={applyLiveSiegeScenario}
+                    >
+                      {liveSiegeMeta?.label ?? "Live Siege Battle"}
+                    </button>
+                  )}
                   {LAND_PRESETS.map((p) => (
                     <button
                       key={p.id}
@@ -351,6 +462,7 @@ export function BattleModal({
                   <span>Terrain: <strong>{terrain}</strong></span>
                   <span>Fortification: <strong>+{fortificationPct}%</strong></span>
                   <span>Defender Ration Penalty: <strong>-{defenderRationPenaltyPct}%</strong></span>
+                  {battleContext.riverCrossing && <span><strong>River Crossing (-20% Atk)</strong></span>}
                 </div>
               </div>
 
@@ -581,19 +693,39 @@ export function BattleModal({
                   </>
                 ) : null}
               </div>
-              <button
-                type="button"
-                className="hud-btn-secondary"
-                data-testid="refight-battle-btn"
-                onClick={() => {
-                  if (tab === "land") setLandResult(null);
-                  else setNavalResult(null);
-                  setFrameIndex(0);
-                  setIsPlaying(false);
-                }}
-              >
-                Change Orders &amp; Refight
-              </button>
+              <div className="hud-chip-row">
+                {tab === "land" &&
+                  landResult &&
+                  battleContext.isLiveSiege &&
+                  onCommitLandBattle && (
+                    <button
+                      type="button"
+                      className="hud-btn"
+                      data-testid="commit-battle-outcome-btn"
+                      disabled={committedOutcome}
+                      onClick={() => {
+                        setCommittedOutcome(true);
+                        onCommitLandBattle(landResult);
+                      }}
+                    >
+                      {committedOutcome ? "Outcome Committed" : "Commit Battle Outcome to Campaign"}
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="refight-battle-btn"
+                  onClick={() => {
+                    if (tab === "land") setLandResult(null);
+                    else setNavalResult(null);
+                    setCommittedOutcome(false);
+                    setFrameIndex(0);
+                    setIsPlaying(false);
+                  }}
+                >
+                  Change Orders &amp; Refight
+                </button>
+              </div>
             </div>
 
             {currentFrame && (
@@ -626,7 +758,14 @@ export function BattleModal({
                     type="button"
                     className="cam-btn"
                     data-testid="replay-play-btn"
-                    onClick={() => setIsPlaying((p) => !p)}
+                    onClick={() => {
+                      if (!isPlaying && activeFrames.length > 0 && frameIndex >= activeFrames.length - 1) {
+                        setFrameIndex(0);
+                        setIsPlaying(true);
+                      } else {
+                        setIsPlaying((p) => !p);
+                      }
+                    }}
                   >
                     {isPlaying ? "Pause" : "Play"}
                   </button>
@@ -674,9 +813,10 @@ export function BattleModal({
                 <div className="battle-two-col">
                   <div className="metric-card">
                     <div className="metric-label">Attacker Force</div>
-                    <div className="metric-val">
-                      Alive: {currentFrame.attackerAlive}/{maxAttackerStart} (-{currentFrame.attackerLosses}) ·
-                      Morale {Math.round(currentFrame.attackerMoraleBp / 100)}% · Arrows {currentFrame.attackerArrows}
+                    <div className="metric-val" data-testid="replay-atk-metrics">
+                      Alive: {currentFrame.attackerAlive}/{maxAttackerStart} (-{currentFrame.attackerLosses}) ·{" "}
+                      {tab === "naval" ? "Hull" : "Morale"}{" "}
+                      {Math.round(currentFrame.attackerMoraleBp / 100)}% · Arrows {currentFrame.attackerArrows}
                     </div>
                     <div className="bar-track">
                       <div
@@ -689,9 +829,10 @@ export function BattleModal({
                   </div>
                   <div className="metric-card">
                     <div className="metric-label">Defender Force</div>
-                    <div className="metric-val">
-                      Alive: {currentFrame.defenderAlive}/{maxDefenderStart} (-{currentFrame.defenderLosses}) ·
-                      Morale {Math.round(currentFrame.defenderMoraleBp / 100)}% · Arrows {currentFrame.defenderArrows}
+                    <div className="metric-val" data-testid="replay-def-metrics">
+                      Alive: {currentFrame.defenderAlive}/{maxDefenderStart} (-{currentFrame.defenderLosses}) ·{" "}
+                      {tab === "naval" ? "Hull" : "Morale"}{" "}
+                      {Math.round(currentFrame.defenderMoraleBp / 100)}% · Arrows {currentFrame.defenderArrows}
                     </div>
                     <div className="bar-track">
                       <div
@@ -743,7 +884,7 @@ export function BattleModal({
                         <span className="building-name">{s.id}</span>
                         <span className="building-meta">
                           Hull {s.remainingHullHp} · Crew {s.remainingCrew} · +{s.xpGained} XP
-                          {s.sunk ? " · SUNK" : ""}
+                          {s.sunk ? " · SUNK" : s.derelict ? " · DERELICT" : ""}
                         </span>
                       </div>
                     ))}
@@ -755,7 +896,7 @@ export function BattleModal({
                         <span className="building-name">{s.id}</span>
                         <span className="building-meta">
                           Hull {s.remainingHullHp} · Crew {s.remainingCrew} · +{s.xpGained} XP
-                          {s.sunk ? " · SUNK" : ""}
+                          {s.sunk ? " · SUNK" : s.derelict ? " · DERELICT" : ""}
                         </span>
                       </div>
                     ))}

@@ -3,6 +3,8 @@ import {
   applyTurnBatch,
   axialEquals,
   buildSiegeAssaultInput,
+  buildSiegeSallyOutInput,
+  canAfford,
   computeFactionVisibility,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
@@ -21,6 +23,7 @@ import {
   MOVE_COST_SCALE,
   REGIMENT_SPECS,
   SEASON_MODIFIERS,
+  SIEGE_EQUIPMENT_SPECS,
   TERRAIN_SPECS,
   TsPathfinder,
   TWIN_FJORDS_MAP,
@@ -34,6 +37,7 @@ import {
   type GameState,
   type ISimEngine,
   type LandBattleInput,
+  type LandBattleResult,
   type MapTile,
   type MovementMode,
   type PathResult,
@@ -58,7 +62,7 @@ import {
   writeAutoSave,
   type AutoSaveMeta
 } from "./storage/saveStorage";
-import { BattleModal } from "./ui/BattleModal";
+import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
@@ -146,7 +150,12 @@ export function App() {
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
   const [battleModalOpen, setBattleModalOpen] = useState<boolean>(false);
   const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
+  const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<LiveSiegeBattleMeta | null>(null);
   const [battleModalTab, setBattleModalTab] = useState<"land" | "naval">("land");
+  const [siegeFeedback, setSiegeFeedback] = useState<{ kind: "ok" | "err" | ""; message: string }>({
+    kind: "",
+    message: ""
+  });
   const [constructionMessage, setConstructionMessage] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -548,11 +557,14 @@ export function App() {
     if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.embarked) {
       return null;
     }
+    if (gameState.sieges.some((sg) => sg.besiegerWarbandId === activeWarband.id)) {
+      return null;
+    }
     return (
       gameState.settlements.find(
         (s) =>
           s.factionId !== HUMAN_FACTION_ID &&
-          hexDistance(activeWarband.coord, s.coord) <= 1 &&
+          hexDistance(activeWarband.coord, s.coord) === 1 &&
           !gameState.sieges.some((sg) => sg.settlementId === s.id)
       ) ?? null
     );
@@ -597,6 +609,7 @@ export function App() {
     );
     setGameState(res.state);
     setMoveFeedback("");
+    setSiegeFeedback({ kind: "", message: "" });
     setSaveStatus({ kind: "", message: "" });
     setConstructionMessage({ kind: "", message: "" });
     persistAutoSave(res.state);
@@ -748,9 +761,13 @@ export function App() {
         hexMap
       );
       setGameState(res.state);
-      setMoveFeedback(res.events[0]?.message ?? "Siege begun");
+      const msg = res.events[0]?.message ?? "Siege begun";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
     } catch (err) {
-      setMoveFeedback(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
     }
   };
 
@@ -767,9 +784,13 @@ export function App() {
         hexMap
       );
       setGameState(res.state);
-      setMoveFeedback(res.events[0]?.message ?? "Siege equipment built");
+      const msg = res.events[0]?.message ?? "Siege equipment built";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
     } catch (err) {
-      setMoveFeedback(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
     }
   };
 
@@ -785,14 +806,19 @@ export function App() {
         hexMap
       );
       setGameState(res.state);
-      setMoveFeedback(res.events[0]?.message ?? "Siege lifted");
+      const msg = res.events[0]?.message ?? "Siege lifted";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
     } catch (err) {
-      setMoveFeedback(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
     }
   };
 
   const handleOpenSiegeAssault = (siege: SiegeState) => {
     try {
+      const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       const input = buildSiegeAssaultInput(
         gameState,
         siege,
@@ -801,10 +827,71 @@ export function App() {
         "SHIELD_WALL"
       );
       setBattleModalLandInput(input);
+      setBattleModalSiegeMeta({
+        siegeId: siege.id,
+        label: `Assault: ${target?.name ?? siege.settlementId}`,
+        isSallyOut: false
+      });
       setBattleModalTab("land");
       setBattleModalOpen(true);
     } catch (err) {
-      setMoveFeedback(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handleOpenSiegeSallyOut = (siege: SiegeState) => {
+    try {
+      const target = gameState.settlements.find((s) => s.id === siege.settlementId);
+      const input = buildSiegeSallyOutInput(
+        gameState,
+        siege,
+        hexMap,
+        "WEDGE_CHARGE",
+        "SHIELD_WALL"
+      );
+      setOpenSettlementId(null);
+      setBattleModalLandInput(input);
+      setBattleModalSiegeMeta({
+        siegeId: siege.id,
+        label: `Sally Out: ${target?.name ?? siege.settlementId}`,
+        isSallyOut: true
+      });
+      setBattleModalTab("land");
+      setBattleModalOpen(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handleCommitSiegeBattle = (result: LandBattleResult) => {
+    if (!battleModalSiegeMeta) return;
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: HUMAN_FACTION_ID,
+          siegeId: battleModalSiegeMeta.siegeId,
+          result,
+          isSallyOut: battleModalSiegeMeta.isSallyOut
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      const msg = res.events[res.events.length - 1]?.message ?? "Battle outcome applied";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
+      setBattleModalOpen(false);
+      setBattleModalLandInput(null);
+      setBattleModalSiegeMeta(null);
+      persistAutoSave(res.state);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSiegeFeedback({ kind: "err", message: msg });
     }
   };
 
@@ -824,6 +911,10 @@ export function App() {
       return false;
     }
     setOpenSettlementId(null);
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setSiegeFeedback({ kind: "", message: "" });
     setConstructionMessage({ kind: "", message: "" });
     setGameState(loaded);
     setTargetTile(null);
@@ -1132,6 +1223,7 @@ export function App() {
           disabled={wasmStatus !== "ready"}
           onClick={() => {
             setBattleModalLandInput(null);
+            setBattleModalSiegeMeta(null);
             setBattleModalTab("land");
             setBattleModalOpen(true);
           }}
@@ -1145,13 +1237,23 @@ export function App() {
             <div className="hud-warband-list" data-testid="active-sieges-list">
               {gameState.sieges.map((sg) => {
                 const target = gameState.settlements.find((s) => s.id === sg.settlementId);
+                const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
+                const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
+                const canBuildRam =
+                  humanFaction !== null &&
+                  sg.rams < ramSpec.maxCount &&
+                  canAfford(humanFaction.treasury, ramSpec.cost);
+                const canBuildTower =
+                  humanFaction !== null &&
+                  sg.towers < towerSpec.maxCount &&
+                  canAfford(humanFaction.treasury, towerSpec.cost);
                 return (
                   <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
                     <div className="building-name">
                       Siege of {target?.name ?? sg.settlementId} (T{sg.turnsUnderSiege})
                     </div>
                     <div className="building-meta">
-                      Rams {sg.rams} · Towers {sg.towers} ·{" "}
+                      Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
                       {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
                     </div>
                     {sg.besiegerFactionId === HUMAN_FACTION_ID && (
@@ -1160,17 +1262,21 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`build-ram-${sg.id}`}
+                          disabled={!canBuildRam}
+                          title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                         >
-                          +Ram
+                          +Ram ({ramSpec.cost.timber}T/{ramSpec.cost.silver}Ag)
                         </button>
                         <button
                           type="button"
                           className="hud-chip"
                           data-testid={`build-tower-${sg.id}`}
+                          disabled={!canBuildTower}
+                          title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                         >
-                          +Tower
+                          +Tower ({towerSpec.cost.timber}T/{towerSpec.cost.silver}Ag)
                         </button>
                         <button
                           type="button"
@@ -1195,6 +1301,14 @@ export function App() {
                 );
               })}
             </div>
+            {siegeFeedback.message && (
+              <div
+                className={`hud-save-status ${siegeFeedback.kind}`}
+                data-testid="siege-feedback"
+              >
+                {siegeFeedback.message}
+              </div>
+            )}
           </>
         )}
 
@@ -1621,6 +1735,11 @@ export function App() {
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
           onCancelConstruction={() => handleCancelConstruction(openSettlement.id)}
           onSetRations={(policy) => handleSetSiegeRations(openSettlement.id, policy)}
+          onSallyOut={
+            openSettlementSiege && wasmStatus === "ready"
+              ? () => handleOpenSiegeSallyOut(openSettlementSiege)
+              : undefined
+          }
           onClose={closeSettlementDrawer}
         />
       )}
@@ -1631,8 +1750,14 @@ export function App() {
           season={gameState.season}
           seed={gameState.seed + gameState.turn * 97}
           initialLandInput={battleModalLandInput}
+          liveSiegeMeta={battleModalSiegeMeta}
           initialTab={battleModalTab}
-          onClose={() => setBattleModalOpen(false)}
+          onCommitLandBattle={battleModalSiegeMeta ? handleCommitSiegeBattle : undefined}
+          onClose={() => {
+            setBattleModalOpen(false);
+            setBattleModalLandInput(null);
+            setBattleModalSiegeMeta(null);
+          }}
         />
       )}
     </div>

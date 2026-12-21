@@ -1,6 +1,17 @@
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  applyCommand,
+  createInitialState,
+  encodeSaveFile,
+  HexMap,
+  loadSimWasm,
+  TWIN_FJORDS_MAP,
+  type GameState
+} from "@raventide/engine";
 
-test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, and Naval Combat via Rust/WASM", async ({
+test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Combat, and Live Siege Flow via Rust/WASM", async ({
   page
 }) => {
   const consoleErrors: string[] = [];
@@ -35,6 +46,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, and Naval 
   await expect(page.getByTestId("battle-replay-panel")).toBeVisible();
   await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
   await expect(page.getByTestId("replay-tick-label")).toContainText("Tick 1 /");
+  await expect(page.getByTestId("replay-atk-metrics")).toContainText("Morale ");
 
   // Step through replay ticks and inspect distance band / phase updates
   await page.getByTestId("replay-next-btn").click();
@@ -53,7 +65,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, and Naval 
   await expect(page.getByTestId("replay-phase")).toContainText("ForestAmbush");
   await expect(page.getByTestId("replay-distance-band")).toContainText("MELEE");
 
-  // Switch to Naval Engagement tab, select RAM tactic, fight battle and verify replay
+  // Switch to Naval Engagement tab, select RAM tactic, fight battle and verify Hull metric label
   await page.getByTestId("battle-tab-naval").click();
   await expect(page.getByTestId("prebattle-naval-panel")).toBeVisible();
   await page.getByTestId("atk-naval-RAM").click();
@@ -61,10 +73,111 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, and Naval 
   await expect(page.getByTestId("battle-replay-panel")).toBeVisible();
   await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
   await expect(page.getByTestId("replay-tick-label")).toContainText("Tick 1 /");
+  await expect(page.getByTestId("replay-atk-metrics")).toContainText("Hull ");
 
-  // Close modal via Close button
-  await page.getByTestId("close-battle-btn").click();
-  await expect(page.getByTestId("battle-modal")).toHaveCount(0);
+  // Leave BattleModal OPEN while loading a valid encrypted .raventide save containing active sieges:
+  // loading must close BattleModal cleanly and mount live siege controls!
+  const wasmBytes = readFileSync(path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm"));
+  const sim = await loadSimWasm(wasmBytes);
+  const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+  const baseState = createInitialState(
+    {
+      seed: 79301,
+      mapId: "twin-fjords",
+      factions: [
+        { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+        { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+      ]
+    },
+    hexMap
+  );
+  const hrafnsvik = baseState.settlements.find((s) => s.factionId === "clan-bjorn")!;
+  const ulfheim = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+  const stagedSiegeState: GameState = {
+    ...baseState,
+    settlements: baseState.settlements.map((s) =>
+      s.id === ulfheim.id ? { ...s, food: 0 } : s
+    ),
+    warbands: baseState.warbands
+      .filter((w) => w.id !== "clan-astrid-hird")
+      .map((w) => {
+        if (w.id === "clan-bjorn-hird") {
+          return { ...w, coord: { q: ulfheim.coord.q - 1, r: ulfheim.coord.r }, embarked: false };
+        }
+        if (w.id === "clan-astrid-scout") {
+          return { ...w, coord: { q: hrafnsvik.coord.q + 1, r: hrafnsvik.coord.r }, embarked: false };
+        }
+        return w;
+      })
+  };
+
+  let siegeState = applyCommand(
+    stagedSiegeState,
+    {
+      type: "START_SIEGE",
+      factionId: "clan-bjorn",
+      warbandId: "clan-bjorn-hird",
+      settlementId: ulfheim.id
+    },
+    hexMap
+  ).state;
+
+  siegeState = applyCommand(
+    siegeState,
+    {
+      type: "START_SIEGE",
+      factionId: "clan-astrid",
+      warbandId: "clan-astrid-scout",
+      settlementId: hrafnsvik.id
+    },
+    hexMap
+  ).state;
+
+  const bjornSiege = siegeState.sieges.find((sg) => sg.settlementId === ulfheim.id)!;
+  const savePath = "test-results/m4-live-siege.raventide";
+  writeFileSync(savePath, encodeSaveFile(sim, siegeState, { mode: "sp" }));
+
+  try {
+    await page.getByTestId("load-file-input").setInputFiles(savePath);
+    // Loading save must close the previously open BattleModal
+    await expect(page.getByTestId("battle-modal")).toHaveCount(0);
+    await expect(page.getByTestId("active-sieges-list")).toBeVisible();
+
+    // 1) Defender SettlementDrawer rationing & siege economy preview + Sally Out button
+    await page.getByTestId("open-settlement-btn").click();
+    await expect(page.getByTestId("settlement-siege-banner")).toBeVisible();
+    await expect(page.getByTestId("settlement-food")).toContainText("(-");
+    const fullOutputText = (await page.getByTestId("settlement-output").textContent()) ?? "";
+    await page.getByTestId("ration-btn-STARVATION").click();
+    await expect(page.getByTestId("ration-btn-STARVATION")).toHaveClass(/active/);
+    const starveOutputText = (await page.getByTestId("settlement-output").textContent()) ?? "";
+    expect(starveOutputText).not.toBe(fullOutputText);
+    await expect(page.getByTestId("sally-out-btn")).toBeVisible();
+    await page.getByTestId("close-settlement-btn").click();
+
+    // 2) Attacker Active Sieges panel: build Ram with cap/cost readout & inline feedback
+    const siegeCard = page.getByTestId(`siege-card-${bjornSiege.id}`);
+    await expect(siegeCard).toContainText("Rams 0/3 · Towers 0/2");
+    await page.getByTestId(`build-ram-${bjornSiege.id}`).click();
+    await expect(siegeCard).toContainText("Rams 1/3 · Towers 0/2");
+    await expect(page.getByTestId("siege-feedback")).toContainText(/built siege RAM/i);
+
+    // 3) Launch live Siege Assault, fight battle via WASM, and Commit capture to campaign state
+    await page.getByTestId(`assault-siege-${bjornSiege.id}`).click();
+    await expect(page.getByTestId("battle-modal")).toBeVisible();
+    await expect(page.getByTestId("preset-live-siege")).toHaveClass(/active/);
+    await page.getByTestId("fight-land-battle-btn").click();
+    await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
+    await page.getByTestId("commit-battle-outcome-btn").click();
+
+    // Modal closes and Ulfheim is now owned by Clan Bjorn, while Ulfheim siege card is removed
+    await expect(page.getByTestId("battle-modal")).toHaveCount(0);
+    await expect(page.getByTestId(`siege-card-${bjornSiege.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`open-settlement-${ulfheim.id}`)).toBeVisible();
+  } finally {
+    unlinkSync(savePath);
+  }
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

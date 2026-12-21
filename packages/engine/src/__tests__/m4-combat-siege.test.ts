@@ -454,6 +454,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
 
     const capturedSettlement = committed.state.settlements.find((s) => s.id === enemySettlement.id)!;
     expect(capturedSettlement.factionId).toBe("clan-bjorn");
+    expect(capturedSettlement.isCapital).toBe(false);
     expect(committed.state.sieges).toHaveLength(0);
     expect(committed.events.some((e) => e.kind === "SETTLEMENT_CAPTURED")).toBe(true);
     const updatedHird = committed.state.warbands.find((w) => w.id === bjornHird.id)!;

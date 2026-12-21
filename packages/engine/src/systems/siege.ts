@@ -639,9 +639,13 @@ export function applySiegeAssaultOutcome(
   const besiegerAlive = warbands.some((w) => w.id === siege.besiegerWarbandId);
 
   if (!isSallyOut && result.winner === "ATTACKER") {
+    const victorHasCapital = settlements.some(
+      (other) => other.id !== settlement.id && other.factionId === siege.besiegerFactionId && other.isCapital
+    );
     settlements[sIdx] = {
       ...settlement,
       factionId: siege.besiegerFactionId,
+      isCapital: victorHasCapital ? false : settlement.isCapital,
       activeConstruction: null,
       cohesion: Math.max(25, Math.floor(settlement.cohesion / 2))
     };
@@ -838,9 +842,16 @@ export function resolveSiegesForTurn(
 
     // Starve-out surrender when granary is empty AND cohesion collapses to 0
     if (nextFood === 0 && nextCohesion === 0) {
+      const victorHasCapital = nextSettlements.some(
+        (other) =>
+          other.id !== settlement.id &&
+          other.factionId === siege.besiegerFactionId &&
+          other.isCapital
+      );
       nextSettlements[sIdx] = {
         ...settlement,
         factionId: siege.besiegerFactionId,
+        isCapital: victorHasCapital ? false : settlement.isCapital,
         food: 0,
         cohesion: 25,
         activeConstruction: null

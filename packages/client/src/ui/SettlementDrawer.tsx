@@ -7,6 +7,7 @@ import {
   computeSettlementYield,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
+  getSiegeYieldModifier,
   HALL_TIER_SPECS,
   RATIONING_POLICIES,
   RATIONING_SPECS,
@@ -30,7 +31,8 @@ export interface SettlementDrawerProps {
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
   readonly onCancelConstruction: () => void;
-  readonly onSetRations?: (policy: RationingPolicy) => void;
+  readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
+  readonly onSallyOut?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -58,6 +60,7 @@ export function SettlementDrawer({
   onUpgradeHall,
   onCancelConstruction,
   onSetRations,
+  onSallyOut,
   onClose
 }: SettlementDrawerProps) {
   useEffect(() => {
@@ -71,7 +74,8 @@ export function SettlementDrawer({
   }, [onClose]);
 
   const capacity = computeSettlementCapacity(settlement);
-  const yieldInfo = computeSettlementYield(settlement, season);
+  const siegeModifier = activeSiege ? getSiegeYieldModifier(settlement, activeSiege, season) : null;
+  const yieldInfo = computeSettlementYield(settlement, season, siegeModifier);
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
     settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
@@ -148,7 +152,7 @@ export function SettlementDrawer({
           </div>
           <div className="metric-card">
             <div className="metric-label">Turn Output ({season})</div>
-            <div className="metric-val">
+            <div className="metric-val" data-testid="settlement-output">
               +{yieldInfo.timber}T · +{yieldInfo.iron}I · +{yieldInfo.stone}St · +{yieldInfo.silver}Ag
             </div>
           </div>
@@ -175,9 +179,9 @@ export function SettlementDrawer({
               )}
               /t)
             </div>
-            {onSetRations && (
-              <div className="hud-chip-row">
-                {RATIONING_POLICIES.map((pol) => {
+            <div className="hud-chip-row">
+              {onSetRations &&
+                RATIONING_POLICIES.map((pol) => {
                   const spec = RATIONING_SPECS[pol];
                   return (
                     <button
@@ -191,8 +195,17 @@ export function SettlementDrawer({
                     </button>
                   );
                 })}
-              </div>
-            )}
+              {onSallyOut && (
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="sally-out-btn"
+                  onClick={onSallyOut}
+                >
+                  Sally Out
+                </button>
+              )}
+            </div>
           </div>
         )}
 
