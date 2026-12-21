@@ -55,6 +55,10 @@ import {
   type SiegeState
 } from "../systems/siege.js";
 import {
+  verifyTurnHashChain,
+  type TurnHashChainEntry
+} from "../net/types.js";
+import {
   MAX_REGIMENTS_PER_WARBAND,
   MAX_REGIMENT_XP,
   REGIMENT_SPECS,
@@ -78,10 +82,12 @@ export interface SaveFileHeader {
   readonly mapId: string;
   readonly stateHash: string;
   readonly mode: "sp" | "mp";
+  readonly turnHashChain?: readonly TurnHashChainEntry[];
 }
 
 export interface EncodeSaveOptions {
   readonly mode?: "sp" | "mp";
+  readonly turnHashChain?: readonly TurnHashChainEntry[];
   readonly salt?: Uint8Array;
   readonly nonce?: Uint8Array;
 }
@@ -171,6 +177,10 @@ function isValidSaveHeader(header: unknown): header is SaveFileHeader {
   if (!isNonEmptyString(header.mapId)) return false;
   if (typeof header.stateHash !== "string" || !HEX_64_RE.test(header.stateHash)) return false;
   if (header.mode !== "sp" && header.mode !== "mp") return false;
+  if (header.turnHashChain !== undefined) {
+    if (header.mode !== "mp") return false;
+    if (!Array.isArray(header.turnHashChain)) return false;
+  }
   return true;
 }
 
@@ -369,7 +379,7 @@ function isValidSiege(value: unknown): boolean {
   return true;
 }
 
-function isValidGameState(state: unknown): state is GameState {
+export function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
   if (state.schemaVersion !== 1) return false;
   if (!isSafeInt(state.seed) || state.seed < 0) return false;
@@ -743,17 +753,44 @@ export function encodeSaveFile(
   state: GameState,
   options: EncodeSaveOptions = {}
 ): Uint8Array {
+  const mode = options.mode ?? "sp";
   const stateHash = computeStateHash(state);
-  const header: SaveFileHeader = {
-    formatVersion: SAVE_FORMAT_VERSION,
-    gameVersion: GAME_VERSION,
-    turn: state.turn,
-    year: state.year,
-    season: state.season,
-    mapId: state.mapId,
-    stateHash,
-    mode: options.mode ?? "sp"
-  };
+
+  if (options.turnHashChain !== undefined) {
+    if (mode !== "mp") {
+      throw new Error("turnHashChain is only supported for multiplayer ('mp') saves");
+    }
+    const chainCheck = verifyTurnHashChain(options.turnHashChain, stateHash, state.turn);
+    if (!chainCheck.valid) {
+      throw new Error(
+        `Invalid turnHashChain for MP save: ${chainCheck.error ?? "verification failed"}`
+      );
+    }
+  }
+
+  const header: SaveFileHeader =
+    options.turnHashChain !== undefined
+      ? {
+          formatVersion: SAVE_FORMAT_VERSION,
+          gameVersion: GAME_VERSION,
+          turn: state.turn,
+          year: state.year,
+          season: state.season,
+          mapId: state.mapId,
+          stateHash,
+          mode,
+          turnHashChain: options.turnHashChain
+        }
+      : {
+          formatVersion: SAVE_FORMAT_VERSION,
+          gameVersion: GAME_VERSION,
+          turn: state.turn,
+          year: state.year,
+          season: state.season,
+          mapId: state.mapId,
+          stateHash,
+          mode
+        };
 
   const headerBytes = utf8Encoder.encode(canonicalStringify(header));
   const payloadBytes = utf8Encoder.encode(canonicalStringify(state));
@@ -809,6 +846,22 @@ export function decodeSaveFile(
   const computedHash = computeStateHash(parsedState);
   if (computedHash !== parsedHeader.stateHash) {
     throw new Error("Save file corrupted or tampered: state hash verification mismatch");
+  }
+
+  if (parsedHeader.turnHashChain !== undefined) {
+    if (parsedHeader.mode !== "mp") {
+      throw new Error("Save file corrupted or tampered: turnHashChain present in non-MP save");
+    }
+    const chainCheck = verifyTurnHashChain(
+      parsedHeader.turnHashChain,
+      computedHash,
+      parsedState.turn
+    );
+    if (!chainCheck.valid) {
+      throw new Error(
+        `Save file corrupted or tampered: invalid MP turn hash chain (${chainCheck.error ?? "verification failed"})`
+      );
+    }
   }
 
   return { header: parsedHeader, state: parsedState };
