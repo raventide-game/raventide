@@ -20,6 +20,7 @@ import type {
 import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
 import {
   canAfford,
+  computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   HALL_TIER_SPECS,
   SEASON_MODIFIERS,
@@ -243,6 +244,9 @@ export function startSiege(
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot initiate a land siege");
   }
+  if (warband.remainingMp <= 0) {
+    throw new Error(`Warband ${warband.name} has no remaining MP to lay siege`);
+  }
   const wbTile = map.getTile(warband.coord);
   if (!wbTile || !isLandPassable(wbTile)) {
     throw new Error(`Warband ${warband.name} must stand on passable land to lay siege`);
@@ -253,6 +257,9 @@ export function startSiege(
   }
   if (settlement.factionId === factionId) {
     throw new Error("Cannot besiege your own settlement");
+  }
+  if (settlement.lastPillagedTurn === state.turn) {
+    throw new Error(`Cannot lay siege to ${settlement.name} on the same turn it was pillaged`);
   }
   if (hexDistance(warband.coord, settlement.coord) !== 1) {
     throw new Error(`Warband ${warband.name} must be adjacent to ${settlement.name} to lay siege`);
@@ -740,7 +747,8 @@ function applyOutcomesToWarband(
   wb: Warband,
   outcomeById: ReadonlyMap<string, RegimentOutcome>,
   consumeRemainingMp = false,
-  wbFaction?: FactionState
+  wbFaction?: FactionState,
+  season: Season = "Spring"
 ): Warband | null {
   const updatedRegs: Regiment[] = [];
   for (const reg of wb.regiments) {
@@ -767,11 +775,12 @@ function applyOutcomesToWarband(
   }
   const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
   const maxMp = computeWarbandMaxMp(updatedRegs, wb.commander, factionBonusMp);
+  const seasonalMaxMp = computeSeasonalWarbandMaxMp({ maxMp }, season);
   return {
     ...wb,
     regiments: updatedRegs,
     maxMp,
-    remainingMp: consumeRemainingMp ? 0 : Math.min(wb.remainingMp, maxMp)
+    remainingMp: consumeRemainingMp ? 0 : Math.min(wb.remainingMp, seasonalMaxMp)
   };
 }
 
@@ -897,7 +906,8 @@ export function applySiegeAssaultOutcome(
   result: LandBattleResult,
   isSallyOut: boolean,
   events: TurnEvent[],
-  factions?: Map<FactionId, FactionState>
+  factions?: Map<FactionId, FactionState>,
+  season: Season = "Spring"
 ): { ownershipChanged: boolean } {
   const siegeIdx = sieges.findIndex((s) => s.id === siegeId);
   if (siegeIdx === -1) {
@@ -1006,8 +1016,8 @@ export function applySiegeAssaultOutcome(
       continue;
     }
     const updated = isBesieger
-      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut, factions?.get(wb.factionId))
-      : applyOutcomesToWarband(wb, garrisonOutcomes, false, factions?.get(wb.factionId));
+      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut, factions?.get(wb.factionId), season)
+      : applyOutcomesToWarband(wb, garrisonOutcomes, false, factions?.get(wb.factionId), season);
     if (updated) {
       nextWarbands.push(updated);
     }
@@ -1151,7 +1161,8 @@ export function applyWarbandBattleOutcome(
   defenderWarbandId: string,
   result: LandBattleResult,
   events: TurnEvent[],
-  factionMap?: Map<FactionId, FactionState>
+  factionMap?: Map<FactionId, FactionState>,
+  season: Season = "Spring"
 ): void {
   const atk = warbands.find((w) => w.id === attackerWarbandId);
   const def = warbands.find((w) => w.id === defenderWarbandId);
@@ -1220,8 +1231,8 @@ export function applyWarbandBattleOutcome(
     }
     const updated =
       wb.id === attackerWarbandId
-        ? applyOutcomesToWarband(wb, attackerOutcomes, true, factionMap?.get(wb.factionId))
-        : applyOutcomesToWarband(wb, defenderOutcomes, false, factionMap?.get(wb.factionId));
+        ? applyOutcomesToWarband(wb, attackerOutcomes, true, factionMap?.get(wb.factionId), season)
+        : applyOutcomesToWarband(wb, defenderOutcomes, false, factionMap?.get(wb.factionId), season);
     if (updated) nextWarbands.push(updated);
   }
   warbands.length = 0;

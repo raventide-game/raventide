@@ -231,6 +231,7 @@ export interface ValidatedMove {
 
 export interface ResolvedBatchMove extends ValidatedMove {
   readonly stepsTaken: number;
+  readonly landStepsCost: number;
   readonly blocked: boolean;
   readonly blockedAt?: AxialCoord;
 }
@@ -247,7 +248,8 @@ export function resolveWarbandMove(
   warband: Warband,
   path: readonly AxialCoord[],
   allowOccupancyHalt: boolean,
-  settlements: readonly SettlementBlocker[] = []
+  settlements: readonly SettlementBlocker[] = [],
+  seasonalLandMaxMp?: number
 ): ResolvedBatchMove {
   if (path.length < 2) {
     throw new Error("MOVE_WARBAND path must contain at least start and destination tiles");
@@ -260,6 +262,7 @@ export function resolveWarbandMove(
 
   const mode = getWarbandMovementMode(warband);
   let totalCost = 0;
+  let landStepsCost = 0;
   let currentTile = map.getTile(path[0]!);
   if (!currentTile) {
     throw new Error(`Invalid starting tile (${path[0]!.q}, ${path[0]!.r})`);
@@ -267,6 +270,7 @@ export function resolveWarbandMove(
 
   const prefixTiles: MapTile[] = [currentTile];
   const prefixCosts: number[] = [0];
+  const prefixLandCosts: number[] = [0];
   let firstConflictIdx = -1;
 
   for (let i = 1; i < path.length; i++) {
@@ -294,6 +298,14 @@ export function resolveWarbandMove(
       throw new Error(
         `Insufficient MP for warband ${warband.id}: need ${totalCost}, have ${warband.remainingMp}`
       );
+    }
+    if (isLandPassable(nextTile)) {
+      landStepsCost += stepCost;
+      if (seasonalLandMaxMp !== undefined && landStepsCost > seasonalLandMaxMp) {
+        throw new Error(
+          `Insufficient land MP for warband ${warband.id}: need ${landStepsCost}, max ${seasonalLandMaxMp}`
+        );
+      }
     }
 
     const isDestination = i === path.length - 1;
@@ -340,6 +352,7 @@ export function resolveWarbandMove(
 
     prefixTiles.push(nextTile);
     prefixCosts.push(totalCost);
+    prefixLandCosts.push(landStepsCost);
     currentTile = nextTile;
   }
 
@@ -367,6 +380,7 @@ export function resolveWarbandMove(
           ? warband.embarked
           : !isLandPassable(haltTile) && isWaterTerrain(haltTile.terrain),
       stepsTaken: haltIdx,
+      landStepsCost: prefixLandCosts[haltIdx]!,
       blocked: true,
       blockedAt: path[firstConflictIdx]!
     };
@@ -377,6 +391,7 @@ export function resolveWarbandMove(
     destination: currentTile,
     embarked: !isLandPassable(currentTile) && isWaterTerrain(currentTile.terrain),
     stepsTaken: path.length - 1,
+    landStepsCost,
     blocked: false
   };
 }
@@ -386,9 +401,18 @@ export function validateWarbandMove(
   map: HexMap,
   warband: Warband,
   path: readonly AxialCoord[],
-  settlements: readonly SettlementBlocker[] = []
+  settlements: readonly SettlementBlocker[] = [],
+  seasonalLandMaxMp?: number
 ): ValidatedMove {
-  const resolved = resolveWarbandMove(warbands, map, warband, path, false, settlements);
+  const resolved = resolveWarbandMove(
+    warbands,
+    map,
+    warband,
+    path,
+    false,
+    settlements,
+    seasonalLandMaxMp
+  );
   return {
     totalCost: resolved.totalCost,
     destination: resolved.destination,

@@ -825,8 +825,9 @@ export function computeSettlementYield(
   }
 
   // Thralls contribute strong raw food/timber output at low food upkeep
-  let thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
+  const thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
   let thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
+  let totalCrop = cropBase + thrallCrop;
 
   if (faction) {
     if (hasTradition(faction, "THING_2")) {
@@ -834,11 +835,10 @@ export function computeSettlementYield(
     }
     const cropBonusPct = getFactionCropBonusPct(faction);
     if (cropBonusPct > 0) {
-      cropBase = Math.floor((cropBase * (100 + cropBonusPct)) / 100);
+      totalCrop = Math.floor((totalCrop * (100 + cropBonusPct)) / 100);
     }
     if (hasTradition(faction, "HEARTH_3")) {
       fishBase = Math.floor((fishBase * 110) / 100);
-      thrallCrop = Math.floor((thrallCrop * 110) / 100);
       thrallTimber = Math.floor((thrallTimber * 110) / 100);
       timber = Math.floor((timber * 110) / 100);
       iron = Math.floor((iron * 110) / 100);
@@ -857,7 +857,7 @@ export function computeSettlementYield(
   }
 
   let foodProduced =
-    Math.floor(((cropBase + thrallCrop) * mod.cropYieldPct) / 100) + fishBase;
+    Math.floor((totalCrop * mod.cropYieldPct) / 100) + fishBase;
   const baseBurn =
     Math.ceil(settlement.karls / 10) +
     Math.ceil(settlement.thralls / 20) +
@@ -1140,6 +1140,9 @@ export function pillageSettlement(
   }
   if (sieges.some((s) => s.settlementId === settlement.id)) {
     throw new Error("Cannot pillage a settlement currently under siege");
+  }
+  if (sieges.some((s) => s.besiegerWarbandId === warband.id)) {
+    throw new Error("Besieging warbands cannot pillage while maintaining a siege");
   }
   if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < 2) {
     throw new Error("Settlement was recently pillaged");

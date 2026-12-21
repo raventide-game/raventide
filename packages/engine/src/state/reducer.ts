@@ -469,7 +469,8 @@ function executeCommandInPlace(
       cmd.result,
       cmd.isSallyOut === true,
       events,
-      factionMap
+      factionMap,
+      state.season
     );
     return outcome.ownershipChanged;
   }
@@ -486,7 +487,8 @@ function executeCommandInPlace(
       cmd.defenderWarbandId,
       cmd.result,
       events,
-      factionMap
+      factionMap,
+      state.season
     );
     return false;
   }
@@ -577,10 +579,13 @@ function executeCommandInPlace(
         remainingMp: 0
       };
     } else {
+      if (!wb.fieldDrill) {
+        throw new Error(`Field Drill is already disabled for ${wb.name}`);
+      }
       warbandList[wbIdx] = {
         ...wb,
         fieldDrill: false,
-        remainingMp: wb.fieldDrill ? seasonalMaxMp : wb.remainingMp
+        remainingMp: seasonalMaxMp
       };
     }
     events.push({
@@ -643,13 +648,17 @@ function executeCommandInPlace(
       throw new Error(`Cannot march ${warband.name} while Field Drill is active`);
     }
 
+    const landMaxMp = computeWarbandMaxMp(warband.regiments, warband.commander, 0);
+    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+
     const resolved = resolveWarbandMove(
       warbandList,
       map,
       warband,
       cmd.path,
       allowOccupancyHalt,
-      settlementList
+      settlementList,
+      seasonalLandMaxMp
     );
 
     // Collect all step observers along tiles actually traversed and compute visibility ONCE
@@ -681,18 +690,15 @@ function executeCommandInPlace(
       }
     }
 
-    const embarkChanged = resolved.embarked !== warband.embarked;
-    const nextMaxMp = embarkChanged
-      ? computeWarbandMaxMp(
-          warband.regiments,
-          warband.commander,
-          computeFactionWarbandMpBonus(faction, resolved.embarked)
-        )
-      : warband.maxMp;
+    const nextMaxMp = computeWarbandMaxMp(
+      warband.regiments,
+      warband.commander,
+      computeFactionWarbandMpBonus(faction, resolved.embarked)
+    );
     const rawRemainingMp = Math.max(0, warband.remainingMp - resolved.totalCost);
     const nextRemainingMp =
-      warband.embarked && !resolved.embarked
-        ? Math.min(nextMaxMp, rawRemainingMp)
+      !resolved.embarked && warband.embarked
+        ? Math.min(rawRemainingMp, Math.max(0, seasonalLandMaxMp - Math.max(1, resolved.landStepsCost)))
         : rawRemainingMp;
 
     const movedWarband: Warband = {

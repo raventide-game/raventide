@@ -206,7 +206,12 @@ export function resolveWarbandExperienceTurn(
     let canTrain = training.isTraining;
     let nextFieldDrill = wb.fieldDrill;
 
-    if (wb.embarked || isBesieging) {
+    if (
+      wb.embarked ||
+      isBesieging ||
+      training.source === "TRAINING_YARD" ||
+      training.source === "MEAD_HALL"
+    ) {
       nextFieldDrill = false;
       if (training.source === "FIELD_DRILL") {
         canTrain = false;

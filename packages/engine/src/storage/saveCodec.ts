@@ -306,6 +306,7 @@ function isValidWarband(value: unknown): boolean {
   if (typeof value.embarked !== "boolean") return false;
   if (value.fleetMode !== "naval_shallow" && value.fleetMode !== "naval_ocean") return false;
   if (typeof value.fieldDrill !== "boolean") return false;
+  if (value.fieldDrill && value.remainingMp !== 0) return false;
   return true;
 }
 
