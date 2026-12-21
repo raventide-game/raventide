@@ -1,0 +1,104 @@
+export interface AutoSaveMeta {
+  readonly turn: number;
+  readonly year: number;
+  readonly season: string;
+  readonly mapId: string;
+  readonly savedAt: number;
+}
+
+export interface StoredAutoSave {
+  readonly bytes: Uint8Array;
+  readonly meta: AutoSaveMeta;
+}
+
+const DB_NAME = "raventide-saves";
+const DB_VERSION = 1;
+const STORE_NAME = "autosaves";
+const LATEST_KEY = "latest";
+
+function openSaveDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("Failed to open IndexedDB"));
+  });
+}
+
+export async function writeAutoSave(
+  bytes: Uint8Array,
+  meta: AutoSaveMeta
+): Promise<boolean> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openSaveDb();
+    if (!db) return false;
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).put({ bytes: copy, meta }, LATEST_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB auto-save write failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB auto-save transaction aborted"));
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
+export async function readAutoSave(): Promise<StoredAutoSave | null> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openSaveDb();
+    if (!db) return null;
+    return await new Promise<StoredAutoSave | null>((resolve, reject) => {
+      const tx = db!.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(LATEST_KEY);
+      req.onsuccess = () => {
+        const val = req.result as { bytes?: Uint8Array; meta?: AutoSaveMeta } | undefined;
+        if (val && val.bytes instanceof Uint8Array && val.meta) {
+          resolve({ bytes: val.bytes, meta: val.meta });
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => reject(req.error ?? new Error("IndexedDB auto-save read failed"));
+    });
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+export function downloadSaveBytes(bytes: Uint8Array, filename: string): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function readUploadedFileBytes(file: File): Promise<Uint8Array> {
+  const buf = await file.arrayBuffer();
+  return new Uint8Array(buf);
+}

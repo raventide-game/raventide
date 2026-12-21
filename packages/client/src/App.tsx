@@ -6,6 +6,8 @@ import {
   computeStateHash,
   computeWarbandObserver,
   createInitialState,
+  decodeSaveFile,
+  encodeSaveFile,
   getFactionObservers,
   getWarbandMovementMode,
   HexMap,
@@ -15,6 +17,7 @@ import {
   loadSimWasm,
   MOVE_COST_SCALE,
   REGIMENT_SPECS,
+  SEASON_MODIFIERS,
   TERRAIN_SPECS,
   TsPathfinder,
   TWIN_FJORDS_MAP,
@@ -23,15 +26,17 @@ import {
   visibilityTierLabel,
   Xoshiro128StarStar,
   type AxialCoord,
+  type BuildingKind,
   type FactionVisibility,
   type GameState,
+  type ISimEngine,
   type MapTile,
   type MovementMode,
   type PathResult,
   type ReachableTile,
   type Warband
 } from "@raventide/engine";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   mountWorldScene,
   type CameraViewState,
@@ -39,6 +44,14 @@ import {
   type WorldSceneHandle
 } from "./renderer/worldScene";
 import { cycleHexGridMode } from "./renderer/terrainMath";
+import {
+  downloadSaveBytes,
+  readAutoSave,
+  readUploadedFileBytes,
+  writeAutoSave,
+  type AutoSaveMeta
+} from "./storage/saveStorage";
+import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
 
@@ -114,10 +127,18 @@ declare global {
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
+  const simRef = useRef<ISimEngine | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
+  const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ kind: "ok" | "err" | ""; message: string }>({
+    kind: "",
+    message: ""
+  });
+  const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -362,8 +383,14 @@ export function App() {
         }
 
         if (!cancelled) {
+          simRef.current = sim;
           setWasmStatus("ready");
           setWasmDetails(`ABI v${sim.abiVersion} · Rust/TS PRNG Parity OK`);
+          void readAutoSave().then((stored) => {
+            if (!cancelled && stored) {
+              setAutoSaveMeta(stored.meta);
+            }
+          });
         }
       } catch (err) {
         if (!cancelled) {
@@ -460,19 +487,232 @@ export function App() {
     sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : [], activeVis);
   }, [selectedWarbandId, reachableTiles, playerVisibility, fogEnabled]);
 
+  useEffect(() => {
+    sceneRef.current?.setSeason(gameState.seasonIndex);
+  }, [gameState.seasonIndex]);
+
+  const humanFaction = useMemo(
+    () => gameState.factions.find((f) => f.id === HUMAN_FACTION_ID) ?? null,
+    [gameState.factions]
+  );
+
+  const humanSettlements = useMemo(
+    () => gameState.settlements.filter((s) => s.factionId === HUMAN_FACTION_ID),
+    [gameState.settlements]
+  );
+
+  const openSettlement = useMemo(
+    () =>
+      openSettlementId
+        ? (gameState.settlements.find((s) => s.id === openSettlementId) ?? null)
+        : null,
+    [gameState.settlements, openSettlementId]
+  );
+
+  const persistAutoSave = useCallback((stateToSave: GameState): void => {
+    const sim = simRef.current;
+    if (!sim) return;
+    try {
+      const sealed = encodeSaveFile(sim, stateToSave, { mode: "sp" });
+      const meta: AutoSaveMeta = {
+        turn: stateToSave.turn,
+        year: stateToSave.year,
+        season: stateToSave.season,
+        mapId: stateToSave.mapId,
+        savedAt: Date.now()
+      };
+      void writeAutoSave(sealed, meta).then((ok) => {
+        if (ok) {
+          setAutoSaveMeta(meta);
+        }
+      });
+    } catch {
+      // Auto-save failure is non-fatal during turn progression
+    }
+  }, []);
+
   const handleAdvanceSeason = () => {
-    setGameState(
-      (prev) =>
-        applyTurnBatch(
-          prev,
-          {
-            turn: prev.turn,
-            commands: [{ type: "RECORD_DEED", factionId: HUMAN_FACTION_ID, renownDelta: 5 }]
-          },
-          hexMap
-        ).state
+    const res = applyTurnBatch(
+      gameState,
+      {
+        turn: gameState.turn,
+        commands: [{ type: "RECORD_DEED", factionId: HUMAN_FACTION_ID, renownDelta: 5 }]
+      },
+      hexMap
     );
+    setGameState(res.state);
     setMoveFeedback("");
+    persistAutoSave(res.state);
+  };
+
+  const handleBuildStructure = (settlementId: string, buildingKind: BuildingKind) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: HUMAN_FACTION_ID,
+          settlementId,
+          action: "BUILD",
+          buildingKind
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setSaveStatus({ kind: "ok", message: res.events[0]?.message ?? "Construction queued" });
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleUpgradeStructure = (settlementId: string, buildingKind: BuildingKind) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: HUMAN_FACTION_ID,
+          settlementId,
+          action: "UPGRADE_BUILDING",
+          buildingKind
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setSaveStatus({ kind: "ok", message: res.events[0]?.message ?? "Upgrade queued" });
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleUpgradeHall = (settlementId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: HUMAN_FACTION_ID,
+          settlementId,
+          action: "UPGRADE_HALL"
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setSaveStatus({ kind: "ok", message: res.events[0]?.message ?? "Hold upgrade queued" });
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleCancelConstruction = (settlementId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "CANCEL_CONSTRUCTION",
+          factionId: HUMAN_FACTION_ID,
+          settlementId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setSaveStatus({ kind: "ok", message: "Construction cancelled (50% refunded)" });
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const applyLoadedState = (loaded: GameState, sourceLabel: string) => {
+    setGameState(loaded);
+    setTargetTile(null);
+    setMoveFeedback("");
+    const firstUnit = loaded.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
+    setSelectedWarbandId(firstUnit ? firstUnit.id : null);
+    setSelectedTile(firstUnit ? (hexMap.getTile(firstUnit.coord) ?? null) : null);
+    setSaveStatus({
+      kind: "ok",
+      message: `Loaded ${sourceLabel} (Turn ${loaded.turn} · ${loaded.season} ${loaded.year})`
+    });
+  };
+
+  const handleDownloadSave = () => {
+    const sim = simRef.current;
+    if (!sim) {
+      setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
+      return;
+    }
+    try {
+      const sealed = encodeSaveFile(sim, gameState, { mode: "sp" });
+      downloadSaveBytes(
+        sealed,
+        `raventide-turn-${gameState.turn}-${gameState.season.toLowerCase()}.raventide`
+      );
+      persistAutoSave(gameState);
+      setSaveStatus({
+        kind: "ok",
+        message: `Saved encrypted .raventide (${sealed.byteLength} bytes)`
+      });
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleUploadSaveFile = async (ev: ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    const sim = simRef.current;
+    if (!sim) {
+      setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
+      return;
+    }
+    try {
+      const bytes = await readUploadedFileBytes(file);
+      const decoded = decodeSaveFile(sim, bytes);
+      applyLoadedState(decoded.state, file.name);
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : "Save file corrupted or tampered"
+      });
+    }
+  };
+
+  const handleLoadAutoSave = async () => {
+    const sim = simRef.current;
+    if (!sim) {
+      setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
+      return;
+    }
+    try {
+      const stored = await readAutoSave();
+      if (!stored) {
+        setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
+        return;
+      }
+      const decoded = decodeSaveFile(sim, stored.bytes);
+      applyLoadedState(decoded.state, "Auto-Save");
+    } catch (err) {
+      setSaveStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : "Auto-save corrupted or tampered"
+      });
+    }
   };
 
   const handleFocusStart = (slot: number) => {
@@ -557,7 +797,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M2</span>
+          <span className="hud-badge">M3</span>
         </div>
 
         <div className="hud-row">
@@ -566,6 +806,20 @@ export function App() {
             Turn {gameState.turn} · {gameState.season} {gameState.year}
           </span>
         </div>
+
+        <div className="hud-muted" data-testid="season-effect">
+          {SEASON_MODIFIERS[gameState.season].label}
+        </div>
+
+        {humanFaction && (
+          <div className="hud-treasury-bar" data-testid="treasury-bar">
+            <span data-testid="treasury-timber">{humanFaction.treasury.timber} Timber</span>
+            <span data-testid="treasury-iron">{humanFaction.treasury.iron} Iron</span>
+            <span data-testid="treasury-stone">{humanFaction.treasury.stone} Stone</span>
+            <span data-testid="treasury-silver">{humanFaction.treasury.silver} Silver</span>
+            <span data-testid="treasury-renown">{humanFaction.renown} Renown</span>
+          </div>
+        )}
 
         <div className="hud-row">
           <span>Rust/WASM Sim</span>
@@ -637,6 +891,32 @@ export function App() {
           })}
         </div>
 
+        {humanSettlements.length > 0 && (
+          <>
+            <div className="hud-section-label">Clan Settlements</div>
+            <div className="hud-warband-list">
+              {humanSettlements.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="hud-warband-btn"
+                  data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
+                  onClick={() => setOpenSettlementId(s.id)}
+                >
+                  <span className="hud-wb-name">
+                    Manage {s.name} (T{s.hallTier})
+                  </span>
+                  <span className="hud-wb-mp">
+                    {s.activeConstruction
+                      ? `Build ${s.activeConstruction.turnsRemaining}t`
+                      : `${s.food} Food`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
         <div className="hud-section-label">Start Holds</div>
         <div className="hud-chip-row">
           {hexMap.starts.map((s) => (
@@ -660,6 +940,58 @@ export function App() {
         >
           Advance Season
         </button>
+
+        <div className="hud-section-label">Encrypted Saves (.raventide)</div>
+        <div className="hud-chip-row">
+          <button
+            type="button"
+            className="hud-chip"
+            data-testid="save-file-btn"
+            disabled={wasmStatus !== "ready"}
+            onClick={handleDownloadSave}
+          >
+            Save .raventide
+          </button>
+          <button
+            type="button"
+            className="hud-chip"
+            data-testid="load-file-trigger-btn"
+            disabled={wasmStatus !== "ready"}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Load .raventide
+          </button>
+          <button
+            type="button"
+            className="hud-chip"
+            data-testid="load-autosave-btn"
+            disabled={wasmStatus !== "ready" || !autoSaveMeta}
+            onClick={() => void handleLoadAutoSave()}
+            title={
+              autoSaveMeta
+                ? `Restore Turn ${autoSaveMeta.turn} (${autoSaveMeta.season} ${autoSaveMeta.year})`
+                : "No auto-save stored yet"
+            }
+          >
+            Auto-Save{autoSaveMeta ? ` T${autoSaveMeta.turn}` : ""}
+          </button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".raventide,application/octet-stream"
+          data-testid="load-file-input"
+          style={{ display: "none" }}
+          onChange={(e) => void handleUploadSaveFile(e)}
+        />
+        {saveStatus.message && (
+          <div
+            className={`hud-save-status ${saveStatus.kind}`}
+            data-testid="save-status"
+          >
+            {saveStatus.message}
+          </div>
+        )}
       </aside>
 
       <aside className="hud-panel hud-right" data-testid="hex-inspector">
@@ -774,7 +1106,11 @@ export function App() {
               <span>Movement</span>
               <span className="hud-value ok" data-testid="warband-mp">
                 {(activeWarband.remainingMp / MOVE_COST_SCALE).toFixed(1)} /{" "}
-                {(activeWarband.maxMp / MOVE_COST_SCALE).toFixed(1)} MP
+                {(
+                  Math.max(20, activeWarband.maxMp + SEASON_MODIFIERS[gameState.season].mpDelta) /
+                  MOVE_COST_SCALE
+                ).toFixed(1)}{" "}
+                MP
               </span>
             </div>
             <div className="hud-row">
@@ -997,6 +1333,19 @@ export function App() {
           {cameraState.distance.toFixed(1)} · Yaw {cameraState.yaw.toFixed(2)}
         </div>
       </div>
+
+      {openSettlement && humanFaction && (
+        <SettlementDrawer
+          settlement={openSettlement}
+          treasury={humanFaction.treasury}
+          season={gameState.season}
+          onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
+          onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}
+          onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
+          onCancelConstruction={() => handleCancelConstruction(openSettlement.id)}
+          onClose={() => setOpenSettlementId(null)}
+        />
+      )}
     </div>
   );
 }

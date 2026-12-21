@@ -11,6 +11,7 @@ export interface TerrainMeshBundle {
   readonly tileDataTex: THREE.DataTexture;
   readonly fogTex: THREE.DataTexture;
   setHexGridMode(mode: HexGridMode): void;
+  setSeason(seasonIndex: number): void;
   updateVisibility(tiers: Uint8Array | null): void;
   dispose(): void;
 }
@@ -222,6 +223,7 @@ uniform vec3 uGroundColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uWaterLevel;
+uniform float uSeasonIndex;
 
 ${HEX_GRID_GLSL}
 ${FOG_OF_WAR_GLSL}
@@ -307,6 +309,17 @@ void main() {
   float snowMask = snowHeight * (1.0 - smoothstep(0.28, 0.56, slope)) * clamp(vExtra.y * 1.4 + 0.25, 0.0, 1.0);
   vec3 snowCol = vec3(0.74, 0.82, 0.92) * (0.92 + texMacro.g * 0.16);
   albedo = mix(albedo, snowCol, snowMask * 0.88);
+
+  // 4-Season visual transition (0=Spring, 1=Summer, 2=Autumn, 3=Winter)
+  float isSummer = 1.0 - step(0.5, abs(uSeasonIndex - 1.0));
+  float isAutumn = 1.0 - step(0.5, abs(uSeasonIndex - 2.0));
+  float isWinter = step(2.5, uSeasonIndex);
+  float landMask = smoothstep(0.02, 0.16, aboveWater);
+  albedo = mix(albedo, albedo * vec3(1.06, 1.04, 0.92), isSummer * landMask * 0.55);
+  float foliageBiome = clamp(vBiome0.x + vBiome0.y + vBiome0.z, 0.0, 1.0);
+  albedo = mix(albedo, albedo * vec3(1.24, 0.92, 0.56), isAutumn * landMask * foliageBiome * 0.65);
+  float winterSnow = isWinter * landMask * (1.0 - smoothstep(0.26, 0.54, slope)) * (0.68 + texMacro.g * 0.28);
+  albedo = mix(albedo, snowCol * vec3(0.96, 0.98, 1.02), clamp(winterSnow, 0.0, 0.86));
 
   // Subtle large-scale watercolor/parchment wash to unify repeated tile patterns
   albedo *= mix(vec3(0.84, 0.87, 0.91), vec3(1.16, 1.12, 1.05), texMacro);
@@ -529,7 +542,8 @@ export function createTerrainMesh(
       uGroundColor: { value: new THREE.Color(0x2a3542) },
       uFogColor: { value: new THREE.Color(0x162738) },
       uFogDensity: { value: 0.0085 },
-      uWaterLevel: { value: WATER_LEVEL }
+      uWaterLevel: { value: WATER_LEVEL },
+      uSeasonIndex: { value: 0.0 }
     }
   });
 
@@ -565,6 +579,9 @@ export function createTerrainMesh(
     fogTex,
     setHexGridMode(mode: HexGridMode): void {
       material.uniforms.uGridMode!.value = hexGridModeToUniform(mode);
+    },
+    setSeason(seasonIndex: number): void {
+      material.uniforms.uSeasonIndex!.value = seasonIndex;
     },
     updateVisibility,
     dispose(): void {

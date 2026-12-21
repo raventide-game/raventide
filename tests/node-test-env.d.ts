@@ -12,6 +12,8 @@ declare module "node:crypto" {
 
 declare module "node:fs" {
   export function readFileSync(path: string): Uint8Array<ArrayBuffer>;
+  export function writeFileSync(path: string, data: Uint8Array): void;
+  export function unlinkSync(path: string): void;
 }
 
 declare module "node:path" {

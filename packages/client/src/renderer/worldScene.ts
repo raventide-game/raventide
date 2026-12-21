@@ -63,6 +63,7 @@ export interface WorldSceneHandle {
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
   setHexGridMode(mode: HexGridMode): void;
+  setSeason(seasonIndex: number): void;
   getHexGridMode(): HexGridMode;
   panBy(dx: number, dz: number): void;
   zoomBy(delta: number): void;
@@ -840,6 +841,10 @@ export function mountWorldScene(
       },
       setHexGridMode(mode: HexGridMode): void {
         applyGridMode(mode);
+      },
+      setSeason(seasonIndex: number): void {
+        if (disposed) return;
+        terrainBundle.setSeason(seasonIndex);
       },
       getHexGridMode(): HexGridMode {
         return gridMode;

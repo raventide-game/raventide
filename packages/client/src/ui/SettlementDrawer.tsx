@@ -1,0 +1,244 @@
+import {
+  BUILDING_KINDS,
+  BUILDING_SPECS,
+  canAfford,
+  computeSettlementCapacity,
+  computeSettlementYield,
+  HALL_TIER_SPECS,
+  type BuildingKind,
+  type FactionTreasury,
+  type HallTier,
+  type ResourceBundle,
+  type Season,
+  type Settlement
+} from "@raventide/engine";
+
+export interface SettlementDrawerProps {
+  readonly settlement: Settlement;
+  readonly treasury: FactionTreasury;
+  readonly season: Season;
+  readonly onBuild: (kind: BuildingKind) => void;
+  readonly onUpgradeBuilding: (kind: BuildingKind) => void;
+  readonly onUpgradeHall: () => void;
+  readonly onCancelConstruction: () => void;
+  readonly onClose: () => void;
+}
+
+function formatCost(cost: ResourceBundle): string {
+  const parts: string[] = [];
+  if (cost.timber > 0) parts.push(`${cost.timber}T`);
+  if (cost.iron > 0) parts.push(`${cost.iron}I`);
+  if (cost.stone > 0) parts.push(`${cost.stone}St`);
+  if (cost.silver > 0) parts.push(`${cost.silver}Ag`);
+  return parts.join(" · ");
+}
+
+function formatSigned(val: number): string {
+  return val >= 0 ? `+${val}` : `${val}`;
+}
+
+export function SettlementDrawer({
+  settlement,
+  treasury,
+  season,
+  onBuild,
+  onUpgradeBuilding,
+  onUpgradeHall,
+  onCancelConstruction,
+  onClose
+}: SettlementDrawerProps) {
+  const capacity = computeSettlementCapacity(settlement);
+  const yieldInfo = computeSettlementYield(settlement, season);
+  const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
+  const nextHallSpec =
+    settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
+  const hasActiveBuild = settlement.activeConstruction !== null;
+
+  const builtKinds = new Set(settlement.buildings.map((b) => b.kind));
+  const buildableKinds = BUILDING_KINDS.filter(
+    (k) => !builtKinds.has(k) && (!BUILDING_SPECS[k].requiresHarbor || settlement.hasHarbor)
+  );
+
+  const activeBuildLabel = (() => {
+    const active = settlement.activeConstruction;
+    if (!active) return null;
+    if (active.action === "UPGRADE_HALL") {
+      return HALL_TIER_SPECS[active.targetTier as HallTier].label;
+    }
+    if (active.buildingKind) {
+      return BUILDING_SPECS[active.buildingKind].tiers[active.targetTier - 1]?.label ?? active.buildingKind;
+    }
+    return "Construction";
+  })();
+
+  const totalPop = settlement.karls + settlement.thralls + settlement.refugees;
+
+  return (
+    <div className="settlement-overlay" data-testid="settlement-drawer">
+      <div className="settlement-modal">
+        <div className="settlement-header">
+          <div>
+            <div className="hud-title" data-testid="settlement-drawer-title">
+              {settlement.name}
+            </div>
+            <div className="hud-subtitle">
+              {hallSpec.label} (Tier {settlement.hallTier}/5) · Slots{" "}
+              {settlement.buildings.length}/{capacity.maxSlots} · Defense +
+              {capacity.defenseBonusPct}%{settlement.hasHarbor ? " · Harbor" : ""}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="close-settlement-btn"
+            onClick={onClose}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="settlement-metrics">
+          <div className="metric-card">
+            <div className="metric-label">Granary Food</div>
+            <div className="metric-val" data-testid="settlement-food">
+              {settlement.food} / {capacity.granaryCap}{" "}
+              <span className={yieldInfo.netFood >= 0 ? "ok" : "err"}>
+                ({formatSigned(yieldInfo.netFood)}/t)
+              </span>
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Population</div>
+            <div className="metric-val" data-testid="settlement-pop">
+              {totalPop} / {capacity.popCap} (K:{settlement.karls} T:{settlement.thralls})
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Cohesion / Revolt Risk</div>
+            <div className="metric-val">
+              {settlement.cohesion}/100 ·{" "}
+              <span className={yieldInfo.slaveRevoltRiskPct >= 25 ? "err" : "ok"}>
+                {yieldInfo.slaveRevoltRiskPct}% Risk
+              </span>
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Turn Output ({season})</div>
+            <div className="metric-val">
+              +{yieldInfo.timber}T · +{yieldInfo.iron}I · +{yieldInfo.stone}St · +{yieldInfo.silver}Ag
+            </div>
+          </div>
+        </div>
+
+        {settlement.activeConstruction && (
+          <div className="construction-banner" data-testid="active-construction-banner">
+            <div>
+              <strong>Building:</strong> {activeBuildLabel} (
+              {settlement.activeConstruction.turnsRemaining} turn(s) remaining)
+            </div>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cancel-construction-btn"
+              onClick={onCancelConstruction}
+            >
+              Cancel (50% Refund)
+            </button>
+          </div>
+        )}
+
+        <div className="settlement-section">
+          <div className="hud-section-label">Central Hold Chain</div>
+          <div className="building-row">
+            <div>
+              <div className="building-name">
+                {hallSpec.label} → {nextHallSpec ? nextHallSpec.label : "Max Tier"}
+              </div>
+              <div className="building-meta">
+                {nextHallSpec
+                  ? `Unlocks ${settlement.isCapital ? nextHallSpec.capitalSlots : nextHallSpec.colonySlots} slots, ${nextHallSpec.popCap} pop, ${nextHallSpec.granaryCap} granary · ${formatCost(nextHallSpec.upgradeCost)} (${nextHallSpec.buildTurns}t)`
+                  : "Maximum settlement rank achieved"}
+              </div>
+            </div>
+            {nextHallSpec && (
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="upgrade-hall-btn"
+                disabled={hasActiveBuild || !canAfford(treasury, nextHallSpec.upgradeCost)}
+                onClick={onUpgradeHall}
+              >
+                Upgrade Hold
+              </button>
+            )}
+          </div>
+        </div>
+
+        {settlement.buildings.length > 0 && (
+          <div className="settlement-section">
+            <div className="hud-section-label">
+              Built Structures ({settlement.buildings.length}/{capacity.maxSlots})
+            </div>
+            <div className="building-grid" data-testid="built-structures-list">
+              {settlement.buildings.map((b) => {
+                const chain = BUILDING_SPECS[b.kind];
+                const curSpec = chain.tiers[b.tier - 1]!;
+                const nextSpec = chain.tiers[b.tier];
+                return (
+                  <div key={b.kind} className="building-card built" data-testid={`built-${b.kind}`}>
+                    <div className="building-name">
+                      {curSpec.label} (Tier {b.tier})
+                    </div>
+                    <div className="building-meta">{chain.category}</div>
+                    {nextSpec ? (
+                      <button
+                        type="button"
+                        className="hud-btn-secondary"
+                        data-testid={`upgrade-building-${b.kind}`}
+                        disabled={hasActiveBuild || !canAfford(treasury, nextSpec.cost)}
+                        onClick={() => onUpgradeBuilding(b.kind)}
+                      >
+                        Upgrade: {nextSpec.label} ({formatCost(nextSpec.cost)})
+                      </button>
+                    ) : (
+                      <div className="hud-muted">Max Tier</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="settlement-section">
+          <div className="hud-section-label">Construct New Building</div>
+          <div className="building-grid">
+            {buildableKinds.map((kind) => {
+              const chain = BUILDING_SPECS[kind];
+              const spec = chain.tiers[0]!;
+              const affordable = canAfford(treasury, spec.cost);
+              const slotsFull = settlement.buildings.length >= capacity.maxSlots;
+              return (
+                <div key={kind} className="building-card">
+                  <div className="building-name">{spec.label}</div>
+                  <div className="building-meta">
+                    {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
+                  </div>
+                  <button
+                    type="button"
+                    className="hud-btn-secondary"
+                    data-testid={`build-${kind}`}
+                    disabled={hasActiveBuild || slotsFull || !affordable}
+                    onClick={() => onBuild(kind)}
+                  >
+                    Build
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
