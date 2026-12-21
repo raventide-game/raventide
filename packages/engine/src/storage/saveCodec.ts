@@ -204,12 +204,23 @@ function isValidSettlement(value: unknown): boolean {
     buildingTiers.set(entry.kind, entry.tier);
   }
 
-  const { maxSlots } = computeSettlementCapacity(value as unknown as Settlement);
-  if (value.buildings.length > maxSlots) return false;
+  const cap = computeSettlementCapacity(value as unknown as Settlement);
+  if (value.buildings.length > cap.maxSlots) return false;
 
-  if (!isValidActiveConstruction(value.activeConstruction, value.hallTier, buildingTiers, maxSlots)) {
+  if (!isValidActiveConstruction(value.activeConstruction, value.hallTier, buildingTiers, cap.maxSlots)) {
     return false;
   }
+  const maxIntrinsicGarrison = Math.max(20, Math.floor(cap.garrisonCap / 2));
+  if (
+    !isSafeInt(value.garrisonCasualties) ||
+    value.garrisonCasualties < 0 ||
+    value.garrisonCasualties > maxIntrinsicGarrison ||
+    value.garrisonCasualties > 10_000
+  ) {
+    return false;
+  }
+  if (!isSafeInt(value.lastAssaultedTurn) || value.lastAssaultedTurn < 0) return false;
+  if (!isSafeInt(value.lastSalliedTurn) || value.lastSalliedTurn < 0) return false;
   return true;
 }
 
@@ -290,9 +301,6 @@ function isValidSiege(value: unknown): boolean {
   ) {
     return false;
   }
-  if (typeof value.assaultedThisTurn !== "boolean") return false;
-  if (typeof value.salliedThisTurn !== "boolean") return false;
-  if (!isSafeInt(value.garrisonCasualties) || value.garrisonCasualties < 0) return false;
   return true;
 }
 
@@ -340,6 +348,7 @@ function isValidGameState(state: unknown): state is GameState {
   }
   for (const s of state.settlements as Settlement[]) {
     if (!factionIds.has(s.factionId)) return false;
+    if (s.lastAssaultedTurn > state.turn || s.lastSalliedTurn > state.turn) return false;
     if (settlementById.has(s.id)) return false;
     settlementById.set(s.id, s);
     const coordKey = `${s.coord.q},${s.coord.r}`;
@@ -381,12 +390,6 @@ function isValidGameState(state: unknown): state is GameState {
     if (!targetSettlement) return false;
     if (!factionIds.has(siege.besiegerFactionId)) return false;
     if (siege.besiegerFactionId === targetSettlement.factionId) return false;
-
-    const maxIntrinsicGarrison = Math.max(
-      20,
-      Math.floor(computeSettlementCapacity(targetSettlement).garrisonCap / 2)
-    );
-    if (siege.garrisonCasualties > maxIntrinsicGarrison) return false;
 
     const besiegerWarband = warbandById.get(siege.besiegerWarbandId);
     if (!besiegerWarband) return false;

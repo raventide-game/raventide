@@ -420,7 +420,8 @@ function executeCommandInPlace(
       cmd.siegeId,
       cmd.result,
       cmd.isSallyOut === true,
-      events
+      events,
+      factionMap
     );
     return outcome.ownershipChanged;
   }
@@ -511,7 +512,13 @@ function executeCommandInPlace(
         continue;
       }
       if (sg.besiegerWarbandId === movedWarband.id) {
-        if (movedWarband.embarked || hexDistance(movedWarband.coord, target.coord) !== 1) {
+        const movedTile = map.getTile(movedWarband.coord);
+        if (
+          movedWarband.embarked ||
+          hexDistance(movedWarband.coord, target.coord) !== 1 ||
+          !movedTile ||
+          !isLandPassable(movedTile)
+        ) {
           siegeList.splice(si, 1);
           events.push({
             turn: state.turn,
@@ -680,12 +687,14 @@ export function applyTurnBatch(
   for (const sg of siegeList) {
     const settlement = settlementList.find((s) => s.id === sg.settlementId);
     const besieger = warbandList.find((w) => w.id === sg.besiegerWarbandId);
+    const besiegerTile = besieger && map ? map.getTile(besieger.coord) : undefined;
     if (
       !settlement ||
       !besieger ||
       settlement.factionId === sg.besiegerFactionId ||
       besieger.embarked ||
-      hexDistance(besieger.coord, settlement.coord) !== 1
+      hexDistance(besieger.coord, settlement.coord) !== 1 ||
+      (map !== null && (!besiegerTile || !isLandPassable(besiegerTile)))
     ) {
       continue;
     }
@@ -717,7 +726,8 @@ export function applyTurnBatch(
     econResult.settlements,
     econResult.warbands,
     siegeList,
-    events
+    events,
+    factionMap
   );
   if (siegeResult.ownershipChanged) {
     ownershipChanged = true;

@@ -114,9 +114,6 @@ export interface SiegeState {
   readonly coastalBlockaded: boolean;
   readonly rams: number;
   readonly towers: number;
-  readonly assaultedThisTurn: boolean;
-  readonly salliedThisTurn: boolean;
-  readonly garrisonCasualties: number;
 }
 
 export function isSettlementCoastalBlockaded(
@@ -211,6 +208,10 @@ export function startSiege(
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot initiate a land siege");
   }
+  const wbTile = map.getTile(warband.coord);
+  if (!wbTile || !isLandPassable(wbTile)) {
+    throw new Error(`Warband ${warband.name} must stand on passable land to lay siege`);
+  }
   const settlement = state.settlements.find((s) => s.id === settlementId);
   if (!settlement) {
     throw new Error(`Unknown settlement ${settlementId}`);
@@ -244,10 +245,7 @@ export function startSiege(
     rationing: "FULL",
     coastalBlockaded,
     rams: 0,
-    towers: 0,
-    assaultedThisTurn: false,
-    salliedThisTurn: false,
-    garrisonCasualties: 0
+    towers: 0
   };
 }
 
@@ -359,7 +357,6 @@ interface GarrisonPlan {
 function collectSiegeGarrisonPlan(
   settlement: Settlement,
   warbands: readonly Warband[],
-  siege: SiegeState,
   order: GroupOrder,
   usedIds: Set<string>
 ): GarrisonPlan {
@@ -390,7 +387,10 @@ function collectSiegeGarrisonPlan(
     }
   }
 
-  let levyRemaining = Math.max(0, computeIntrinsicGarrisonBase(settlement) - siege.garrisonCasualties);
+  let levyRemaining = Math.max(
+    0,
+    computeIntrinsicGarrisonBase(settlement) - settlement.garrisonCasualties
+  );
   let levyIndex = 1;
   while (levyRemaining > 0 && stationed.length + intrinsic.length < MAX_COMBAT_REGIMENTS_PER_SIDE) {
     const kind = levyIndex % 2 === 1 ? "SPEARMEN" : "ARCHERS";
@@ -415,25 +415,22 @@ function collectSiegeGarrisonPlan(
 function collectSiegeDefenderRegiments(
   state: GameState,
   settlement: Settlement,
-  siege: SiegeState,
   order: GroupOrder,
   usedIds: Set<string>
 ): CombatRegimentInput[] {
-  const plan = collectSiegeGarrisonPlan(settlement, state.warbands, siege, order, usedIds);
+  const plan = collectSiegeGarrisonPlan(settlement, state.warbands, order, usedIds);
   return [...plan.stationed, ...plan.intrinsic];
+}
+
+function hasSettlementDefenders(settlement: Settlement, warbands: readonly Warband[]): boolean {
+  const plan = collectSiegeGarrisonPlan(settlement, warbands, "HOLD", new Set<string>());
+  return plan.stationed.length + plan.intrinsic.length > 0;
 }
 
 export function hasSiegeDefenders(state: GameState, siege: SiegeState): boolean {
   const settlement = state.settlements.find((s) => s.id === siege.settlementId);
   if (!settlement) return false;
-  const plan = collectSiegeGarrisonPlan(
-    settlement,
-    state.warbands,
-    siege,
-    "HOLD",
-    new Set<string>()
-  );
-  return plan.stationed.length + plan.intrinsic.length > 0;
+  return hasSettlementDefenders(settlement, state.warbands);
 }
 
 export function buildSiegeAssaultInput(
@@ -449,7 +446,7 @@ export function buildSiegeAssaultInput(
   if (!besieger || !settlement) {
     throw new Error(`Invalid siege references for ${siege.id}`);
   }
-  if (siege.assaultedThisTurn) {
+  if (settlement.lastAssaultedTurn === state.turn) {
     throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
   }
   if (besieger.remainingMp <= 0) {
@@ -485,7 +482,7 @@ export function buildSiegeAssaultInput(
     throw new Error(`Besieger warband ${besieger.name} has no active regiments remaining`);
   }
 
-  const defenders = collectSiegeDefenderRegiments(state, settlement, siege, "HOLD", usedIds);
+  const defenders = collectSiegeDefenderRegiments(state, settlement, "HOLD", usedIds);
   if (defenders.length === 0) {
     throw new Error(`Settlement ${settlement.name} has no active defenders remaining`);
   }
@@ -527,12 +524,12 @@ export function buildSiegeSallyOutInput(
   if (!besieger || !settlement) {
     throw new Error(`Invalid siege references for ${siege.id}`);
   }
-  if (siege.salliedThisTurn) {
+  if (settlement.lastSalliedTurn === state.turn) {
     throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
   }
 
   const usedIds = new Set<string>();
-  const attackers = collectSiegeDefenderRegiments(state, settlement, siege, sallyOrder, usedIds);
+  const attackers = collectSiegeDefenderRegiments(state, settlement, sallyOrder, usedIds);
   if (attackers.length === 0) {
     throw new Error(`Settlement ${settlement.name} has no active garrison to sally out`);
   }
@@ -621,7 +618,11 @@ function validateOutcomeSide(
         `Regiment '${entry.id}' remainingCount (${entry.remainingCount}) exceeds starting count (${startingCount})`
       );
     }
-    if (!Number.isSafeInteger(entry.xpGained) || entry.xpGained < 0) {
+    if (
+      !Number.isSafeInteger(entry.xpGained) ||
+      entry.xpGained < 0 ||
+      entry.xpGained > MAX_REGIMENT_XP
+    ) {
       throw new Error(`Invalid xpGained (${String(entry.xpGained)}) for regiment '${entry.id}'`);
     }
     outcomeById.set(entry.id, entry);
@@ -663,6 +664,22 @@ function validateLandBattleResult(
     expectedDefenders,
     globalSeenIds
   );
+
+  let attackerSurvivors = 0;
+  for (const out of attackerOutcomes.values()) {
+    attackerSurvivors += out.remainingCount;
+  }
+  let defenderSurvivors = 0;
+  for (const out of defenderOutcomes.values()) {
+    defenderSurvivors += out.remainingCount;
+  }
+  if (result.winner === "ATTACKER" && attackerSurvivors <= 0) {
+    throw new Error("Invalid battle result: ATTACKER cannot win with 0 surviving troops");
+  }
+  if (result.winner === "DEFENDER" && defenderSurvivors <= 0) {
+    throw new Error("Invalid battle result: DEFENDER cannot win with 0 surviving troops");
+  }
+
   return { attackerOutcomes, defenderOutcomes };
 }
 
@@ -721,7 +738,10 @@ function transferSettlementOwnership(
     buildings: nextBuildings,
     activeConstruction: null,
     food: mode === "starve" ? 0 : settlement.food,
-    cohesion: mode === "starve" ? 25 : Math.max(25, Math.floor(settlement.cohesion / 2))
+    cohesion: mode === "starve" ? 25 : Math.max(25, Math.floor(settlement.cohesion / 2)),
+    garrisonCasualties: 0,
+    lastAssaultedTurn: 0,
+    lastSalliedTurn: 0
   };
 }
 
@@ -762,7 +782,8 @@ export function applySiegeAssaultOutcome(
   siegeId: string,
   result: LandBattleResult,
   isSallyOut: boolean,
-  events: TurnEvent[]
+  events: TurnEvent[],
+  factions?: ReadonlyMap<FactionId, FactionState>
 ): { ownershipChanged: boolean } {
   const siegeIdx = sieges.findIndex((s) => s.id === siegeId);
   if (siegeIdx === -1) {
@@ -782,14 +803,14 @@ export function applySiegeAssaultOutcome(
     if (settlement.factionId !== factionId) {
       throw new Error(`Faction ${factionId} does not own besieged settlement ${settlement.id}`);
     }
-    if (siege.salliedThisTurn) {
+    if (settlement.lastSalliedTurn === turn) {
       throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
     }
   } else {
     if (siege.besiegerFactionId !== factionId) {
       throw new Error(`Faction ${factionId} does not control siege ${siegeId}`);
     }
-    if (siege.assaultedThisTurn) {
+    if (settlement.lastAssaultedTurn === turn) {
       throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
     }
     if (besieger.remainingMp <= 0) {
@@ -811,13 +832,13 @@ export function applySiegeAssaultOutcome(
     throw new Error(`Besieger warband ${besieger.name} has no active regiments remaining`);
   }
 
-  const garrisonPlan = collectSiegeGarrisonPlan(settlement, warbands, siege, "HOLD", usedIds);
+  const garrisonPlan = collectSiegeGarrisonPlan(settlement, warbands, "HOLD", usedIds);
   const garrisonExpected = [
     ...garrisonPlan.stationed.map((r) => ({ id: r.id, count: r.count })),
     ...garrisonPlan.intrinsic.map((r) => ({ id: r.id, count: r.count }))
   ];
-  if (garrisonExpected.length === 0) {
-    throw new Error(`Settlement ${settlement.name} has no active garrison remaining`);
+  if (isSallyOut && garrisonExpected.length === 0) {
+    throw new Error(`Settlement ${settlement.name} has no active garrison to sally out`);
   }
 
   const expectedAttackers = isSallyOut ? garrisonExpected : besiegerExpected;
@@ -839,7 +860,7 @@ export function applySiegeAssaultOutcome(
   const maxIntrinsicLevy = computeIntrinsicGarrisonBase(settlement);
   const nextGarrisonCasualties = Math.min(
     maxIntrinsicLevy,
-    siege.garrisonCasualties + intrinsicLossDelta
+    settlement.garrisonCasualties + intrinsicLossDelta
   );
 
   const nextWarbands: Warband[] = [];
@@ -869,8 +890,26 @@ export function applySiegeAssaultOutcome(
   const besiegerAfter = warbands.find((w) => w.id === siege.besiegerWarbandId) ?? null;
   const besiegerAlive =
     besiegerAfter !== null && besiegerAfter.regiments.some((r) => r.count > 0);
+  const hasStationedDefenderAfter = warbands.some(
+    (wb) =>
+      wb.factionId === settlement.factionId &&
+      !wb.embarked &&
+      wb.coord.q === settlement.coord.q &&
+      wb.coord.r === settlement.coord.r &&
+      wb.regiments.some((r) => r.count > 0)
+  );
+  const remainingIntrinsicAfter = Math.max(0, maxIntrinsicLevy - nextGarrisonCasualties);
+  const garrisonAliveAfter = hasStationedDefenderAfter || remainingIntrinsicAfter > 0;
+  const besiegerName = factions?.get(siege.besiegerFactionId)?.name ?? siege.besiegerFactionId;
 
-  if (!isSallyOut && result.winner === "ATTACKER" && besiegerAlive) {
+  const updatedSettlementAfterCombat: Settlement = {
+    ...settlement,
+    garrisonCasualties: nextGarrisonCasualties,
+    lastAssaultedTurn: isSallyOut ? settlement.lastAssaultedTurn : turn,
+    lastSalliedTurn: isSallyOut ? turn : settlement.lastSalliedTurn
+  };
+
+  if (besiegerAlive && ((!isSallyOut && result.winner === "ATTACKER") || !garrisonAliveAfter)) {
     settlements[sIdx] = transferSettlementOwnership(
       settlement,
       siege.besiegerFactionId,
@@ -900,9 +939,13 @@ export function applySiegeAssaultOutcome(
     events.push({
       turn,
       kind: "SETTLEMENT_CAPTURED",
-      message: `${settlement.name} fell to ${siege.besiegerFactionId} by storm!`
+      message:
+        !isSallyOut && result.winner === "ATTACKER" && garrisonExpected.length > 0
+          ? `${settlement.name} fell to ${besiegerName} by storm!`
+          : `Undefended ${settlement.name} fell to ${besiegerName}!`
     });
-  } else if (isSallyOut && result.winner === "ATTACKER") {
+  } else if (isSallyOut && result.winner === "ATTACKER" && garrisonAliveAfter) {
+    settlements[sIdx] = updatedSettlementAfterCombat;
     sieges.splice(siegeIdx, 1);
     events.push({
       turn,
@@ -910,6 +953,7 @@ export function applySiegeAssaultOutcome(
       message: `Garrison of ${settlement.name} sallied out and broke the siege!`
     });
   } else if (!besiegerAlive) {
+    settlements[sIdx] = updatedSettlementAfterCombat;
     sieges.splice(siegeIdx, 1);
     events.push({
       turn,
@@ -917,12 +961,7 @@ export function applySiegeAssaultOutcome(
       message: `Siege of ${settlement.name} ended after the besieging warband was destroyed`
     });
   } else {
-    sieges[siegeIdx] = {
-      ...siege,
-      assaultedThisTurn: isSallyOut ? siege.assaultedThisTurn : true,
-      salliedThisTurn: isSallyOut ? true : siege.salliedThisTurn,
-      garrisonCasualties: nextGarrisonCasualties
-    };
+    settlements[sIdx] = updatedSettlementAfterCombat;
     events.push({
       turn,
       kind: "BATTLE_RESOLVED",
@@ -932,13 +971,26 @@ export function applySiegeAssaultOutcome(
     });
   }
 
-  // Prune any remaining sieges whose besieger was destroyed and refresh blockades
+  // Prune any remaining sieges whose invariants were broken (destroyed/displaced/embarked besieger or captured target)
   for (let i = sieges.length - 1; i >= 0; i--) {
     const sg = sieges[i]!;
     const wb = warbands.find((w) => w.id === sg.besiegerWarbandId);
     const target = settlements.find((s) => s.id === sg.settlementId);
-    if (!wb || !target || target.factionId === sg.besiegerFactionId) {
+    const wbTile = wb && map ? map.getTile(wb.coord) : undefined;
+    if (
+      !wb ||
+      wb.embarked ||
+      !target ||
+      target.factionId === sg.besiegerFactionId ||
+      hexDistance(wb.coord, target.coord) !== 1 ||
+      (map !== null && (!wbTile || !isLandPassable(wbTile)))
+    ) {
       sieges.splice(i, 1);
+      events.push({
+        turn,
+        kind: "SIEGE_LIFTED",
+        message: `Siege of ${target?.name ?? sg.settlementId} lifted`
+      });
       continue;
     }
     if (map) {
@@ -975,6 +1027,9 @@ export function applyWarbandBattleOutcome(
   if (atk.factionId === def.factionId) {
     throw new Error("Cannot resolve battle between friendly warbands");
   }
+  if (atk.remainingMp <= 0) {
+    throw new Error(`Attacking warband ${atk.name} has no remaining MP to initiate battle`);
+  }
   if (hexDistance(atk.coord, def.coord) > 1) {
     throw new Error(
       `Warbands ${atk.name} and ${def.name} must be adjacent (distance <= 1) to battle`
@@ -996,6 +1051,9 @@ export function applyWarbandBattleOutcome(
       count: Math.min(r.count, r.maxCount)
     });
   }
+  if (expectedAttackers.length === 0) {
+    throw new Error(`Attacking warband ${atk.name} has no active regiments remaining`);
+  }
   const expectedDefenders: { readonly id: string; readonly count: number }[] = [];
   for (const r of def.regiments) {
     if (r.count <= 0) continue;
@@ -1004,6 +1062,9 @@ export function applyWarbandBattleOutcome(
       id: assertUniqueRegimentId(r.id, usedIds),
       count: Math.min(r.count, r.maxCount)
     });
+  }
+  if (expectedDefenders.length === 0) {
+    throw new Error(`Defending warband ${def.name} has no active regiments remaining`);
   }
   const { attackerOutcomes, defenderOutcomes } = validateLandBattleResult(
     result,
@@ -1019,7 +1080,7 @@ export function applyWarbandBattleOutcome(
     }
     const updated =
       wb.id === attackerWarbandId
-        ? applyOutcomesToWarband(wb, attackerOutcomes, false)
+        ? applyOutcomesToWarband(wb, attackerOutcomes, true)
         : applyOutcomesToWarband(wb, defenderOutcomes, false);
     if (updated) nextWarbands.push(updated);
   }
@@ -1030,7 +1091,15 @@ export function applyWarbandBattleOutcome(
     const sg = sieges[i]!;
     const besieger = warbands.find((w) => w.id === sg.besiegerWarbandId);
     const target = settlements.find((s) => s.id === sg.settlementId);
-    if (!besieger || !target) {
+    const wbTile = besieger && map ? map.getTile(besieger.coord) : undefined;
+    if (
+      !besieger ||
+      besieger.embarked ||
+      !target ||
+      target.factionId === sg.besiegerFactionId ||
+      hexDistance(besieger.coord, target.coord) !== 1 ||
+      (map !== null && (!wbTile || !isLandPassable(wbTile)))
+    ) {
       sieges.splice(i, 1);
       events.push({
         turn,
@@ -1061,7 +1130,8 @@ export function resolveSiegesForTurn(
   settlements: Settlement[],
   warbands: Warband[],
   sieges: readonly SiegeState[],
-  events: TurnEvent[]
+  events: TurnEvent[],
+  factions?: ReadonlyMap<FactionId, FactionState>
 ): {
   settlements: Settlement[];
   warbands: Warband[];
@@ -1095,11 +1165,35 @@ export function resolveSiegesForTurn(
     if (settlement.factionId === siege.besiegerFactionId) {
       continue;
     }
-    if (hexDistance(besieger.coord, settlement.coord) !== 1 || besieger.embarked) {
+    const besiegerTile = map ? map.getTile(besieger.coord) : undefined;
+    if (
+      hexDistance(besieger.coord, settlement.coord) !== 1 ||
+      besieger.embarked ||
+      (map !== null && (!besiegerTile || !isLandPassable(besiegerTile)))
+    ) {
       events.push({
         turn,
         kind: "SIEGE_LIFTED",
         message: `Siege of ${settlement.name} lifted`
+      });
+      continue;
+    }
+
+    const besiegerName = factions?.get(siege.besiegerFactionId)?.name ?? siege.besiegerFactionId;
+
+    // Undefended settlement surrenders immediately on turn resolution
+    if (!hasSettlementDefenders(settlement, nextWarbands)) {
+      nextSettlements[sIdx] = transferSettlementOwnership(
+        settlement,
+        siege.besiegerFactionId,
+        nextSettlements,
+        "storm"
+      );
+      ownershipChanged = true;
+      events.push({
+        turn,
+        kind: "SIEGE_SURRENDER",
+        message: `Undefended ${settlement.name} surrendered to ${besiegerName}!`
       });
       continue;
     }
@@ -1136,7 +1230,7 @@ export function resolveSiegesForTurn(
       events.push({
         turn,
         kind: "SIEGE_SURRENDER",
-        message: `Starving garrison of ${settlement.name} surrendered to ${siege.besiegerFactionId}!`
+        message: `Starving garrison of ${settlement.name} surrendered to ${besiegerName}!`
       });
       continue;
     }
@@ -1172,9 +1266,7 @@ export function resolveSiegesForTurn(
     activeSieges.push({
       ...siege,
       turnsUnderSiege: siege.turnsUnderSiege + 1,
-      coastalBlockaded,
-      assaultedThisTurn: false,
-      salliedThisTurn: false
+      coastalBlockaded
     });
 
     events.push({
@@ -1190,12 +1282,14 @@ export function resolveSiegesForTurn(
   for (const sg of activeSieges) {
     const besieger = nextWarbands.find((w) => w.id === sg.besiegerWarbandId);
     const target = nextSettlements.find((s) => s.id === sg.settlementId);
+    const besiegerTile = besieger && map ? map.getTile(besieger.coord) : undefined;
     if (
       !besieger ||
       !target ||
       target.factionId === sg.besiegerFactionId ||
       besieger.embarked ||
-      hexDistance(besieger.coord, target.coord) !== 1
+      hexDistance(besieger.coord, target.coord) !== 1 ||
+      (map !== null && (!besiegerTile || !isLandPassable(besiegerTile)))
     ) {
       events.push({
         turn,

@@ -633,6 +633,9 @@ export interface Settlement {
   readonly cohesion: number;
   readonly buildings: readonly SettlementBuilding[];
   readonly activeConstruction: ActiveConstruction | null;
+  readonly garrisonCasualties: number;
+  readonly lastAssaultedTurn: number;
+  readonly lastSalliedTurn: number;
 }
 
 export interface SeasonModifier {
@@ -851,7 +854,10 @@ export function createStartingSettlement(
     refugees: 0,
     cohesion: 74,
     buildings: [],
-    activeConstruction: null
+    activeConstruction: null,
+    garrisonCasualties: 0,
+    lastAssaultedTurn: 0,
+    lastSalliedTurn: 0
   };
 }
 
@@ -1163,13 +1169,18 @@ export function resolveEconomyAndSeasonTurn(
       })
     });
 
+    const nextGarrisonCasualties = isBesieged
+      ? s.garrisonCasualties
+      : Math.max(0, s.garrisonCasualties - 20);
+
     nextSettlements.push({
       ...draftAfterBuild,
       food: nextFood,
       karls: nextKarls,
       thralls: nextThralls,
       refugees: nextRefugees,
-      cohesion: nextCohesion
+      cohesion: nextCohesion,
+      garrisonCasualties: nextGarrisonCasualties
     });
   }
 

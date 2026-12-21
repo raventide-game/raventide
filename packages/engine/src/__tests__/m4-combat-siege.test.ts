@@ -15,12 +15,15 @@ import {
   decodeSaveFile,
   encodeSaveFile,
   getSiegeYieldModifier,
+  hasSiegeDefenders,
   HexMap,
   loadSimWasm,
+  MAX_REGIMENT_XP,
   RATIONING_SPECS,
   setRiverOnEdge,
   sha256Hex,
   canonicalStringify,
+  TsPathfinder,
   TWIN_FJORDS_MAP,
   Xoshiro128StarStar,
   type BattleDoctrine,
@@ -206,11 +209,11 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
     const bjornHird = baseState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
 
-    // Place besieger adjacent to Ulfheim (16, 4) -> (15, 4)
+    // Place besieger on valid land adjacent to Ulfheim (16, 4) -> (17, 4) FARMLAND
     const stagedState = {
       ...baseState,
       warbands: baseState.warbands.map((w) =>
-        w.id === bjornHird.id ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r } } : w
+        w.id === bjornHird.id ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r } } : w
       )
     };
 
@@ -318,7 +321,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       ...baseState,
       warbands: baseState.warbands.map((w) =>
         w.id === bjornHird.id
-          ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r } }
+          ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r } }
           : w
       )
     };
@@ -422,7 +425,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
         .filter((w) => w.id !== "clan-astrid-hird")
         .map((w) =>
           w.id === bjornHird.id
-            ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r } }
+            ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r } }
             : w
         )
     };
@@ -468,7 +471,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
         w.id === bjornHird.id
           ? {
               ...w,
-              coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r },
+              coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r },
               regiments: [{ ...w.regiments[0]!, count: 15 }]
             }
           : w
@@ -516,7 +519,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       ...baseState,
       warbands: baseState.warbands.map((w) =>
         w.id === astridScout.id
-          ? { ...w, coord: { q: bjornWb.coord.q + 1, r: bjornWb.coord.r }, embarked: false }
+          ? { ...w, coord: { q: bjornWb.coord.q - 1, r: bjornWb.coord.r }, embarked: false }
           : w
       )
     };
@@ -602,7 +605,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     ).toThrow();
 
     // Create a Tier 5 settlement with TWO stationed defender warbands + a 0-count attacker regiment
-    const atkCoord = { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r };
+    const atkCoord = { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r };
     const stackedState: GameState = {
       ...baseState,
       settlements: baseState.settlements.map((s) =>
@@ -638,12 +641,12 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       twinFjords
     ).state;
 
-    // Build custom map with a river edge on direction 0 (East) from atkCoord -> settlement.coord
+    // Build custom map with a river edge on direction 3 (West) from atkCoord (17,4) -> settlement.coord (16,4)
     const riverMapDef = {
       ...TWIN_FJORDS_MAP,
       tiles: TWIN_FJORDS_MAP.tiles.map((t) =>
         t.q === atkCoord.q && t.r === atkCoord.r
-          ? { ...t, riverEdges: setRiverOnEdge(t.riverEdges, 0) }
+          ? { ...t, riverEdges: setRiverOnEdge(t.riverEdges, 3) }
           : t
       )
     };
@@ -727,8 +730,8 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       }
     }
 
-    const adjLand = { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r };
-    const retreatLand = { q: enemySettlement.coord.q - 2, r: enemySettlement.coord.r };
+    const adjLand = { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r };
+    const retreatLand = { q: enemySettlement.coord.q + 2, r: enemySettlement.coord.r };
 
     const stagedState: GameState = {
       ...baseState,
@@ -832,10 +835,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
           rationing: "FULL",
           coastalBlockaded: false,
           rams: 0,
-          towers: 0,
-          assaultedThisTurn: false,
-          salliedThisTurn: false,
-          garrisonCasualties: 0
+          towers: 0
         }
       ]
     };
@@ -846,7 +846,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       ...baseState,
       warbands: baseState.warbands.map((w) =>
         w.id === "clan-bjorn-hird"
-          ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r } }
+          ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r } }
           : w
       ),
       sieges: [
@@ -859,10 +859,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
           rationing: "FULL",
           coastalBlockaded: false,
           rams: 0,
-          towers: 0,
-          assaultedThisTurn: false,
-          salliedThisTurn: false,
-          garrisonCasualties: 0
+          towers: 0
         },
         {
           id: "siege-2",
@@ -873,10 +870,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
           rationing: "FULL",
           coastalBlockaded: false,
           rams: 0,
-          towers: 0,
-          assaultedThisTurn: false,
-          salliedThisTurn: false,
-          garrisonCasualties: 0
+          towers: 0
         }
       ]
     };
@@ -932,7 +926,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
         .filter((w) => w.id !== "clan-astrid-hird")
         .map((w) =>
           w.id === bjornHird.id
-            ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r }, embarked: false }
+            ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r }, embarked: false }
             : w
         )
     });
@@ -1030,7 +1024,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
           w.id === bjornHird.id
             ? {
                 ...w,
-                coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r },
+                coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r },
                 embarked: false,
                 regiments: [{ ...w.regiments[2]!, count: 25 }]
               }
@@ -1049,9 +1043,10 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       twinFjords
     ).state;
     const siege = besieged.sieges[0]!;
-    expect(siege.assaultedThisTurn).toBe(false);
-    expect(siege.salliedThisTurn).toBe(false);
-    expect(siege.garrisonCasualties).toBe(0);
+    const besiegedSettlement = besieged.settlements.find((s) => s.id === enemySettlement.id)!;
+    expect(besiegedSettlement.lastAssaultedTurn).toBe(0);
+    expect(besiegedSettlement.lastSalliedTurn).toBe(0);
+    expect(besiegedSettlement.garrisonCasualties).toBe(0);
 
     // Assault fails if besieger has 0 remaining MP
     const zeroMpState: GameState = {
@@ -1112,9 +1107,10 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     ).state;
 
     const siegeAfter1 = afterAssault1.sieges[0]!;
+    const settAfter1 = afterAssault1.settlements.find((s) => s.id === enemySettlement.id)!;
     const hirdAfter1 = afterAssault1.warbands.find((w) => w.id === bjornHird.id)!;
-    expect(siegeAfter1.assaultedThisTurn).toBe(true);
-    expect(siegeAfter1.garrisonCasualties).toBe(10);
+    expect(settAfter1.lastAssaultedTurn).toBe(afterAssault1.turn);
+    expect(settAfter1.garrisonCasualties).toBe(10);
     expect(hirdAfter1.remainingMp).toBe(0);
 
     // Second assault in same turn must throw
@@ -1182,31 +1178,34 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       twinFjords
     ).state;
     const siegeAfterSally = afterSally1.sieges[0]!;
-    expect(siegeAfterSally.salliedThisTurn).toBe(true);
-    expect(siegeAfterSally.garrisonCasualties).toBe(15);
+    const settAfterSally = afterSally1.settlements.find((s) => s.id === enemySettlement.id)!;
+    expect(settAfterSally.lastSalliedTurn).toBe(afterSally1.turn);
+    expect(settAfterSally.garrisonCasualties).toBe(15);
 
     // Second sally in same turn must throw
     expect(() =>
       buildSiegeSallyOutInput(afterSally1, siegeAfterSally, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL")
     ).toThrow(/already sallied/i);
 
-    // Save/decode roundtrip preserves new SiegeState fields
+    // Save/decode roundtrip preserves Settlement siege tracking fields
     const sealed = encodeSaveFile(sim, afterSally1, {
       mode: "sp",
       salt: new Uint8Array(16).fill(15),
       nonce: new Uint8Array(12).fill(16)
     });
     const decoded = decodeSaveFile(sim, sealed).state;
-    expect(decoded.sieges[0]!.assaultedThisTurn).toBe(true);
-    expect(decoded.sieges[0]!.salliedThisTurn).toBe(true);
-    expect(decoded.sieges[0]!.garrisonCasualties).toBe(15);
+    const decodedSett = decoded.settlements.find((s) => s.id === enemySettlement.id)!;
+    expect(decodedSett.lastAssaultedTurn).toBe(afterSally1.turn);
+    expect(decodedSett.lastSalliedTurn).toBe(afterSally1.turn);
+    expect(decodedSett.garrisonCasualties).toBe(15);
 
-    // Turn advance resets assaultedThisTurn & salliedThisTurn to false, keeps garrisonCasualties = 15
+    // Turn advance unlocks next turn assault/sally gates while keeping garrisonCasualties = 15 under siege
     const nextTurn = applyTurnBatch(afterSally1, { turn: 1, commands: [] }, twinFjords).state;
     const nextSiege = nextTurn.sieges[0]!;
-    expect(nextSiege.assaultedThisTurn).toBe(false);
-    expect(nextSiege.salliedThisTurn).toBe(false);
-    expect(nextSiege.garrisonCasualties).toBe(15);
+    const nextSett = nextTurn.settlements.find((s) => s.id === enemySettlement.id)!;
+    expect(nextSett.lastAssaultedTurn).toBeLessThan(nextTurn.turn);
+    expect(nextSett.lastSalliedTurn).toBeLessThan(nextTurn.turn);
+    expect(nextSett.garrisonCasualties).toBe(15);
 
     const nextInput = buildSiegeAssaultInput(
       nextTurn,
@@ -1240,7 +1239,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
         .filter((w) => w.id !== "clan-astrid-hird")
         .map((w) =>
           w.id === bjornHird.id
-            ? { ...w, coord: { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r }, embarked: false }
+            ? { ...w, coord: { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r }, embarked: false }
             : w
         )
     };
@@ -1400,7 +1399,46 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       )
     ).toThrow();
 
-    // 5. Mutual wipe (winner === "ATTACKER" but besieger has 0 remaining troops) must NOT transfer settlement
+    // 5a. ATTACKER winner with 0 surviving attackers must throw
+    expect(() =>
+      applyCommand(
+        besieged,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: "clan-bjorn",
+          siegeId: siege.id,
+          result: {
+            winner: "ATTACKER",
+            ticks: 10,
+            skippedOpeningVolley: false,
+            attackerCasualties: 220,
+            defenderCasualties: 30,
+            attackers: req.attackers.map((r) => ({
+              id: r.id,
+              remainingCount: 0,
+              remainingStaminaBp: 0,
+              remainingMoraleBp: 0,
+              kills: 10,
+              xpGained: 0,
+              routed: false
+            })),
+            defenders: req.defenders.map((r) => ({
+              id: r.id,
+              remainingCount: 0,
+              remainingStaminaBp: 0,
+              remainingMoraleBp: 0,
+              kills: 70,
+              xpGained: 0,
+              routed: false
+            })),
+            frames: []
+          }
+        },
+        twinFjords
+      )
+    ).toThrow(/ATTACKER cannot win/i);
+
+    // 5b. True mutual wipe (winner === "DRAW", 0 remaining troops on both sides) must NOT transfer settlement
     const mutualWipe = applyCommand(
       besieged,
       {
@@ -1408,7 +1446,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
         factionId: "clan-bjorn",
         siegeId: siege.id,
         result: {
-          winner: "ATTACKER",
+          winner: "DRAW",
           ticks: 10,
           skippedOpeningVolley: false,
           attackerCasualties: 220,
@@ -1462,8 +1500,8 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     // Place Bjorn's starving hold adjacent to Astrid's hold so Bjorn's stationed warband at Bjorn's hold
     // is simultaneously besieging Astrid's hold (whose siege ID sorts FIRST: settlement-16-4 < settlement-2-8),
     // while Astrid's warband besieges Bjorn's starving hold (processed SECOND).
-    const adjacentBjornCoord = { q: astridHold.coord.q - 1, r: astridHold.coord.r };
-    const astridBesiegerCoord = { q: astridHold.coord.q - 2, r: astridHold.coord.r };
+    const adjacentBjornCoord = { q: astridHold.coord.q + 1, r: astridHold.coord.r };
+    const astridBesiegerCoord = { q: astridHold.coord.q + 2, r: astridHold.coord.r };
 
     const staged: GameState = {
       ...baseState,
@@ -1762,7 +1800,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     );
     const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
     const bjornHird = baseState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
-    const adjCoord = { q: enemySettlement.coord.q - 1, r: enemySettlement.coord.r };
+    const adjCoord = { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r };
 
     // Remove enemy garrison warband so ONLY the hostile settlement occupies the target tile
     const staged: GameState = {
@@ -1834,5 +1872,710 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     const liftedEvent = liftRes.events.find((e) => e.kind === "SIEGE_LIFTED")!;
     expect(liftedEvent.message).toContain(enemySettlement.name);
     expect(liftedEvent.message).not.toContain(siegeId);
+  });
+
+  it("Pass 3 MAJOR #1: undefended besieged hold falls immediately on failed sally/assault, allows unopposed capture, and surrenders at end of turn", () => {
+    const baseState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+    const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const bjornHird = baseState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const adjLand = { q: enemySettlement.coord.q + 1, r: enemySettlement.coord.r }; // (17, 4) FARMLAND
+
+    // 1) Failed sally-out wiping out all defenders immediately transfers settlement to surviving besieger
+    const sallyStaged: GameState = {
+      ...baseState,
+      warbands: baseState.warbands
+        .filter((w) => w.id !== "clan-astrid-hird")
+        .map((w) => (w.id === bjornHird.id ? { ...w, coord: adjLand, embarked: false } : w))
+    };
+    const besieged = applyCommand(
+      sallyStaged,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: bjornHird.id,
+        settlementId: enemySettlement.id
+      },
+      twinFjords
+    ).state;
+    const siege = besieged.sieges[0]!;
+    const sallyReq = buildSiegeSallyOutInput(
+      besieged,
+      siege,
+      twinFjords,
+      "WEDGE_CHARGE",
+      "SHIELD_WALL"
+    );
+    const wipedSallyResult = {
+      winner: "DEFENDER" as const,
+      ticks: 4,
+      skippedOpeningVolley: false,
+      attackerCasualties: sallyReq.attackers.reduce((s, r) => s + r.count, 0),
+      defenderCasualties: 5,
+      attackers: sallyReq.attackers.map((r) => ({
+        id: r.id,
+        remainingCount: 0,
+        remainingStaminaBp: 0,
+        remainingMoraleBp: 0,
+        kills: 0,
+        xpGained: 0,
+        routed: true
+      })),
+      defenders: sallyReq.defenders.map((r, i) => ({
+        id: r.id,
+        remainingCount: i === 0 ? Math.max(1, r.count - 5) : r.count,
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 7500,
+        kills: 10,
+        xpGained: 20,
+        routed: false
+      })),
+      frames: []
+    };
+    const afterWipedSally = applyCommand(
+      besieged,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-astrid",
+        siegeId: siege.id,
+        result: wipedSallyResult,
+        isSallyOut: true
+      },
+      twinFjords
+    );
+    expect(
+      afterWipedSally.state.settlements.find((s) => s.id === enemySettlement.id)!.factionId
+    ).toBe("clan-bjorn");
+    expect(afterWipedSally.state.sieges).toHaveLength(0);
+    expect(afterWipedSally.events.some((e) => e.kind === "SETTLEMENT_CAPTURED")).toBe(true);
+
+    // 2) Undefended hold (intrinsic levy already 0, stationed warband marched out):
+    //    both unopposed RESOLVE_SIEGE_ASSAULT and resolveSiegesForTurn capture it cleanly!
+    const undefendedBesieged: GameState = {
+      ...besieged,
+      settlements: besieged.settlements.map((s) =>
+        s.id === enemySettlement.id ? { ...s, garrisonCasualties: 30 } : s
+      )
+    };
+    expect(hasSiegeDefenders(undefendedBesieged, siege)).toBe(false);
+
+    // 2a) Unopposed RESOLVE_SIEGE_ASSAULT with defenders: [] consumes MP and captures hold
+    const activeBesiegerRegs = undefendedBesieged.warbands
+      .find((w) => w.id === bjornHird.id)!
+      .regiments.filter((r) => r.count > 0);
+    const claimed = applyCommand(
+      undefendedBesieged,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-bjorn",
+        siegeId: siege.id,
+        result: {
+          winner: "ATTACKER",
+          ticks: 0,
+          skippedOpeningVolley: false,
+          attackerCasualties: 0,
+          defenderCasualties: 0,
+          attackers: activeBesiegerRegs.map((r) => ({
+            id: r.id,
+            remainingCount: r.count,
+            remainingStaminaBp: 10_000,
+            remainingMoraleBp: 10_000,
+            kills: 0,
+            xpGained: 0,
+            routed: false
+          })),
+          defenders: [],
+          frames: []
+        }
+      },
+      twinFjords
+    );
+    expect(claimed.state.settlements.find((s) => s.id === enemySettlement.id)!.factionId).toBe(
+      "clan-bjorn"
+    );
+    expect(claimed.state.sieges).toHaveLength(0);
+    expect(claimed.state.warbands.find((w) => w.id === bjornHird.id)!.remainingMp).toBe(0);
+    expect(claimed.events.some((e) => e.kind === "SETTLEMENT_CAPTURED")).toBe(true);
+
+    // 2b) End-of-turn resolveSiegesForTurn surrenders undefended hold immediately
+    const endTurnRes = applyTurnBatch(
+      undefendedBesieged,
+      { turn: 1, commands: [] },
+      twinFjords
+    );
+    expect(endTurnRes.state.settlements.find((s) => s.id === enemySettlement.id)!.factionId).toBe(
+      "clan-bjorn"
+    );
+    expect(endTurnRes.state.sieges).toHaveLength(0);
+    expect(endTurnRes.events.some((e) => e.kind === "SIEGE_SURRENDER")).toBe(true);
+  });
+
+  it("Pass 3 MAJOR #2: storm capture displacing defender warband from its own siege lifts that non-adjacent siege cleanly and roundtrips save", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const baseState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+    const bjornHold = baseState.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const astridHold = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+    // Place Bjorn's hold on (17, 4) FARMLAND adjacent to Ulfheim (16, 4); Astrid's besieger on (17, 3) FARMLAND.
+    // When Astrid storm-captures (17, 4), Bjorn's surviving warband retreats to (18, 4) (dist 2 from Ulfheim).
+    const bjornHoldCoord = { q: 17, r: 4 };
+    const astridBesiegerCoord = { q: 17, r: 3 };
+    const staged: GameState = {
+      ...baseState,
+      settlements: baseState.settlements.map((s) =>
+        s.id === bjornHold.id ? { ...s, coord: bjornHoldCoord } : s
+      ),
+      ownedSettlements: {
+        "clan-bjorn": [bjornHoldCoord],
+        "clan-astrid": [astridHold.coord]
+      },
+      warbands: baseState.warbands.map((w) => {
+        if (w.id === "clan-bjorn-hird") {
+          return { ...w, coord: bjornHoldCoord, embarked: false };
+        }
+        if (w.id === "clan-astrid-hird") {
+          return { ...w, coord: astridBesiegerCoord, embarked: false };
+        }
+        return w;
+      })
+    };
+
+    let state = applyCommand(
+      staged,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    state = applyCommand(
+      state,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-astrid",
+        warbandId: "clan-astrid-hird",
+        settlementId: bjornHold.id
+      },
+      twinFjords
+    ).state;
+    const astridSiege = state.sieges.find((s) => s.settlementId === bjornHold.id)!;
+    const req = buildSiegeAssaultInput(state, astridSiege, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL");
+
+    // Astrid wins storm capture while clan-bjorn-hird survives with 10 men and retreats to (18, 4)
+    const stormWin = {
+      winner: "ATTACKER" as const,
+      ticks: 6,
+      skippedOpeningVolley: false,
+      attackerCasualties: 20,
+      defenderCasualties: 50,
+      attackers: req.attackers.map((r) => ({
+        id: r.id,
+        remainingCount: Math.max(1, r.count - 5),
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 7500,
+        kills: 15,
+        xpGained: 25,
+        routed: false
+      })),
+      defenders: req.defenders.map((r) => ({
+        id: r.id,
+        remainingCount: r.id.startsWith("clan-bjorn-hird") ? Math.min(10, r.count) : 0,
+        remainingStaminaBp: 5000,
+        remainingMoraleBp: 2000,
+        kills: 5,
+        xpGained: 10,
+        routed: true
+      })),
+      frames: []
+    };
+
+    const afterStorm = applyCommand(
+      state,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-astrid",
+        siegeId: astridSiege.id,
+        result: stormWin
+      },
+      twinFjords
+    );
+    const retreated = afterStorm.state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    expect(retreated.coord).toEqual({ q: 18, r: 4 });
+    expect(afterStorm.state.sieges).toHaveLength(0);
+    expect(
+      afterStorm.events.some((e) => e.kind === "SIEGE_LIFTED" && e.message.includes(astridHold.name))
+    ).toBe(true);
+
+    const sealed = encodeSaveFile(sim, afterStorm.state, {
+      mode: "sp",
+      salt: new Uint8Array(16).fill(31),
+      nonce: new Uint8Array(12).fill(32)
+    });
+    expect(decodeSaveFile(sim, sealed).state.sieges).toHaveLength(0);
+  });
+
+  it("Pass 3 MAJOR #3: Lift + Re-Siege preserves garrisonCasualties and lastAssaultedTurn on Settlement, and garrison recovers only when not under siege", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const baseState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+    const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const staged: GameState = {
+      ...baseState,
+      warbands: baseState.warbands
+        .filter((w) => w.id !== "clan-astrid-hird")
+        .map((w) => {
+          if (w.id === "clan-bjorn-hird") return { ...w, coord: { q: 17, r: 4 }, embarked: false };
+          if (w.id === "clan-bjorn-scout") return { ...w, coord: { q: 16, r: 3 }, embarked: false };
+          return w;
+        })
+    };
+
+    const s1 = applyCommand(
+      staged,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: enemySettlement.id
+      },
+      twinFjords
+    ).state;
+    const siege1 = s1.sieges[0]!;
+    const req1 = buildSiegeAssaultInput(s1, siege1, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL");
+    const repulsed = {
+      winner: "DEFENDER" as const,
+      ticks: 5,
+      skippedOpeningVolley: false,
+      attackerCasualties: 10,
+      defenderCasualties: 12,
+      attackers: req1.attackers.map((r) => ({
+        id: r.id,
+        remainingCount: Math.max(1, r.count - 3),
+        remainingStaminaBp: 7000,
+        remainingMoraleBp: 3000,
+        kills: 4,
+        xpGained: 10,
+        routed: true
+      })),
+      defenders: req1.defenders.map((r, i) => ({
+        id: r.id,
+        remainingCount: i === 0 ? Math.max(1, r.count - 12) : r.count,
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 7500,
+        kills: 3,
+        xpGained: 15,
+        routed: false
+      })),
+      frames: []
+    };
+
+    const afterAssault = applyCommand(
+      s1,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-bjorn",
+        siegeId: siege1.id,
+        result: repulsed
+      },
+      twinFjords
+    ).state;
+    expect(
+      afterAssault.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
+    ).toBe(12);
+    expect(
+      afterAssault.settlements.find((s) => s.id === enemySettlement.id)!.lastAssaultedTurn
+    ).toBe(afterAssault.turn);
+
+    // Lift siege and immediately re-siege with 2nd adjacent warband on the SAME turn
+    const lifted = applyCommand(
+      afterAssault,
+      { type: "LIFT_SIEGE", factionId: "clan-bjorn", siegeId: siege1.id },
+      twinFjords
+    ).state;
+    const resieged = applyCommand(
+      lifted,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-scout",
+        settlementId: enemySettlement.id
+      },
+      twinFjords
+    ).state;
+    const siege2 = resieged.sieges[0]!;
+    expect(
+      resieged.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
+    ).toBe(12);
+    // Same-turn re-assault via 2nd warband MUST throw!
+    expect(() =>
+      buildSiegeAssaultInput(resieged, siege2, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL")
+    ).toThrow(/already been assaulted/i);
+
+    // While under siege, advancing a turn does NOT recover garrisonCasualties
+    const nextTurnUnderSiege = applyTurnBatch(resieged, { turn: 1, commands: [] }, twinFjords).state;
+    expect(
+      nextTurnUnderSiege.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
+    ).toBe(12);
+
+    // When NOT under siege, advancing a turn recovers garrisonCasualties by 20 down to 0
+    const nextTurnPeace = applyTurnBatch(lifted, { turn: 1, commands: [] }, twinFjords).state;
+    expect(
+      nextTurnPeace.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
+    ).toBe(0);
+
+    // saveCodec rejects invalid settlement garrisonCasualties / future lastAssaultedTurn
+    const seal = (st: GameState) =>
+      encodeSaveFile(sim, st, {
+        mode: "sp",
+        salt: new Uint8Array(16).fill(33),
+        nonce: new Uint8Array(12).fill(34)
+      });
+    expect(() =>
+      decodeSaveFile(
+        sim,
+        seal({
+          ...afterAssault,
+          settlements: afterAssault.settlements.map((s) =>
+            s.id === enemySettlement.id ? { ...s, garrisonCasualties: 9999 } : s
+          )
+        })
+      )
+    ).toThrow();
+    expect(() =>
+      decodeSaveFile(
+        sim,
+        seal({
+          ...afterAssault,
+          settlements: afterAssault.settlements.map((s) =>
+            s.id === enemySettlement.id ? { ...s, lastAssaultedTurn: afterAssault.turn + 5 } : s
+          )
+        })
+      )
+    ).toThrow();
+  });
+
+  it("Pass 3 NECESSARY #2: TsPathfinder respects blockedTiles for choke points and detours", () => {
+    const pf = new TsPathfinder();
+    // On Twin Fjords, (17, 4) -> (18, 4) has a direct step, and (17, 4) -> (17, 3) -> (18, 3) -> (18, 4) is a bypass.
+    const start = { q: 17, r: 4 };
+    const mid = { q: 18, r: 4 };
+    const blocked = new Set<number>([twinFjords.getTileIndex(mid.q, mid.r)]);
+
+    // Goal itself blocked -> not found
+    const directBlocked = pf.findPath(twinFjords, start, mid, "land", blocked);
+    expect(directBlocked.found).toBe(false);
+
+    // Blocking a neighbor tile forces a clean detour around it
+    const bypassTarget = { q: 19, r: 4 };
+    if (twinFjords.getTile(bypassTarget)) {
+      const detour = pf.findPath(twinFjords, start, bypassTarget, "land", blocked);
+      expect(detour.found).toBe(true);
+      expect(detour.path.some((c) => c.q === mid.q && c.r === mid.r)).toBe(false);
+    }
+
+    // Blocking a 1-hex choke point prevents findReachable & findPath from leaking past it
+    const chokeMap = HexMap.fromDefinition({
+      ...TWIN_FJORDS_MAP,
+      id: "choke-test",
+      name: "Choke Test",
+      starts: [],
+      tiles: [
+        { q: 0, r: 0, terrain: "FARMLAND", elevation: 1, riverEdges: 0 },
+        { q: 1, r: 0, terrain: "FARMLAND", elevation: 1, riverEdges: 0 },
+        { q: 2, r: 0, terrain: "FARMLAND", elevation: 1, riverEdges: 0 }
+      ]
+    });
+    const chokeIdx = chokeMap.getTileIndex(1, 0);
+    const chokeBlocked = new Set<number>([chokeIdx]);
+    const reachable = pf.findReachable(chokeMap, { q: 0, r: 0 }, 100, "land", chokeBlocked);
+    expect(reachable.map((t) => t.coord)).toEqual([{ q: 0, r: 0 }]);
+    expect(pf.findPath(chokeMap, { q: 0, r: 0 }, { q: 2, r: 0 }, "land", chokeBlocked).found).toBe(
+      false
+    );
+  });
+
+  it("Pass 3 NECESSARY #3, #4 & MINOR #1, #3: startSiege rejects water tiles, battle result validates survivors & XP, field battle consumes MP, and events use faction names", () => {
+    const baseState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+    const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const bjornHird = baseState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const astridScout = baseState.warbands.find((w) => w.id === "clan-astrid-scout")!;
+
+    // NECESSARY #3: startSiege rejects non-land-passable tile (15, 4 is COAST!)
+    const onWaterTile: GameState = {
+      ...baseState,
+      warbands: baseState.warbands.map((w) =>
+        w.id === bjornHird.id ? { ...w, coord: { q: 15, r: 4 }, embarked: false } : w
+      )
+    };
+    expect(() =>
+      applyCommand(
+        onWaterTile,
+        {
+          type: "START_SIEGE",
+          factionId: "clan-bjorn",
+          warbandId: bjornHird.id,
+          settlementId: enemySettlement.id
+        },
+        twinFjords
+      )
+    ).toThrow(/passable land/i);
+
+    // Stage on genuine land (17, 4) for NECESSARY #4 & MINOR #3 checks
+    const staged: GameState = {
+      ...baseState,
+      warbands: baseState.warbands
+        .filter((w) => w.id !== "clan-astrid-hird")
+        .map((w) =>
+          w.id === bjornHird.id ? { ...w, coord: { q: 17, r: 4 }, embarked: false } : w
+        )
+    };
+    const besieged = applyCommand(
+      staged,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: bjornHird.id,
+        settlementId: enemySettlement.id
+      },
+      twinFjords
+    ).state;
+    const siege = besieged.sieges[0]!;
+    const req = buildSiegeAssaultInput(besieged, siege, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL");
+
+    // NECESSARY #4a: xpGained > MAX_REGIMENT_XP rejected
+    expect(() =>
+      applyCommand(
+        besieged,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: "clan-bjorn",
+          siegeId: siege.id,
+          result: {
+            winner: "ATTACKER",
+            ticks: 3,
+            skippedOpeningVolley: false,
+            attackerCasualties: 0,
+            defenderCasualties: 30,
+            attackers: req.attackers.map((r) => ({
+              id: r.id,
+              remainingCount: r.count,
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 7500,
+              kills: 10,
+              xpGained: MAX_REGIMENT_XP + 1,
+              routed: false
+            })),
+            defenders: req.defenders.map((r) => ({
+              id: r.id,
+              remainingCount: 0,
+              remainingStaminaBp: 0,
+              remainingMoraleBp: 0,
+              kills: 0,
+              xpGained: 0,
+              routed: true
+            })),
+            frames: []
+          }
+        },
+        twinFjords
+      )
+    ).toThrow(/xpGained/i);
+
+    // NECESSARY #4b: DEFENDER winner with 0 defender survivors rejected
+    expect(() =>
+      applyCommand(
+        besieged,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: "clan-bjorn",
+          siegeId: siege.id,
+          result: {
+            winner: "DEFENDER",
+            ticks: 3,
+            skippedOpeningVolley: false,
+            attackerCasualties: 10,
+            defenderCasualties: 30,
+            attackers: req.attackers.map((r) => ({
+              id: r.id,
+              remainingCount: Math.max(1, r.count - 3),
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 7500,
+              kills: 10,
+              xpGained: 15,
+              routed: true
+            })),
+            defenders: req.defenders.map((r) => ({
+              id: r.id,
+              remainingCount: 0,
+              remainingStaminaBp: 0,
+              remainingMoraleBp: 0,
+              kills: 10,
+              xpGained: 0,
+              routed: false
+            })),
+            frames: []
+          }
+        },
+        twinFjords
+      )
+    ).toThrow(/DEFENDER cannot win/i);
+
+    // MINOR #3: SETTLEMENT_CAPTURED and SIEGE_SURRENDER interpolate human-readable faction name
+    const stormCapture = applyCommand(
+      besieged,
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-bjorn",
+        siegeId: siege.id,
+        result: {
+          winner: "ATTACKER",
+          ticks: 4,
+          skippedOpeningVolley: false,
+          attackerCasualties: 0,
+          defenderCasualties: 30,
+          attackers: req.attackers.map((r) => ({
+            id: r.id,
+            remainingCount: r.count,
+            remainingStaminaBp: 8000,
+            remainingMoraleBp: 7500,
+            kills: 10,
+            xpGained: 20,
+            routed: false
+          })),
+          defenders: req.defenders.map((r) => ({
+            id: r.id,
+            remainingCount: 0,
+            remainingStaminaBp: 0,
+            remainingMoraleBp: 0,
+            kills: 0,
+            xpGained: 0,
+            routed: true
+          })),
+          frames: []
+        }
+      },
+      twinFjords
+    );
+    const capEvt = stormCapture.events.find((e) => e.kind === "SETTLEMENT_CAPTURED")!;
+    expect(capEvt.message).toContain("Clan Bjorn");
+    expect(capEvt.message).not.toContain("clan-bjorn");
+
+    const starvingRes = applyTurnBatch(
+      {
+        ...besieged,
+        settlements: besieged.settlements.map((s) =>
+          s.id === enemySettlement.id ? { ...s, food: 0, cohesion: 0 } : s
+        )
+      },
+      { turn: 1, commands: [] },
+      twinFjords
+    );
+    const surEvt = starvingRes.events.find((e) => e.kind === "SIEGE_SURRENDER")!;
+    expect(surEvt.message).toContain("Clan Bjorn");
+    expect(surEvt.message).not.toContain("clan-bjorn");
+
+    // MINOR #1: applyWarbandBattleOutcome requires attacker remainingMp > 0, active regiments, and consumes MP
+    const fieldAdj: GameState = {
+      ...baseState,
+      warbands: baseState.warbands.map((w) =>
+        w.id === astridScout.id ? { ...w, coord: { q: 1, r: 4 }, embarked: false } : w
+      )
+    };
+    const fieldOutcome = {
+      winner: "ATTACKER" as const,
+      ticks: 2,
+      skippedOpeningVolley: false,
+      attackerCasualties: 0,
+      defenderCasualties: 30,
+      attackers: bjornHird.regiments.map((r) => ({
+        id: r.id,
+        remainingCount: r.count,
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 7500,
+        kills: 10,
+        xpGained: 20,
+        routed: false
+      })),
+      defenders: astridScout.regiments.map((r) => ({
+        id: r.id,
+        remainingCount: 0,
+        remainingStaminaBp: 0,
+        remainingMoraleBp: 0,
+        kills: 0,
+        xpGained: 0,
+        routed: true
+      })),
+      frames: []
+    };
+    const zeroMpField: GameState = {
+      ...fieldAdj,
+      warbands: fieldAdj.warbands.map((w) => (w.id === bjornHird.id ? { ...w, remainingMp: 0 } : w))
+    };
+    expect(() =>
+      applyCommand(
+        zeroMpField,
+        {
+          type: "APPLY_WARBAND_BATTLE",
+          factionId: "clan-bjorn",
+          attackerWarbandId: bjornHird.id,
+          defenderWarbandId: astridScout.id,
+          result: fieldOutcome
+        },
+        twinFjords
+      )
+    ).toThrow(/remaining MP/i);
+
+    const fieldDone = applyCommand(
+      fieldAdj,
+      {
+        type: "APPLY_WARBAND_BATTLE",
+        factionId: "clan-bjorn",
+        attackerWarbandId: bjornHird.id,
+        defenderWarbandId: astridScout.id,
+        result: fieldOutcome
+      },
+      twinFjords
+    );
+    expect(fieldDone.state.warbands.find((w) => w.id === bjornHird.id)!.remainingMp).toBe(0);
   });
 });

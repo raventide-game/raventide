@@ -19,12 +19,19 @@ export interface ReachableTile {
 /** Swappable hot-path interface for hex pathfinding & 3-tier LoS (M1/M2). */
 export interface IPathfinder {
   readonly backend: "ts" | "wasm";
-  findPath(map: HexMap, start: AxialCoord, goal: AxialCoord, mode: MovementMode): PathResult;
+  findPath(
+    map: HexMap,
+    start: AxialCoord,
+    goal: AxialCoord,
+    mode: MovementMode,
+    blockedTiles?: ReadonlySet<number>
+  ): PathResult;
   findReachable(
     map: HexMap,
     start: AxialCoord,
     maxCost: number,
-    mode: MovementMode
+    mode: MovementMode,
+    blockedTiles?: ReadonlySet<number>
   ): readonly ReachableTile[];
 }
 
@@ -191,7 +198,13 @@ export class TsPathfinder implements IPathfinder {
     return this.stamp;
   }
 
-  findPath(map: HexMap, start: AxialCoord, goal: AxialCoord, mode: MovementMode): PathResult {
+  findPath(
+    map: HexMap,
+    start: AxialCoord,
+    goal: AxialCoord,
+    mode: MovementMode,
+    blockedTiles?: ReadonlySet<number>
+  ): PathResult {
     const startIdx = map.getTileIndex(start.q, start.r);
     const goalIdx = map.getTileIndex(goal.q, goal.r);
     if (startIdx === -1 || goalIdx === -1) {
@@ -211,6 +224,10 @@ export class TsPathfinder implements IPathfinder {
         totalCost: 0,
         nodesExplored: 1
       };
+    }
+
+    if (blockedTiles !== undefined && blockedTiles.has(goalIdx)) {
+      return { found: false, path: [], totalCost: 0, nodesExplored: 0 };
     }
 
     const tileCount = map.tiles.length;
@@ -272,6 +289,9 @@ export class TsPathfinder implements IPathfinder {
         if (closedStamp[nextIdx] === stamp) {
           continue;
         }
+        if (blockedTiles !== undefined && blockedTiles.has(nextIdx)) {
+          continue;
+        }
         const tentativeG = currentG + stepCost;
         if (tentativeG > MAX_PATH_COST) {
           continue;
@@ -295,7 +315,8 @@ export class TsPathfinder implements IPathfinder {
     map: HexMap,
     start: AxialCoord,
     maxCost: number,
-    mode: MovementMode
+    mode: MovementMode,
+    blockedTiles?: ReadonlySet<number>
   ): readonly ReachableTile[] {
     if (!Number.isSafeInteger(maxCost) || maxCost < 0 || maxCost > MAX_PATH_COST) {
       throw new RangeError(
@@ -349,6 +370,9 @@ export class TsPathfinder implements IPathfinder {
         }
         const nextIdx = neighbors[nBase + d]!;
         if (closedStamp[nextIdx] === stamp) {
+          continue;
+        }
+        if (blockedTiles !== undefined && blockedTiles.has(nextIdx)) {
           continue;
         }
         const tentativeG = currentG + stepCost;
