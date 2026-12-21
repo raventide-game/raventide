@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::combat::types::{
     BattleWinner, DistanceBand, NavalBattleInput, NavalBattleResult, NavalEnvironment,
     NavalShipInput, NavalShipOutcome, NavalTactic, ReplayFrame, SeasonKind, ShipClass,
@@ -103,8 +105,14 @@ fn total_arrows(ships: &[SimShip]) -> u32 {
 }
 
 fn avg_hull_bp(ships: &[SimShip], initial_hulls: &[u32]) -> u32 {
-    let cur: u64 = ships.iter().map(|s| s.hull_hp as u64).sum();
-    let init: u64 = initial_hulls.iter().map(|&h| h as u64).sum();
+    let mut cur: u64 = 0;
+    let mut init: u64 = 0;
+    for (s, &h) in ships.iter().zip(initial_hulls.iter()) {
+        if s.is_active() {
+            cur += s.hull_hp as u64;
+            init += h as u64;
+        }
+    }
     if init == 0 {
         0
     } else {
@@ -130,6 +138,16 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
     }
     if input.defenders.is_empty() || input.defenders.len() > MAX_SHIPS_PER_SIDE {
         return Err(format!("Defenders must have 1..={MAX_SHIPS_PER_SIDE} ships"));
+    }
+
+    let mut seen_ids = HashSet::with_capacity(input.attackers.len() + input.defenders.len());
+    for s in input.attackers.iter().chain(input.defenders.iter()) {
+        if s.id.is_empty() || s.id.len() > 64 {
+            return Err("Invalid ship id length".to_string());
+        }
+        if !seen_ids.insert(s.id.as_str()) {
+            return Err(format!("Duplicate ship id: {}", s.id));
+        }
     }
 
     let mut attackers = Vec::with_capacity(input.attackers.len());
@@ -226,11 +244,30 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
 
             let atk_spd = atk_idx.iter().map(|&i| attackers[i].stats.speed).max().unwrap_or(30);
             let def_spd = def_idx.iter().map(|&i| defenders[i].stats.speed).max().unwrap_or(30);
-            let close = if input.attacker_tactic == NavalTactic::ArrowExchange
-                && input.defender_tactic == NavalTactic::ArrowExchange
-                && total_arrows(&attackers) > 0
-            {
-                240
+            let atk_kites = input.attacker_tactic == NavalTactic::ArrowExchange;
+            let def_kites = input.defender_tactic == NavalTactic::ArrowExchange;
+            let close: u32 = if atk_kites && def_kites {
+                if total_arrows(&attackers) > 0 || total_arrows(&defenders) > 0 {
+                    0
+                } else {
+                    (atk_spd.max(def_spd) * 18).clamp(420, 1_100)
+                }
+            } else if atk_kites && !def_kites {
+                if total_arrows(&attackers) == 0 {
+                    (def_spd * 18).clamp(320, 1_100)
+                } else if def_spd > atk_spd {
+                    ((def_spd - atk_spd) * 24 + 400).clamp(400, 1_100)
+                } else {
+                    180
+                }
+            } else if def_kites && !atk_kites {
+                if total_arrows(&defenders) == 0 {
+                    (atk_spd * 18).clamp(320, 1_100)
+                } else if atk_spd > def_spd {
+                    ((atk_spd - def_spd) * 24 + 400).clamp(400, 1_100)
+                } else {
+                    180
+                }
             } else {
                 (atk_spd.max(def_spd) * 18).clamp(420, 1_100)
             };
@@ -244,19 +281,33 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
             let mut def_hull_dmg = vec![0u32; defenders.len()];
             let mut atk_hull_dmg = vec![0u32; attackers.len()];
 
-            for &ai in &atk_idx {
-                let di = def_idx[(rng.next_u32() as usize) % def_idx.len()];
-                let bonus = if input.attacker_tactic == NavalTactic::Ram { 155 } else { 80 };
-                let raw = (attackers[ai].stats.ram_power as u64) * bonus / 100;
-                let net = raw.saturating_sub(defenders[di].stats.hull_armor as u64 / 2).max(12);
-                def_hull_dmg[di] = def_hull_dmg[di].saturating_add(net as u32);
+            if input.attacker_tactic == NavalTactic::Ram {
+                for &ai in &atk_idx {
+                    let di = def_idx[(rng.next_u32() as usize) % def_idx.len()];
+                    let raw = (attackers[ai].stats.ram_power as u64) * 155 / 100;
+                    let net = raw.saturating_sub(defenders[di].stats.hull_armor as u64 / 2).max(12);
+                    def_hull_dmg[di] = def_hull_dmg[di].saturating_add(net as u32);
+                    if input.defender_tactic != NavalTactic::Ram {
+                        let recoil = (defenders[di].stats.ram_power as u64 * 25 / 100)
+                            .saturating_sub(attackers[ai].stats.hull_armor as u64 / 4)
+                            .max(4);
+                        atk_hull_dmg[ai] = atk_hull_dmg[ai].saturating_add(recoil as u32);
+                    }
+                }
             }
-            for &di in &def_idx {
-                let ai = atk_idx[(rng.next_u32() as usize) % atk_idx.len()];
-                let bonus = if input.defender_tactic == NavalTactic::Ram { 155 } else { 80 };
-                let raw = (defenders[di].stats.ram_power as u64) * bonus / 100;
-                let net = raw.saturating_sub(attackers[ai].stats.hull_armor as u64 / 2).max(12);
-                atk_hull_dmg[ai] = atk_hull_dmg[ai].saturating_add(net as u32);
+            if input.defender_tactic == NavalTactic::Ram {
+                for &di in &def_idx {
+                    let ai = atk_idx[(rng.next_u32() as usize) % atk_idx.len()];
+                    let raw = (defenders[di].stats.ram_power as u64) * 155 / 100;
+                    let net = raw.saturating_sub(attackers[ai].stats.hull_armor as u64 / 2).max(12);
+                    atk_hull_dmg[ai] = atk_hull_dmg[ai].saturating_add(net as u32);
+                    if input.attacker_tactic != NavalTactic::Ram {
+                        let recoil = (attackers[ai].stats.ram_power as u64 * 25 / 100)
+                            .saturating_sub(defenders[di].stats.hull_armor as u64 / 4)
+                            .max(4);
+                        def_hull_dmg[di] = def_hull_dmg[di].saturating_add(recoil as u32);
+                    }
+                }
             }
 
             for (i, d) in def_hull_dmg.into_iter().enumerate() {
@@ -377,8 +428,9 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
         .map(|s| NavalShipOutcome {
             id: s.id.clone(),
             remaining_hull_hp: s.hull_hp,
-            remaining_crew: if s.sunk { 0 } else { s.crew },
-            sunk: s.sunk,
+            remaining_crew: if s.hull_hp == 0 { 0 } else { s.crew },
+            sunk: s.hull_hp == 0,
+            derelict: s.hull_hp > 0 && s.crew == 0,
             xp_gained: if s.is_active() {
                 if winner == BattleWinner::Attacker { 45 } else { 20 }
             } else {
@@ -392,8 +444,9 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
         .map(|s| NavalShipOutcome {
             id: s.id.clone(),
             remaining_hull_hp: s.hull_hp,
-            remaining_crew: if s.sunk { 0 } else { s.crew },
-            sunk: s.sunk,
+            remaining_crew: if s.hull_hp == 0 { 0 } else { s.crew },
+            sunk: s.hull_hp == 0,
+            derelict: s.hull_hp > 0 && s.crew == 0,
             xp_gained: if s.is_active() {
                 if winner == BattleWinner::Defender { 45 } else { 20 }
             } else {
@@ -452,5 +505,118 @@ mod tests {
             serde_json::to_string(&r1).unwrap(),
             serde_json::to_string(&r2).unwrap()
         );
+    }
+
+    #[test]
+    fn fast_karve_arrow_exchange_does_not_pull_itself_into_slow_knarr_melee() {
+        let input = NavalBattleInput {
+            seed: 7777,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::ArrowExchange,
+            defender_tactic: NavalTactic::GrappleAndBoard,
+            attackers: vec![ship("karve-1", ShipClass::Karve, 90, 40)],
+            defenders: vec![ship("knarr-1", ShipClass::Knarr, 110, 40)],
+        };
+        let res = simulate_naval_battle(&input).unwrap();
+        // Fast Karve (spd 58) kiting slow Knarr (spd 28) should NOT close by 58*18=1044 on tick 1!
+        assert!(
+            res.frames[0].distance_bp >= 1_400,
+            "Fast kiting Karve must stay at standoff distance on tick 1, got {}",
+            res.frames[0].distance_bp
+        );
+        let arrow_ticks = res.frames.iter().filter(|f| f.phase == "ArrowExchange").count();
+        assert!(arrow_ticks >= 5, "Kiting Karve should get >=5 arrow exchange ticks, got {arrow_ticks}");
+    }
+
+    #[test]
+    fn mutual_arrow_exchange_stays_at_standoff_while_either_side_has_arrows() {
+        let input = NavalBattleInput {
+            seed: 8888,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::ArrowExchange,
+            defender_tactic: NavalTactic::ArrowExchange,
+            attackers: vec![ship("a1", ShipClass::Knarr, 110, 30)],
+            defenders: vec![ship("d1", ShipClass::Knarr, 110, 30)],
+        };
+        let res = simulate_naval_battle(&input).unwrap();
+        assert_eq!(res.frames[0].distance_bp, 1_800, "Mutual ArrowExchange should stay at standoff range");
+    }
+
+    #[test]
+    fn non_ramming_side_only_deals_recoil_to_ramming_ships() {
+        let input = NavalBattleInput {
+            seed: 9999,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::Ram,
+            defender_tactic: NavalTactic::GrappleAndBoard,
+            attackers: vec![ship("a1", ShipClass::Drakkar, 140, 60)],
+            defenders: vec![
+                ship("d1", ShipClass::Drakkar, 140, 60),
+                ship("d2", ShipClass::Drakkar, 140, 60),
+                ship("d3", ShipClass::Drakkar, 140, 60),
+            ],
+        };
+        let res = simulate_naval_battle(&input).unwrap();
+        // Defender did NOT select Ram, so only the 1 struck defender deals recoil to a1 (~25% of ram_power),
+        // NOT all 3 defenders ramming a1 for ~100+ hull damage!
+        let a1 = &res.attackers[0];
+        assert!(
+            a1.remaining_hull_hp >= 115,
+            "Single ramming Drakkar should only take recoil from struck ship, remaining hull was {}",
+            a1.remaining_hull_hp
+        );
+    }
+
+    #[test]
+    fn crew_zero_hull_positive_marks_derelict_and_active_avg_hull_is_zero() {
+        let input = NavalBattleInput {
+            seed: 4444,
+            environment: NavalEnvironment::CoastalFjord,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::GrappleAndBoard,
+            defender_tactic: NavalTactic::GrappleAndBoard,
+            attackers: vec![ship("a1", ShipClass::Drakkar, 140, 80)],
+            defenders: vec![ship("d1", ShipClass::Knarr, 200, 10)],
+        };
+        let res = simulate_naval_battle(&input).unwrap();
+        assert_eq!(res.winner, BattleWinner::Attacker);
+        let d1 = &res.defenders[0];
+        assert_eq!(d1.remaining_crew, 0);
+        assert!(d1.remaining_hull_hp > 0);
+        assert!(!d1.sunk);
+        assert!(d1.derelict, "Ship with crew=0 and hull>0 must be marked derelict");
+        assert_eq!(res.defender_ships_lost, 1);
+        assert_eq!(
+            res.frames.last().unwrap().defender_morale_bp,
+            0,
+            "Active avg hull bp must be 0 when no active ships remain"
+        );
+    }
+
+    #[test]
+    fn duplicate_ship_ids_are_rejected() {
+        let dup = NavalBattleInput {
+            seed: 123,
+            environment: NavalEnvironment::OpenSea,
+            season: SeasonKind::Summer,
+            attacker_tactic: NavalTactic::Ram,
+            defender_tactic: NavalTactic::Ram,
+            attackers: vec![
+                ship("dup", ShipClass::Karve, 80, 30),
+                ship("dup", ShipClass::Karve, 80, 30),
+            ],
+            defenders: vec![ship("d1", ShipClass::Karve, 80, 30)],
+        };
+        assert!(simulate_naval_battle(&dup).is_err());
+
+        let dup_across = NavalBattleInput {
+            attackers: vec![ship("shared", ShipClass::Karve, 80, 30)],
+            defenders: vec![ship("shared", ShipClass::Karve, 80, 30)],
+            ..dup
+        };
+        assert!(simulate_naval_battle(&dup_across).is_err());
     }
 }

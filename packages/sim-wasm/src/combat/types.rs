@@ -196,6 +196,7 @@ pub struct NavalShipOutcome {
     pub remaining_hull_hp: u32,
     pub remaining_crew: u32,
     pub sunk: bool,
+    pub derelict: bool,
     pub xp_gained: u32,
 }
 

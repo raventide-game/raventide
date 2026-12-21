@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::combat::types::{
     BattleDoctrine, BattleWinner, CombatRegimentInput, DistanceBand, GroupOrder, LandBattleInput,
     LandBattleResult, RegimentArchetype, RegimentOutcome, ReplayFrame, SeasonKind, TerrainKind,
@@ -109,7 +111,7 @@ fn gear_tier_mult_bp(gear_tier: u8) -> u64 {
     }
 }
 
-fn terrain_defense_pct(terrain: TerrainKind) -> u64 {
+fn terrain_defense_pct(terrain: TerrainKind) -> i64 {
     match terrain {
         TerrainKind::Farmland => 0,
         TerrainKind::LightForest => 15,
@@ -118,7 +120,7 @@ fn terrain_defense_pct(terrain: TerrainKind) -> u64 {
         TerrainKind::Mountains => 40,
         TerrainKind::Tundra => 10,
         TerrainKind::Settlement => 20,
-        TerrainKind::Coast => 0,
+        TerrainKind::Coast => -10,
     }
 }
 
@@ -160,7 +162,11 @@ struct SimRegiment {
 }
 
 impl SimRegiment {
-    fn from_input(inp: &CombatRegimentInput, ration_penalty_pct: u16) -> Result<Self, String> {
+    fn from_input(
+        inp: &CombatRegimentInput,
+        doctrine: BattleDoctrine,
+        ration_penalty_pct: u16,
+    ) -> Result<Self, String> {
         if inp.id.is_empty() || inp.id.len() > 64 {
             return Err("Invalid regiment id length".to_string());
         }
@@ -172,8 +178,18 @@ impl SimRegiment {
         }
         let stats = archetype_stats(inp.kind);
         let (_, morale_bonus) = xp_rank_bonus_bp(inp.xp.min(MAX_XP));
+        let doctrine_morale_bonus = if doctrine == BattleDoctrine::ShieldWall {
+            1_000
+        } else {
+            0
+        };
         let penalty_mult = 100u64.saturating_sub(ration_penalty_pct.min(75) as u64);
-        let base_morale = ((stats.base_morale_bp.saturating_add(morale_bonus)) as u64 * penalty_mult / 100)
+        let base_morale = ((stats
+            .base_morale_bp
+            .saturating_add(morale_bonus)
+            .saturating_add(doctrine_morale_bonus)) as u64
+            * penalty_mult
+            / 100)
             .clamp(2_200, 10_000) as u32;
         Ok(Self {
             id: inp.id.clone(),
@@ -195,10 +211,18 @@ impl SimRegiment {
         self.count > 0 && !self.routed
     }
 
-    fn effective_speed(&self, doctrine: BattleDoctrine) -> u32 {
+    fn can_kite(&self) -> bool {
+        self.is_active() && self.stats.ranged_attack > 0 && self.arrows > 0 && self.stamina_bp > 1_500
+    }
+
+    fn effective_speed(&self, doctrine: BattleDoctrine, is_kiting: bool) -> u32 {
         let mut spd = self.stats.speed as u64;
-        if doctrine == BattleDoctrine::HitAndRun || self.order == GroupOrder::Skirmish {
-            spd = spd * 120 / 100;
+        if is_kiting {
+            if self.order == GroupOrder::Skirmish {
+                spd = spd * 128 / 100;
+            } else {
+                spd = spd * 120 / 100;
+            }
         } else if doctrine == BattleDoctrine::WedgeCharge {
             spd = spd * 115 / 100;
         } else if doctrine == BattleDoctrine::ShieldWall || self.order == GroupOrder::Hold {
@@ -300,6 +324,9 @@ fn compute_ranged_kills(
     } else if shooter_doctrine == BattleDoctrine::FeignedRetreat {
         atk = atk * 110 / 100;
     }
+    if shooter.order == GroupOrder::Skirmish && band != DistanceBand::Melee {
+        atk = atk * 108 / 100;
+    }
     if band == DistanceBand::Skirmish {
         atk = atk * 115 / 100;
     } else if band == DistanceBand::Far {
@@ -319,6 +346,8 @@ fn compute_ranged_kills(
 
     if target_doctrine == BattleDoctrine::ShieldWall || target.order == GroupOrder::Hold {
         mitigation_bp = mitigation_bp * 68 / 100;
+    } else if target.order == GroupOrder::Skirmish && band != DistanceBand::Melee {
+        mitigation_bp = mitigation_bp * 88 / 100;
     }
     if fortification_pct > 0 {
         let fort_mult = 100u64.saturating_sub(fortification_pct.min(60) as u64);
@@ -399,7 +428,8 @@ fn compute_melee_kills(
     def = def * def_stam / BP * def_ration / 100;
     if !is_attacker_side {
         let t_def = terrain_defense_pct(terrain);
-        def = def * (100 + t_def + fortification_pct.min(60) as u64) / 100;
+        let def_mod_pct = (100i64 + t_def + fortification_pct.min(60) as i64).max(20) as u64;
+        def = def * def_mod_pct / 100;
     }
     if def_doctrine == BattleDoctrine::ShieldWall || defender.order == GroupOrder::Hold {
         def = def * 124 / 100;
@@ -424,11 +454,12 @@ fn compute_melee_kills(
 
 fn apply_casualties_and_morale(
     reg: &mut SimRegiment,
+    doctrine: BattleDoctrine,
     losses: u32,
     shock_morale_bp: u32,
-) {
+) -> u32 {
     if losses == 0 && shock_morale_bp == 0 {
-        return;
+        return 0;
     }
     let actual_loss = losses.min(reg.count);
     reg.count = reg.count.saturating_sub(actual_loss);
@@ -438,10 +469,89 @@ fn apply_casualties_and_morale(
     } else {
         0
     };
-    let morale_drop = (loss_ratio_bp * 7 / 10).saturating_add(shock_morale_bp);
+    let mut morale_drop = (loss_ratio_bp * 7 / 10).saturating_add(shock_morale_bp);
+    if doctrine == BattleDoctrine::ShieldWall {
+        morale_drop = morale_drop * 75 / 100;
+    }
     reg.morale_bp = reg.morale_bp.saturating_sub(morale_drop);
     if reg.count == 0 || reg.morale_bp < ROUT_MORALE_BP {
         reg.routed = true;
+    }
+    actual_loss
+}
+
+fn allocate_capped_kills(
+    attackers: &mut [SimRegiment],
+    contributions: &[(usize, usize, u32)],
+    actual_deaths: &[u32],
+) {
+    for (t_idx, &deaths) in actual_deaths.iter().enumerate() {
+        if deaths == 0 {
+            continue;
+        }
+        let target_contribs: Vec<(usize, u32)> = contributions
+            .iter()
+            .filter(|&&(_, ti, raw)| ti == t_idx && raw > 0)
+            .map(|&(si, _, raw)| (si, raw))
+            .collect();
+        let raw_sum: u64 = target_contribs.iter().map(|&(_, r)| r as u64).sum();
+        if raw_sum == 0 {
+            continue;
+        }
+        if raw_sum <= deaths as u64 {
+            for (si, raw) in target_contribs {
+                attackers[si].kills = attackers[si].kills.saturating_add(raw);
+            }
+            continue;
+        }
+        let mut allocated = vec![0u32; target_contribs.len()];
+        let mut used: u32 = 0;
+        for (idx, &(_, raw)) in target_contribs.iter().enumerate() {
+            let share = ((raw as u64) * (deaths as u64) / raw_sum) as u32;
+            let capped = share.min(raw);
+            allocated[idx] = capped;
+            used = used.saturating_add(capped);
+        }
+        let mut rem = deaths.saturating_sub(used);
+        for (idx, &(_, raw)) in target_contribs.iter().enumerate() {
+            if rem == 0 {
+                break;
+            }
+            if allocated[idx] < raw {
+                allocated[idx] += 1;
+                rem -= 1;
+            }
+        }
+        for (idx, &(si, _)) in target_contribs.iter().enumerate() {
+            attackers[si].kills = attackers[si].kills.saturating_add(allocated[idx]);
+        }
+    }
+}
+
+fn credit_pursuit_kills(victors: &mut [SimRegiment], total_deaths: u32) {
+    if total_deaths == 0 {
+        return;
+    }
+    let active_indices: Vec<usize> = victors
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.is_active())
+        .map(|(i, _)| i)
+        .collect();
+    let total_power: u64 = active_indices.iter().map(|&i| victors[i].count as u64).sum();
+    if total_power == 0 {
+        return;
+    }
+    let mut credited = 0u32;
+    for &i in &active_indices {
+        let share = ((victors[i].count as u64) * (total_deaths as u64) / total_power) as u32;
+        victors[i].kills = victors[i].kills.saturating_add(share);
+        credited = credited.saturating_add(share);
+    }
+    let rem = total_deaths.saturating_sub(credited);
+    if rem > 0 {
+        let first = active_indices[0];
+        victors[first].kills = victors[first].kills.saturating_add(rem);
     }
 }
 
@@ -457,29 +567,42 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
         ));
     }
 
+    let mut seen_ids = HashSet::with_capacity(input.attackers.len() + input.defenders.len());
+    for r in input.attackers.iter().chain(input.defenders.iter()) {
+        if r.id.is_empty() || r.id.len() > 64 {
+            return Err("Invalid regiment id length".to_string());
+        }
+        if !seen_ids.insert(r.id.as_str()) {
+            return Err(format!("Duplicate regiment id: {}", r.id));
+        }
+    }
+
     let mut attackers = Vec::with_capacity(input.attackers.len());
     for r in &input.attackers {
-        attackers.push(SimRegiment::from_input(r, 0)?);
+        attackers.push(SimRegiment::from_input(r, input.attacker_doctrine, 0)?);
     }
     let mut defenders = Vec::with_capacity(input.defenders.len());
     for r in &input.defenders {
-        defenders.push(SimRegiment::from_input(r, input.defender_ration_penalty_pct)?);
+        defenders.push(SimRegiment::from_input(
+            r,
+            input.defender_doctrine,
+            input.defender_ration_penalty_pct,
+        )?);
     }
 
     let initial_atk_total = side_alive(&attackers);
     let initial_def_total = side_alive(&defenders);
     let mut rng = Xoshiro128StarStar::from_seed(input.seed);
 
-    let is_forest = matches!(
-        input.terrain,
-        TerrainKind::DenseForest | TerrainKind::LightForest
-    );
-    let skipped_opening_volley = input.attacker_doctrine == BattleDoctrine::ForestAmbush
-        && (is_forest || input.terrain == TerrainKind::Hills);
+    let atk_ambushes = input.terrain == TerrainKind::DenseForest
+        && input.attacker_doctrine == BattleDoctrine::ForestAmbush;
+    let def_ambushes = input.terrain == TerrainKind::DenseForest
+        && input.defender_doctrine == BattleDoctrine::ForestAmbush;
+    let skipped_opening_volley = atk_ambushes || def_ambushes;
 
     let mut distance_bp: u32 = if skipped_opening_volley { 0 } else { 3_000 };
     let mut melee_ticks: u16 = 0;
-    let mut frames: Vec<ReplayFrame> = Vec::with_capacity(MAX_TICKS as usize);
+    let mut frames: Vec<ReplayFrame> = Vec::with_capacity((MAX_TICKS + 1) as usize);
 
     let atk_elev_adv: i8 = if input.attacker_elevation > input.defender_elevation {
         1
@@ -505,12 +628,12 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
 
         if distance_bp > 0 {
             // Ranged exchange & movement / kiting phase
-            let atk_wants_kite = input.attacker_doctrine == BattleDoctrine::HitAndRun
-                && side_arrows(&attackers) > 0
-                && attackers.iter().any(|r| r.is_active() && r.stamina_bp > 1_500);
-            let def_wants_kite = input.defender_doctrine == BattleDoctrine::HitAndRun
-                && side_arrows(&defenders) > 0
-                && defenders.iter().any(|r| r.is_active() && r.stamina_bp > 1_500);
+            let atk_wants_kite = (input.attacker_doctrine == BattleDoctrine::HitAndRun
+                || (input.attacker_doctrine == BattleDoctrine::FeignedRetreat && distance_bp >= 1_200))
+                && attackers.iter().any(|r| r.can_kite());
+            let def_wants_kite = (input.defender_doctrine == BattleDoctrine::HitAndRun
+                || (input.defender_doctrine == BattleDoctrine::FeignedRetreat && distance_bp >= 1_200))
+                && defenders.iter().any(|r| r.can_kite());
 
             phase = if tick == 1 {
                 "OpeningVolley".to_string()
@@ -520,11 +643,13 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                 "Advance".to_string()
             };
 
-            // Simultaneous ranged volleys
+            // Simultaneous ranged volleys with capped kill attribution
             let mut def_pending_losses = vec![0u32; defenders.len()];
             let mut atk_pending_losses = vec![0u32; attackers.len()];
+            let mut atk_contribs: Vec<(usize, usize, u32)> = Vec::new();
+            let mut def_contribs: Vec<(usize, usize, u32)> = Vec::new();
 
-            for shooter in &mut attackers {
+            for (si, shooter) in attackers.iter_mut().enumerate() {
                 if !shooter.is_active() || shooter.stats.ranged_attack == 0 || shooter.arrows == 0 {
                     continue;
                 }
@@ -543,12 +668,12 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                         &mut rng,
                     );
                     shooter.arrows = shooter.arrows.saturating_sub(1);
-                    shooter.kills = shooter.kills.saturating_add(kills);
+                    atk_contribs.push((si, t_idx, kills));
                     def_pending_losses[t_idx] = def_pending_losses[t_idx].saturating_add(kills);
                 }
             }
 
-            for shooter in &mut defenders {
+            for (si, shooter) in defenders.iter_mut().enumerate() {
                 if !shooter.is_active() || shooter.stats.ranged_attack == 0 || shooter.arrows == 0 {
                     continue;
                 }
@@ -567,87 +692,122 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                         &mut rng,
                     );
                     shooter.arrows = shooter.arrows.saturating_sub(1);
-                    shooter.kills = shooter.kills.saturating_add(kills);
+                    def_contribs.push((si, t_idx, kills));
                     atk_pending_losses[t_idx] = atk_pending_losses[t_idx].saturating_add(kills);
                 }
             }
 
+            let mut def_actual_deaths = vec![0u32; defenders.len()];
             for (i, losses) in def_pending_losses.into_iter().enumerate() {
                 let morale_shock = if losses > 0 && atk_wants_kite { 160 } else { 0 };
-                apply_casualties_and_morale(&mut defenders[i], losses, morale_shock);
+                def_actual_deaths[i] = apply_casualties_and_morale(
+                    &mut defenders[i],
+                    input.defender_doctrine,
+                    losses,
+                    morale_shock,
+                );
             }
+            let mut atk_actual_deaths = vec![0u32; attackers.len()];
             for (i, losses) in atk_pending_losses.into_iter().enumerate() {
                 let morale_shock = if losses > 0 && def_wants_kite { 160 } else { 0 };
-                apply_casualties_and_morale(&mut attackers[i], losses, morale_shock);
+                atk_actual_deaths[i] = apply_casualties_and_morale(
+                    &mut attackers[i],
+                    input.attacker_doctrine,
+                    losses,
+                    morale_shock,
+                );
             }
+            allocate_capped_kills(&mut attackers, &atk_contribs, &def_actual_deaths);
+            allocate_capped_kills(&mut defenders, &def_contribs, &atk_actual_deaths);
 
             // Advance / kiting distance closure
-            let atk_min_spd = attackers
-                .iter()
-                .filter(|r| r.is_active())
-                .map(|r| r.effective_speed(input.attacker_doctrine))
-                .min()
-                .unwrap_or(20);
-            let def_min_spd = defenders
-                .iter()
-                .filter(|r| r.is_active())
-                .map(|r| r.effective_speed(input.defender_doctrine))
-                .min()
-                .unwrap_or(20);
-
             let kite_terrain_bp = terrain_kite_factor_bp(input.terrain);
             let close_bp: u32 = if atk_wants_kite && !def_wants_kite {
-                let eff_kite = (atk_min_spd as u64) * kite_terrain_bp / BP;
-                let chase = def_min_spd as u64;
+                let kiter_spd = attackers
+                    .iter()
+                    .filter(|r| r.can_kite())
+                    .map(|r| r.effective_speed(input.attacker_doctrine, true))
+                    .min()
+                    .unwrap_or(20);
+                let chaser_spd = defenders
+                    .iter()
+                    .filter(|r| r.is_active())
+                    .map(|r| r.effective_speed(input.defender_doctrine, false))
+                    .max()
+                    .unwrap_or(20);
+                let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
+                let chase = chaser_spd as u64;
                 if eff_kite > chase {
-                    // Kiting holds distance nearly steady; slow map-edge compression only
                     95 + ((chase * 4) as u32)
                 } else {
-                    (((chase - eff_kite) * 26) as u32).max(240)
+                    (((chase - eff_kite) * 26) as u32).max(320)
                 }
             } else if def_wants_kite && !atk_wants_kite {
-                let eff_kite = (def_min_spd as u64) * kite_terrain_bp / BP;
-                let chase = atk_min_spd as u64;
+                let kiter_spd = defenders
+                    .iter()
+                    .filter(|r| r.can_kite())
+                    .map(|r| r.effective_speed(input.defender_doctrine, true))
+                    .min()
+                    .unwrap_or(20);
+                let chaser_spd = attackers
+                    .iter()
+                    .filter(|r| r.is_active())
+                    .map(|r| r.effective_speed(input.attacker_doctrine, false))
+                    .max()
+                    .unwrap_or(20);
+                let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
+                let chase = chaser_spd as u64;
                 if eff_kite > chase {
                     95 + ((chase * 4) as u32)
                 } else {
-                    (((chase - eff_kite) * 26) as u32).max(240)
+                    (((chase - eff_kite) * 26) as u32).max(320)
                 }
             } else {
-                // Both sides close or one holds while the other marches in
-                let closer = atk_min_spd.max(def_min_spd) as u32;
+                let atk_spd = attackers
+                    .iter()
+                    .filter(|r| r.is_active())
+                    .map(|r| r.effective_speed(input.attacker_doctrine, false))
+                    .max()
+                    .unwrap_or(20);
+                let def_spd = defenders
+                    .iter()
+                    .filter(|r| r.is_active())
+                    .map(|r| r.effective_speed(input.defender_doctrine, false))
+                    .max()
+                    .unwrap_or(20);
+                let closer = atk_spd.max(def_spd);
                 (closer * 26).clamp(380, 1_150)
             };
 
             distance_bp = distance_bp.saturating_sub(close_bp);
 
-            // Stamina drain during advance/kiting (heavy infantry chasing skirmishers tires faster)
+            // Symmetric stamina drain during advance/kiting
+            let (atk_drain_pct, def_drain_pct) = if atk_wants_kite && !def_wants_kite {
+                (70u32, 125u32)
+            } else if def_wants_kite && !atk_wants_kite {
+                (125u32, 70u32)
+            } else {
+                (100u32, 100u32)
+            };
             for r in &mut attackers {
                 if r.is_active() {
-                    let drain = if atk_wants_kite {
-                        r.stats.stamina_drain_bp * 85 / 100
-                    } else {
-                        r.stats.stamina_drain_bp * 70 / 100
-                    };
+                    let drain = r.stats.stamina_drain_bp * atk_drain_pct / 100;
                     r.stamina_bp = r.stamina_bp.saturating_sub(drain);
                 }
             }
             for r in &mut defenders {
                 if r.is_active() {
-                    let drain = if atk_wants_kite {
-                        r.stats.stamina_drain_bp * 125 / 100
-                    } else {
-                        r.stats.stamina_drain_bp * 60 / 100
-                    };
+                    let drain = r.stats.stamina_drain_bp * def_drain_pct / 100;
                     r.stamina_bp = r.stamina_bp.saturating_sub(drain);
                 }
             }
         } else {
             // Melee clash
             melee_ticks += 1;
-            let ambush_shock = skipped_opening_volley && melee_ticks <= 2;
+            let atk_ambush_shock = atk_ambushes && melee_ticks <= 2;
+            let def_ambush_shock = def_ambushes && melee_ticks <= 2;
             let charge_bonus = melee_ticks == 1;
-            phase = if ambush_shock {
+            phase = if atk_ambush_shock || def_ambush_shock {
                 "ForestAmbush".to_string()
             } else if charge_bonus {
                 "Charge".to_string()
@@ -657,8 +817,10 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
 
             let mut def_pending = vec![0u32; defenders.len()];
             let mut atk_pending = vec![0u32; attackers.len()];
+            let mut atk_contribs: Vec<(usize, usize, u32)> = Vec::new();
+            let mut def_contribs: Vec<(usize, usize, u32)> = Vec::new();
 
-            for r in &mut attackers {
+            for (si, r) in attackers.iter_mut().enumerate() {
                 if !r.is_active() {
                     continue;
                 }
@@ -677,16 +839,16 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                         input.fortification_pct,
                         0,
                         input.defender_ration_penalty_pct,
-                        ambush_shock,
+                        atk_ambush_shock,
                         charge_bonus,
                         &mut rng,
                     );
-                    r.kills = r.kills.saturating_add(kills);
+                    atk_contribs.push((si, t_idx, kills));
                     def_pending[t_idx] = def_pending[t_idx].saturating_add(kills);
                 }
             }
 
-            for r in &mut defenders {
+            for (si, r) in defenders.iter_mut().enumerate() {
                 if !r.is_active() {
                     continue;
                 }
@@ -705,23 +867,37 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                         0,
                         input.defender_ration_penalty_pct,
                         0,
-                        false,
+                        def_ambush_shock,
                         charge_bonus,
                         &mut rng,
                     );
-                    r.kills = r.kills.saturating_add(kills);
+                    def_contribs.push((si, t_idx, kills));
                     atk_pending[t_idx] = atk_pending[t_idx].saturating_add(kills);
                 }
             }
 
-            let def_shock = if ambush_shock { 700 } else if charge_bonus { 260 } else { 80 };
-            let atk_shock = if charge_bonus { 180 } else { 80 };
+            let def_shock = if atk_ambush_shock { 700 } else if charge_bonus { 260 } else { 80 };
+            let atk_shock = if def_ambush_shock { 700 } else if charge_bonus { 180 } else { 80 };
+            let mut def_actual_deaths = vec![0u32; defenders.len()];
             for (i, losses) in def_pending.into_iter().enumerate() {
-                apply_casualties_and_morale(&mut defenders[i], losses, def_shock);
+                def_actual_deaths[i] = apply_casualties_and_morale(
+                    &mut defenders[i],
+                    input.defender_doctrine,
+                    losses,
+                    def_shock,
+                );
             }
+            let mut atk_actual_deaths = vec![0u32; attackers.len()];
             for (i, losses) in atk_pending.into_iter().enumerate() {
-                apply_casualties_and_morale(&mut attackers[i], losses, atk_shock);
+                atk_actual_deaths[i] = apply_casualties_and_morale(
+                    &mut attackers[i],
+                    input.attacker_doctrine,
+                    losses,
+                    atk_shock,
+                );
             }
+            allocate_capped_kills(&mut attackers, &atk_contribs, &def_actual_deaths);
+            allocate_capped_kills(&mut defenders, &def_contribs, &atk_actual_deaths);
 
             for r in &mut attackers {
                 if r.is_active() {
@@ -764,22 +940,50 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
 
     // One-tick pursuit phase when one side breaks while the victor still stands in melee/skirmish
     if atk_active != def_active && distance_bp <= 1_200 {
+        let mut pursuit_atk_losses = 0u32;
+        let mut pursuit_def_losses = 0u32;
         if atk_active && !def_active {
             let pursuer_power: u32 = attackers.iter().filter(|r| r.is_active()).map(|r| r.count).sum();
             for d in &mut defenders {
                 if d.count > 0 {
-                    let pursuit_loss = (d.count / 4).min(pursuer_power / 3 + 4);
+                    let pursuit_loss = (d.count / 4).min(pursuer_power / 3 + 4).min(d.count);
                     d.count = d.count.saturating_sub(pursuit_loss);
+                    pursuit_def_losses = pursuit_def_losses.saturating_add(pursuit_loss);
                 }
             }
+            credit_pursuit_kills(&mut attackers, pursuit_def_losses);
         } else if def_active && !atk_active {
             let pursuer_power: u32 = defenders.iter().filter(|r| r.is_active()).map(|r| r.count).sum();
             for a in &mut attackers {
                 if a.count > 0 {
-                    let pursuit_loss = (a.count / 4).min(pursuer_power / 3 + 4);
+                    let pursuit_loss = (a.count / 4).min(pursuer_power / 3 + 4).min(a.count);
                     a.count = a.count.saturating_sub(pursuit_loss);
+                    pursuit_atk_losses = pursuit_atk_losses.saturating_add(pursuit_loss);
                 }
             }
+            credit_pursuit_kills(&mut defenders, pursuit_atk_losses);
+        }
+        if pursuit_atk_losses > 0 || pursuit_def_losses > 0 {
+            ticks_elapsed = ticks_elapsed.saturating_add(1);
+            let atk_after = side_alive(&attackers);
+            let def_after = side_alive(&defenders);
+            frames.push(ReplayFrame {
+                tick: ticks_elapsed,
+                band: band_from_distance(distance_bp),
+                distance_bp,
+                phase: "Pursuit".to_string(),
+                attacker_alive: atk_after,
+                defender_alive: def_after,
+                attacker_morale_bp: side_avg_morale_bp(&attackers),
+                defender_morale_bp: side_avg_morale_bp(&defenders),
+                attacker_arrows: side_arrows(&attackers),
+                defender_arrows: side_arrows(&defenders),
+                attacker_losses: pursuit_atk_losses,
+                defender_losses: pursuit_def_losses,
+                summary: format!(
+                    "Tick {ticks_elapsed} [Pursuit]: Attacker -{pursuit_atk_losses} ({atk_after} left), Defender -{pursuit_def_losses} ({def_after} left)"
+                ),
+            });
         }
     }
 
@@ -803,8 +1007,14 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
     };
 
     let to_outcome = |r: &SimRegiment, won: bool| -> RegimentOutcome {
-        let base_xp = 20 + (r.kills * 2).min(90) + if won { 25 } else { 0 };
-        let xp_gained = if r.count > 0 { base_xp } else { 0 };
+        let kill_xp = (r.kills * 2).min(90);
+        let xp_gained = if r.count == 0 {
+            0
+        } else if r.routed {
+            kill_xp
+        } else {
+            20 + kill_xp + if won { 25 } else { 0 }
+        };
         RegimentOutcome {
             id: r.id.clone(),
             remaining_count: r.count,
@@ -1010,5 +1220,257 @@ mod tests {
             let r2 = serde_json::to_string(&simulate_land_battle(&input).unwrap()).unwrap();
             assert_eq!(r1, r2, "Battle {i} diverged between identical runs");
         }
+    }
+
+    #[test]
+    fn forest_ambush_only_triggers_in_dense_forest_and_works_for_defender_too() {
+        let base = |terrain: TerrainKind, atk_doc: BattleDoctrine, def_doc: BattleDoctrine| LandBattleInput {
+            seed: 793,
+            terrain,
+            season: SeasonKind::Autumn,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: atk_doc,
+            defender_doctrine: def_doc,
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+        };
+
+        // Must NOT trigger on Hills or LightForest
+        let hills = simulate_land_battle(&base(TerrainKind::Hills, BattleDoctrine::ForestAmbush, BattleDoctrine::ShieldWall)).unwrap();
+        assert!(!hills.skipped_opening_volley, "ForestAmbush must not trigger on Hills");
+        let light = simulate_land_battle(&base(TerrainKind::LightForest, BattleDoctrine::ForestAmbush, BattleDoctrine::ShieldWall)).unwrap();
+        assert!(!light.skipped_opening_volley, "ForestAmbush must not trigger on LightForest");
+
+        // MUST trigger for defender in DenseForest
+        let def_ambush = simulate_land_battle(&base(TerrainKind::DenseForest, BattleDoctrine::ShieldWall, BattleDoctrine::ForestAmbush)).unwrap();
+        assert!(def_ambush.skipped_opening_volley, "Defender ForestAmbush must trigger in DenseForest");
+        assert_eq!(def_ambush.frames[0].distance_bp, 0);
+        assert_eq!(def_ambush.frames[0].phase, "ForestAmbush");
+    }
+
+    #[test]
+    fn fast_scouts_close_on_kiters_and_stamina_drain_is_symmetric() {
+        // Defender kites vs Attacker chasing: attacker should drain MORE stamina than kiting defender
+        let def_kite = LandBattleInput {
+            seed: 101,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::ShieldWall,
+            defender_doctrine: BattleDoctrine::HitAndRun,
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Skirmish)],
+        };
+        let atk_kite = LandBattleInput {
+            seed: 101,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::HitAndRun,
+            defender_doctrine: BattleDoctrine::ShieldWall,
+            attackers: vec![reg("a1", RegimentArchetype::Archers, 60, GroupOrder::Skirmish)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+        };
+        let r_def = simulate_land_battle(&def_kite).unwrap();
+        let r_atk = simulate_land_battle(&atk_kite).unwrap();
+        // Defender kiting should have similar remaining stamina to attacker kiting in mirror match
+        assert!(
+            (r_def.defenders[0].remaining_stamina_bp as i32 - r_atk.attackers[0].remaining_stamina_bp as i32).abs() <= 400,
+            "Kiting stamina drain must be symmetric: def_kite={} vs atk_kite={}",
+            r_def.defenders[0].remaining_stamina_bp,
+            r_atk.attackers[0].remaining_stamina_bp
+        );
+
+        // Mixed chaser (Huskarls + fast Scouts) should close faster than Huskarls alone
+        let huskarl_only = LandBattleInput {
+            seed: 202,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::HitAndRun,
+            defender_doctrine: BattleDoctrine::WedgeCharge,
+            attackers: vec![reg("a1", RegimentArchetype::Archers, 50, GroupOrder::Skirmish)],
+            defenders: vec![reg("d1", RegimentArchetype::Huskarls, 60, GroupOrder::Flank)],
+        };
+        let with_scouts = LandBattleInput {
+            defenders: vec![
+                reg("d1", RegimentArchetype::Huskarls, 60, GroupOrder::Flank),
+                reg("d2", RegimentArchetype::Scouts, 40, GroupOrder::Flank),
+            ],
+            ..huskarl_only.clone()
+        };
+        let r_slow = simulate_land_battle(&huskarl_only).unwrap();
+        let r_fast = simulate_land_battle(&with_scouts).unwrap();
+        assert!(
+            r_fast.frames[0].distance_bp < r_slow.frames[0].distance_bp,
+            "Fast scouts must close gap faster ({} vs {}) instead of being capped by Huskarls min speed",
+            r_fast.frames[0].distance_bp,
+            r_slow.frames[0].distance_bp
+        );
+    }
+
+    #[test]
+    fn simultaneous_kills_never_exceed_casualties_and_pursuit_frames_match_totals() {
+        let input = LandBattleInput {
+            seed: 303,
+            terrain: TerrainKind::DenseForest,
+            season: SeasonKind::Summer,
+            attacker_elevation: 2,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 40,
+            attacker_doctrine: BattleDoctrine::ForestAmbush,
+            defender_doctrine: BattleDoctrine::ShieldWall,
+            attackers: vec![
+                reg("a1", RegimentArchetype::Huskarls, 100, GroupOrder::Flank),
+                reg("a2", RegimentArchetype::Huskarls, 100, GroupOrder::Flank),
+                reg("a3", RegimentArchetype::HirdWarriors, 100, GroupOrder::Flank),
+                reg("a4", RegimentArchetype::HirdWarriors, 100, GroupOrder::Flank),
+            ],
+            defenders: vec![reg("d1", RegimentArchetype::Archers, 30, GroupOrder::Hold)],
+        };
+        let res = simulate_land_battle(&input).unwrap();
+        let sum_atk_kills: u32 = res.attackers.iter().map(|r| r.kills).sum();
+        let sum_def_kills: u32 = res.defenders.iter().map(|r| r.kills).sum();
+        assert_eq!(
+            sum_atk_kills, res.defender_casualties,
+            "Total attacker regiment kills ({sum_atk_kills}) must equal defender casualties ({})",
+            res.defender_casualties
+        );
+        assert_eq!(
+            sum_def_kills, res.attacker_casualties,
+            "Total defender regiment kills ({sum_def_kills}) must equal attacker casualties ({})",
+            res.attacker_casualties
+        );
+
+        let frame_atk_losses: u32 = res.frames.iter().map(|f| f.attacker_losses).sum();
+        let frame_def_losses: u32 = res.frames.iter().map(|f| f.defender_losses).sum();
+        assert_eq!(frame_atk_losses, res.attacker_casualties);
+        assert_eq!(frame_def_losses, res.defender_casualties);
+        let last = res.frames.last().unwrap();
+        assert_eq!(last.attacker_alive, 400 - res.attacker_casualties);
+        assert_eq!(last.defender_alive, 30 - res.defender_casualties);
+    }
+
+    #[test]
+    fn routed_regiment_gets_no_survival_or_victory_bonus_xp() {
+        let input = LandBattleInput {
+            seed: 404,
+            terrain: TerrainKind::DenseForest,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 50,
+            attacker_doctrine: BattleDoctrine::ForestAmbush,
+            defender_doctrine: BattleDoctrine::WedgeCharge,
+            attackers: vec![reg("a1", RegimentArchetype::Huskarls, 80, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Hold)],
+        };
+        let res = simulate_land_battle(&input).unwrap();
+        let d1 = &res.defenders[0];
+        assert!(d1.routed, "Defender should rout in ambush");
+        let expected_max_xp = if d1.remaining_count > 0 {
+            (d1.kills * 2).min(90)
+        } else {
+            0
+        };
+        assert_eq!(
+            d1.xp_gained, expected_max_xp,
+            "Routed regiment must only earn kill XP ({expected_max_xp}), got {}",
+            d1.xp_gained
+        );
+    }
+
+    #[test]
+    fn coast_gives_negative_defense_skirmish_does_not_speed_shieldwall_and_shieldwall_boosts_morale() {
+        assert_eq!(terrain_defense_pct(TerrainKind::Coast), -10);
+
+        let sw_hold = LandBattleInput {
+            seed: 505,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::ShieldWall,
+            defender_doctrine: BattleDoctrine::ShieldWall,
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+        };
+        let sw_skirmish = LandBattleInput {
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Skirmish)],
+            ..sw_hold.clone()
+        };
+        let r_hold = simulate_land_battle(&sw_hold).unwrap();
+        let r_skirm = simulate_land_battle(&sw_skirmish).unwrap();
+        assert!(
+            r_skirm.frames[0].distance_bp >= r_hold.frames[0].distance_bp,
+            "Skirmish order must not close distance faster under ShieldWall ({} vs {})",
+            r_skirm.frames[0].distance_bp,
+            r_hold.frames[0].distance_bp
+        );
+
+        // ShieldWall starting morale must be higher than WedgeCharge
+        let wc = LandBattleInput {
+            attacker_doctrine: BattleDoctrine::WedgeCharge,
+            ..sw_hold.clone()
+        };
+        let r_wc = simulate_land_battle(&wc).unwrap();
+        assert!(
+            r_hold.frames[0].attacker_morale_bp > r_wc.frames[0].attacker_morale_bp,
+            "ShieldWall morale ({}) must exceed WedgeCharge ({})",
+            r_hold.frames[0].attacker_morale_bp,
+            r_wc.frames[0].attacker_morale_bp
+        );
+    }
+
+    #[test]
+    fn duplicate_regiment_ids_are_rejected() {
+        let dup_within = LandBattleInput {
+            seed: 1,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::ShieldWall,
+            defender_doctrine: BattleDoctrine::ShieldWall,
+            attackers: vec![
+                reg("same", RegimentArchetype::HirdWarriors, 50, GroupOrder::Hold),
+                reg("same", RegimentArchetype::Archers, 50, GroupOrder::Hold),
+            ],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 50, GroupOrder::Hold)],
+        };
+        assert!(simulate_land_battle(&dup_within).is_err());
+
+        let dup_across = LandBattleInput {
+            attackers: vec![reg("shared", RegimentArchetype::HirdWarriors, 50, GroupOrder::Hold)],
+            defenders: vec![reg("shared", RegimentArchetype::HirdWarriors, 50, GroupOrder::Hold)],
+            ..dup_within
+        };
+        assert!(simulate_land_battle(&dup_across).is_err());
     }
 }

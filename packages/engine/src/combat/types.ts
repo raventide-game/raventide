@@ -118,6 +118,7 @@ export interface NavalShipOutcome {
   readonly remainingHullHp: number;
   readonly remainingCrew: number;
   readonly sunk: boolean;
+  readonly derelict: boolean;
   readonly xpGained: number;
 }
 
