@@ -363,6 +363,7 @@ function preQueuedCommandOrder(cmd: GameCommand): number {
 function applyPreQueuedCommandToShadow(
   shadow: BatchShadow,
   state: GameState,
+  map: HexMap,
   cmd: GameCommand
 ): void {
   const dummyEvents: { push(e: unknown): number } = { push: () => 0 };
@@ -564,7 +565,16 @@ function applyPreQueuedCommandToShadow(
     }
     if (cmd.type === "MOVE_WARBAND" && cmd.path.length >= 2) {
       const dest = cmd.path[cmd.path.length - 1]!;
-      shadow.warbandCoords.set(cmd.warbandId, { q: dest.q, r: dest.r });
+      const nextCoord = { q: dest.q, r: dest.r };
+      shadow.warbandCoords.set(cmd.warbandId, nextCoord);
+      const destTile = map.getTile(nextCoord);
+      const destLandPassable = destTile !== undefined && isLandPassable(destTile);
+      shadow.sieges = shadow.sieges.filter((sg) => {
+        if (sg.besiegerWarbandId !== cmd.warbandId) return true;
+        const target = state.settlements.find((s) => s.id === sg.settlementId);
+        if (!target) return false;
+        return destLandPassable && hexDistance(nextCoord, target.coord) === 1;
+      });
     }
   } catch {
     // Ignore malformed pre-queued commands during lookahead shadow seeding
@@ -957,7 +967,7 @@ export class TsBotPlanner implements IBotPlanner {
       const preList = preQueuedByFaction.get(fId);
       if (preList) {
         for (const cmd of preList) {
-          applyPreQueuedCommandToShadow(shadow, state, cmd);
+          applyPreQueuedCommandToShadow(shadow, state, map, cmd);
         }
       }
       const botFaction = botById.get(fId);

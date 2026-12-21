@@ -376,6 +376,8 @@ export {
   diplomacyPairKey,
   findRelation,
   hasActiveTreaty,
+  hasAnyVassals,
+  hasExistingOverlord,
   isHostileActionBlockedByTreaty,
   isValidDiplomaticProposal,
   isValidDiplomaticRelation,

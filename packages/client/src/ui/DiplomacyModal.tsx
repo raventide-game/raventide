@@ -109,6 +109,18 @@ function hasExistingOverlord(
   return false;
 }
 
+function hasAnyVassals(
+  relations: readonly DiplomaticRelation[],
+  factionId: FactionId
+): boolean {
+  for (const rel of relations) {
+    if (rel.status !== "WAR" && rel.overlordId === factionId && rel.vassalId !== null) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function getBreakTreatyTooltip(treaty: BreakableTreatyKind): string {
   switch (treaty) {
     case "ALLIANCE":
@@ -146,9 +158,9 @@ function getDeclareWarTooltip(
     brokenTerms.push("Vassalage");
   }
   if (brokenTerms.length > 0) {
-    return `Warning: Breaking ${brokenTerms.join(" & ")} incurs treachery penalty (-10 Renown, -25 Trust)`;
+    return `Warning: Breaking ${brokenTerms.join(" & ")} incurs treachery penalty (-10 Renown, -30 Trust)`;
   }
-  return `Declare War on ${rivalName} (-30 Trust; defensive allies may answer the call to arms)`;
+  return `Declare War on ${rivalName} (-20 Trust; defensive allies may answer the call to arms)`;
 }
 
 export function DiplomacyModal({
@@ -274,11 +286,22 @@ export function DiplomacyModal({
     [state.diplomaticProposals, humanFaction.id]
   );
 
+  const activeFactionIds = useMemo(
+    () => new Set<FactionId>(state.settlements.map((s) => s.factionId)),
+    [state.settlements]
+  );
+
+  const humanIsVassal = useMemo(
+    () => hasExistingOverlord(state.diplomaticRelations, humanFaction.id),
+    [state.diplomaticRelations, humanFaction.id]
+  );
+
   const religionSpyBonusPct = computeReligionSpyBonusPct(humanFaction.religion);
   const hasLawSpeaker = hasTradition(humanFaction, "THING_2");
   const tradeBonusPct = computeFactionDiplomacyTradeBonusPct(
     state.diplomaticRelations,
-    humanFaction.id
+    humanFaction.id,
+    activeFactionIds
   );
 
   const spyBonusLabels: string[] = [];
@@ -309,6 +332,23 @@ export function DiplomacyModal({
     : (targetSettlements[0]?.id ?? "");
 
   const targetSettlement = targetSettlements.find((s) => s.id === effectiveTargetSettlementId);
+
+  const latestTargetIntel = useMemo(() => {
+    if (!targetSettlement) return null;
+    for (let i = state.covertLog.length - 1; i >= 0; i--) {
+      const report = state.covertLog[i]!;
+      if (
+        report.actorFactionId === humanFaction.id &&
+        report.targetSettlementId === targetSettlement.id &&
+        report.mission === "GATHER_INTEL" &&
+        report.succeeded &&
+        report.intel !== undefined
+      ) {
+        return { turn: report.turn, cohesion: report.intel.cohesion };
+      }
+    }
+    return null;
+  }, [state.covertLog, humanFaction.id, targetSettlement]);
 
   const thirdPartyRivals = useMemo(
     () => rivalFactions.filter((f) => f.id !== effectiveTargetFactionId),
@@ -540,6 +580,7 @@ export function DiplomacyModal({
                       state.diplomaticRelations,
                       rival.id
                     );
+                    const rivalHasVassals = hasAnyVassals(state.diplomaticRelations, rival.id);
                     const hasVassalage =
                       rel !== undefined && rel.vassalId !== null && rel.overlordId !== null;
                     const activeTreaties = rel?.treaties ?? [];
@@ -677,8 +718,13 @@ export function DiplomacyModal({
                                 } else if (treaty === "VASSALAGE") {
                                   if (hasVassalage) {
                                     disabledReason = "Vassalage is already active between your realms";
+                                  } else if (humanIsVassal) {
+                                    disabledReason =
+                                      "Vassals cannot demand vassalage from other realms";
                                   } else if (rivalHasOverlord) {
                                     disabledReason = `${rival.name} is already a vassal of another realm`;
+                                  } else if (rivalHasVassals) {
+                                    disabledReason = "Cannot vassalize an existing overlord";
                                   }
                                 } else {
                                   if (activeTreaties.includes(treaty)) {
@@ -827,9 +873,15 @@ export function DiplomacyModal({
                         mission,
                         humanFaction.religion,
                         hasLawSpeaker,
-                        targetSettlement.cohesion
+                        latestTargetIntel ? latestTargetIntel.cohesion : 70
                       )
                     : null;
+                  const oddsLabel =
+                    successPct === null
+                      ? "No target hold"
+                      : latestTargetIntel
+                        ? `${successPct}% Success (Intel T${latestTargetIntel.turn})`
+                        : `~${successPct}% Est. (Gather Intel for exact odds)`;
 
                   const disabledReasons: string[] = [];
                   if (!effectiveTargetFactionId) {
@@ -865,9 +917,7 @@ export function DiplomacyModal({
                         <p className="hud-muted">{spec.description}</p>
                       </div>
                       <div className="tree-node-footer">
-                        <span className="building-meta">
-                          {successPct !== null ? `${successPct}% Success` : "No target hold"}
-                        </span>
+                        <span className="building-meta">{oddsLabel}</span>
                         <button
                           type="button"
                           className="hud-btn-secondary"

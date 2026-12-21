@@ -39,6 +39,7 @@ import {
   type DiplomaticProposal,
   type DiplomaticRelation
 } from "../systems/diplomacy.js";
+import { DILEMMA_BY_ID } from "../systems/dilemmaCatalog.js";
 import {
   resolveDelayedConsequencesForTurn,
   resolveDilemmaChoice,
@@ -46,14 +47,20 @@ import {
   type ScheduledConsequence
 } from "../systems/dilemmas.js";
 import {
+  BUILDING_SPECS,
   cancelDisallowedFaithConstructions,
   cancelSettlementConstruction,
   computeSeasonalWarbandMaxMp,
+  computeSettlementCapacity,
   createStartingSettlement,
+  HALL_TIER_SPECS,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
   resolveEconomyAndSeasonTurn,
   startSettlementConstruction,
+  type BuildingKind,
+  type HallTier,
+  type ResourceBundle,
   type Settlement,
   type SiegeYieldModifier
 } from "../systems/economy.js";
@@ -67,6 +74,7 @@ import {
   unlockTraditionNode
 } from "../systems/progression.js";
 import {
+  canBuildFaithBuilding,
   chooseFaithPathState,
   createInitialReligionState,
   CULT_SPECS,
@@ -81,6 +89,7 @@ import {
   isSettlementCoastalBlockaded,
   resolveSiegesForTurn,
   setSiegeRations,
+  SIEGE_EQUIPMENT_SPECS,
   startSiege,
   type SiegeState
 } from "../systems/siege.js";
@@ -406,12 +415,14 @@ interface BatchConflictTracker {
   readonly prunedProposals: Map<string, FactionId>;
   readonly acceptedTreatiesByPair: Map<string, Map<ActiveTreatyKind, FactionId>>;
   readonly vassalageChangedByFaction: Map<FactionId, FactionId>;
+  readonly vassalageAcceptedByPair: Map<string, FactionId>;
   readonly brokenTreatiesByPair: Map<string, Map<BreakableTreatyKind, FactionId>>;
   readonly liftedSiegesById: Map<string, FactionId>;
   readonly liftedSiegesBySettlement: Map<string, FactionId>;
   readonly siegedSettlements: Map<string, FactionId>;
   readonly pillagedSettlements: Map<string, FactionId>;
   readonly capturedSettlements: Map<string, FactionId>;
+  readonly silverPillagedByVictim: Map<FactionId, number>;
 }
 
 function createBatchConflictTracker(): BatchConflictTracker {
@@ -421,12 +432,14 @@ function createBatchConflictTracker(): BatchConflictTracker {
     prunedProposals: new Map<string, FactionId>(),
     acceptedTreatiesByPair: new Map<string, Map<ActiveTreatyKind, FactionId>>(),
     vassalageChangedByFaction: new Map<FactionId, FactionId>(),
+    vassalageAcceptedByPair: new Map<string, FactionId>(),
     brokenTreatiesByPair: new Map<string, Map<BreakableTreatyKind, FactionId>>(),
     liftedSiegesById: new Map<string, FactionId>(),
     liftedSiegesBySettlement: new Map<string, FactionId>(),
     siegedSettlements: new Map<string, FactionId>(),
     pillagedSettlements: new Map<string, FactionId>(),
-    capturedSettlements: new Map<string, FactionId>()
+    capturedSettlements: new Map<string, FactionId>(),
+    silverPillagedByVictim: new Map<FactionId, number>()
   };
 }
 
@@ -483,12 +496,44 @@ function hasOtherFactionHostileBlock(
     if (allyBy !== undefined && allyBy !== actorId) return true;
   }
 
-  const vActor = tracker.vassalageChangedByFaction.get(actorId);
-  if (vActor !== undefined && vActor !== actorId) return true;
-  const vTarget = tracker.vassalageChangedByFaction.get(targetFactionId);
-  if (vTarget !== undefined && vTarget !== actorId) return true;
+  const vassalBy = tracker.vassalageAcceptedByPair.get(pairKey);
+  if (vassalBy !== undefined && vassalBy !== actorId) return true;
 
   return false;
+}
+
+function getValidConstructionCost(
+  faction: FactionState,
+  settlement: Settlement,
+  action: "UPGRADE_HALL" | "BUILD" | "UPGRADE_BUILDING",
+  buildingKind?: BuildingKind
+): ResourceBundle | null {
+  if (settlement.factionId !== faction.id || settlement.activeConstruction !== null) {
+    return null;
+  }
+  if (action === "UPGRADE_HALL") {
+    if (buildingKind !== undefined || settlement.hallTier >= 5) return null;
+    return HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier].upgradeCost;
+  }
+  if (action !== "BUILD" && action !== "UPGRADE_BUILDING") return null;
+  if (!buildingKind || typeof buildingKind !== "string" || !Object.hasOwn(BUILDING_SPECS, buildingKind)) {
+    return null;
+  }
+  const chain = BUILDING_SPECS[buildingKind];
+  if (chain.requiresHarbor && !settlement.hasHarbor) return null;
+  const existing = settlement.buildings.find((b) => b.kind === buildingKind);
+  if (action === "BUILD") {
+    if (existing) return null;
+    const cap = computeSettlementCapacity(settlement);
+    if (settlement.buildings.length >= cap.maxSlots) return null;
+    if (!canBuildFaithBuilding(faction.religion, buildingKind, 1).allowed) return null;
+    return chain.tiers[0]!.cost;
+  }
+  if (!existing) return null;
+  const nextTierSpec = chain.tiers[existing.tier];
+  if (!nextTierSpec) return null;
+  if (!canBuildFaithBuilding(faction.religion, buildingKind, nextTierSpec.tier).allowed) return null;
+  return nextTierSpec.cost;
 }
 
 function autoDeclareWarIfNeeded(
@@ -578,9 +623,30 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in START_CONSTRUCTION: ${cmd.settlementId}`);
     }
+    const settlement = settlementList[sIdx]!;
+    if (settlement.factionId !== cmd.factionId) {
+      const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
+      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+    }
+    const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+    if (lostSilver > 0) {
+      const cost = getValidConstructionCost(faction, settlement, cmd.action, cmd.buildingKind);
+      if (
+        cost &&
+        faction.treasury.timber >= cost.timber &&
+        faction.treasury.iron >= cost.iron &&
+        faction.treasury.stone >= cost.stone &&
+        faction.treasury.silver < cost.silver &&
+        faction.treasury.silver + lostSilver >= cost.silver
+      ) {
+        return false;
+      }
+    }
     const result = startSettlementConstruction(
       faction,
-      settlementList[sIdx]!,
+      settlement,
       cmd.action,
       cmd.buildingKind
     );
@@ -599,7 +665,14 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in CANCEL_CONSTRUCTION: ${cmd.settlementId}`);
     }
-    const result = cancelSettlementConstruction(faction, settlementList[sIdx]!);
+    const settlement = settlementList[sIdx]!;
+    if (settlement.factionId !== cmd.factionId) {
+      const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
+      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+    }
+    const result = cancelSettlementConstruction(faction, settlement);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({
@@ -726,7 +799,27 @@ function executeCommandInPlace(
       }
       throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
     }
-    const built = buildSiegeEquipment(faction, siegeList[idx]!, cmd.equipment);
+    const siege = siegeList[idx]!;
+    const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+    if (
+      lostSilver > 0 &&
+      siege.besiegerFactionId === cmd.factionId &&
+      Object.hasOwn(SIEGE_EQUIPMENT_SPECS, cmd.equipment)
+    ) {
+      const spec = SIEGE_EQUIPMENT_SPECS[cmd.equipment];
+      const currentCount = cmd.equipment === "RAM" ? siege.rams : siege.towers;
+      if (
+        currentCount < spec.maxCount &&
+        faction.treasury.timber >= spec.cost.timber &&
+        faction.treasury.iron >= spec.cost.iron &&
+        faction.treasury.stone >= spec.cost.stone &&
+        faction.treasury.silver < spec.cost.silver &&
+        faction.treasury.silver + lostSilver >= spec.cost.silver
+      ) {
+        return false;
+      }
+    }
+    const built = buildSiegeEquipment(faction, siege, cmd.equipment);
     factionMap.set(cmd.factionId, built.faction);
     siegeList[idx] = built.siege;
     events.push({
@@ -975,6 +1068,29 @@ function executeCommandInPlace(
   }
 
   if (cmd.type === "RESOLVE_DILEMMA") {
+    const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+    if (lostSilver > 0) {
+      const pending = faction.pendingDilemmas.find((p) => p.instanceId === cmd.instanceId);
+      const spec =
+        pending && Object.hasOwn(DILEMMA_BY_ID, pending.dilemmaId)
+          ? DILEMMA_BY_ID[pending.dilemmaId]
+          : undefined;
+      const option = spec?.options.find((o) => o.id === cmd.optionId);
+      if (
+        option &&
+        !(option.requiresNonChristian && faction.religion.faithPath === "CHRISTIAN") &&
+        !(
+          option.immediate.setFaithPath &&
+          (!faction.religion.christianArrivalTriggered ||
+            faction.religion.faithPath !== "NORSE_TRADITIONAL")
+        ) &&
+        option.costSilver !== undefined &&
+        faction.treasury.silver < option.costSilver &&
+        faction.treasury.silver + lostSilver >= option.costSilver
+      ) {
+        return false;
+      }
+    }
     const nextFaction = resolveDilemmaChoice(
       faction,
       settlementList,
@@ -1126,6 +1242,15 @@ function executeCommandInPlace(
     factionMap.set(cmd.factionId, res.faction);
     if (res.victimFaction) {
       factionMap.set(res.victimFaction.id, res.victimFaction);
+      if (batchTracker && victimFaction && res.victimFaction.id !== cmd.factionId) {
+        const stolenSilver = victimFaction.treasury.silver - res.victimFaction.treasury.silver;
+        if (stolenSilver > 0) {
+          batchTracker.silverPillagedByVictim.set(
+            res.victimFaction.id,
+            (batchTracker.silverPillagedByVictim.get(res.victimFaction.id) ?? 0) + stolenSilver
+          );
+        }
+      }
     }
     warbandList[wbIdx] = res.warband;
     settlementList[sIdx] = res.settlement;
@@ -1230,6 +1355,7 @@ function executeCommandInPlace(
     warbandList[wbIdx] = movedWarband;
 
     // Lift any siege whose besieger moved out of land adjacency or embarked, and refresh live blockades
+    const prevSieges = [...siegeList];
     for (let si = siegeList.length - 1; si >= 0; si--) {
       const sg = siegeList[si]!;
       const target = settlementList.find((s) => s.id === sg.settlementId);
@@ -1264,6 +1390,7 @@ function executeCommandInPlace(
         )
       };
     }
+    recordRemovedSieges(batchTracker, prevSieges, siegeList, cmd.factionId);
 
     if (resolved.blocked) {
       events.push({
@@ -1371,6 +1498,9 @@ function executeCommandInPlace(
       } else if (existingProp.treaty === "VASSALAGE") {
         batchTracker.vassalageChangedByFaction.set(existingProp.fromFactionId, cmd.factionId);
         batchTracker.vassalageChangedByFaction.set(existingProp.toFactionId, cmd.factionId);
+        if (!batchTracker.vassalageAcceptedByPair.has(pairKey)) {
+          batchTracker.vassalageAcceptedByPair.set(pairKey, cmd.factionId);
+        }
       } else {
         let pairMap = batchTracker.acceptedTreatiesByPair.get(pairKey);
         if (!pairMap) {
@@ -1459,6 +1589,15 @@ function executeCommandInPlace(
       if (brokenBy !== undefined && brokenBy !== cmd.factionId) {
         return false;
       }
+      if (cmd.treaty === "NAP" || cmd.treaty === "DEFENSIVE_PACT") {
+        const rel = findRelation(m7.relations, cmd.factionId, cmd.targetFactionId);
+        if (rel && !rel.treaties.includes(cmd.treaty)) {
+          const allyBy = batchTracker.acceptedTreatiesByPair.get(pairKey)?.get("ALLIANCE");
+          if (allyBy !== undefined && allyBy !== cmd.factionId) {
+            return false;
+          }
+        }
+      }
     }
     const res = breakTreaty(
       m7.relations,
@@ -1502,6 +1641,10 @@ function executeCommandInPlace(
       (s) => s.id === cmd.targetSettlementId && s.factionId === cmd.targetFactionId
     );
     if (sIdx === -1) {
+      const capturedBy = batchTracker?.capturedSettlements.get(cmd.targetSettlementId);
+      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
       throw new Error(
         `Settlement ${cmd.targetSettlementId} is not owned by target faction ${cmd.targetFactionId}`
       );
@@ -1518,6 +1661,10 @@ function executeCommandInPlace(
     }
     const spec = COVERT_MISSION_SPECS[cmd.mission];
     if (faction.treasury.silver < spec.silverCost) {
+      const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (lostSilver > 0 && faction.treasury.silver + lostSilver >= spec.silverCost) {
+        return false;
+      }
       throw new Error(
         `Insufficient silver for ${spec.label}: need ${spec.silverCost}, have ${faction.treasury.silver}`
       );

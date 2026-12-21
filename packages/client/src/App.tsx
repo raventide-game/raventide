@@ -726,6 +726,13 @@ export function App() {
     );
   }, [activeWarband, gameState.settlements, gameState.sieges]);
 
+  const activeDiplomaticRelations = useMemo(() => {
+    const activeFactionIds = new Set(gameState.settlements.map((s) => s.factionId));
+    return gameState.diplomaticRelations.filter(
+      (r) => activeFactionIds.has(r.factionA) && activeFactionIds.has(r.factionB)
+    );
+  }, [gameState.settlements, gameState.diplomaticRelations]);
+
   const hostileTreatyBlock = useMemo(() => {
     if (!adjacentBesiegeableSettlement) {
       return { blocked: false as const };
@@ -1760,12 +1767,14 @@ export function App() {
       setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
       return;
     }
+    const snapshotGen = stateGenRef.current;
     try {
       const bytes = await readUploadedFileBytes(file);
-      if (advancingTurnRef.current) return;
+      if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       const decoded = decodeSaveFile(sim, bytes);
       applyLoadedState(decoded.state, file.name, decoded.header.mapId);
     } catch (err) {
+      if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       setSaveStatus({
         kind: "err",
         message: err instanceof Error ? err.message : "Save file corrupted or tampered"
@@ -1780,10 +1789,11 @@ export function App() {
       setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
       return;
     }
+    const snapshotGen = stateGenRef.current;
     try {
       await autoSaveChainRef.current;
       const stored = await readAutoSave();
-      if (advancingTurnRef.current) return;
+      if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       if (!stored) {
         setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
         return;
@@ -1791,6 +1801,7 @@ export function App() {
       const decoded = decodeSaveFile(sim, stored.bytes);
       applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId);
     } catch (err) {
+      if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       setSaveStatus({
         kind: "err",
         message: err instanceof Error ? err.message : "Auto-save corrupted or tampered"
@@ -2855,7 +2866,7 @@ export function App() {
           settlement={openSettlement}
           treasury={humanFaction.treasury}
           faction={humanFaction}
-          diplomaticRelations={gameState.diplomaticRelations}
+          diplomaticRelations={activeDiplomaticRelations}
           season={gameState.season}
           currentTurn={gameState.turn}
           activeSiege={openSettlementSiege}

@@ -54,6 +54,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("diplomacy-subtitle")).toContainText("Spy +15%");
   await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+0% Trade");
   await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("Merchant Jarl");
+  await expect(page.getByTestId("declare-war-clan-astrid")).toHaveAttribute("title", /-20 Trust/);
 
   const cameraBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
   const gridBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
@@ -107,6 +108,9 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
 
   await expect(page.getByTestId("covert-target-settlement")).toContainText("Ulfheim");
   await expect(page.getByTestId("covert-target-settlement")).not.toContainText("Cohesion");
+  await expect(page.getByTestId("covert-mission-GATHER_INTEL")).toContainText(
+    "Est. (Gather Intel for exact odds)"
+  );
   await expect(page.getByTestId("execute-covert-SOW_DISCORD")).toBeDisabled();
   await expect(page.getByTestId("execute-covert-SOW_DISCORD")).toHaveAttribute(
     "title",

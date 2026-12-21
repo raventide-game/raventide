@@ -16,9 +16,14 @@ import {
   findRelation,
   GATE_SABOTAGE_DURATION_TURNS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
+  hasAnyVassals,
+  hasExistingOverlord,
+  hexDistance,
   HexMap,
   hexNeighbors,
   isLandPassable,
+  isValidCovertReport,
+  isValidDiplomaticRelation,
   loadSimWasm,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -1397,5 +1402,757 @@ describe("M7 Diplomacy & Covert Politics", () => {
     // 3. Switching from THOR -> FREYR + moving embarked scout must execute in applyTurnBatch without exceeding MP
     const res = applyTurnBatch(botState, { turn: botState.turn, commands: cmds }, map);
     expect(res.state.factions.find((f) => f.id === "clan-astrid")!.religion.cultFocus).toBe("FREYR");
+  });
+
+  it("records lifted sieges when MOVE_WARBAND withdraws besieger and prunes shadow sieges in botPlanner", () => {
+    const { state, map } = makeThreeFactionState(7210);
+    const bjornHold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+
+    // Find a land neighbor adjacent to bjornHold, and a second land neighbor stepping off adjacency
+    const adjLand = hexNeighbors(bjornHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return (
+        t !== undefined &&
+        isLandPassable(t) &&
+        !state.settlements.some((s) => s.coord.q === c.q && s.coord.r === c.r) &&
+        !state.warbands.some((w) => w.coord.q === c.q && w.coord.r === c.r)
+      );
+    })!;
+    const retreatTile = hexNeighbors(adjLand).find((c) => {
+      const t = map.getTile(c);
+      return (
+        t !== undefined &&
+        isLandPassable(t) &&
+        hexDistance(c, bjornHold.coord) > 1 &&
+        !state.settlements.some((s) => s.coord.q === c.q && s.coord.r === c.r) &&
+        !state.warbands.some((w) => w.coord.q === c.q && w.coord.r === c.r)
+      );
+    })!;
+
+    const siegeState: GameState = {
+      ...state,
+      turn: 5,
+      factions: state.factions.map((f) =>
+        f.id === "clan-bjorn" ? { ...f, isHuman: false, botPersonality: "STEADFAST_BUILDER" } : f
+      ),
+      settlements: state.settlements.map((s) =>
+        s.id === bjornHold.id ? { ...s, food: 50 } : s
+      ),
+      warbands: state.warbands.map((w) =>
+        w.id === "clan-astrid-hird"
+          ? { ...w, coord: { q: adjLand.q, r: adjLand.r }, embarked: false, remainingMp: w.maxMp }
+          : w
+      ),
+      sieges: [
+        {
+          id: "siege-move-lift",
+          settlementId: bjornHold.id,
+          besiegerFactionId: "clan-astrid",
+          besiegerWarbandId: "clan-astrid-hird",
+          turnsUnderSiege: 1,
+          rationing: "FULL",
+          rams: 0,
+          towers: 0,
+          coastalBlockaded: false
+        }
+      ]
+    };
+
+    const withdrawCmd: GameCommand = {
+      type: "MOVE_WARBAND",
+      factionId: "clan-astrid",
+      warbandId: "clan-astrid-hird",
+      path: [adjLand, retreatTile]
+    };
+
+    // Part A: clan-astrid lifts siege by moving off adjacency; clan-bjorn's SET_SIEGE_RATIONS must skip cleanly
+    const batchRes = applyTurnBatch(
+      siegeState,
+      {
+        turn: siegeState.turn,
+        commands: [
+          withdrawCmd,
+          {
+            type: "SET_SIEGE_RATIONS",
+            factionId: "clan-bjorn",
+            settlementId: bjornHold.id,
+            policy: "HALF"
+          }
+        ]
+      },
+      map
+    );
+    expect(batchRes.state.sieges).toHaveLength(0);
+
+    // Part B: botPlanner shadow prunes the lifted siege on pre-queued MOVE_WARBAND so clan-bjorn does not emit SET_SIEGE_RATIONS
+    const plannerState: GameState = {
+      ...siegeState,
+      factions: siegeState.factions.map((f) =>
+        f.id === "clan-astrid" ? { ...f, isHuman: true } : f
+      )
+    };
+    const planner = new TsBotPlanner();
+    const plannedWithoutWithdraw = planner.planAllBotsTurn(plannerState, map, []);
+    expect(
+      plannedWithoutWithdraw.some(
+        (c) =>
+          c.type === "SET_SIEGE_RATIONS" &&
+          c.factionId === "clan-bjorn" &&
+          c.settlementId === bjornHold.id
+      )
+    ).toBe(true);
+    const planned = planner.planAllBotsTurn(plannerState, map, [withdrawCmd]);
+    expect(
+      planned.some(
+        (c) =>
+          c.type === "SET_SIEGE_RATIONS" &&
+          c.factionId === "clan-bjorn" &&
+          c.settlementId === bjornHold.id
+      )
+    ).toBe(false);
+  });
+
+  it("skips EXECUTE_COVERT_OP, START_CONSTRUCTION, and CANCEL_CONSTRUCTION cleanly when another faction captured the settlement in the same batch", () => {
+    const { state, map } = makeThreeFactionState(7211);
+    const bjornHold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const haraldHold = state.settlements.find((s) => s.factionId === "clan-harald")!;
+
+    const adjLand = hexNeighbors(bjornHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return (
+        t !== undefined &&
+        isLandPassable(t) &&
+        !state.settlements.some((s) => s.coord.q === c.q && s.coord.r === c.r)
+      );
+    })!;
+
+    const baseSiegeState: GameState = {
+      ...state,
+      turn: 5,
+      warbands: state.warbands.map((w) =>
+        w.id === "clan-astrid-hird"
+          ? { ...w, coord: { q: adjLand.q, r: adjLand.r }, embarked: false }
+          : w
+      ),
+      sieges: [
+        {
+          id: "siege-capture-conflict",
+          settlementId: bjornHold.id,
+          besiegerFactionId: "clan-astrid",
+          besiegerWarbandId: "clan-astrid-hird",
+          turnsUnderSiege: 1,
+          rationing: "FULL",
+          rams: 0,
+          towers: 0,
+          coastalBlockaded: false
+        }
+      ]
+    };
+
+    const assaultInput = buildSiegeAssaultInput(
+      baseSiegeState,
+      baseSiegeState.sieges[0]!,
+      map,
+      "SHIELD_WALL",
+      "SHIELD_WALL"
+    );
+    const winResult: LandBattleResult = {
+      winner: "ATTACKER",
+      ticks: 10,
+      attackerCasualties: 0,
+      defenderCasualties: 100,
+      skippedOpeningVolley: false,
+      attackers: assaultInput.attackers.map((r) => ({
+        id: r.id,
+        remainingCount: r.count,
+        kills: 10,
+        routed: false,
+        remainingStaminaBp: 8000,
+        remainingMoraleBp: 9000,
+        xpGained: 10
+      })),
+      defenders: assaultInput.defenders.map((r) => ({
+        id: r.id,
+        remainingCount: 0,
+        kills: 0,
+        routed: true,
+        remainingStaminaBp: 0,
+        remainingMoraleBp: 0,
+        xpGained: 0
+      })),
+      frames: []
+    };
+    const captureCmd: GameCommand = {
+      type: "RESOLVE_SIEGE_ASSAULT",
+      factionId: "clan-astrid",
+      siegeId: "siege-capture-conflict",
+      result: winResult
+    };
+
+    // 1. clan-astrid captures bjornHold; clan-bjorn START_CONSTRUCTION and clan-harald EXECUTE_COVERT_OP skip cleanly
+    const res1 = applyTurnBatch(
+      baseSiegeState,
+      {
+        turn: baseSiegeState.turn,
+        commands: [
+          captureCmd,
+          {
+            type: "START_CONSTRUCTION",
+            factionId: "clan-bjorn",
+            settlementId: bjornHold.id,
+            action: "BUILD",
+            buildingKind: "PALISADE"
+          },
+          {
+            type: "EXECUTE_COVERT_OP",
+            factionId: "clan-harald",
+            targetFactionId: "clan-bjorn",
+            targetSettlementId: bjornHold.id,
+            mission: "GATHER_INTEL"
+          }
+        ]
+      },
+      map
+    );
+    expect(res1.state.settlements.find((s) => s.id === bjornHold.id)!.factionId).toBe("clan-astrid");
+
+    // 2. clan-astrid captures bjornHold (with active construction); clan-bjorn CANCEL_CONSTRUCTION skips cleanly
+    const withActiveConstruction: GameState = {
+      ...baseSiegeState,
+      settlements: baseSiegeState.settlements.map((s) =>
+        s.id === bjornHold.id
+          ? {
+              ...s,
+              activeConstruction: {
+                action: "BUILD",
+                buildingKind: "PALISADE",
+                targetTier: 1,
+                turnsRemaining: 1,
+                costPaid: { timber: 65, iron: 5, stone: 20, silver: 55 }
+              }
+            }
+          : s
+      )
+    };
+    const res2 = applyTurnBatch(
+      withActiveConstruction,
+      {
+        turn: withActiveConstruction.turn,
+        commands: [
+          captureCmd,
+          {
+            type: "CANCEL_CONSTRUCTION",
+            factionId: "clan-bjorn",
+            settlementId: bjornHold.id
+          }
+        ]
+      },
+      map
+    );
+    expect(res2.state.settlements.find((s) => s.id === bjornHold.id)!.factionId).toBe("clan-astrid");
+
+    // 3. Unrelated non-captured ownership error still throws
+    expect(() =>
+      applyTurnBatch(
+        baseSiegeState,
+        {
+          turn: baseSiegeState.turn,
+          commands: [
+            {
+              type: "START_CONSTRUCTION",
+              factionId: "clan-bjorn",
+              settlementId: haraldHold.id,
+              action: "BUILD",
+              buildingKind: "PALISADE"
+            }
+          ]
+        },
+        map
+      )
+    ).toThrow(/does not own settlement/i);
+  });
+
+  it("scopes vassalage hostile-action conflict checks to the specific faction pair", () => {
+    const { state, map } = makeThreeFactionState(7212);
+    const bjornHold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+
+    // Establish pre-existing NAP between clan-bjorn and clan-harald
+    let cur = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-harald", treaty: "NAP" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-harald", proposalId: cur.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+
+    // Pending VASSALAGE proposal from clan-bjorn to clan-astrid
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "VASSALAGE" },
+      map
+    ).state;
+    const vassalPropId = cur.diplomaticProposals[0]!.id;
+
+    const adjToBjorn = hexNeighbors(bjornHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const adjToAstrid = hexNeighbors(astridHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+
+    const positioned: GameState = {
+      ...cur,
+      warbands: cur.warbands.map((w) => {
+        if (w.id === "clan-harald-hird") {
+          return { ...w, coord: { q: adjToBjorn.q, r: adjToBjorn.r }, embarked: false };
+        }
+        if (w.id === "clan-bjorn-hird") {
+          return { ...w, coord: { q: adjToAstrid.q, r: adjToAstrid.r }, embarked: false };
+        }
+        return w;
+      })
+    };
+
+    // Unrelated pair: Astrid accepting Bjorn's vassalage must NOT excuse Harald illegally pillaging Bjorn under pre-existing NAP
+    expect(() =>
+      applyTurnBatch(
+        positioned,
+        {
+          turn: positioned.turn,
+          commands: [
+            { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalPropId, accept: true },
+            {
+              type: "PILLAGE_SETTLEMENT",
+              factionId: "clan-harald",
+              warbandId: "clan-harald-hird",
+              settlementId: bjornHold.id
+            }
+          ]
+        },
+        map
+      )
+    ).toThrow(/non-aggression|treaty/i);
+
+    // Same pair: Astrid accepting Bjorn's vassalage DOES excuse Bjorn's queued pillage against Astrid
+    const samePairRes = applyTurnBatch(
+      positioned,
+      {
+        turn: positioned.turn,
+        commands: [
+          { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalPropId, accept: true },
+          {
+            type: "PILLAGE_SETTLEMENT",
+            factionId: "clan-bjorn",
+            warbandId: "clan-bjorn-hird",
+            settlementId: astridHold.id
+          }
+        ]
+      },
+      map
+    );
+    expect(
+      findRelation(samePairRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.vassalId
+    ).toBe("clan-astrid");
+  });
+
+  it("skips BREAK_TREATY for NAP or DEFENSIVE_PACT cleanly when another faction accepted ALLIANCE earlier in the same batch", () => {
+    const { state, map } = makeThreeFactionState(7213);
+
+    // Establish NAP and DEFENSIVE_PACT between clan-astrid and clan-bjorn
+    let cur = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "NAP" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: cur.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "DEFENSIVE_PACT" },
+      map
+    ).state;
+    cur = applyCommand(
+      cur,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: cur.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+
+    // Pending ALLIANCE proposal from clan-bjorn to clan-astrid
+    cur = applyCommand(
+      cur,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "ALLIANCE" },
+      map
+    ).state;
+    const alliancePropId = cur.diplomaticProposals[0]!.id;
+
+    // Breaking NAP after Astrid accepts ALLIANCE skips cleanly
+    const resNap = applyTurnBatch(
+      cur,
+      {
+        turn: cur.turn,
+        commands: [
+          { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: alliancePropId, accept: true },
+          {
+            type: "BREAK_TREATY",
+            factionId: "clan-bjorn",
+            targetFactionId: "clan-astrid",
+            treaty: "NAP"
+          }
+        ]
+      },
+      map
+    );
+    expect(
+      findRelation(resNap.state.diplomaticRelations, "clan-astrid", "clan-bjorn")!.treaties
+    ).toContain("ALLIANCE");
+
+    // Breaking DEFENSIVE_PACT after Astrid accepts ALLIANCE skips cleanly
+    const resDef = applyTurnBatch(
+      cur,
+      {
+        turn: cur.turn,
+        commands: [
+          { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: alliancePropId, accept: true },
+          {
+            type: "BREAK_TREATY",
+            factionId: "clan-bjorn",
+            targetFactionId: "clan-astrid",
+            treaty: "DEFENSIVE_PACT"
+          }
+        ]
+      },
+      map
+    );
+    expect(
+      findRelation(resDef.state.diplomaticRelations, "clan-astrid", "clan-bjorn")!.treaties
+    ).toContain("ALLIANCE");
+  });
+
+  it("skips silver-dependent victim commands cleanly when earlier PILLAGE_SETTLEMENT drained their silver in the same batch", () => {
+    const { state, map } = makeThreeFactionState(7214);
+    const bjornHold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const haraldHold = state.settlements.find((s) => s.factionId === "clan-harald")!;
+
+    const adjToBjorn = hexNeighbors(bjornHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const adjToHarald = hexNeighbors(haraldHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+
+    const pillageCmd: GameCommand = {
+      type: "PILLAGE_SETTLEMENT",
+      factionId: "clan-astrid",
+      warbandId: "clan-astrid-hird",
+      settlementId: bjornHold.id
+    };
+
+    const makeBase = (bjornTreasury: FactionState["treasury"]): GameState => ({
+      ...state,
+      turn: 5,
+      factions: state.factions.map((f) =>
+        f.id === "clan-bjorn"
+          ? {
+              ...f,
+              treasury: bjornTreasury,
+              pendingDilemmas: [
+                {
+                  instanceId: "dil-5-bjorn-thrall",
+                  dilemmaId: "THRALL_UPRISING",
+                  factionId: "clan-bjorn",
+                  settlementId: bjornHold.id,
+                  createdTurn: 5
+                }
+              ]
+            }
+          : f
+      ),
+      warbands: state.warbands.map((w) => {
+        if (w.id === "clan-astrid-hird") {
+          return { ...w, coord: { q: adjToBjorn.q, r: adjToBjorn.r }, embarked: false };
+        }
+        if (w.id === "clan-bjorn-hird") {
+          return { ...w, coord: { q: adjToHarald.q, r: adjToHarald.r }, embarked: false };
+        }
+        return w;
+      }),
+      sieges: [
+        {
+          id: "siege-bjorn-on-harald",
+          settlementId: haraldHold.id,
+          besiegerFactionId: "clan-bjorn",
+          besiegerWarbandId: "clan-bjorn-hird",
+          turnsUnderSiege: 1,
+          rationing: "FULL",
+          rams: 0,
+          towers: 0,
+          coastalBlockaded: false
+        }
+      ]
+    });
+
+    // 1. EXECUTE_COVERT_OP (needs 25 silver)
+    const sCovert = makeBase({ timber: 200, iron: 200, stone: 200, silver: 30 });
+    expect(() =>
+      applyTurnBatch(
+        sCovert,
+        {
+          turn: sCovert.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "EXECUTE_COVERT_OP",
+              factionId: "clan-bjorn",
+              targetFactionId: "clan-harald",
+              targetSettlementId: haraldHold.id,
+              mission: "GATHER_INTEL"
+            }
+          ]
+        },
+        map
+      )
+    ).not.toThrow();
+
+    // 2. START_CONSTRUCTION (PALISADE needs 65 timber, 5 iron, 20 stone, 55 silver)
+    const sBuild = makeBase({ timber: 200, iron: 200, stone: 200, silver: 60 });
+    expect(() =>
+      applyTurnBatch(
+        sBuild,
+        {
+          turn: sBuild.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "START_CONSTRUCTION",
+              factionId: "clan-bjorn",
+              settlementId: bjornHold.id,
+              action: "BUILD",
+              buildingKind: "PALISADE"
+            }
+          ]
+        },
+        map
+      )
+    ).not.toThrow();
+
+    // 2b. START_CONSTRUCTION still throws if non-silver resources (timber) were ALSO insufficient
+    const sBuildLowTimber = makeBase({ timber: 10, iron: 200, stone: 200, silver: 60 });
+    expect(() =>
+      applyTurnBatch(
+        sBuildLowTimber,
+        {
+          turn: sBuildLowTimber.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "START_CONSTRUCTION",
+              factionId: "clan-bjorn",
+              settlementId: bjornHold.id,
+              action: "BUILD",
+              buildingKind: "PALISADE"
+            }
+          ]
+        },
+        map
+      )
+    ).toThrow(/insufficient resources/i);
+
+    // 3. BUILD_SIEGE_EQUIPMENT (RAM needs 35 timber, 10 iron, 0 stone, 25 silver)
+    const sSiegeEq = makeBase({ timber: 200, iron: 200, stone: 200, silver: 30 });
+    expect(() =>
+      applyTurnBatch(
+        sSiegeEq,
+        {
+          turn: sSiegeEq.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "BUILD_SIEGE_EQUIPMENT",
+              factionId: "clan-bjorn",
+              siegeId: "siege-bjorn-on-harald",
+              equipment: "RAM"
+            }
+          ]
+        },
+        map
+      )
+    ).not.toThrow();
+
+    // 4. RESOLVE_DILEMMA (THRALL_UPRISING GRANT_FREEDOMS needs 25 silver)
+    const sDilemma = makeBase({ timber: 200, iron: 200, stone: 200, silver: 30 });
+    expect(() =>
+      applyTurnBatch(
+        sDilemma,
+        {
+          turn: sDilemma.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "RESOLVE_DILEMMA",
+              factionId: "clan-bjorn",
+              instanceId: "dil-5-bjorn-thrall",
+              optionId: "GRANT_FREEDOMS"
+            }
+          ]
+        },
+        map
+      )
+    ).not.toThrow();
+
+    // 5. Still throws if faction could not afford silver even before pillage
+    const sTooPoor = makeBase({ timber: 200, iron: 200, stone: 200, silver: 10 });
+    expect(() =>
+      applyTurnBatch(
+        sTooPoor,
+        {
+          turn: sTooPoor.turn,
+          commands: [
+            pillageCmd,
+            {
+              type: "EXECUTE_COVERT_OP",
+              factionId: "clan-bjorn",
+              targetFactionId: "clan-harald",
+              targetSettlementId: haraldHold.id,
+              mission: "GATHER_INTEL"
+            }
+          ]
+        },
+        map
+      )
+    ).toThrow(/insufficient silver/i);
+  });
+
+  it("validates covert report intel invariants, diplomatic relation treaties ordering & war lastActionTurn, and exports vassal helpers", () => {
+    const { state, map } = makeThreeFactionState(7215);
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const factionIds = new Set(state.factions.map((f) => f.id));
+    const settlementIds = new Set(state.settlements.map((s) => s.id));
+
+    const validIntel = {
+      food: 100,
+      cohesion: 70,
+      karls: 100,
+      thralls: 15,
+      buildingCount: 1,
+      treasurySilver: 120
+    };
+
+    // Covert report: intel allowed only for succeeded GATHER_INTEL
+    expect(
+      isValidCovertReport(
+        {
+          id: "cov-1",
+          turn: 1,
+          actorFactionId: "clan-bjorn",
+          targetFactionId: "clan-astrid",
+          targetSettlementId: astridHold.id,
+          mission: "GATHER_INTEL",
+          succeeded: true,
+          detected: false,
+          summary: "Intel ok",
+          intel: validIntel
+        },
+        factionIds,
+        settlementIds,
+        5
+      )
+    ).toBe(true);
+    expect(
+      isValidCovertReport(
+        {
+          id: "cov-2",
+          turn: 1,
+          actorFactionId: "clan-bjorn",
+          targetFactionId: "clan-astrid",
+          targetSettlementId: astridHold.id,
+          mission: "SABOTAGE_STORES",
+          succeeded: true,
+          detected: false,
+          summary: "Wrong mission for intel",
+          intel: validIntel
+        },
+        factionIds,
+        settlementIds,
+        5
+      )
+    ).toBe(false);
+    expect(
+      isValidCovertReport(
+        {
+          id: "cov-3",
+          turn: 1,
+          actorFactionId: "clan-bjorn",
+          targetFactionId: "clan-astrid",
+          targetSettlementId: astridHold.id,
+          mission: "GATHER_INTEL",
+          succeeded: false,
+          detected: true,
+          summary: "Failed mission with intel",
+          intel: validIntel
+        },
+        factionIds,
+        settlementIds,
+        5
+      )
+    ).toBe(false);
+
+    // Diplomatic relation: treaties must be in ascending code-unit order
+    const baseRel = {
+      pairKey: "clan-astrid::clan-bjorn",
+      factionA: "clan-astrid",
+      factionB: "clan-bjorn",
+      status: "NEUTRAL",
+      trust: 0,
+      treaties: ["NAP", "TRADE_PACT"],
+      vassalId: null,
+      overlordId: null,
+      peaceUntilTurn: 0,
+      warStartedTurn: 0,
+      lastActionTurn: 2
+    };
+    expect(isValidDiplomaticRelation(baseRel, factionIds, 5)).toBe(true);
+    expect(
+      isValidDiplomaticRelation({ ...baseRel, treaties: ["TRADE_PACT", "NAP"] }, factionIds, 5)
+    ).toBe(false);
+
+    // Diplomatic relation: WAR requires lastActionTurn >= warStartedTurn
+    const warRel = {
+      ...baseRel,
+      status: "WAR",
+      treaties: [],
+      warStartedTurn: 4,
+      lastActionTurn: 4
+    };
+    expect(isValidDiplomaticRelation(warRel, factionIds, 5)).toBe(true);
+    expect(
+      isValidDiplomaticRelation({ ...warRel, lastActionTurn: 3 }, factionIds, 5)
+    ).toBe(false);
+
+    // Public exports hasExistingOverlord and hasAnyVassals from engine barrel
+    let vassalState = applyCommand(
+      state,
+      { type: "PROPOSE_TREATY", factionId: "clan-bjorn", targetFactionId: "clan-astrid", treaty: "VASSALAGE" },
+      map
+    ).state;
+    vassalState = applyCommand(
+      vassalState,
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalState.diplomaticProposals[0]!.id, accept: true },
+      map
+    ).state;
+    expect(hasExistingOverlord(vassalState.diplomaticRelations, "clan-astrid")).toBe(true);
+    expect(hasExistingOverlord(vassalState.diplomaticRelations, "clan-bjorn")).toBe(false);
+    expect(hasAnyVassals(vassalState.diplomaticRelations, "clan-bjorn")).toBe(true);
+    expect(hasAnyVassals(vassalState.diplomaticRelations, "clan-astrid")).toBe(false);
   });
 });

@@ -327,6 +327,9 @@ export function isValidCovertReport(
   if (typeof succeeded !== "boolean") return false;
   if (typeof detected !== "boolean") return false;
   if (!isNonEmptyString(summary)) return false;
-  if (intel !== undefined && !isValidCovertIntel(intel)) return false;
+  if (intel !== undefined) {
+    if (mission !== "GATHER_INTEL" || succeeded !== true) return false;
+    if (!isValidCovertIntel(intel)) return false;
+  }
   return true;
 }

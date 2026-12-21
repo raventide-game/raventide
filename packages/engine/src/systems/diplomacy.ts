@@ -1168,6 +1168,7 @@ export function isValidDiplomaticRelation(
     return false;
   }
   const seenTreaties = new Set<string>();
+  let prevTreaty: string | null = null;
   for (const t of treaties) {
     if (
       typeof t !== "string" ||
@@ -1176,6 +1177,10 @@ export function isValidDiplomaticRelation(
     ) {
       return false;
     }
+    if (prevTreaty !== null && !(prevTreaty < t)) {
+      return false;
+    }
+    prevTreaty = t;
     seenTreaties.add(t);
   }
   if (
@@ -1205,6 +1210,7 @@ export function isValidDiplomaticRelation(
     if (treaties.length !== 0 || vassalId !== null || overlordId !== null) return false;
     if (peaceUntilTurn !== 0) return false;
     if (warStartedTurn < 1 || warStartedTurn > currentTurn) return false;
+    if (lastActionTurn < warStartedTurn) return false;
   } else if (status === "PEACE") {
     if (warStartedTurn !== 0) return false;
     if (peaceUntilTurn <= currentTurn || peaceUntilTurn > currentTurn + PEACE_TRUCE_TURNS) {
