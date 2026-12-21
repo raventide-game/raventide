@@ -226,10 +226,10 @@ export function mountWorldScene(
     }
     disposables.length = 0;
     if (renderer) {
+      renderer.dispose();
       if (!contextLost) {
         renderer.forceContextLoss();
       }
-      renderer.dispose();
       renderer.domElement.remove();
       renderer = null;
     }

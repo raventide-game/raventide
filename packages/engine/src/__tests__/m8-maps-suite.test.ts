@@ -5,16 +5,22 @@ import { describe, expect, it } from "vitest";
 import {
   BOT_PERSONALITIES,
   HexMap,
+  MAP_SCHEMA_VERSION,
+  MAX_MAP_JSON_BYTES,
+  MAX_MAP_PLAYERS,
+  MAX_MAP_TILES,
   NORTH_SEA_RIM_MAP,
   RIVERS_OF_THE_RUS_MAP,
   TWIN_FJORDS_MAP,
   TsBotPlanner,
   TsPathfinder,
   applyTurnBatch,
+  compareAxial,
   computeStateHash,
   createInitialState,
   evaluateStartBalance,
   getBuiltinMap,
+  isWaterTerrain,
   listBuiltinMaps,
   parseMapJson,
   serializeMapJson,
@@ -71,12 +77,34 @@ describe("M8 Full Handcrafted Map Suite & Validator", () => {
       }
 
       const balance = evaluateStartBalance(mapDef);
-      expect(balance.minPairwiseDistance).toBeGreaterThanOrEqual(6);
+      expect(
+        balance.balanced,
+        `${mapDef.id} unbalanced: ratio=${balance.scoreRatio.toFixed(3)}, min=${balance.minScore}, max=${balance.maxScore}, minDist=${balance.minPairwiseDistance}`
+      ).toBe(true);
+      expect(balance.scoreRatio).toBeLessThanOrEqual(1.6);
+      expect(balance.minPairwiseDistance).toBeGreaterThanOrEqual(7);
       for (const entry of balance.starts) {
         expect(entry.score).toBeGreaterThan(0);
       }
 
+      // Every DEEP_SEA tile must be buffered by COAST and never directly border land.
+      let landAdjacentDeepSea = 0;
+      for (let i = 0; i < hexMap.tiles.length; i++) {
+        const tile = hexMap.tiles[i]!;
+        if (tile.terrain !== "DEEP_SEA") continue;
+        for (let d = 0; d < 6; d++) {
+          const nIdx = hexMap.getNeighborIndex(i, d as 0 | 1 | 2 | 3 | 4 | 5);
+          if (nIdx !== -1 && !isWaterTerrain(hexMap.tiles[nIdx]!.terrain)) {
+            landAdjacentDeepSea++;
+            break;
+          }
+        }
+      }
+      expect(landAdjacentDeepSea, `${mapDef.id} has land-adjacent DEEP_SEA tiles`).toBe(0);
+
       const rawJson = readUtf8(path.resolve(MAPS_DATA_DIR, filename));
+      expect(rawJson.startsWith("{\n"), `${filename} must be pretty-printed JSON`).toBe(true);
+      expect(rawJson.endsWith("\n"), `${filename} must end with trailing newline`).toBe(true);
       const parsed = parseMapJson(rawJson);
       expect(serializeMapJson(parsed)).toBe(serializeMapJson(mapDef));
     }
@@ -178,5 +206,247 @@ describe("M8 Full Handcrafted Map Suite & Validator", () => {
     expect(inland).toBeDefined();
     inland!.hasHarbor = true;
     expect(() => parseMapJson(JSON.stringify(badHarbor))).toThrow(/no adjacent COAST/);
+  });
+
+  it("enforces DoS bounds (MAX_MAP_JSON_BYTES, MAX_MAP_TILES, MAX_MAP_PLAYERS)", () => {
+    expect(MAX_MAP_JSON_BYTES).toBe(2 * 1024 * 1024);
+    expect(MAX_MAP_TILES).toBe(4096);
+    expect(MAX_MAP_PLAYERS).toBe(16);
+
+    // Non-string input to parseMapJson
+    expect(() => parseMapJson(null as unknown as string)).toThrow(/must be a string/i);
+    expect(() => parseMapJson(12345 as unknown as string)).toThrow(/must be a string/i);
+
+    // Oversized JSON payload rejected before JSON.parse (ASCII and multi-byte UTF-8)
+    const hugeAscii = " ".repeat(MAX_MAP_JSON_BYTES + 1);
+    expect(() => parseMapJson(hugeAscii)).toThrow(/exceeds/i);
+    const hugeUtf8 = "\u2603".repeat(Math.floor(MAX_MAP_JSON_BYTES / 3) + 1);
+    expect(hugeUtf8.length).toBeLessThan(MAX_MAP_JSON_BYTES);
+    expect(() => parseMapJson(hugeUtf8)).toThrow(/exceeds/i);
+
+    // Oversized tile array rejected by validateMap
+    const tooManyTiles = Array.from({ length: MAX_MAP_TILES + 1 }, (_, i) => ({
+      q: i,
+      r: 0,
+      terrain: "FARMLAND",
+      elevation: 1,
+      riverEdges: 0
+    }));
+    const tileBoundRes = validateMap({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "too-many-tiles",
+      name: "Too Many Tiles",
+      description: "Exceeds MAX_MAP_TILES",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: tooManyTiles,
+      starts: [
+        { slot: 0, q: 0, r: 0, name: "A" },
+        { slot: 1, q: 1, r: 0, name: "B" }
+      ]
+    });
+    expect(tileBoundRes.valid).toBe(false);
+    expect(tileBoundRes.errors.some((e) => /MAX_MAP_TILES/i.test(e))).toBe(true);
+
+    // Oversized player / start counts rejected by validateMap
+    const tooManyStarts = Array.from({ length: MAX_MAP_PLAYERS + 1 }, (_, i) => ({
+      slot: i,
+      q: i,
+      r: 0,
+      name: `Hold ${i}`
+    }));
+    const playerBoundRes = validateMap({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "too-many-players",
+      name: "Too Many Players",
+      description: "Exceeds MAX_MAP_PLAYERS",
+      minPlayers: MAX_MAP_PLAYERS + 1,
+      maxPlayers: MAX_MAP_PLAYERS + 1,
+      tiles: Array.from({ length: MAX_MAP_PLAYERS + 1 }, (_, i) => ({
+        q: i,
+        r: 0,
+        terrain: "SETTLEMENT",
+        elevation: 1,
+        riverEdges: 0,
+        settlementName: `Hold ${i}`
+      })),
+      starts: tooManyStarts
+    });
+    expect(playerBoundRes.valid).toBe(false);
+    expect(playerBoundRes.errors.some((e) => /MAX_MAP_PLAYERS/i.test(e))).toBe(true);
+  });
+
+  it("enforces strict metadata, prototype-key, control-char, and flag validation", () => {
+    const baseValid = {
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "valid-id",
+      name: "Valid Name",
+      description: "Valid description",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        { q: 0, r: 0, terrain: "SETTLEMENT", elevation: 1, riverEdges: 0, settlementName: "Alpha" },
+        { q: 1, r: 0, terrain: "SETTLEMENT", elevation: 1, riverEdges: 0, settlementName: "Beta" }
+      ],
+      starts: [
+        { slot: 0, q: 0, r: 0, name: "Alpha" },
+        { slot: 1, q: 1, r: 0, name: "Beta" }
+      ]
+    };
+
+    // Forbidden prototype keys in id
+    for (const badId of ["__proto__", "constructor", "prototype", "  __proto__  "]) {
+      const res = validateMap({ ...baseValid, id: badId });
+      expect(res.valid, `id=${badId} should fail`).toBe(false);
+    }
+
+    // Forbidden own property on parsed root object
+    const rootProtoJson = `{"__proto__":{"polluted":true},${JSON.stringify(baseValid).slice(1)}`;
+    expect(() => parseMapJson(rootProtoJson)).toThrow(/forbidden/i);
+
+    // Control characters in id, name, settlementName, start.name
+    expect(validateMap({ ...baseValid, id: "bad\nid" }).valid).toBe(false);
+    expect(validateMap({ ...baseValid, name: "bad\x00name" }).valid).toBe(false);
+    expect(
+      validateMap({
+        ...baseValid,
+        tiles: [
+          { ...baseValid.tiles[0]!, settlementName: "Bad\tHold" },
+          baseValid.tiles[1]!
+        ]
+      }).valid
+    ).toBe(false);
+    expect(
+      validateMap({
+        ...baseValid,
+        starts: [{ ...baseValid.starts[0]!, name: "Bad\x7fStart" }, baseValid.starts[1]!]
+      }).valid
+    ).toBe(false);
+
+    // Max length bounds
+    expect(validateMap({ ...baseValid, id: "a".repeat(129) }).valid).toBe(false);
+    expect(validateMap({ ...baseValid, name: "n".repeat(129) }).valid).toBe(false);
+    expect(validateMap({ ...baseValid, description: "d".repeat(1025) }).valid).toBe(false);
+    expect(
+      validateMap({
+        ...baseValid,
+        tiles: [
+          { ...baseValid.tiles[0]!, settlementName: "s".repeat(97) },
+          baseValid.tiles[1]!
+        ]
+      }).valid
+    ).toBe(false);
+    expect(
+      validateMap({
+        ...baseValid,
+        starts: [{ ...baseValid.starts[0]!, name: "p".repeat(97) }, baseValid.starts[1]!]
+      }).valid
+    ).toBe(false);
+
+    // Reject isPass: false on non-MOUNTAINS and hasHarbor: false on non-SETTLEMENT
+    expect(
+      validateMap({
+        ...baseValid,
+        tiles: [
+          ...baseValid.tiles,
+          { q: 0, r: 1, terrain: "FARMLAND", elevation: 1, riverEdges: 0, isPass: false }
+        ]
+      }).valid
+    ).toBe(false);
+    expect(
+      validateMap({
+        ...baseValid,
+        tiles: [
+          ...baseValid.tiles,
+          { q: 0, r: 1, terrain: "COAST", elevation: 0, riverEdges: 0, hasHarbor: false }
+        ]
+      }).valid
+    ).toBe(false);
+  });
+
+  it("canonicalizes, trims, sorts, strips false flags, and freezes parseMapJson output", () => {
+    const unsortedJson = JSON.stringify({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "  canonical-test  ",
+      name: "  Canonical Map  ",
+      description: "  Trimmed description  ",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        {
+          q: 1,
+          r: 1,
+          terrain: "MOUNTAINS",
+          elevation: 3,
+          riverEdges: 0,
+          isPass: false
+        },
+        {
+          q: 1,
+          r: 0,
+          terrain: "SETTLEMENT",
+          elevation: 1,
+          riverEdges: 0,
+          settlementName: "  Beta Hold  ",
+          hasHarbor: false
+        },
+        {
+          q: 0,
+          r: 0,
+          terrain: "SETTLEMENT",
+          elevation: 1,
+          riverEdges: 0,
+          settlementName: "  Alpha Hold  ",
+          hasHarbor: true
+        },
+        {
+          q: 0,
+          r: 1,
+          terrain: "COAST",
+          elevation: 0,
+          riverEdges: 0
+        }
+      ],
+      starts: [
+        { slot: 1, q: 1, r: 0, name: "  Beta Hold  " },
+        { slot: 0, q: 0, r: 0, name: "  Alpha Hold  " }
+      ]
+    });
+
+    const parsed = parseMapJson(unsortedJson);
+    expect(parsed.id).toBe("canonical-test");
+    expect(parsed.name).toBe("Canonical Map");
+    expect(parsed.description).toBe("Trimmed description");
+
+    // Tiles sorted by compareAxial
+    const expectedOrder = [...parsed.tiles].sort(compareAxial);
+    expect(parsed.tiles).toEqual(expectedOrder);
+
+    // Starts sorted by slot and trimmed
+    expect(parsed.starts).toEqual([
+      { slot: 0, q: 0, r: 0, name: "Alpha Hold" },
+      { slot: 1, q: 1, r: 0, name: "Beta Hold" }
+    ]);
+
+    // False optional flags stripped; true flags kept; settlementName trimmed
+    const alpha = parsed.tiles.find((t) => t.q === 0 && t.r === 0)!;
+    const beta = parsed.tiles.find((t) => t.q === 1 && t.r === 0)!;
+    const peak = parsed.tiles.find((t) => t.q === 1 && t.r === 1)!;
+    expect(alpha.settlementName).toBe("Alpha Hold");
+    expect(alpha.hasHarbor).toBe(true);
+    expect(beta.settlementName).toBe("Beta Hold");
+    expect(Object.hasOwn(beta, "hasHarbor")).toBe(false);
+    expect(Object.hasOwn(peak, "isPass")).toBe(false);
+
+    // Deeply frozen
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(Object.isFrozen(parsed.tiles)).toBe(true);
+    expect(Object.isFrozen(parsed.starts)).toBe(true);
+    for (const tile of parsed.tiles) {
+      expect(Object.isFrozen(tile)).toBe(true);
+    }
+    for (const start of parsed.starts) {
+      expect(Object.isFrozen(start)).toBe(true);
+    }
   });
 });

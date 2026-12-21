@@ -36,17 +36,17 @@ const RIVERS_OF_THE_RUS_ROWS: readonly string[] = [
   "f..fc~~~cc~~~cc.fFFfF.hF.f.S..hM..", // row 7  <- Rostov (col 27)
   "f.ffc~~cc~~~~cc.fFFff.S.ffF..hhPh.", // row 8  <- Holmgard (col 22), Central Ural Pass
   "f.fc~~~cc~~~cc.ffFFfF..hFFf..fhM..", // row 9
-  "ff.c~~ccc~ccc..S.fFFfF..fFf..fhM..", // row 10 <- Polotsk (col 15)
-  "f.cc~c.fc.cc..f..fFFff..fFF..fhM..", // row 11
+  "ff.c~cccccccc..S.fFFfF..fFf..fhM..", // row 10 <- Polotsk (col 15)
+  "f.ccc..fc.cc..f..fFFff..fFF..fhM..", // row 11
   "f.cc~cSh.ccc..fh.fFffF..fFF.ffhM..", // row 12 <- Gotland (col 6)
-  "f.cc~cf.c.cc.ff..fF..Fh.fFF..fhM..", // row 13
+  "f.cc~c..c.cc.ff..fF..Fh.fFF..fhM..", // row 13
   "h.cc~~cccc.S.fh.S.f..fF.fF..ffhM..", // row 14 <- Riga (col 11), Smolensk (col 16)
   "h.cc~~~ccc..ffF..ff..fF.ffF.S.hM..", // row 15 <- Bulgar (col 28)
   "h..cc~~ccc.ffF...ffF.ff.ff..fhhPh.", // row 16 <- Southern Ural Pass
   "hf.cc~~ccc.fFF..fFF..ff.ffF..fhM..", // row 17
   "hf.cc~ccc..fFF..fFfF..f.ff..ffhM..", // row 18
-  "h..ccccc..ffFF..ff...S.fff..ffhM..", // row 19 <- Chernigov (col 21)
-  "h.hccc...ffFF..hff...f..fF..ffhhM.", // row 20
+  "h..ccccc..ffFF.Fff...S.fff..ffhM..", // row 19 <- Chernigov (col 21)
+  "h.hccc...ffFFF.hff...f..fF..ffhhM.", // row 20
   "h..fS...ffFF..S.hf..ff..f..ffhhMM.", // row 21 <- Truso (col 4), Koenugard (col 14)
   "hf.hf..fFFf..f...ff.ff..f..fhhhMM.", // row 22
   "hff...ffFFf......ff.f...f..fhhMMMM"  // row 23
@@ -227,6 +227,9 @@ function buildRiversOfTheRusMap(): MapDefinition {
 
   for (let row = 0; row < RIVERS_OF_THE_RUS_ROWS.length; row++) {
     const line = RIVERS_OF_THE_RUS_ROWS[row]!;
+    if (line.length !== 34) {
+      throw new Error(`Row ${row} must have length 34, got ${line.length}`);
+    }
     for (let col = 0; col < line.length; col++) {
       const ch = line[col]!;
       const coord = offsetToAxial(col, row);

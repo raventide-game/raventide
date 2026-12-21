@@ -96,6 +96,37 @@ const BALANCE_MAX_SCORE_RATIO = 1.6;
 const BALANCE_TARGET_SCORE_RATIO = 1.32;
 const BALANCE_MIN_PAIRWISE_DIST = 5;
 
+const FORBIDDEN_PROTOTYPE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const MAX_PROCEDURAL_ID_LENGTH = 80;
+const MAX_PROCEDURAL_NAME_LENGTH = 120;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function deterministicWave(cycles: number): number {
+  const frac = cycles - Math.floor(cycles);
+  if (frac < 0.5) {
+    const t = frac * 2;
+    const s = t * t * (3 - 2 * t);
+    return s * 2 - 1;
+  }
+  const t = (frac - 0.5) * 2;
+  const s = t * t * (3 - 2 * t);
+  return 1 - s * 2;
+}
+
+function rationalFalloff(x: number): number {
+  if (x <= 0) return 1;
+  const inv = 1 / (1 + 0.5 * x + 0.125 * x * x);
+  return inv * inv;
+}
+
 function terrainBalanceWeight(terrain: TerrainType, isPass?: boolean): number {
   switch (terrain) {
     case "FARMLAND":
@@ -325,6 +356,7 @@ interface MutableGrid {
   readonly riverEdges: Uint8Array;
   readonly isPass: Uint8Array;
   readonly hasHarbor: Uint8Array;
+  readonly carvedCoast: Uint8Array;
   readonly settlementName: (string | undefined)[];
 }
 
@@ -381,8 +413,24 @@ function createGrid(width: number, height: number): MutableGrid {
     riverEdges: new Uint8Array(count),
     isPass: new Uint8Array(count),
     hasHarbor: new Uint8Array(count),
+    carvedCoast: new Uint8Array(count),
     settlementName: new Array<string | undefined>(count).fill(undefined)
   };
+}
+
+function clearRiverEdgesOnTile(grid: MutableGrid, idx: number): void {
+  const mask = grid.riverEdges[idx]!;
+  if (mask === 0) return;
+  grid.riverEdges[idx] = 0;
+  const base = idx * 6;
+  for (let d = 0; d < 6; d++) {
+    if ((mask & (1 << d)) === 0) continue;
+    const n = grid.neighbors[base + d]!;
+    if (n !== -1) {
+      const oppBit = 1 << oppositeDirection(d as HexDirection);
+      grid.riverEdges[n] = grid.riverEdges[n]! & ~oppBit;
+    }
+  }
 }
 
 function setTileTerrain(grid: MutableGrid, idx: number, terrain: TerrainType, isPass = false): void {
@@ -392,6 +440,9 @@ function setTileTerrain(grid: MutableGrid, idx: number, terrain: TerrainType, is
   if (terrain !== "SETTLEMENT") {
     grid.hasHarbor[idx] = 0;
     grid.settlementName[idx] = undefined;
+  }
+  if (isWaterTerrain(terrain)) {
+    clearRiverEdgesOnTile(grid, idx);
   }
 }
 
@@ -436,21 +487,45 @@ function hasRiverBetween(grid: MutableGrid, aIdx: number, bIdx: number): boolean
   return (grid.riverEdges[aIdx]! & (1 << dir)) !== 0;
 }
 
-function classifyWater(grid: MutableGrid): void {
-  const { count, neighbors, terrain, elevation } = grid;
+function classifyWater(grid: MutableGrid, climate: MapClimate): void {
+  const { count, neighbors, terrain, elevation, carvedCoast } = grid;
   for (let i = 0; i < count; i++) {
     if (!isWaterTerrain(terrain[i]!)) continue;
-    let touchesLand = false;
-    const base = i * 6;
-    for (let d = 0; d < 6; d++) {
-      const n = neighbors[base + d]!;
-      if (n !== -1 && !isWaterTerrain(terrain[n]!)) {
-        touchesLand = true;
-        break;
+    let isCoast = carvedCoast[i] === 1;
+    if (!isCoast) {
+      const base = i * 6;
+      for (let d = 0; d < 6; d++) {
+        const n = neighbors[base + d]!;
+        if (n !== -1 && !isWaterTerrain(terrain[n]!)) {
+          isCoast = true;
+          break;
+        }
       }
     }
-    terrain[i] = touchesLand ? "COAST" : "DEEP_SEA";
+    terrain[i] = isCoast ? "COAST" : "DEEP_SEA";
     elevation[i] = 0;
+  }
+
+  if (climate === "north_sea") {
+    const widenList: number[] = [];
+    for (let i = 0; i < count; i++) {
+      if (terrain[i] !== "DEEP_SEA") continue;
+      const base = i * 6;
+      let coastNeighbors = 0;
+      for (let d = 0; d < 6; d++) {
+        const n = neighbors[base + d]!;
+        if (n !== -1 && terrain[n] === "COAST") {
+          coastNeighbors++;
+        }
+      }
+      if (coastNeighbors >= 2) {
+        widenList.push(i);
+      }
+    }
+    for (const idx of widenList) {
+      terrain[idx] = "COAST";
+      elevation[idx] = 0;
+    }
   }
 }
 
@@ -492,7 +567,7 @@ function generateHeightAndTerrain(
   const offMx = rng.nextU32() / 0x100000000 * 32;
   const offMy = rng.nextU32() / 0x100000000 * 32;
 
-  // Climate-specific deterministic macro features
+  // Climate-specific deterministic macro features (pure IEEE-754 algebraic math)
   const fjordCount = size === "small" ? 2 : size === "medium" ? 3 : 4;
   const fjords: { uCenter: number; topV: number; width: number; amp: number; phase: number }[] = [];
   for (let f = 0; f < fjordCount; f++) {
@@ -503,23 +578,28 @@ function generateHeightAndTerrain(
       topV: 0.24 + (rng.nextU32() / 0x100000000) * 0.16,
       width: 0.055 + (rng.nextU32() / 0x100000000) * 0.025,
       amp: 0.03 + (rng.nextU32() / 0x100000000) * 0.035,
-      phase: (rng.nextU32() / 0x100000000) * Math.PI * 2
+      phase: rng.nextU32() / 0x100000000
     });
   }
 
   const islandCount = size === "small" ? 2 : size === "medium" ? 3 : 4;
   const islands: { u: number; v: number; radius: number }[] = [];
   for (let k = 0; k < islandCount; k++) {
-    const angle = (k / islandCount) * Math.PI * 2 + (rng.nextU32() / 0x100000000) * 0.8;
+    const cycles = k / islandCount + (rng.nextU32() / 0x100000000) * 0.13;
     const rad = 0.08 + (rng.nextU32() / 0x100000000) * 0.11;
+    const ux = deterministicWave(cycles + 0.25);
+    const uy = deterministicWave(cycles);
+    const len = Math.sqrt(ux * ux + uy * uy);
+    const dirX = len > 0 ? ux / len : 1;
+    const dirY = len > 0 ? uy / len : 0;
     islands.push({
-      u: 0.5 + Math.cos(angle) * rad,
-      v: 0.5 + Math.sin(angle) * rad,
+      u: 0.5 + dirX * rad,
+      v: 0.5 + dirY * rad,
       radius: 0.075 + (rng.nextU32() / 0x100000000) * 0.035
     });
   }
 
-  const bayPhase = (rng.nextU32() / 0x100000000) * Math.PI * 2;
+  const bayPhase = rng.nextU32() / 0x100000000;
   const { width, height, count } = grid;
 
   for (let y = 0; y < height; y++) {
@@ -547,10 +627,10 @@ function generateHeightAndTerrain(
         // Incised fjords cutting northward from southern sea
         for (const fj of fjords) {
           if (v > fj.topV) {
-            const meander = fj.uCenter + Math.sin(v * 7.5 + fj.phase) * fj.amp;
+            const meander = fj.uCenter + deterministicWave(v * 1.2 + fj.phase) * fj.amp;
             const du = (u - meander) / fj.width;
             const depthFactor = Math.min(1, (v - fj.topV) / 0.14);
-            h -= 0.48 * depthFactor * Math.exp(-du * du);
+            h -= 0.48 * depthFactor * rationalFalloff(du * du);
           }
         }
       } else if (climate === "north_sea") {
@@ -558,7 +638,7 @@ function generateHeightAndTerrain(
         const du = (u - 0.5) / 0.33;
         const dv = (v - 0.5) / 0.33;
         const distSq = du * du + dv * dv;
-        h -= 0.54 * Math.exp(-distSq * 1.15);
+        h -= 0.54 * rationalFalloff(distSq * 1.15);
 
         // Encircling coastal rim
         const edgeDist = Math.min(u, 1 - u, v, 1 - v);
@@ -570,11 +650,11 @@ function generateHeightAndTerrain(
         for (const isl of islands) {
           const iu = (u - isl.u) / isl.radius;
           const iv = (v - isl.v) / isl.radius;
-          h += 0.44 * Math.exp(-(iu * iu + iv * iv));
+          h += 0.44 * rationalFalloff(iu * iu + iv * iv);
         }
       } else {
         // riverlands: Western Baltic coast + expansive forested/farmland landmass + eastern hills
-        const coastCurve = 0.17 + Math.sin(v * 6.0 + bayPhase) * 0.045;
+        const coastCurve = 0.17 + deterministicWave(v * 0.95 + bayPhase) * 0.045;
         if (u < coastCurve + 0.07) {
           const t = Math.max(0, 1 - u / (coastCurve + 0.07));
           h -= 0.65 * t;
@@ -656,30 +736,7 @@ function generateHeightAndTerrain(
     }
   }
 
-  classifyWater(grid);
-
-  // For North Sea, widen shallow coastal shelves around stepping-stone islands
-  // so small sea straits become navigable COAST while deep center stays DEEP_SEA.
-  if (climate === "north_sea") {
-    const widenList: number[] = [];
-    for (let i = 0; i < count; i++) {
-      if (grid.terrain[i] !== "DEEP_SEA") continue;
-      const base = i * 6;
-      let coastNeighbors = 0;
-      for (let d = 0; d < 6; d++) {
-        const n = grid.neighbors[base + d]!;
-        if (n !== -1 && grid.terrain[n] === "COAST") {
-          coastNeighbors++;
-        }
-      }
-      if (coastNeighbors >= 2) {
-        widenList.push(i);
-      }
-    }
-    for (const idx of widenList) {
-      setTileTerrain(grid, idx, "COAST");
-    }
-  }
+  classifyWater(grid, climate);
 }
 
 // ---------------------------------------------------------------------------
@@ -818,7 +875,12 @@ function generateRivers(
   let riversPlaced = 0;
   const maxSteps = size === "small" ? 20 : size === "medium" ? 28 : 36;
 
-  const tryTraceRiver = (startA: number, startB: number, minLen: number): boolean => {
+  const tryTraceRiver = (
+    startA: number,
+    startB: number,
+    minLen: number,
+    allowInlandDeadEnd: boolean
+  ): boolean => {
     const dir = findDirBetween(grid, startA, startB);
     if (dir === -1) return false;
     const c1 = neighbors[startA * 6 + ((dir + 1) % 6)]!;
@@ -911,7 +973,7 @@ function generateRivers(
     }
 
     if (edges.length < minLen) return false;
-    if (!reachedWaterOrJoin && edges.length < minLen + 2) return false;
+    if (!reachedWaterOrJoin && !allowInlandDeadEnd) return false;
 
     for (const [ea, eb] of edges) {
       addSymmetricRiverEdge(grid, ea, eb);
@@ -930,7 +992,7 @@ function generateRivers(
     }
     if (tooClose) continue;
 
-    if (tryTraceRiver(cand.a, cand.b, 3)) {
+    if (tryTraceRiver(cand.a, cand.b, 3, false)) {
       usedSourceTiles.push(cand.a);
       riversPlaced++;
     }
@@ -939,7 +1001,15 @@ function generateRivers(
   // Guarantee at least one river even on extreme seeds
   if (riversPlaced === 0) {
     for (const cand of candidates) {
-      if (tryTraceRiver(cand.a, cand.b, 2)) {
+      if (tryTraceRiver(cand.a, cand.b, 2, false)) {
+        riversPlaced++;
+        break;
+      }
+    }
+  }
+  if (riversPlaced === 0) {
+    for (const cand of candidates) {
+      if (tryTraceRiver(cand.a, cand.b, 2, true)) {
         riversPlaced++;
         break;
       }
@@ -1044,6 +1114,11 @@ function pickStartIndices(
   if (candidates.length < playerCount) {
     candidates = buildCandidates(true, 0);
   }
+  if (candidates.length < playerCount) {
+    throw new Error(
+      `Unable to place ${playerCount} start positions on map (only ${candidates.length} candidates)`
+    );
+  }
 
   // Pick first start deterministically from upper-quality candidates near outer perimeter
   const chosen: number[] = [];
@@ -1087,15 +1162,18 @@ function pickStartIndices(
       if (minD > maxMinDist) maxMinDist = minD;
     }
 
-    // Among candidates within 1 hex of maxMinDist (preserving >= 5 spacing), pick highest quality
-    const threshold = Math.max(BALANCE_MIN_PAIRWISE_DIST, maxMinDist - 1);
+    // Among candidates within 1 hex of maxMinDist (preserving >= 5 spacing when possible), pick highest quality
+    const threshold =
+      maxMinDist < BALANCE_MIN_PAIRWISE_DIST
+        ? maxMinDist
+        : Math.max(BALANCE_MIN_PAIRWISE_DIST, maxMinDist - 1);
     let bestCand: StartCandidate | null = null;
     let bestScore = -Infinity;
 
     for (let i = 0; i < candidates.length; i++) {
       const minD = minDistPerCand[i]!;
       if (minD < 0) continue;
-      if (minD < threshold && maxMinDist >= threshold) continue;
+      if (minD < threshold) continue;
       const cand = candidates[i]!;
       const s = minD * 8.0 + cand.quality + cand.jitter;
       if (s > bestScore) {
@@ -1152,7 +1230,11 @@ function computeLocalStartScore(grid: MutableGrid, startIdx: number): {
   return { score, fertile, hillsOrLight, resources };
 }
 
-function balanceStartNeighborhoods(grid: MutableGrid, startIndices: readonly number[]): void {
+function balanceStartNeighborhoods(
+  grid: MutableGrid,
+  startIndices: readonly number[],
+  climate: MapClimate
+): void {
   const startSet = new Set<number>(startIndices);
 
   // Step 1: Clear adjacent MOUNTAINS, guarantee passable land ring, fertile & resource minimums
@@ -1229,7 +1311,7 @@ function balanceStartNeighborhoods(grid: MutableGrid, startIndices: readonly num
     }
   }
 
-  classifyWater(grid);
+  classifyWater(grid, climate);
   refreshHarbors(grid);
 
   // Step 2: Active score equalization across starts so maxScore / minScore <= BALANCE_TARGET_SCORE_RATIO
@@ -1324,7 +1406,7 @@ function balanceStartNeighborhoods(grid: MutableGrid, startIndices: readonly num
     }
 
     if (!improved) break;
-    classifyWater(grid);
+    classifyWater(grid, climate);
     refreshHarbors(grid);
   }
 }
@@ -1537,7 +1619,7 @@ function carveCorridorToComponent(
   while (cursor !== -1 && reached[cursor] === 0) {
     if (terrain[cursor] === "DEEP_SEA") {
       setTileTerrain(grid, cursor, "COAST");
-      grid.riverEdges[cursor] = 0;
+      grid.carvedCoast[cursor] = 1;
     } else if (terrain[cursor] === "MOUNTAINS") {
       grid.isPass[cursor] = 1;
     }
@@ -1576,14 +1658,31 @@ function shuffleNames(rng: Xoshiro128StarStar): string[] {
 }
 
 export function generateProceduralMap(config: ProceduralMapConfig): MapDefinition {
-  const preset = MAP_SIZE_PRESETS[config.size];
-  if (!preset) {
-    throw new RangeError(`Unknown map size preset: ${String(config.size)}`);
+  if (!isPlainObject(config)) {
+    throw new TypeError("ProceduralMapConfig must be a plain object");
   }
 
-  const climate: MapClimate = config.climate ?? "fjord";
-  if (!MAP_CLIMATES.includes(climate)) {
-    throw new RangeError(`Unknown map climate: ${String(climate)}`);
+  if (typeof config.size !== "string" || !Object.hasOwn(MAP_SIZE_PRESETS, config.size)) {
+    throw new RangeError(`Unknown map size preset: ${String(config.size)}`);
+  }
+  const size = config.size as MapSizePreset;
+  const preset = MAP_SIZE_PRESETS[size];
+
+  const climateRaw = config.climate === undefined ? "fjord" : config.climate;
+  if (typeof climateRaw !== "string" || !Object.hasOwn(CLIMATE_LABELS, climateRaw)) {
+    throw new RangeError(`Unknown map climate: ${String(climateRaw)}`);
+  }
+  const climate = climateRaw as MapClimate;
+
+  if (
+    typeof config.seed !== "number" ||
+    !Number.isSafeInteger(config.seed) ||
+    config.seed < 0 ||
+    config.seed > 0xffffffff
+  ) {
+    throw new RangeError(
+      `seed must be an integer in [0, 4294967295], got ${String(config.seed)}`
+    );
   }
 
   const playerCount = config.playerCount ?? preset.maxPlayers;
@@ -1594,8 +1693,41 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
     playerCount > preset.maxPlayers
   ) {
     throw new RangeError(
-      `playerCount for size "${config.size}" must be an integer in [${preset.minPlayers}, ${preset.maxPlayers}], got ${String(playerCount)}`
+      `playerCount for size "${size}" must be an integer in [${preset.minPlayers}, ${preset.maxPlayers}], got ${String(playerCount)}`
     );
+  }
+
+  let validatedId: string | undefined;
+  if (config.id !== undefined) {
+    if (typeof config.id !== "string") {
+      throw new RangeError("ProceduralMapConfig.id must be a string");
+    }
+    const trimmed = config.id.trim();
+    if (
+      trimmed.length === 0 ||
+      config.id.length > MAX_PROCEDURAL_ID_LENGTH ||
+      CONTROL_CHAR_RE.test(config.id) ||
+      FORBIDDEN_PROTOTYPE_KEYS.has(trimmed)
+    ) {
+      throw new RangeError(`Invalid ProceduralMapConfig.id: "${config.id}"`);
+    }
+    validatedId = trimmed;
+  }
+
+  let validatedName: string | undefined;
+  if (config.name !== undefined) {
+    if (typeof config.name !== "string") {
+      throw new RangeError("ProceduralMapConfig.name must be a string");
+    }
+    const trimmed = config.name.trim();
+    if (
+      trimmed.length === 0 ||
+      config.name.length > MAX_PROCEDURAL_NAME_LENGTH ||
+      CONTROL_CHAR_RE.test(config.name)
+    ) {
+      throw new RangeError(`Invalid ProceduralMapConfig.name: "${config.name}"`);
+    }
+    validatedName = trimmed;
   }
 
   const seedU32 = config.seed >>> 0;
@@ -1603,10 +1735,10 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
   const grid = createGrid(preset.width, preset.height);
 
   // 1. Deterministic height, moisture, climate shaping, and terrain assignment
-  generateHeightAndTerrain(grid, climate, config.size, rng);
+  generateHeightAndTerrain(grid, climate, size, rng);
 
   // 2. Continuous symmetric downhill hex-edge rivers
-  generateRivers(grid, climate, config.size, rng);
+  generateRivers(grid, climate, size, rng);
 
   // 3. Greedy max-min spaced start positions
   const namePool = shuffleNames(rng);
@@ -1632,27 +1764,29 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
     );
   }
 
-  // 4. Balance start neighborhoods (fertility, resources, fair score spread)
-  balanceStartNeighborhoods(grid, startIndices);
-
-  // 5. Place 2-4 neutral settlements spaced away from starts
+  // 4. Place 2-4 neutral settlements spaced away from starts
   const neutralIndices = placeNeutralSettlements(
     grid,
     startIndices,
-    config.size,
+    size,
     usedNames,
     namePool,
     rng
   );
 
-  // 6. Guarantee amphibious reachability across all starts & neutral settlements
-  ensureConnectivity(grid, [...startIndices, ...neutralIndices]);
+  // 5. Guarantee amphibious reachability across all starts & neutral settlements before balancing
+  const importantIndices = [...startIndices, ...neutralIndices];
+  ensureConnectivity(grid, importantIndices);
 
-  // 7. Final harbor and water-river invariant cleanup
+  // 6. Balance start neighborhoods (fertility, resources, fair score spread) preserving carved straits & north_sea shelves
+  balanceStartNeighborhoods(grid, startIndices, climate);
+
+  // 7. Re-verify connectivity (O(V+E) guard) and finalize harbor/water-river invariants
+  ensureConnectivity(grid, importantIndices);
   refreshHarbors(grid);
   for (let i = 0; i < grid.count; i++) {
     if (isWaterTerrain(grid.terrain[i]!)) {
-      grid.riverEdges[i] = 0;
+      clearRiverEdgesOnTile(grid, i);
     }
   }
 
@@ -1693,20 +1827,14 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
 
   tiles.sort(compareAxial);
 
-  const id =
-    config.id && config.id.trim().length > 0
-      ? config.id.trim()
-      : `procedural-${climate}-${config.size}-${seedU32}`;
-  const name =
-    config.name && config.name.trim().length > 0
-      ? config.name.trim()
-      : `${CLIMATE_LABELS[climate]} #${seedU32}`;
+  const id = validatedId ?? `procedural-${climate}-${size}-${seedU32}`;
+  const name = validatedName ?? `${CLIMATE_LABELS[climate]} #${seedU32}`;
 
   return Object.freeze({
     schemaVersion: MAP_SCHEMA_VERSION,
     id,
     name,
-    description: `Procedurally generated ${config.size} ${CLIMATE_LABELS[climate]} realm (${preset.width}x${preset.height}, ${playerCount} holds, seed ${seedU32}).`,
+    description: `Procedurally generated ${size} ${CLIMATE_LABELS[climate]} realm (${preset.width}x${preset.height}, ${playerCount} holds, seed ${seedU32}).`,
     minPlayers: preset.minPlayers,
     maxPlayers: playerCount,
     tiles: Object.freeze(tiles),

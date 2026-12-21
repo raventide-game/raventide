@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   applyTurnBatch,
   createInitialState,
   HexMap,
+  isWaterTerrain,
   parseMapJson,
   serializeMapJson,
   sha256Hex,
@@ -112,13 +116,76 @@ describe("M8 Seeded Procedural Map Generator", () => {
     }
   });
 
-  it("rejects invalid player counts cleanly", () => {
+  it("rejects invalid player counts, seeds, prototype keys, and malformed config cleanly", () => {
     const gen = new TsMapGenerator();
     expect(() => gen.generate({ seed: 1, size: "small", playerCount: 1 })).toThrow(RangeError);
     expect(() => gen.generate({ seed: 1, size: "small", playerCount: 5 })).toThrow(RangeError);
     expect(() => gen.generate({ seed: 1, size: "medium", playerCount: 7 })).toThrow(RangeError);
     expect(() => gen.generate({ seed: 1, size: "large", playerCount: 9 })).toThrow(RangeError);
     expect(() => gen.generate({ seed: 1, size: "small", playerCount: 2.5 })).toThrow(RangeError);
+
+    // Non-plain-object config
+    expect(() => gen.generate(null as unknown as ProceduralMapConfig)).toThrow();
+    expect(() => gen.generate([] as unknown as ProceduralMapConfig)).toThrow();
+    expect(() => gen.generate("bad" as unknown as ProceduralMapConfig)).toThrow();
+
+    // Prototype keys as size or climate
+    for (const protoKey of ["constructor", "toString", "__proto__", "prototype"]) {
+      expect(() =>
+        gen.generate({ seed: 1, size: protoKey as unknown as MapSizePreset })
+      ).toThrow(RangeError);
+      expect(() =>
+        gen.generate({ seed: 1, size: "small", climate: protoKey as unknown as MapClimate })
+      ).toThrow(RangeError);
+    }
+
+    // Invalid seeds must throw RangeError
+    for (const badSeed of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      1.5,
+      0x100000000,
+      "42" as unknown as number,
+      null as unknown as number
+    ]) {
+      expect(() => gen.generate({ seed: badSeed, size: "small" })).toThrow(RangeError);
+    }
+
+    // Invalid optional id and name
+    expect(() => gen.generate({ seed: 1, size: "small", id: "" })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "   " })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "x".repeat(81) })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "bad\nid" })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "__proto__" })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "constructor" })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", id: "prototype" })).toThrow(RangeError);
+    expect(() =>
+      gen.generate({ seed: 1, size: "small", id: 123 as unknown as string })
+    ).toThrow(RangeError);
+
+    expect(() => gen.generate({ seed: 1, size: "small", name: "" })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", name: "   " })).toThrow(RangeError);
+    expect(() => gen.generate({ seed: 1, size: "small", name: "n".repeat(121) })).toThrow(
+      RangeError
+    );
+    expect(() => gen.generate({ seed: 1, size: "small", name: "bad\x00name" })).toThrow(
+      RangeError
+    );
+    expect(() =>
+      gen.generate({ seed: 1, size: "small", name: 456 as unknown as string })
+    ).toThrow(RangeError);
+  });
+
+  it("uses zero libm transcendental Math functions in proceduralGen.ts for cross-platform determinism", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const source = new TextDecoder("utf-8", { fatal: true }).decode(
+      readFileSync(path.resolve(here, "../maps/proceduralGen.ts"))
+    );
+    const forbidden = /\bMath\.(sin|cos|tan|exp|pow|log)\b/g;
+    const matches = source.match(forbidden) ?? [];
+    expect(matches).toEqual([]);
   });
 
   it("generates 27 distinct valid, connected, balanced maps across all sizes and climates", () => {
@@ -182,9 +249,25 @@ describe("M8 Seeded Procedural Map Generator", () => {
         expect(entry.score).toBeGreaterThan(0);
       }
 
-      // 6. Rivers present and valid
+      // 6. Rivers present and valid, and 0 land-adjacent DEEP_SEA tiles
       const riverTileCount = mapDef.tiles.filter((t) => t.riverEdges > 0).length;
       expect(riverTileCount).toBeGreaterThan(0);
+
+      let landAdjDeepSea = 0;
+      for (let i = 0; i < hexMap.tiles.length; i++) {
+        if (hexMap.tiles[i]!.terrain !== "DEEP_SEA") continue;
+        for (let d = 0; d < 6; d++) {
+          const nIdx = hexMap.getNeighborIndex(i, d as 0 | 1 | 2 | 3 | 4 | 5);
+          if (nIdx !== -1 && !isWaterTerrain(hexMap.tiles[nIdx]!.terrain)) {
+            landAdjDeepSea++;
+            break;
+          }
+        }
+      }
+      expect(
+        landAdjDeepSea,
+        `seed=${tc.seed} (${tc.size}/${tc.climate}) has land-adjacent DEEP_SEA`
+      ).toBe(0);
 
       // 7. JSON serialization round-trip
       const json = serializeMapJson(mapDef);

@@ -28,6 +28,7 @@ interface BotWorkerScope {
 
 const planner = new TsBotPlanner();
 const builtinMapCache = new Map<string, HexMap>();
+const MAX_CUSTOM_MAP_CACHE_ENTRIES = 4;
 const customMapCache = new Map<string, { readonly version: number; readonly map: HexMap }>();
 
 function getOrBuildMap(
@@ -43,6 +44,14 @@ function getOrBuildMap(
         ? existing.map
         : HexMap.fromDefinition(mapDefinition);
     if (built !== existing?.map) {
+      if (customMapCache.has(mapDefinition.id)) {
+        customMapCache.delete(mapDefinition.id);
+      } else if (customMapCache.size >= MAX_CUSTOM_MAP_CACHE_ENTRIES) {
+        const oldestKey = customMapCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          customMapCache.delete(oldestKey);
+        }
+      }
       customMapCache.set(mapDefinition.id, { version, map: built });
     }
     if (mapDefinition.id === mapId) {
@@ -53,6 +62,8 @@ function getOrBuildMap(
   if (mapVersion !== undefined) {
     const cachedCustom = customMapCache.get(mapId);
     if (cachedCustom !== undefined && cachedCustom.version === mapVersion) {
+      customMapCache.delete(mapId);
+      customMapCache.set(mapId, cachedCustom);
       return cachedCustom.map;
     }
     throw new Error(`Missing custom map definition: ${mapId} (v${mapVersion})`);

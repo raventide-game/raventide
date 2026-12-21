@@ -2147,12 +2147,12 @@ body,
   border: 1px solid rgba(125, 168, 212, 0.22);
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
   user-select: none;
 }
 
 .map-editor-svg {
+  flex: 0 0 auto;
+  margin: auto;
   width: 100%;
   height: 100%;
   display: block;

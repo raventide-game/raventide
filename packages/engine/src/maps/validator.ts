@@ -7,7 +7,6 @@ import {
   oppositeDirection,
   type HexDirection
 } from "../hex/coords.js";
-import { TsPathfinder } from "../hex/pathfinder.js";
 import {
   isLandPassable,
   isWaterTerrain,
@@ -24,7 +23,18 @@ import {
   type StartPosition
 } from "./schema.js";
 
+export const MAX_MAP_TILES = 4096;
+export const MAX_MAP_PLAYERS = 16;
+
+const MAX_MAP_ID_LENGTH = 128;
+const MAX_MAP_NAME_LENGTH = 128;
+const MAX_MAP_DESCRIPTION_LENGTH = 1024;
+const MAX_SETTLEMENT_NAME_LENGTH = 96;
+const MAX_START_NAME_LENGTH = 96;
+
 const VALID_TERRAIN_SET = new Set<string>(TERRAIN_TYPES);
+const FORBIDDEN_PROTOTYPE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -41,34 +51,71 @@ export function validateMap(definition: unknown): MapValidationResult {
     return { valid: false, errors: ["Map definition must be a plain object"] };
   }
 
+  for (const forbiddenKey of FORBIDDEN_PROTOTYPE_KEYS) {
+    if (Object.hasOwn(definition, forbiddenKey)) {
+      errors.push(`Map definition contains forbidden property "${forbiddenKey}"`);
+    }
+  }
+
   if (definition.schemaVersion !== MAP_SCHEMA_VERSION) {
     errors.push(`Unsupported schemaVersion: ${String(definition.schemaVersion)}`);
   }
+
   if (typeof definition.id !== "string" || definition.id.trim().length === 0) {
     errors.push("Map id must be a non-empty string");
+  } else {
+    const trimmedId = definition.id.trim();
+    if (definition.id.length > MAX_MAP_ID_LENGTH) {
+      errors.push(`Map id exceeds maximum length of ${MAX_MAP_ID_LENGTH} characters`);
+    }
+    if (CONTROL_CHAR_RE.test(definition.id)) {
+      errors.push("Map id cannot contain control characters");
+    }
+    if (FORBIDDEN_PROTOTYPE_KEYS.has(trimmedId)) {
+      errors.push(`Map id "${trimmedId}" is forbidden`);
+    }
   }
+
   if (typeof definition.name !== "string" || definition.name.trim().length === 0) {
     errors.push("Map name must be a non-empty string");
+  } else {
+    if (definition.name.length > MAX_MAP_NAME_LENGTH) {
+      errors.push(`Map name exceeds maximum length of ${MAX_MAP_NAME_LENGTH} characters`);
+    }
+    if (CONTROL_CHAR_RE.test(definition.name)) {
+      errors.push("Map name cannot contain control characters");
+    }
   }
+
   if (typeof definition.description !== "string") {
     errors.push("Map description must be a string");
+  } else if (definition.description.length > MAX_MAP_DESCRIPTION_LENGTH) {
+    errors.push(
+      `Map description exceeds maximum length of ${MAX_MAP_DESCRIPTION_LENGTH} characters`
+    );
   }
 
   const validMinPlayers =
     typeof definition.minPlayers === "number" &&
     Number.isSafeInteger(definition.minPlayers) &&
-    definition.minPlayers >= 2;
+    definition.minPlayers >= 2 &&
+    definition.minPlayers <= MAX_MAP_PLAYERS;
   if (!validMinPlayers) {
-    errors.push(`minPlayers must be an integer >= 2, got ${String(definition.minPlayers)}`);
+    errors.push(
+      `minPlayers must be an integer in [2, ${MAX_MAP_PLAYERS}] (MAX_MAP_PLAYERS), got ${String(definition.minPlayers)}`
+    );
   }
 
   const validMaxPlayers =
     typeof definition.maxPlayers === "number" &&
     Number.isSafeInteger(definition.maxPlayers) &&
     definition.maxPlayers >= 2 &&
+    definition.maxPlayers <= MAX_MAP_PLAYERS &&
     (!validMinPlayers || definition.maxPlayers >= (definition.minPlayers as number));
   if (!validMaxPlayers) {
-    errors.push(`maxPlayers must be an integer >= minPlayers, got ${String(definition.maxPlayers)}`);
+    errors.push(
+      `maxPlayers must be an integer in [minPlayers, ${MAX_MAP_PLAYERS}] (MAX_MAP_PLAYERS), got ${String(definition.maxPlayers)}`
+    );
   }
 
   const tilesRaw = definition.tiles;
@@ -78,13 +125,17 @@ export function validateMap(definition: unknown): MapValidationResult {
     errors.push("Map tiles must be an array");
   } else if (tilesRaw.length === 0) {
     errors.push("Map must contain at least one tile");
+  } else if (tilesRaw.length > MAX_MAP_TILES) {
+    errors.push(`Map tile count ${tilesRaw.length} exceeds MAX_MAP_TILES (${MAX_MAP_TILES})`);
   }
 
   if (!Array.isArray(startsRaw)) {
     errors.push("Map starts must be an array");
+  } else if (startsRaw.length > MAX_MAP_PLAYERS) {
+    errors.push(`Map start count ${startsRaw.length} exceeds MAX_MAP_PLAYERS (${MAX_MAP_PLAYERS})`);
   }
 
-  if (!Array.isArray(tilesRaw) || tilesRaw.length === 0) {
+  if (!Array.isArray(tilesRaw) || tilesRaw.length === 0 || tilesRaw.length > MAX_MAP_TILES) {
     return { valid: false, errors };
   }
 
@@ -152,18 +203,24 @@ export function validateMap(definition: unknown): MapValidationResult {
       );
     }
 
-    if (rawTile.isPass !== undefined && typeof rawTile.isPass !== "boolean") {
-      errors.push(`isPass must be a boolean at (${normQ}, ${normR})`);
-    } else if (rawTile.isPass === true && terrain !== "MOUNTAINS") {
-      errors.push(`isPass is only allowed on MOUNTAINS, found on ${terrain} at (${normQ}, ${normR})`);
+    if (rawTile.isPass !== undefined) {
+      if (typeof rawTile.isPass !== "boolean") {
+        errors.push(`isPass must be a boolean at (${normQ}, ${normR})`);
+      } else if (terrain !== "MOUNTAINS") {
+        errors.push(
+          `isPass is only allowed on MOUNTAINS, found on ${terrain} at (${normQ}, ${normR})`
+        );
+      }
     }
 
-    if (rawTile.hasHarbor !== undefined && typeof rawTile.hasHarbor !== "boolean") {
-      errors.push(`hasHarbor must be a boolean at (${normQ}, ${normR})`);
-    } else if (rawTile.hasHarbor === true && terrain !== "SETTLEMENT") {
-      errors.push(
-        `hasHarbor is only allowed on SETTLEMENT, found on ${terrain} at (${normQ}, ${normR})`
-      );
+    if (rawTile.hasHarbor !== undefined) {
+      if (typeof rawTile.hasHarbor !== "boolean") {
+        errors.push(`hasHarbor must be a boolean at (${normQ}, ${normR})`);
+      } else if (terrain !== "SETTLEMENT") {
+        errors.push(
+          `hasHarbor is only allowed on SETTLEMENT, found on ${terrain} at (${normQ}, ${normR})`
+        );
+      }
     }
 
     if (rawTile.settlementName !== undefined) {
@@ -176,6 +233,15 @@ export function validateMap(definition: unknown): MapValidationResult {
         rawTile.settlementName.trim().length === 0
       ) {
         errors.push(`settlementName must be a non-empty string at (${normQ}, ${normR})`);
+      } else {
+        if (rawTile.settlementName.length > MAX_SETTLEMENT_NAME_LENGTH) {
+          errors.push(
+            `settlementName exceeds maximum length of ${MAX_SETTLEMENT_NAME_LENGTH} characters at (${normQ}, ${normR})`
+          );
+        }
+        if (CONTROL_CHAR_RE.test(rawTile.settlementName)) {
+          errors.push(`settlementName cannot contain control characters at (${normQ}, ${normR})`);
+        }
       }
     }
 
@@ -197,14 +263,18 @@ export function validateMap(definition: unknown): MapValidationResult {
         : spec.validElevations[0]!,
       riverEdges: riverValid ? normalizeZero(rawTile.riverEdges as number) : 0
     };
-    if (rawTile.isPass === true) {
+    if (terrain === "MOUNTAINS" && rawTile.isPass === true) {
       sanitizedTile.isPass = true;
     }
-    if (rawTile.hasHarbor === true) {
+    if (terrain === "SETTLEMENT" && rawTile.hasHarbor === true) {
       sanitizedTile.hasHarbor = true;
     }
-    if (typeof rawTile.settlementName === "string" && rawTile.settlementName.trim().length > 0) {
-      sanitizedTile.settlementName = rawTile.settlementName;
+    if (
+      terrain === "SETTLEMENT" &&
+      typeof rawTile.settlementName === "string" &&
+      rawTile.settlementName.trim().length > 0
+    ) {
+      sanitizedTile.settlementName = rawTile.settlementName.trim();
     }
     tileByKey.set(key, sanitizedTile);
   }
@@ -241,7 +311,7 @@ export function validateMap(definition: unknown): MapValidationResult {
     }
   }
 
-  if (!Array.isArray(startsRaw)) {
+  if (!Array.isArray(startsRaw) || startsRaw.length > MAX_MAP_PLAYERS) {
     return { valid: false, errors };
   }
 
@@ -282,6 +352,16 @@ export function validateMap(definition: unknown): MapValidationResult {
     const nameValid = typeof s.name === "string" && s.name.trim().length > 0;
     if (!nameValid) {
       errors.push(`Start[${i}] name must be a non-empty string`);
+    } else {
+      const startName = s.name as string;
+      if (startName.length > MAX_START_NAME_LENGTH) {
+        errors.push(
+          `Start[${i}] name exceeds maximum length of ${MAX_START_NAME_LENGTH} characters`
+        );
+      }
+      if (CONTROL_CHAR_RE.test(startName)) {
+        errors.push(`Start[${i}] name cannot contain control characters`);
+      }
     }
 
     const sq = s.q;
@@ -309,7 +389,7 @@ export function validateMap(definition: unknown): MapValidationResult {
     }
     seenStartKeys.add(key);
 
-    const startLabel = nameValid ? (s.name as string) : `Start[${i}]`;
+    const startLabel = nameValid ? (s.name as string).trim() : `Start[${i}]`;
     const tile = tileByKey.get(key);
     if (!tile) {
       errors.push(`Start "${startLabel}" at (${normSq}, ${normSr}) does not reference a valid tile`);
@@ -335,7 +415,7 @@ export function validateMap(definition: unknown): MapValidationResult {
     }
   }
 
-  // Validate reachability between all valid start positions using amphibious movement.
+  // Validate reachability between all valid start positions in a single O(V + E) amphibious BFS.
   if (tileByKey.size > 0 && validStarts.length >= 2) {
     let hexMap: HexMap | null = null;
     try {
@@ -354,12 +434,37 @@ export function validateMap(definition: unknown): MapValidationResult {
     }
 
     if (hexMap) {
-      const pathfinder = new TsPathfinder();
       const anchor = validStarts[0]!;
+      const anchorIdx = hexMap.getTileIndex(anchor.q, anchor.r);
+      const tileCount = hexMap.tiles.length;
+      const edgeCosts = hexMap.getEdgeCosts("amphibious");
+      const visited = new Uint8Array(tileCount);
+
+      if (anchorIdx !== -1) {
+        const queue = new Int32Array(tileCount);
+        let head = 0;
+        let tail = 0;
+        visited[anchorIdx] = 1;
+        queue[tail++] = anchorIdx;
+
+        while (head < tail) {
+          const cur = queue[head++]!;
+          const base = cur * 6;
+          for (let d = 0; d < 6; d++) {
+            if (edgeCosts[base + d]! === -1) continue;
+            const nIdx = hexMap.neighborIndices[base + d]!;
+            if (nIdx !== -1 && visited[nIdx] === 0) {
+              visited[nIdx] = 1;
+              queue[tail++] = nIdx;
+            }
+          }
+        }
+      }
+
       for (let i = 1; i < validStarts.length; i++) {
         const other = validStarts[i]!;
-        const res = pathfinder.findPath(hexMap, anchor, other, "amphibious");
-        if (!res.found) {
+        const otherIdx = hexMap.getTileIndex(other.q, other.r);
+        if (otherIdx === -1 || visited[otherIdx] === 0) {
           errors.push(
             `Start "${other.name}" (${other.q}, ${other.r}) is unreachable from "${anchor.name}" (${anchor.q}, ${anchor.r})`
           );

@@ -196,7 +196,7 @@ function buildWaterGeometry(field: TerrainField): THREE.BufferGeometry {
 
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
-  const cellSize = 0.42;
+  const cellSize = Math.max(0.42, Math.hypot(spanX, spanZ) / 160);
   const innerSegX = Math.max(24, Math.round(spanX / cellSize));
   const innerSegZ = Math.max(18, Math.round(spanZ / cellSize));
 

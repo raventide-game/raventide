@@ -27,26 +27,26 @@ import {
  */
 const NORTH_SEA_RIM_ROWS: readonly string[] = [
   // 012345678901234567890123456789
-  "tthMMhtt~~cc~~~tttMMhtttMMhttt", // row 0  <- Scottish Highlands & Scandinavian tundra
-  "thhPfhcc~ccc~~ttthhMhhffMhhttt", // row 1  <- Highland Pass (3,1)
+  "tthMMhttc~cc~~ctttMMhtttMMhttt", // row 0  <- Scottish Highlands & Scandinavian tundra
+  "thhPfhcc~ccc~cttthhMhhffMhhttt", // row 1  <- Highland Pass (3,1)
   "thfF.fccc~cc~cctfhhPPhffMMhttt", // row 2  <- Dovre Pass (19,2-20,2)
   "hf.Ff..cc~ccc..ScfhMMhfhhMhfht", // row 3  <- Hordaland (15,3) fjord harbor
   "hf..fSccc~cc..fccfhMMfFffhfhht", // row 4  <- Lindisness (5,4)
   "f..FF.cc~~ccc..ccfhPfhFF..fhht", // row 5  <- Hardanger Pass (19,5)
   "f.fF..cc~cc.c..cc.fM.fFF..FFhf", // row 6  <- Orkney/Shetland coastal shoals
   "f..f.fccc~cSfcc~cc..ffFF.hFFht", // row 7  <- Orkneyjar (11,7) neutral island harbor
-  "f.F...cc~~cccc~~~cc~~ccccS.Ffh", // row 8  <- Kaupang (25,8) Oslofjord/Skagerrak harbor
+  "f.F...cc~~cccc~~~ccccccccS.Ffh", // row 8  <- Kaupang (25,8) Oslofjord/Skagerrak harbor
   "f.Sf..cc~~c~~~c~~ccc~ccc.hFFhh", // row 9  <- Jorvik (2,9) neutral inland hold
   "h.Ff..cc~~~~~~cc~~cc~cc..FFhMh", // row 10 <- Open North Sea basin & Dogger shoals
   "h.f..fcc~~~~~~cc~~~cccc.fFFhhh", // row 11
-  "hf...cc~~~ccc~ccc~~cc~~~cc.Fhh", // row 12 <- Dogger Bank shallow stepping stones
+  "hf...cc~~~ccc~ccc~~cc~~ccc.Fhh", // row 12 <- Dogger Bank shallow stepping stones
   "f....Sccc~ccc~cc~~~cc~~cc.FFhh", // row 13 <- Eoforwic (5,13)
   "f.fF..cc~~cc~~ccc~~cc~~cc..fhh", // row 14
   "f..F..cc~~c~~~ccc~~ccc~cc..fFh", // row 15
   "f..f..cc~~cc~~ccc~~~cccccccffh", // row 16 <- Kattegat/Schlei fjord reaching Hedeby
   "f..f..cc~~ccc~ccc~~~cc.ff.Schh", // row 17 <- Hedeby (26,17) neutral Schlei fjord harbor
   "f..ff.cc~~~cccccc~~ccS.fF.ffhh", // row 18 <- Ribe (21,18) Jutland coast harbor
-  "cc.fF.ccc~cS..f.ccc.f..fF.fhhh", // row 19 <- Dorestad (11,19) Frisian harbor
+  "cc.fF.cccccS..f.ccc.f..fF.fhhh", // row 19 <- Dorestad (11,19) Frisian harbor
   "~cc.f..cc.f...fF..ff..f..fhhht", // row 20
   "~~cc...fff..h..fFFff..hh..fhhh"  // row 21
 ];

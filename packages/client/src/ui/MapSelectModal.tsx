@@ -37,6 +37,8 @@ const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
 
 const DEFAULT_MATCH_SEED = 79301;
 const DEFAULT_PROC_SEED = 42793;
+const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
+const PROC_SEED_DEBOUNCE_MS = 160;
 
 const SIZE_LABELS: Readonly<Record<MapSizePreset, string>> = {
   small: "Small",
@@ -159,15 +161,43 @@ export function MapSelectModal({
   const [procClimate, setProcClimate] = useState<MapClimate>("fjord");
   const [procPlayerCount, setProcPlayerCount] = useState<number>(2);
   const [procSeedInput, setProcSeedInput] = useState<string>(String(DEFAULT_PROC_SEED));
+  const [debouncedProcSeed, setDebouncedProcSeed] = useState<number>(DEFAULT_PROC_SEED);
 
   const [statusMessage, setStatusMessage] = useState<StatusBanner>({ kind: "", message: "" });
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const openRef = useRef<boolean>(open);
+  openRef.current = open;
+  const wasOpenRef = useRef<boolean>(open);
+  const importSeqRef = useRef<number>(0);
+  const selectedMapIdRef = useRef<string>(selectedMapId);
+  selectedMapIdRef.current = selectedMapId;
   const tabRefs = useRef<Record<MapSelectTab, HTMLButtonElement | null>>({
     handcrafted: null,
     procedural: null
   });
+
+  useEffect(() => {
+    if (!open) {
+      importSeqRef.current += 1;
+    } else if (!wasOpenRef.current) {
+      importSeqRef.current += 1;
+      setStatusMessage({ kind: "", message: "" });
+      const matchingBuiltin = builtinMaps.find((m) => m.id === currentMapId);
+      const targetMap =
+        matchingBuiltin ??
+        builtinMaps.find((m) => m.id === selectedMapIdRef.current) ??
+        builtinMaps[0];
+      if (matchingBuiltin) {
+        setSelectedMapId(matchingBuiltin.id);
+      }
+      if (targetMap) {
+        setFactionCount((prev) => clampInt(prev, targetMap.minPlayers, targetMap.maxPlayers));
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open, currentMapId, builtinMaps]);
 
   useEffect(() => {
     if (!open) return;
@@ -253,6 +283,15 @@ export function MapSelectModal({
   const effectiveProcPlayerCount = clampInt(procPlayerCount, 2, procPreset.maxPlayers);
   const procSeed = parseSeed(procSeedInput, DEFAULT_PROC_SEED);
 
+  useEffect(() => {
+    if (!open || activeTab !== "procedural") return;
+    if (procSeed === debouncedProcSeed) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedProcSeed(procSeed);
+    }, PROC_SEED_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, activeTab, procSeed, debouncedProcSeed]);
+
   const proceduralResult = useMemo((): {
     readonly preview: ProceduralPreview | null;
     readonly error: string | null;
@@ -262,7 +301,7 @@ export function MapSelectModal({
     }
     try {
       const map = generateProceduralMap({
-        seed: procSeed,
+        seed: debouncedProcSeed,
         size: procSize,
         climate: procClimate,
         playerCount: effectiveProcPlayerCount
@@ -276,7 +315,7 @@ export function MapSelectModal({
         error: err instanceof Error ? err.message : String(err)
       };
     }
-  }, [open, activeTab, procSeed, procSize, procClimate, effectiveProcPlayerCount]);
+  }, [open, activeTab, debouncedProcSeed, procSize, procClimate, effectiveProcPlayerCount]);
 
   if (!open) {
     return null;
@@ -335,9 +374,20 @@ export function MapSelectModal({
     input.value = "";
     if (!file) return;
 
+    if (file.size > MAX_MAP_IMPORT_BYTES) {
+      setStatusMessage({
+        kind: "err",
+        message: `Map JSON file exceeds maximum allowed size (${file.size} > ${MAX_MAP_IMPORT_BYTES} bytes).`
+      });
+      return;
+    }
+
+    const seq = ++importSeqRef.current;
+    const launchSeed = matchSeed;
     void file
       .text()
       .then((text) => {
+        if (!openRef.current || importSeqRef.current !== seq) return;
         const importedMap = parseMapJson(text);
         const importedFactionCount = clampInt(
           Math.min(4, importedMap.maxPlayers),
@@ -345,12 +395,46 @@ export function MapSelectModal({
           importedMap.maxPlayers
         );
         setStatusMessage({ kind: "", message: "" });
-        onStartMatch(importedMap, matchSeed, importedFactionCount);
+        onStartMatch(importedMap, launchSeed, importedFactionCount);
       })
       .catch((err: unknown) => {
+        if (!openRef.current || importSeqRef.current !== seq) return;
         const message = err instanceof Error ? err.message : String(err);
         setStatusMessage({ kind: "err", message: `Failed to import map JSON: ${message}` });
       });
+  };
+
+  const resolveLatestProceduralMap = (requireValid: boolean): MapDefinition | null => {
+    if (procSeed === debouncedProcSeed && preview) {
+      if (requireValid && !preview.validation.valid) {
+        return null;
+      }
+      return preview.map;
+    }
+    try {
+      const latestMap = generateProceduralMap({
+        seed: procSeed,
+        size: procSize,
+        climate: procClimate,
+        playerCount: effectiveProcPlayerCount
+      });
+      setDebouncedProcSeed(procSeed);
+      if (requireValid) {
+        const check = validateMap(latestMap);
+        if (!check.valid) {
+          setStatusMessage({
+            kind: "err",
+            message: `Generated map failed validation: ${check.errors[0] ?? "Invalid map"}`
+          });
+          return null;
+        }
+      }
+      return latestMap;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setStatusMessage({ kind: "err", message: `Failed to generate map: ${message}` });
+      return null;
+    }
   };
 
   const handcraftedFactionOptions = selectedMap
@@ -670,7 +754,11 @@ export function MapSelectModal({
                       type="button"
                       className="cam-btn"
                       data-testid="proc-seed-random"
-                      onClick={() => setProcSeedInput(String(rollRandomSeed()))}
+                      onClick={() => {
+                        const nextSeed = rollRandomSeed();
+                        setProcSeedInput(String(nextSeed));
+                        setDebouncedProcSeed(nextSeed);
+                      }}
                     >
                       Randomize
                     </button>
@@ -761,10 +849,11 @@ export function MapSelectModal({
                   type="button"
                   className="hud-btn"
                   data-testid="proc-launch-btn"
-                  disabled={!preview || !preview.validation.valid}
+                  disabled={procSeed === debouncedProcSeed && (!preview || !preview.validation.valid)}
                   onClick={() => {
-                    if (preview) {
-                      onStartMatch(preview.map, procSeed, effectiveProcPlayerCount);
+                    const latestMap = resolveLatestProceduralMap(true);
+                    if (latestMap) {
+                      onStartMatch(latestMap, procSeed, effectiveProcPlayerCount);
                     }
                   }}
                 >
@@ -774,10 +863,11 @@ export function MapSelectModal({
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="proc-edit-btn"
-                  disabled={!preview}
+                  disabled={procSeed === debouncedProcSeed && !preview}
                   onClick={() => {
-                    if (preview) {
-                      onOpenEditor(preview.map);
+                    const latestMap = resolveLatestProceduralMap(false);
+                    if (latestMap) {
+                      onOpenEditor(latestMap);
                     }
                   }}
                 >

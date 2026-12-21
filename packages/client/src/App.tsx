@@ -25,6 +25,7 @@ import {
   encodeSaveFile,
   FAITH_PATH_SPECS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
+  getBuiltinMap,
   getFactionObservers,
   getRegimentRank,
   getWarbandMovementMode,
@@ -33,7 +34,9 @@ import {
   hexDistance,
   HexMap,
   isHostileActionBlockedByTreaty,
+  isLandPassable,
   isScoutWarband,
+  isTileValidForMode,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   loadSimWasm,
@@ -42,6 +45,8 @@ import {
   REGIMENT_SPECS,
   SCIENCE_TREES,
   SEASON_MODIFIERS,
+  serializeMapJson,
+  sha256Hex,
   SIEGE_EQUIPMENT_SPECS,
   TERRAIN_SPECS,
   TRADITION_TREES,
@@ -247,6 +252,10 @@ export function App() {
   const advancingTurnRef = useRef<boolean>(false);
 
   const [activeMapDef, setActiveMapDef] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
+  const activeMapFingerprint = useMemo(
+    () => sha256Hex(serializeMapJson(activeMapDef)),
+    [activeMapDef]
+  );
   const hexMap = useMemo(() => HexMap.fromDefinition(activeMapDef), [activeMapDef]);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, HexMap.fromDefinition(TWIN_FJORDS_MAP)), []);
@@ -627,19 +636,28 @@ export function App() {
   useEffect(() => {
     if (wasmStatus !== "ready") return;
     let cancelled = false;
-    void readAutoSave().then((stored) => {
-      if (!cancelled) {
-        if (stored && stored.meta.mapId === hexMap.id) {
-          setAutoSaveMeta(stored.meta);
-        } else {
-          setAutoSaveMeta(null);
-        }
+    void (async () => {
+      await autoSaveChainRef.current;
+      if (cancelled) return;
+      const stored = await readAutoSave();
+      if (cancelled) return;
+      const builtin = getBuiltinMap(hexMap.id);
+      const fingerprintMatches =
+        stored !== null &&
+        stored.meta.mapId === hexMap.id &&
+        (stored.meta.mapFingerprint === undefined
+          ? builtin !== undefined && activeMapDef === builtin
+          : stored.meta.mapFingerprint === activeMapFingerprint);
+      if (stored && fingerprintMatches) {
+        setAutoSaveMeta(stored.meta);
+      } else {
+        setAutoSaveMeta(null);
       }
-    });
+    })();
     return () => {
       cancelled = true;
     };
-  }, [hexMap.id, wasmStatus]);
+  }, [hexMap.id, activeMapFingerprint, activeMapDef, wasmStatus]);
 
   const initialGridModeRef = useRef<HexGridMode>(hexGridMode);
   initialGridModeRef.current = hexGridMode;
@@ -680,6 +698,9 @@ export function App() {
       const start0 = hexMap.starts[0];
       if (start0) {
         handle.selectHex(start0);
+        if (hexMap.id !== TWIN_FJORDS_MAP.id) {
+          handle.focusHex(start0);
+        }
       }
       setWebglStatus("ready");
       setWebglDetails("");
@@ -810,33 +831,37 @@ export function App() {
     );
   }, [adjacentBesiegeableSettlement, gameState.diplomaticRelations, gameState.turn]);
 
-  const persistAutoSave = useCallback((stateToSave: GameState, preSealed?: Uint8Array): void => {
-    const sim = simRef.current;
-    if (!sim) return;
-    try {
-      const sealed = preSealed ?? encodeSaveFile(sim, stateToSave, { mode: "sp" });
-      const meta: AutoSaveMeta = {
-        turn: stateToSave.turn,
-        year: stateToSave.year,
-        season: stateToSave.season,
-        mapId: stateToSave.mapId,
-        savedAt: Date.now()
-      };
-      const seq = ++autoSaveSeqRef.current;
-      autoSaveChainRef.current = autoSaveChainRef.current
-        .then(async () => {
-          const ok = await writeAutoSave(sealed, meta);
-          if (ok && autoSaveSeqRef.current === seq) {
-            setAutoSaveMeta(meta);
-          }
-        })
-        .catch(() => {
-          // Auto-save failure is non-fatal during turn progression
-        });
-    } catch {
-      // Auto-save failure is non-fatal during turn progression
-    }
-  }, []);
+  const persistAutoSave = useCallback(
+    (stateToSave: GameState, preSealed?: Uint8Array): void => {
+      const sim = simRef.current;
+      if (!sim) return;
+      try {
+        const sealed = preSealed ?? encodeSaveFile(sim, stateToSave, { mode: "sp" });
+        const meta: AutoSaveMeta = {
+          turn: stateToSave.turn,
+          year: stateToSave.year,
+          season: stateToSave.season,
+          mapId: stateToSave.mapId,
+          mapFingerprint: activeMapFingerprint,
+          savedAt: Date.now()
+        };
+        const seq = ++autoSaveSeqRef.current;
+        autoSaveChainRef.current = autoSaveChainRef.current
+          .then(async () => {
+            const ok = await writeAutoSave(sealed, meta);
+            if (ok && autoSaveSeqRef.current === seq) {
+              setAutoSaveMeta(meta);
+            }
+          })
+          .catch(() => {
+            // Auto-save failure is non-fatal during turn progression
+          });
+      } catch {
+        // Auto-save failure is non-fatal during turn progression
+      }
+    },
+    [activeMapFingerprint]
+  );
 
   useEffect(() => {
     const client = new BotWorkerClient();
@@ -941,6 +966,9 @@ export function App() {
     const config = buildMatchConfig(definition, seed, factionCount);
     const nextState = createInitialState(config, nextHexMap);
     stateGenRef.current += 1;
+    autoSaveSeqRef.current += 1;
+    setAutoSaveMeta(null);
+    setHoveredTile(null);
     closeAllOverlays();
     setActiveMapDef(definition);
     setGameState(nextState);
@@ -1644,16 +1672,7 @@ export function App() {
         "WEDGE_CHARGE",
         "SHIELD_WALL"
       );
-      setOpenSettlementId(null);
-      setConstructionMessage({ kind: "", message: "" });
-      setProgressionModalOpen(false);
-      setProgressionStatus({ kind: "", message: "" });
-      setReligionModalOpen(false);
-      setReligionStatus({ kind: "", message: "" });
-      setDilemmaModalOpen(false);
-      setDilemmaStatus({ kind: "", message: "" });
-      setDiplomacyModalOpen(false);
-      setDiplomacyStatus({ kind: "", message: "" });
+      closeAllOverlays();
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1681,16 +1700,7 @@ export function App() {
         "WEDGE_CHARGE",
         "SHIELD_WALL"
       );
-      setOpenSettlementId(null);
-      setConstructionMessage({ kind: "", message: "" });
-      setProgressionModalOpen(false);
-      setProgressionStatus({ kind: "", message: "" });
-      setReligionModalOpen(false);
-      setReligionStatus({ kind: "", message: "" });
-      setDilemmaModalOpen(false);
-      setDilemmaStatus({ kind: "", message: "" });
-      setDiplomacyModalOpen(false);
-      setDiplomacyStatus({ kind: "", message: "" });
+      closeAllOverlays();
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1760,6 +1770,31 @@ export function App() {
         message: `Incompatible save: missing player faction '${HUMAN_FACTION_ID}'`
       });
       return false;
+    }
+    for (const settlement of loaded.settlements) {
+      const tile = hexMap.getTile(settlement.coord);
+      if (!tile || tile.terrain !== "SETTLEMENT") {
+        setSaveStatus({
+          kind: "err",
+          message: `Incompatible save: settlement '${settlement.name}' at (${settlement.coord.q}, ${settlement.coord.r}) is invalid on active map`
+        });
+        return false;
+      }
+    }
+    for (const warband of loaded.warbands) {
+      const tile = hexMap.getTile(warband.coord);
+      const tileValid =
+        tile !== undefined &&
+        (warband.embarked
+          ? isTileValidForMode(tile, warband.fleetMode)
+          : isLandPassable(tile));
+      if (!tileValid) {
+        setSaveStatus({
+          kind: "err",
+          message: `Incompatible save: warband '${warband.name}' at (${warband.coord.q}, ${warband.coord.r}) is invalid on active map`
+        });
+        return false;
+      }
     }
     stateGenRef.current += 1;
     closeAllOverlays();
@@ -1842,6 +1877,19 @@ export function App() {
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       if (!stored) {
         setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
+        return;
+      }
+      const builtin = getBuiltinMap(hexMap.id);
+      const fingerprintMatches =
+        stored.meta.mapId === hexMap.id &&
+        (stored.meta.mapFingerprint === undefined
+          ? builtin !== undefined && activeMapDef === builtin
+          : stored.meta.mapFingerprint === activeMapFingerprint);
+      if (!fingerprintMatches) {
+        setSaveStatus({
+          kind: "err",
+          message: `Incompatible auto-save: stored map does not match active map '${hexMap.name}'`
+        });
         return;
       }
       const decoded = decodeSaveFile(sim, stored.bytes);
@@ -2770,7 +2818,7 @@ export function App() {
           data-testid="preview-rival-route-btn"
           onClick={handlePreviewRouteToRival}
         >
-          Plot Route to Ulfheim
+          Plot Route to {hexMap.starts[1]?.name ?? "Rival Hold"}
         </button>
 
         {canMarchToTarget && (

@@ -170,6 +170,9 @@ export class BotWorkerClient {
     this.pending.delete(data.requestId);
 
     if (data.error !== undefined) {
+      this.lastSentMapDefRef = null;
+      this.lastSentMapId = null;
+      this.lastSentMapVersion = 0;
       this.resolveWithFallback(entry);
       return;
     }

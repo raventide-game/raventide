@@ -64,6 +64,7 @@ interface StatusMessage {
 const HEX_SIZE = 22;
 const MAX_STARTS = 8;
 const MIN_STARTS = 2;
+const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 
 const HEX_CORNERS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 6 }, (_, i) => {
   const angle = (i * Math.PI) / 3 - Math.PI / 6;
@@ -714,6 +715,10 @@ export function MapEditorModal({
   onPlayMap
 }: MapEditorModalProps): JSX.Element | null {
   const [draftMap, setDraftMap] = useState<MapDefinition>(() => cloneMapDefinition(initialMap));
+  const [committedStructure, setCommittedStructure] = useState<{
+    readonly tiles: readonly MapTile[];
+    readonly starts: readonly StartPosition[];
+  }>(() => ({ tiles: draftMap.tiles, starts: draftMap.starts }));
   const [activeTool, setActiveTool] = useState<EditorToolId>("FARMLAND");
   const [selectedCoord, setSelectedCoord] = useState<AxialCoord | null>(() =>
     initialMap.starts[0] ? { q: initialMap.starts[0].q, r: initialMap.starts[0].r } : null
@@ -724,28 +729,60 @@ export function MapEditorModal({
   const [zoom, setZoom] = useState<number>(1);
   const [genSize, setGenSize] = useState<MapSizePreset>("small");
   const [genClimate, setGenClimate] = useState<MapClimate>("fjord");
-  const [genSeed, setGenSeed] = useState<number>(1337);
+  const [genSeedInput, setGenSeedInput] = useState<string>("1337");
+  const [minPlayersInput, setMinPlayersInput] = useState<string>(String(initialMap.minPlayers));
+  const [maxPlayersInput, setMaxPlayersInput] = useState<string>(String(initialMap.maxPlayers));
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const openRef = useRef<boolean>(open);
+  openRef.current = open;
   const wasOpenRef = useRef<boolean>(open);
+  const importSeqRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
+  const dragDirtyRef = useRef<boolean>(false);
   const lastDragCoordRef = useRef<AxialCoord | null>(null);
   const draftMapRef = useRef<MapDefinition>(draftMap);
   draftMapRef.current = draftMap;
 
   const commitDraftMap = useCallback((nextMap: MapDefinition): void => {
+    const prevMap = draftMapRef.current;
     draftMapRef.current = nextMap;
     setDraftMap(nextMap);
+    if (nextMap.starts.length < prevMap.starts.length) {
+      const maxSlot = Math.min(MAX_STARTS - 1, nextMap.starts.length);
+      setActiveStartSlot((prev) => Math.max(0, Math.min(prev, maxSlot)));
+    }
+    if (nextMap.tiles !== prevMap.tiles || nextMap.starts !== prevMap.starts) {
+      if (isDraggingRef.current) {
+        dragDirtyRef.current = true;
+      } else {
+        setCommittedStructure({ tiles: nextMap.tiles, starts: nextMap.starts });
+      }
+    }
   }, []);
 
   const builtinMaps = useMemo(() => listBuiltinMaps(), []);
 
+  useEffect(() => {
+    setMinPlayersInput(String(draftMap.minPlayers));
+  }, [draftMap.minPlayers]);
+
+  useEffect(() => {
+    setMaxPlayersInput(String(draftMap.maxPlayers));
+  }, [draftMap.maxPlayers]);
+
   // Reset editor working draft cleanly whenever modal opens (false -> true).
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
+    if (!open) {
+      importSeqRef.current += 1;
+    } else if (!wasOpenRef.current) {
+      importSeqRef.current += 1;
+      isDraggingRef.current = false;
+      dragDirtyRef.current = false;
+      lastDragCoordRef.current = null;
       const cloned = cloneMapDefinition(initialMap);
-      setDraftMap(cloned);
+      commitDraftMap(cloned);
       setSelectedCoord(
         cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null
       );
@@ -755,7 +792,7 @@ export function MapEditorModal({
       setStatusMessage({ kind: "", message: "" });
     }
     wasOpenRef.current = open;
-  }, [open, initialMap]);
+  }, [open, initialMap, commitDraftMap]);
 
   // Focus management while open.
   useEffect(() => {
@@ -831,22 +868,103 @@ export function MapEditorModal({
   useEffect(() => {
     if (!open) return;
     const endDrag = (): void => {
+      if (isDraggingRef.current && dragDirtyRef.current) {
+        dragDirtyRef.current = false;
+        setCommittedStructure({
+          tiles: draftMapRef.current.tiles,
+          starts: draftMapRef.current.starts
+        });
+      }
       isDraggingRef.current = false;
       lastDragCoordRef.current = null;
     };
     window.addEventListener("pointerup", endDrag);
     window.addEventListener("pointercancel", endDrag);
+    window.addEventListener("blur", endDrag);
     return () => {
       window.removeEventListener("pointerup", endDrag);
       window.removeEventListener("pointercancel", endDrag);
+      window.removeEventListener("blur", endDrag);
     };
   }, [open]);
 
-  const validation = useMemo(() => validateMap(draftMap), [draftMap]);
-  const balanceReport = useMemo(
-    () => (validation.valid ? evaluateStartBalance(draftMap) : null),
-    [draftMap, validation.valid]
+  const structuralValidation = useMemo(() => {
+    if (!open) {
+      return { valid: true, errors: [] as string[] };
+    }
+    return validateMap({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "__editor_check__",
+      name: "__editor_check__",
+      description: "",
+      minPlayers: MIN_STARTS,
+      maxPlayers: Math.max(MIN_STARTS, committedStructure.starts.length),
+      tiles: committedStructure.tiles,
+      starts: committedStructure.starts
+    });
+  }, [open, committedStructure.tiles, committedStructure.starts]);
+
+  const metadataErrors = useMemo(() => {
+    const errors: string[] = [];
+    if (draftMap.schemaVersion !== MAP_SCHEMA_VERSION) {
+      errors.push(`Unsupported schemaVersion: ${String(draftMap.schemaVersion)}`);
+    }
+    if (typeof draftMap.id !== "string" || draftMap.id.trim().length === 0) {
+      errors.push("Map id must be a non-empty string");
+    }
+    if (typeof draftMap.name !== "string" || draftMap.name.trim().length === 0) {
+      errors.push("Map name must be a non-empty string");
+    }
+    const validMinPlayers =
+      Number.isSafeInteger(draftMap.minPlayers) && draftMap.minPlayers >= MIN_STARTS;
+    if (!validMinPlayers) {
+      errors.push(`minPlayers must be an integer >= 2, got ${String(draftMap.minPlayers)}`);
+    }
+    const validMaxPlayers =
+      Number.isSafeInteger(draftMap.maxPlayers) &&
+      draftMap.maxPlayers >= MIN_STARTS &&
+      (!validMinPlayers || draftMap.maxPlayers >= draftMap.minPlayers);
+    if (!validMaxPlayers) {
+      errors.push(
+        `maxPlayers must be an integer >= minPlayers, got ${String(draftMap.maxPlayers)}`
+      );
+    }
+    if (validMaxPlayers && draftMap.starts.length < draftMap.maxPlayers) {
+      errors.push(
+        `Map declares maxPlayers=${draftMap.maxPlayers} but only provides ${draftMap.starts.length} start positions`
+      );
+    }
+    return errors;
+  }, [
+    draftMap.schemaVersion,
+    draftMap.id,
+    draftMap.name,
+    draftMap.minPlayers,
+    draftMap.maxPlayers,
+    draftMap.starts.length
+  ]);
+
+  const validation = useMemo(
+    () => ({
+      valid: metadataErrors.length === 0 && structuralValidation.valid,
+      errors: [...metadataErrors, ...structuralValidation.errors]
+    }),
+    [metadataErrors, structuralValidation]
   );
+
+  const balanceReport = useMemo(() => {
+    if (!open || !structuralValidation.valid) return null;
+    return evaluateStartBalance({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "__editor_balance__",
+      name: "__editor_balance__",
+      description: "",
+      minPlayers: MIN_STARTS,
+      maxPlayers: Math.max(MIN_STARTS, committedStructure.starts.length),
+      tiles: committedStructure.tiles,
+      starts: committedStructure.starts
+    });
+  }, [open, committedStructure.tiles, committedStructure.starts, structuralValidation.valid]);
 
   const tileIndexByKey = useMemo(() => buildTileIndexMap(draftMap.tiles), [draftMap.tiles]);
 
@@ -971,13 +1089,21 @@ export function MapEditorModal({
     };
   }, [draftMap.tiles, tileIndexByKey]);
 
-  const viewBox = useMemo(() => {
-    const viewW = svgGeometry.baseWidth / zoom;
-    const viewH = svgGeometry.baseHeight / zoom;
-    const vx = svgGeometry.centerX - viewW / 2;
-    const vy = svgGeometry.centerY - viewH / 2;
-    return `${vx.toFixed(2)} ${vy.toFixed(2)} ${viewW.toFixed(2)} ${viewH.toFixed(2)}`;
-  }, [svgGeometry, zoom]);
+  const viewBox = useMemo(
+    () =>
+      `${svgGeometry.baseMinX.toFixed(2)} ${svgGeometry.baseMinY.toFixed(2)} ${svgGeometry.baseWidth.toFixed(2)} ${svgGeometry.baseHeight.toFixed(2)}`,
+    [svgGeometry.baseMinX, svgGeometry.baseMinY, svgGeometry.baseWidth, svgGeometry.baseHeight]
+  );
+
+  const svgZoomStyle = useMemo(() => {
+    const pct = `${Math.round(zoom * 100)}%`;
+    return {
+      width: pct,
+      height: pct,
+      minWidth: zoom > 1 ? `${Math.round(svgGeometry.baseWidth * zoom * 0.65)}px` : undefined,
+      minHeight: zoom > 1 ? `${Math.round(svgGeometry.baseHeight * zoom * 0.65)}px` : undefined
+    };
+  }, [zoom, svgGeometry.baseWidth, svgGeometry.baseHeight]);
 
   const selectedTile = useMemo(() => {
     if (!selectedCoord) return null;
@@ -995,8 +1121,9 @@ export function MapEditorModal({
     };
   }, [selectedTile]);
 
+  const maxActiveStartSlot = Math.min(MAX_STARTS - 1, draftMap.starts.length);
   const effectiveActiveStartSlot =
-    activeStartSlot >= 0 && activeStartSlot < MAX_STARTS ? activeStartSlot : 0;
+    activeStartSlot >= 0 ? Math.min(activeStartSlot, maxActiveStartSlot) : 0;
 
   const playableMin = Math.max(MIN_STARTS, Math.min(MAX_STARTS, draftMap.minPlayers));
   const playableMax = Math.max(playableMin, Math.min(MAX_STARTS, draftMap.maxPlayers));
@@ -1094,15 +1221,17 @@ export function MapEditorModal({
   const handleToggleRiverDir = (dir: HexDirection): void => {
     if (!selectedTile) return;
     const coord: AxialCoord = { q: selectedTile.q, r: selectedTile.r };
-    const res = toggleSymmetricRiverEdge(draftMap, coord, dir);
-    setDraftMap(res.map);
+    const res = toggleSymmetricRiverEdge(draftMapRef.current, coord, dir);
+    commitDraftMap(res.map);
     setStatusMessage(res.status);
   };
 
   const handleToggleSelectedPass = (): void => {
     if (!selectedTile || selectedTile.terrain !== "MOUNTAINS") return;
     const coord: AxialCoord = { q: selectedTile.q, r: selectedTile.r };
-    setDraftMap((prev) => applyTerrainPaint(prev, coord, "MOUNTAINS", selectedTile.isPass !== true));
+    commitDraftMap(
+      applyTerrainPaint(draftMapRef.current, coord, "MOUNTAINS", selectedTile.isPass !== true)
+    );
   };
 
   const handleSetSelectedElevation = (elevation: ElevationTier): void => {
@@ -1111,40 +1240,54 @@ export function MapEditorModal({
     if (idx === undefined) return;
     const validElevations = TERRAIN_SPECS[selectedTile.terrain].validElevations;
     if (!validElevations.includes(elevation)) return;
-    setDraftMap((prev) => {
-      const nextTiles = [...prev.tiles];
-      const current = nextTiles[idx];
-      if (!current) return prev;
-      nextTiles[idx] = makeCleanTile({
-        ...current,
-        elevation
-      });
-      return { ...prev, tiles: nextTiles };
+    const prev = draftMapRef.current;
+    const nextTiles = [...prev.tiles];
+    const current = nextTiles[idx];
+    if (!current) return;
+    nextTiles[idx] = makeCleanTile({
+      ...current,
+      elevation
     });
+    commitDraftMap({ ...prev, tiles: nextTiles });
   };
 
   const handleRenameSelectedSettlement = (nextName: string): void => {
     if (!selectedTile || selectedTile.terrain !== "SETTLEMENT") return;
     const idx = tileIndexByKey.get(axialKey(selectedTile));
     if (idx === undefined) return;
-    setDraftMap((prev) => {
-      const nextTiles = [...prev.tiles];
-      const current = nextTiles[idx];
-      if (!current || current.terrain !== "SETTLEMENT") return prev;
+    const prev = draftMapRef.current;
+    const current = prev.tiles[idx];
+    if (!current || current.terrain !== "SETTLEMENT") return;
+    const isStartTile = prev.starts.some((s) => s.q === current.q && s.r === current.r);
+    const nextTiles = [...prev.tiles];
+    if (isStartTile) {
       nextTiles[idx] = {
         ...current,
         settlementName: nextName
       };
-      const nextStarts = prev.starts.map((s) =>
-        s.q === current.q && s.r === current.r ? { ...s, name: nextName } : s
-      );
-      return { ...prev, tiles: nextTiles, starts: nextStarts };
-    });
+    } else {
+      nextTiles[idx] = makeCleanTile({
+        q: current.q,
+        r: current.r,
+        terrain: current.terrain,
+        elevation: current.elevation,
+        riverEdges: current.riverEdges,
+        ...(nextName.trim().length > 0 ? { settlementName: nextName } : {}),
+        ...(current.hasHarbor === true ? { hasHarbor: true } : {})
+      });
+    }
+    const nextStarts = isStartTile
+      ? prev.starts.map((s) =>
+          s.q === current.q && s.r === current.r ? { ...s, name: nextName } : s
+        )
+      : prev.starts;
+    commitDraftMap({ ...prev, tiles: nextTiles, starts: nextStarts });
   };
 
   const handleLoadTemplate = (template: MapDefinition): void => {
+    importSeqRef.current += 1;
     const cloned = cloneMapDefinition(template);
-    setDraftMap(cloned);
+    commitDraftMap(cloned);
     setSelectedCoord(cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null);
     setActiveStartSlot(0);
     setFactionCount(defaultFactionCountFor(cloned));
@@ -1156,45 +1299,59 @@ export function MapEditorModal({
   };
 
   const handleGenerateProcedural = (): void => {
-    const seedInt = Number.isFinite(genSeed) ? Math.trunc(genSeed) : 1337;
+    importSeqRef.current += 1;
+    const trimmed = genSeedInput.trim();
+    const parsed = trimmed.length > 0 ? Number(trimmed) : 1337;
+    const seedInt = (Number.isFinite(parsed) ? Math.trunc(parsed) : 1337) >>> 0;
+    setGenSeedInput(String(seedInt));
     const preset = MAP_SIZE_PRESETS[genSize];
-    const generated = generateProceduralMap({
-      seed: seedInt,
-      size: genSize,
-      climate: genClimate,
-      playerCount: preset.maxPlayers
-    });
-    const cloned = cloneMapDefinition(generated);
-    setDraftMap(cloned);
-    setSelectedCoord(cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null);
-    setActiveStartSlot(0);
-    setFactionCount(defaultFactionCountFor(cloned));
-    setZoom(1);
-    setStatusMessage({
-      kind: "ok",
-      message: `Generated ${SIZE_LABELS[genSize]} ${CLIMATE_LABELS[genClimate]} map (seed ${seedInt}).`
-    });
+    try {
+      const generated = generateProceduralMap({
+        seed: seedInt,
+        size: genSize,
+        climate: genClimate,
+        playerCount: preset.maxPlayers
+      });
+      const cloned = cloneMapDefinition(generated);
+      commitDraftMap(cloned);
+      setSelectedCoord(
+        cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null
+      );
+      setActiveStartSlot(0);
+      setFactionCount(defaultFactionCountFor(cloned));
+      setZoom(1);
+      setStatusMessage({
+        kind: "ok",
+        message: `Generated ${SIZE_LABELS[genSize]} ${CLIMATE_LABELS[genClimate]} map (seed ${seedInt}).`
+      });
+    } catch (err) {
+      setStatusMessage({
+        kind: "err",
+        message: `Generation failed: ${err instanceof Error ? err.message : String(err)}`
+      });
+    }
   };
 
   const handleAddStart = (): void => {
-    if (draftMap.starts.length >= MAX_STARTS) {
+    const currentMap = draftMapRef.current;
+    if (currentMap.starts.length >= MAX_STARTS) {
       setStatusMessage({ kind: "err", message: `Maximum of ${MAX_STARTS} start positions reached.` });
       return;
     }
 
-    const occupied = new Set(draftMap.starts.map((s) => axialKey(s)));
+    const occupied = new Set(currentMap.starts.map((s) => axialKey(s)));
     let bestTile: MapTile | null = null;
     let bestDist = -1;
 
-    for (const tile of draftMap.tiles) {
+    for (const tile of currentMap.tiles) {
       if (!isLandPassable(tile)) continue;
       if (occupied.has(axialKey(tile))) continue;
       let minDist = Infinity;
-      for (const s of draftMap.starts) {
+      for (const s of currentMap.starts) {
         const d = hexDistanceCoords(tile.q, tile.r, s.q, s.r);
         if (d < minDist) minDist = d;
       }
-      const score = draftMap.starts.length === 0 ? 1 : minDist;
+      const score = currentMap.starts.length === 0 ? 1 : minDist;
       if (score > bestDist) {
         bestDist = score;
         bestTile = tile;
@@ -1209,35 +1366,36 @@ export function MapEditorModal({
       return;
     }
 
-    const res = placeStartAt(draftMap, bestTile, draftMap.starts.length);
-    setDraftMap(res.map);
+    const res = placeStartAt(currentMap, bestTile, currentMap.starts.length);
+    commitDraftMap(res.map);
     setActiveStartSlot(res.assignedSlot);
     setSelectedCoord({ q: bestTile.q, r: bestTile.r });
     setStatusMessage(res.status);
   };
 
   const handleRenameStart = (slot: number, nextName: string): void => {
-    setDraftMap((prev) => {
-      const targetStart = prev.starts.find((s) => s.slot === slot);
-      if (!targetStart) return prev;
-      const nextStarts = prev.starts.map((s) =>
-        s.slot === slot ? { ...s, name: nextName } : s
-      );
-      const idx = buildTileIndexMap(prev.tiles).get(axialKey(targetStart));
-      if (idx === undefined) {
-        return { ...prev, starts: nextStarts };
-      }
-      const nextTiles = [...prev.tiles];
-      const tile = nextTiles[idx];
-      if (tile && tile.terrain === "SETTLEMENT") {
-        nextTiles[idx] = { ...tile, settlementName: nextName };
-      }
-      return { ...prev, tiles: nextTiles, starts: nextStarts };
-    });
+    const prev = draftMapRef.current;
+    const targetStart = prev.starts.find((s) => s.slot === slot);
+    if (!targetStart) return;
+    const nextStarts = prev.starts.map((s) =>
+      s.slot === slot ? { ...s, name: nextName } : s
+    );
+    const idx = buildTileIndexMap(prev.tiles).get(axialKey(targetStart));
+    if (idx === undefined) {
+      commitDraftMap({ ...prev, starts: nextStarts });
+      return;
+    }
+    const nextTiles = [...prev.tiles];
+    const tile = nextTiles[idx];
+    if (tile && tile.terrain === "SETTLEMENT") {
+      nextTiles[idx] = { ...tile, settlementName: nextName };
+    }
+    commitDraftMap({ ...prev, tiles: nextTiles, starts: nextStarts });
   };
 
   const handleRemoveStart = (slot: number): void => {
-    if (draftMap.starts.length <= MIN_STARTS) {
+    const currentMap = draftMapRef.current;
+    if (currentMap.starts.length <= MIN_STARTS) {
       setStatusMessage({
         kind: "err",
         message: `At least ${MIN_STARTS} start positions are required.`
@@ -1245,15 +1403,15 @@ export function MapEditorModal({
       return;
     }
 
-    const nextStarts = compactStartSlots(draftMap.starts.filter((s) => s.slot !== slot));
+    const nextStarts = compactStartSlots(currentMap.starts.filter((s) => s.slot !== slot));
     const bounds = syncPlayerBoundsAfterStartCount(
-      draftMap.minPlayers,
-      draftMap.maxPlayers,
+      currentMap.minPlayers,
+      currentMap.maxPlayers,
       nextStarts.length,
       false
     );
-    setDraftMap({
-      ...draftMap,
+    commitDraftMap({
+      ...currentMap,
       minPlayers: bounds.minPlayers,
       maxPlayers: bounds.maxPlayers,
       starts: nextStarts
@@ -1266,7 +1424,8 @@ export function MapEditorModal({
   };
 
   const handleExportJson = (): void => {
-    const check = validateMap(draftMap);
+    const currentMap = draftMapRef.current;
+    const check = validateMap(currentMap);
     if (!check.valid) {
       setStatusMessage({
         kind: "err",
@@ -1275,9 +1434,9 @@ export function MapEditorModal({
       return;
     }
 
-    const json = serializeMapJson(draftMap);
+    const json = serializeMapJson(currentMap);
     const safeId =
-      draftMap.id
+      currentMap.id
         .trim()
         .replace(/[^a-zA-Z0-9._-]+/g, "-")
         .replace(/^-+|-+$/g, "") || "custom-map";
@@ -1304,11 +1463,21 @@ export function MapEditorModal({
     ev.target.value = "";
     if (!file) return;
 
+    if (file.size > MAX_MAP_IMPORT_BYTES) {
+      setStatusMessage({
+        kind: "err",
+        message: `Import failed: file exceeds maximum allowed size (${file.size} > ${MAX_MAP_IMPORT_BYTES} bytes).`
+      });
+      return;
+    }
+
+    const seq = ++importSeqRef.current;
     try {
       const text = await file.text();
+      if (!openRef.current || importSeqRef.current !== seq) return;
       const imported = parseMapJson(text);
       const cloned = cloneMapDefinition(imported);
-      setDraftMap(cloned);
+      commitDraftMap(cloned);
       setSelectedCoord(
         cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null
       );
@@ -1320,6 +1489,7 @@ export function MapEditorModal({
         message: `Imported "${cloned.name}" (${cloned.tiles.length} tiles, ${cloned.starts.length} starts).`
       });
     } catch (err) {
+      if (!openRef.current || importSeqRef.current !== seq) return;
       setStatusMessage({
         kind: "err",
         message: `Import failed: ${err instanceof Error ? err.message : String(err)}`
@@ -1328,8 +1498,10 @@ export function MapEditorModal({
   };
 
   const handlePlayThisMap = (): void => {
-    if (!validation.valid) return;
-    onPlayMap(cloneMapDefinition(draftMap), effectiveFactionCount);
+    const currentMap = draftMapRef.current;
+    const check = validateMap(currentMap);
+    if (!check.valid) return;
+    onPlayMap(cloneMapDefinition(currentMap), effectiveFactionCount);
   };
 
   if (!open) {
@@ -1455,6 +1627,7 @@ export function MapEditorModal({
         {statusMessage.message && (
           <div
             className={`hud-save-status ${statusMessage.kind}`}
+            role={statusMessage.kind === "err" ? "alert" : "status"}
             data-testid="editor-status"
           >
             {statusMessage.message}
@@ -1471,6 +1644,7 @@ export function MapEditorModal({
                   <button
                     key={tool.id}
                     type="button"
+                    aria-pressed={activeTool === tool.id}
                     className={`hud-chip map-editor-tool-btn ${activeTool === tool.id ? "active" : ""}`}
                     data-testid={`editor-tool-${tool.id}`}
                     onClick={() => setActiveTool(tool.id)}
@@ -1523,6 +1697,7 @@ export function MapEditorModal({
                   <button
                     key={brush.id}
                     type="button"
+                    aria-pressed={activeTool === brush.id}
                     className={`hud-chip map-editor-tool-btn ${activeTool === brush.id ? "active" : ""}`}
                     data-testid={`editor-tool-${brush.id}`}
                     onClick={() => setActiveTool(brush.id)}
@@ -1598,8 +1773,11 @@ export function MapEditorModal({
                     type="number"
                     className="map-editor-input"
                     data-testid="editor-gen-seed"
-                    value={genSeed}
-                    onChange={(ev) => setGenSeed(Number(ev.target.value))}
+                    value={genSeedInput}
+                    min={0}
+                    max={4294967295}
+                    step={1}
+                    onChange={(ev) => setGenSeedInput(ev.target.value)}
                   />
                 </label>
 
@@ -1663,6 +1841,7 @@ export function MapEditorModal({
                 className="map-editor-svg"
                 data-testid="editor-hex-svg"
                 viewBox={viewBox}
+                style={svgZoomStyle}
                 preserveAspectRatio="xMidYMid meet"
                 role="img"
                 aria-label="Interactive Hex Map Editor Canvas"
@@ -1956,8 +2135,8 @@ export function MapEditorModal({
                               : "Toggle harbor"
                           }
                           onClick={() => {
-                            const res = toggleHarborAt(draftMap, selectedTile);
-                            setDraftMap(res.map);
+                            const res = toggleHarborAt(draftMapRef.current, selectedTile);
+                            commitDraftMap(res.map);
                             setStatusMessage(res.status);
                           }}
                         >
@@ -2025,7 +2204,7 @@ export function MapEditorModal({
                     data-testid="editor-map-name"
                     value={draftMap.name}
                     onChange={(ev) =>
-                      setDraftMap((prev) => ({ ...prev, name: ev.target.value }))
+                      commitDraftMap({ ...draftMapRef.current, name: ev.target.value })
                     }
                   />
                 </label>
@@ -2038,7 +2217,7 @@ export function MapEditorModal({
                     data-testid="editor-map-id"
                     value={draftMap.id}
                     onChange={(ev) =>
-                      setDraftMap((prev) => ({ ...prev, id: ev.target.value }))
+                      commitDraftMap({ ...draftMapRef.current, id: ev.target.value })
                     }
                   />
                 </label>
@@ -2051,7 +2230,7 @@ export function MapEditorModal({
                     data-testid="editor-map-description"
                     value={draftMap.description}
                     onChange={(ev) =>
-                      setDraftMap((prev) => ({ ...prev, description: ev.target.value }))
+                      commitDraftMap({ ...draftMapRef.current, description: ev.target.value })
                     }
                   />
                 </label>
@@ -2065,13 +2244,31 @@ export function MapEditorModal({
                       max={MAX_STARTS}
                       className="map-editor-input"
                       data-testid="editor-min-players"
-                      value={draftMap.minPlayers}
+                      value={minPlayersInput}
                       onChange={(ev) => {
-                        const val = Math.trunc(Number(ev.target.value));
-                        setDraftMap((prev) => ({
-                          ...prev,
-                          minPlayers: Number.isFinite(val) ? val : MIN_STARTS
-                        }));
+                        const raw = ev.target.value;
+                        setMinPlayersInput(raw);
+                        if (raw.trim() === "") return;
+                        const val = Math.trunc(Number(raw));
+                        if (Number.isFinite(val)) {
+                          commitDraftMap({ ...draftMapRef.current, minPlayers: val });
+                        }
+                      }}
+                      onBlur={() => {
+                        const current = draftMapRef.current;
+                        const maxLimit = Math.max(
+                          MIN_STARTS,
+                          Math.min(MAX_STARTS, current.starts.length || MAX_STARTS)
+                        );
+                        const parsed =
+                          minPlayersInput.trim() === "" ? NaN : Math.trunc(Number(minPlayersInput));
+                        const clamped = Number.isFinite(parsed)
+                          ? Math.max(MIN_STARTS, Math.min(maxLimit, parsed))
+                          : current.minPlayers;
+                        setMinPlayersInput(String(clamped));
+                        if (clamped !== current.minPlayers) {
+                          commitDraftMap({ ...current, minPlayers: clamped });
+                        }
                       }}
                     />
                   </label>
@@ -2083,13 +2280,31 @@ export function MapEditorModal({
                       max={MAX_STARTS}
                       className="map-editor-input"
                       data-testid="editor-max-players"
-                      value={draftMap.maxPlayers}
+                      value={maxPlayersInput}
                       onChange={(ev) => {
-                        const val = Math.trunc(Number(ev.target.value));
-                        setDraftMap((prev) => ({
-                          ...prev,
-                          maxPlayers: Number.isFinite(val) ? val : MIN_STARTS
-                        }));
+                        const raw = ev.target.value;
+                        setMaxPlayersInput(raw);
+                        if (raw.trim() === "") return;
+                        const val = Math.trunc(Number(raw));
+                        if (Number.isFinite(val)) {
+                          commitDraftMap({ ...draftMapRef.current, maxPlayers: val });
+                        }
+                      }}
+                      onBlur={() => {
+                        const current = draftMapRef.current;
+                        const maxLimit = Math.max(
+                          MIN_STARTS,
+                          Math.min(MAX_STARTS, current.starts.length || MAX_STARTS)
+                        );
+                        const parsed =
+                          maxPlayersInput.trim() === "" ? NaN : Math.trunc(Number(maxPlayersInput));
+                        const clamped = Number.isFinite(parsed)
+                          ? Math.max(MIN_STARTS, Math.min(maxLimit, parsed))
+                          : current.maxPlayers;
+                        setMaxPlayersInput(String(clamped));
+                        if (clamped !== current.maxPlayers) {
+                          commitDraftMap({ ...current, maxPlayers: clamped });
+                        }
                       }}
                     />
                   </label>

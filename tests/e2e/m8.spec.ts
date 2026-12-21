@@ -38,6 +38,16 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.screenshot({ path: "test-results/m8-north-sea-rim.png" });
 
+  // 1b. Launch Rivers of the Rus & Baltic (34x24 = 816 hexes Large map) and verify WebGL ready
+  await page.getByTestId("open-map-select-btn").click();
+  await expect(page.getByTestId("map-select-modal")).toBeVisible();
+  await page.getByTestId("map-card-rivers-of-the-rus").click();
+  await page.getByTestId("map-select-launch-btn").click();
+  await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await expect(page.getByTestId("map-label")).toContainText("Rivers of the Rus & Baltic · 816 Hexes");
+  await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await expect(page.getByTestId("preview-rival-route-btn")).toContainText("Plot Route to Gotland");
+
   // 2. Open Realms & Maps modal -> Procedural Realm tab, generate & launch a seeded realm
   await page.getByTestId("open-map-select-btn").click();
   await page.getByTestId("map-select-tab-procedural").click();
@@ -50,23 +60,41 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("map-label")).toContainText("352 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
-  // 3. Open Map Editor, load Twin Fjords template, edit map name + paint terrain, export JSON
+  // 3. Open Map Editor, load Twin Fjords template, edit map name + paint terrain + toggle river, export JSON
   await page.getByTestId("open-map-editor-btn").click();
   await expect(page.getByTestId("map-editor-modal")).toBeVisible();
   await page.getByTestId("editor-template-twin-fjords").click();
   await expect(page.getByTestId("editor-validation-status")).toContainText("Valid");
 
-  // Verify camera keys do not leak behind Map Editor modal
+  // Verify grid toggle and camera keys do not leak behind Map Editor modal
+  const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   const cameraBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
   await page.keyboard.press("g");
+  await page.keyboard.press("+");
+  await page.keyboard.press("w");
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBefore);
 
-  // Paint a FARMLAND hex at (6, 4) -> HILLS and rename the custom map
+  // Paint a FARMLAND hex at (6, 4) -> HILLS, toggle a symmetric river edge, and rename the custom map
   await page.getByTestId("editor-tool-HILLS").click();
   const editedHex = page.getByTestId("editor-hex-6-4");
   await expect(editedHex).toBeVisible();
   await editedHex.click();
   await expect(editedHex).toHaveAttribute("data-terrain", "HILLS");
+
+  const riverDirBtn = page
+    .locator('[data-testid^="editor-river-dir-"]:not([disabled])')
+    .first();
+  await expect(riverDirBtn).toBeVisible();
+  const riverDirTestId = (await riverDirBtn.getAttribute("data-testid")) ?? "";
+  expect(riverDirTestId).toMatch(/^editor-river-dir-[0-5]$/);
+  const wasActiveBefore = ((await riverDirBtn.getAttribute("class")) ?? "").includes("active");
+  await riverDirBtn.click();
+  if (wasActiveBefore) {
+    await expect(page.getByTestId(riverDirTestId)).not.toHaveClass(/\bactive\b/);
+  } else {
+    await expect(page.getByTestId(riverDirTestId)).toHaveClass(/\bactive\b/);
+  }
 
   await page.getByTestId("editor-map-name").fill("Custom Fjord Saga");
   await page.getByTestId("editor-map-id").fill("custom-fjord-saga");
@@ -91,6 +119,13 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await page.getByTestId("editor-import-json-input").setInputFiles(exportedPath);
   await expect(page.getByTestId("editor-map-name")).toHaveValue("Custom Fjord Saga");
   await expect(page.getByTestId("editor-hex-6-4")).toHaveAttribute("data-terrain", "HILLS");
+  await page.getByTestId("editor-tool-inspect").click();
+  await page.getByTestId("editor-hex-6-4").click();
+  if (wasActiveBefore) {
+    await expect(page.getByTestId(riverDirTestId)).not.toHaveClass(/\bactive\b/);
+  } else {
+    await expect(page.getByTestId(riverDirTestId)).toHaveClass(/\bactive\b/);
+  }
   await expect(page.getByTestId("editor-validation-status")).toContainText("Valid");
 
   // Clean up exported temp file

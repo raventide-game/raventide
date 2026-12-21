@@ -5,6 +5,7 @@ export interface AutoSaveMeta {
   readonly year: number;
   readonly season: string;
   readonly mapId: string;
+  readonly mapFingerprint?: string;
   readonly savedAt: number;
 }
 
@@ -31,6 +32,8 @@ function isValidAutoSaveMeta(meta: unknown): meta is AutoSaveMeta {
     (SEASONS as readonly string[]).includes(m.season) &&
     typeof m.mapId === "string" &&
     m.mapId.length > 0 &&
+    (m.mapFingerprint === undefined ||
+      (typeof m.mapFingerprint === "string" && m.mapFingerprint.length > 0)) &&
     typeof m.savedAt === "number" &&
     Number.isFinite(m.savedAt)
   );
