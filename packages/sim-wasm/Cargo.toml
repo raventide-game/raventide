@@ -8,6 +8,12 @@ description = "Deterministic Rust/WASM combat simulator and tamper-resistant sav
 name = "raventide_sim_wasm"
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
+hkdf = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+
 [profile.release]
 opt-level = "s"
 lto = true

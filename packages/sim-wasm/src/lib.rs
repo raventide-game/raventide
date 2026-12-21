@@ -1,10 +1,12 @@
 pub mod abi;
 pub mod prng;
+pub mod save_codec;
 
 use std::ptr;
 
 use abi::{alloc_bytes, alloc_framed_ok, dealloc_bytes, pack_frame, STATUS_ERR};
 use prng::Xoshiro128StarStar;
+use save_codec::{decrypt_save, encrypt_save, NONCE_LEN, SALT_LEN};
 
 pub const ABI_VERSION: u32 = 1;
 
@@ -44,6 +46,62 @@ pub extern "C" fn rw_prng_sample(seed_lo: u32, seed_hi: u32, count: u32) -> *mut
         }
     }
     frame_ptr
+}
+
+/// Encrypts a save header + canonical payload using Deflate + HKDF-SHA256 + AES-256-GCM.
+/// Returns a framed binary `.raventide` buffer owned by the caller.
+#[no_mangle]
+pub unsafe extern "C" fn rw_save_encrypt(
+    header_ptr: *const u8,
+    header_len: usize,
+    payload_ptr: *const u8,
+    payload_len: usize,
+    salt_ptr: *const u8,
+    nonce_ptr: *const u8,
+) -> *mut u8 {
+    if header_ptr.is_null() || payload_ptr.is_null() || salt_ptr.is_null() || nonce_ptr.is_null() {
+        return pack_frame(STATUS_ERR, b"null pointer passed to rw_save_encrypt");
+    }
+    let header = std::slice::from_raw_parts(header_ptr, header_len);
+    let payload = std::slice::from_raw_parts(payload_ptr, payload_len);
+    let mut salt = [0u8; SALT_LEN];
+    salt.copy_from_slice(std::slice::from_raw_parts(salt_ptr, SALT_LEN));
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce.copy_from_slice(std::slice::from_raw_parts(nonce_ptr, NONCE_LEN));
+
+    match encrypt_save(header, payload, &salt, &nonce) {
+        Ok(sealed) => pack_frame(abi::STATUS_OK, &sealed),
+        Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
+    }
+}
+
+/// Authenticates, decrypts, and decompresses a `.raventide` binary save.
+/// On success returns framed payload: `[header_len_le: u32][header_bytes][payload_bytes]`.
+#[no_mangle]
+pub unsafe extern "C" fn rw_save_decrypt(save_ptr: *const u8, save_len: usize) -> *mut u8 {
+    if save_ptr.is_null() {
+        return pack_frame(STATUS_ERR, b"null pointer passed to rw_save_decrypt");
+    }
+    let save_bytes = std::slice::from_raw_parts(save_ptr, save_len);
+    match decrypt_save(save_bytes) {
+        Ok(opened) => {
+            let total_len = 4 + opened.header.len() + opened.payload.len();
+            let (frame_ptr, payload_ptr) = alloc_framed_ok(total_len);
+            if frame_ptr.is_null() {
+                return ptr::null_mut();
+            }
+            let h_len_bytes = (opened.header.len() as u32).to_le_bytes();
+            ptr::copy_nonoverlapping(h_len_bytes.as_ptr(), payload_ptr, 4);
+            ptr::copy_nonoverlapping(opened.header.as_ptr(), payload_ptr.add(4), opened.header.len());
+            ptr::copy_nonoverlapping(
+                opened.payload.as_ptr(),
+                payload_ptr.add(4 + opened.header.len()),
+                opened.payload.len(),
+            );
+            frame_ptr
+        }
+        Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
+    }
 }
 
 #[cfg(test)]

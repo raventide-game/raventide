@@ -18,7 +18,8 @@
     "verify:m0": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
     "verify:m1": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
     "verify:m1.5": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m2": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
+    "verify:m2": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
+    "verify:m3": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
