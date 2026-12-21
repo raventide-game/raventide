@@ -15,7 +15,7 @@ import {
 import { readFramedBytes } from "../wasm/simWasmBridge.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const wasmPath = path.join(engineRoot, "wasm", "ravenswake_sim_wasm.wasm");
+const wasmPath = path.join(engineRoot, "wasm", "raventide_sim_wasm.wasm");
 
 describe("M0 Determinism & Rust/WASM Bridge", () => {
   it("computes standard FIPS 180-4 SHA-256 vectors including multi-block and WHATWG UTF-8", () => {
@@ -27,7 +27,7 @@ describe("M0 Determinism & Rust/WASM Bridge", () => {
       "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
     );
 
-    const longInput = "ravenswake-nordic-".repeat(20);
+    const longInput = "raventide-nordic-".repeat(20);
     expect(sha256Hex(longInput)).toBe(createHash("sha256").update(longInput, "utf8").digest("hex"));
 
     const emojiInput = "Huginn 🐦‍⬛ Muninn ⚔️🛡️🔥 ÄÅÖ";

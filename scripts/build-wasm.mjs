@@ -12,7 +12,7 @@ const wasmSrc = path.join(
   "target",
   "wasm32-unknown-unknown",
   "release",
-  "ravenswake_sim_wasm.wasm"
+  "raventide_sim_wasm.wasm"
 );
 
 execFileSync(
@@ -29,8 +29,8 @@ execFileSync(
 );
 
 const targets = [
-  path.join(root, "packages", "engine", "wasm", "ravenswake_sim_wasm.wasm"),
-  path.join(root, "packages", "client", "public", "wasm", "ravenswake_sim_wasm.wasm")
+  path.join(root, "packages", "engine", "wasm", "raventide_sim_wasm.wasm"),
+  path.join(root, "packages", "client", "public", "wasm", "raventide_sim_wasm.wasm")
 ];
 
 for (const dest of targets) {
@@ -39,4 +39,4 @@ for (const dest of targets) {
 }
 
 const sizeKb = (statSync(wasmSrc).size / 1024).toFixed(1);
-console.log(`[build-wasm] Built and copied ravenswake_sim_wasm.wasm (${sizeKb} KB)`);
+console.log(`[build-wasm] Built and copied raventide_sim_wasm.wasm (${sizeKb} KB)`);

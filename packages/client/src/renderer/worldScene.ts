@@ -8,7 +8,7 @@ import {
   type HexMap,
   type MapTile,
   type TerrainType
-} from "@ravenswake/engine";
+} from "@raventide/engine";
 
 export interface CameraViewState {
   readonly targetX: number;

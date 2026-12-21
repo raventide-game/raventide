@@ -625,7 +625,7 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
     expect(Object.is(parsed.tiles[0]!.r, 0)).toBe(true);
 
     // Rejects invalid map JSON cleanly without throwing uncaught TypeError
-    expect(() => parseMapJson('{"schemaVersion":"ravenswake.map.v1","id":123}')).toThrow(
+    expect(() => parseMapJson('{"schemaVersion":"raventide.map.v1","id":123}')).toThrow(
       /Invalid map JSON/
     );
   });

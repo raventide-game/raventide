@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "ravenswake-sim-wasm"
+name = "raventide-sim-wasm"
 version = "0.1.0"

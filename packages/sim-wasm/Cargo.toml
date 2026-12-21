@@ -1,11 +1,11 @@
 [package]
-name = "ravenswake-sim-wasm"
+name = "raventide-sim-wasm"
 version = "0.1.0"
 edition = "2021"
-description = "Deterministic Rust/WASM combat simulator and tamper-resistant save codec for Ravenswake"
+description = "Deterministic Rust/WASM combat simulator and tamper-resistant save codec for Raventide"
 
 [lib]
-name = "ravenswake_sim_wasm"
+name = "raventide_sim_wasm"
 crate-type = ["cdylib", "rlib"]
 
 [profile.release]

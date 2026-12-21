@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn pack_and_free_frame() {
-        let payload = b"ravenswake";
+        let payload = b"raventide";
         let ptr = pack_frame(STATUS_OK, payload);
         unsafe {
             assert_eq!(*ptr, STATUS_OK);

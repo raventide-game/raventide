@@ -1,4 +1,4 @@
-# Ravenswake — Design, Architecture & Implementation Plan
+# Raventide — Design, Architecture & Implementation Plan
 
 Status: **Draft for Review** (pre-implementation)
 
@@ -14,7 +14,7 @@ Status: **Draft for Review** (pre-implementation)
 | **Multiplayer Turn Model** | **Simultaneous Turns** with deterministic commit-reveal resolution over hostless WebRTC full mesh (2–16 players, GitHub Pages compatible). |
 | **Visual Style** | **Stylized Low-Poly 3D WebGL** via Three.js (isometric-angled camera, beveled elevation hexes, procedural terrain/villages/longships, GPU Fog-of-War mask). |
 | **Experience, Training & Decay** | Units gain XP from combat (up to Rank 5) and from **Training** (capped below max rank). Extended peace without fighting causes **XP decay**, which is **completely halted** while actively training. |
-| **Portable Encrypted Saves** | Local IndexedDB auto-saves + downloadable `.ravenswake` save files protected via **authenticated encryption (AES-256-GCM) + integrity verification** inside `packages/sim-wasm` to prevent casual tampering/editing. |
+| **Portable Encrypted Saves** | Local IndexedDB auto-saves + downloadable `.raventide` save files protected via **authenticated encryption (AES-256-GCM) + integrity verification** inside `packages/sim-wasm` to prevent casual tampering/editing. |
 
 ---
 
@@ -52,7 +52,7 @@ Status: **Draft for Review** (pre-implementation)
 | **Tundra / Bog** | 2 | Impassable | +10% | Normal | Peat, Furs |
 | **Settlement / Village** | 1 (friendly) | Harbor access | Wall tier | Clear + Watchtower | Hub |
 
-- **Data-Driven Schema (`ravenswake.map.v1`)**:
+- **Data-Driven Schema (`raventide.map.v1`)**:
   - **3 Handcrafted Launch Maps**: *Twin Fjords* (2–4 factions), *The North Sea Rim* (4–6 factions), *Rivers of the Rus & Baltic* (6–8 factions).
   - **Extensibility**: Procedural seeded map generator + in-browser Map Editor + JSON import/export using the identical schema.
 
@@ -137,7 +137,7 @@ flowchart TD
         UI["HUD, Settlement, Trees, Diplomacy, Battle Replay UI"]
         Renderer["Three.js 2.5D Instanced Hex World & FoW Shader"]
         Worker["Web Worker: Bot AI & WASM Combat Sim"]
-        Storage["IndexedDB Auto-Saves + .ravenswake File I/O"]
+        Storage["IndexedDB Auto-Saves + .raventide File I/O"]
         Net["WebRTC Full-Mesh + Hostless Turn Sync (M9)"]
     end
 
@@ -166,7 +166,7 @@ flowchart TD
 
 ### 4.1 Repository Structure
 ```text
-ravenswake/
+raventide/
 ├── PLAN.md
 ├── packages/
 │   ├── sim-wasm/                 # Rust crate -> wasm32-unknown-unknown (wasm-bindgen)
@@ -190,7 +190,7 @@ ravenswake/
 │           ├── renderer/         # Three.js 2.5D hex world, low-poly procedural models, FoW shader
 │           ├── ui/               # HUD, Settlement, Dual Trees, Pre-Battle/Replay, Diplomacy, Map Editor
 │           ├── workers/          # Web Worker hosting Bot AI & sim-wasm calls
-│           └── storage/          # IndexedDB + encrypted .ravenswake download/upload
+│           └── storage/          # IndexedDB + encrypted .raventide download/upload
 ├── tests/e2e/                    # Playwright browser & multiplayer E2E suites
 └── .github/workflows/deploy.yml  # CI test + Rust/WASM build + GitHub Pages deploy
 ```
@@ -206,14 +206,14 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
 | **Bot AI Turn Evaluation** | TypeScript in Web Worker (`IBotPlanner`) | > 300 ms per 8-bot simultaneous turn resolution |
 | **Procedural Map Generation** | TypeScript (`IMapGenerator`) | > 500 ms for Large map generation |
 
-### 4.3 Tamper-Resistant Save Format (`.ravenswake`)
+### 4.3 Tamper-Resistant Save Format (`.raventide`)
 - **Pipeline inside `packages/sim-wasm`**:
   1. Canonicalize `GameState` JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `stateHash`, `mode: sp|mp`, optional MP turn hash chain).
   2. Compress payload (`flate2` deflate).
   3. Generate random 16-byte `salt` + 12-byte `nonce` (sourced from browser CSPRNG passed into WASM).
   4. Derive 256-bit key via HKDF-SHA256 from `(compiled build key material inside WASM, salt, header AAD)`.
   5. Encrypt with **AES-256-GCM** using header as Associated Authenticated Data (AAD) — simultaneously hiding plaintext and cryptographically authenticating every byte of header + payload.
-  6. Output compact binary `.ravenswake` file (magic bytes `RVWK` + version + salt + nonce + header + ciphertext + 16-byte GCM tag).
+  6. Output compact binary `.raventide` file (magic bytes `RVTD` + version + salt + nonce + header + ciphertext + 16-byte GCM tag).
 - **Security Guarantee**: Prevents casual text/hex editing, stat tweaking, and silent file corruption (any single-bit modification fails GCM authentication and displays a clear *"Save file corrupted or tampered"* error). Client-side encryption cannot stop determined reverse-engineering, so M9 multiplayer also validates peer turn hash chains.
 
 ### 4.4 Serverless Hostless P2P Multiplayer (M9)
@@ -246,7 +246,7 @@ Every milestone has machine-verifiable **Acceptance Gates** checked autonomously
 | **M0: Monorepo, Rust/WASM Bridge & CI** | Workspace setup (`packages/sim-wasm`, `packages/engine`, `packages/client`), Rust `wasm32-unknown-unknown` build pipeline (`wasm-bindgen` / `wasm-pack`), Vitest + Playwright harness, canonical PRNG & `stateHash`, GitHub Pages workflow. | `cargo test` passes; WASM builds & loads cleanly in both Node (Vitest) and Chromium (Playwright); `npm run typecheck && npm run build` pass; identical seeded runs match SHA-256 `stateHash`; 0 console errors. |
 | **M1: Hex World & 2.5D Three.js Renderer** | Axial hex engine, elevation/terrain/rivers, Map #1 (*Twin Fjords*), Three.js instanced low-poly 2.5D renderer, isometric camera (pan/zoom/rotate/select), HUD shell + **Carbon determinism contract audit**. | Hex math/pathfinding tests pass across rivers & elevation; Playwright loads built app, selects hexes, pans/zooms, captures PNG inspected via `read_file`; 0 WebGL/console errors; benchmark logs pathfinding < 15 ms. |
 | **M2: Warbands, Movement & 3-Tier Fog of War** | Warband stacks (1–8 regiments), terrain/river MP costs, coastal embarkation, 3-tier visibility (`UNEXPLORED`/`FOG`/`VISIBLE`), Dense Forest LoS blocking & ambush stealth, Scout reveal, GPU FoW shader mask. | Deterministic tests verify hill vision bonus, forest stealth, scout detection, river MP penalties; Playwright screenshot visually confirms black shroud → dimmed fog → lit visible transitions on movement. |
-| **M3: Settlements, Economy, Seasons & Encrypted Saves** | *Total War*-style settlement slots & building chains, Food/Goods/Valuables, Karls/Thralls, 4-Season cycle (winter burn/attrition), IndexedDB auto-saves + **Rust/WASM AES-256-GCM `.ravenswake` download/upload codec**. | 20-turn headless economy sim satisfies all resource/pop invariants; save → encrypt → download → upload → load produces bit-identical `stateHash`; **negative tamper test** flipping 1 byte of `.ravenswake` cleanly rejects load; Playwright verifies build & save/load flow. |
+| **M3: Settlements, Economy, Seasons & Encrypted Saves** | *Total War*-style settlement slots & building chains, Food/Goods/Valuables, Karls/Thralls, 4-Season cycle (winter burn/attrition), IndexedDB auto-saves + **Rust/WASM AES-256-GCM `.raventide` download/upload codec**. | 20-turn headless economy sim satisfies all resource/pop invariants; save → encrypt → download → upload → load produces bit-identical `stateHash`; **negative tamper test** flipping 1 byte of `.raventide` cleanly rejects load; Playwright verifies build & save/load flow. |
 | **M4: Rust/WASM Combat, Naval & Siege Engine** | Full `packages/sim-wasm` tactical simulator (distance bands, speed, armor/pierce, stamina, morale, replay frames), pre-battle doctrine/order UI, naval battles (arrow/ram/board), multi-turn sieges with provisions & rationing policies + **Carbon adversarial audit**. | `cargo test` + TS integration tests prove: *Hit-and-Run* fast archers beat static stand-and-fight vs slow heavy infantry; forest ambush skips opening volley; Half/Starvation rations extend siege duration while lowering garrison combat power; 100 random battles produce identical hashes across runs; Playwright verifies pre-battle & replay UI. |
 | **M5: Dual Progression Trees, Gear & XP Training/Decay** | Tradition/Legacy Tree + Craft/Science Tree (Scholars), equipment tiers, **Soldier XP (combat Ranks 1–5, Training Cap, inactivity decay after grace period, decay halt while training)**, Workshop Craftsman mastery & pillage degradation. | Automated unit tests prove: training stops strictly at facility cap (cannot reach Rank 4–5); idle units lose XP after grace turns; training/drilling Rank 5 veterans halts decay completely (`delta == 0`); unlocking Steel/Drakkar updates unit stats & naval range; Playwright renders and unlocks nodes in both trees. |
 | **M6: Religion & Dynamic Event Dilemmas** | Norse cults (Odin/Thor/Freyr), mid-game Christianity arrival & 3-way choice (Convert / Resist / Freedom of Faith), data-driven Dilemma engine (25+ events including Refugees, Thrall Revolt, Winter Famine, Missionaries). | Scenario tests trigger Christianity crisis & Refugee dilemma, verifying thrall-share revolt probability curve, conversion building/diplomacy shifts, and multi-turn delayed consequences; Playwright completes dilemma choices in UI. |

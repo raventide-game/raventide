@@ -13,7 +13,7 @@ import {
   type MapTile,
   type MovementMode,
   type PathResult
-} from "@ravenswake/engine";
+} from "@raventide/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   mountWorldScene,
@@ -106,7 +106,7 @@ export function App() {
     let cancelled = false;
     async function initWasm() {
       try {
-        const wasmUrl = `${import.meta.env.BASE_URL}wasm/ravenswake_sim_wasm.wasm`;
+        const wasmUrl = `${import.meta.env.BASE_URL}wasm/raventide_sim_wasm.wasm`;
         const resp = await fetch(wasmUrl);
         if (!resp.ok) {
           throw new Error(`HTTP ${resp.status} loading ${wasmUrl}`);
@@ -228,10 +228,18 @@ export function App() {
 
       <aside className="hud-panel hud-left">
         <div className="hud-header">
-          <div>
-            <div className="hud-title">Ravenswake</div>
-            <div className="hud-subtitle" data-testid="map-label">
-              {hexMap.name} · {hexMap.tiles.length} Hexes
+          <div className="hud-brand">
+            <img
+              src={`${import.meta.env.BASE_URL}logo.png`}
+              alt="Raventide crest"
+              className="hud-logo"
+              data-testid="brand-logo"
+            />
+            <div>
+              <div className="hud-title">Raventide</div>
+              <div className="hud-subtitle" data-testid="map-label">
+                {hexMap.name} · {hexMap.tiles.length} Hexes
+              </div>
             </div>
           </div>
           <span className="hud-badge">M1</span>

@@ -1,6 +1,6 @@
 import type { TerrainType } from "../hex/terrain.js";
 
-export const MAP_SCHEMA_VERSION = "ravenswake.map.v1" as const;
+export const MAP_SCHEMA_VERSION = "raventide.map.v1" as const;
 
 export type ElevationTier = 0 | 1 | 2 | 3;
 

@@ -5,7 +5,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noEmit": true,
     "paths": {
-      "@ravenswake/engine": ["../engine/src/index.ts"]
+      "@raventide/engine": ["../engine/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
