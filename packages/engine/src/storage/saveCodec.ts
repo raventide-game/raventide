@@ -9,6 +9,12 @@ import {
   type UnlockedShipClass
 } from "../state/types.js";
 import {
+  DILEMMA_BY_ID
+} from "../systems/dilemmaCatalog.js";
+import {
+  isValidDilemmaEffectBundle
+} from "../systems/dilemmas.js";
+import {
   BUILDING_SPECS,
   computeSettlementCapacity,
   type BuildingKind,
@@ -27,6 +33,7 @@ import {
   type ScienceId,
   type TraditionId
 } from "../systems/progression.js";
+import { isValidReligionState } from "../systems/religion.js";
 import {
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
@@ -424,6 +431,39 @@ function isValidGameState(state: unknown): state is GameState {
       return false;
     }
     if (faction.unlockedShipClass !== expectedShip) return false;
+    if (!isValidReligionState(faction.religion, state.turn)) return false;
+    if (!Array.isArray(faction.pendingDilemmas)) return false;
+    const pendingInstanceIds = new Set<string>();
+    for (const pd of faction.pendingDilemmas) {
+      if (!isPlainObject(pd)) return false;
+      if (!isNonEmptyString(pd.instanceId) || pendingInstanceIds.has(pd.instanceId)) return false;
+      if (!isNonEmptyString(pd.dilemmaId) || !Object.hasOwn(DILEMMA_BY_ID, pd.dilemmaId)) {
+        return false;
+      }
+      if (pd.factionId !== faction.id) return false;
+      if (!isNonEmptyString(pd.settlementId)) return false;
+      if (!isSafeInt(pd.createdTurn) || pd.createdTurn < 1 || pd.createdTurn > state.turn) {
+        return false;
+      }
+      pendingInstanceIds.add(pd.instanceId);
+    }
+    if (!Array.isArray(faction.dilemmaHistory)) return false;
+    const histIds = new Set<string>();
+    for (const h of faction.dilemmaHistory) {
+      if (!isPlainObject(h)) return false;
+      if (!isNonEmptyString(h.dilemmaId) || !Object.hasOwn(DILEMMA_BY_ID, h.dilemmaId)) {
+        return false;
+      }
+      if (histIds.has(h.dilemmaId)) return false;
+      if (
+        !isSafeInt(h.lastTriggeredTurn) ||
+        h.lastTriggeredTurn < 1 ||
+        h.lastTriggeredTurn > state.turn
+      ) {
+        return false;
+      }
+      histIds.add(h.dilemmaId);
+    }
     if (factionIds.has(faction.id)) return false;
     factionIds.add(faction.id);
     factionById.set(faction.id, faction as unknown as FactionState);
@@ -453,6 +493,31 @@ function isValidGameState(state: unknown): state is GameState {
     if (settlementCoordKeys.has(coordKey)) return false;
     settlementCoordKeys.add(coordKey);
     expectedOwnedByFaction.get(s.factionId)!.push({ q: s.coord.q, r: s.coord.r });
+  }
+
+  for (const faction of factionById.values()) {
+    for (const pd of faction.pendingDilemmas) {
+      if (!settlementById.has(pd.settlementId)) return false;
+    }
+  }
+
+  if (!Array.isArray(state.delayedConsequences)) return false;
+  const seenDelayedIds = new Set<string>();
+  for (const dc of state.delayedConsequences) {
+    if (!isPlainObject(dc)) return false;
+    if (!isNonEmptyString(dc.id) || seenDelayedIds.has(dc.id)) return false;
+    if (!isNonEmptyString(dc.factionId) || !factionIds.has(dc.factionId)) return false;
+    if (!isNonEmptyString(dc.settlementId) || !settlementById.has(dc.settlementId)) return false;
+    if (
+      !isNonEmptyString(dc.sourceDilemmaId) ||
+      !Object.hasOwn(DILEMMA_BY_ID, dc.sourceDilemmaId)
+    ) {
+      return false;
+    }
+    if (!isSafeInt(dc.triggerTurn) || dc.triggerTurn <= state.turn) return false;
+    if (!isNonEmptyString(dc.headline)) return false;
+    if (!isValidDilemmaEffectBundle(dc.effects)) return false;
+    seenDelayedIds.add(dc.id);
   }
 
   if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {

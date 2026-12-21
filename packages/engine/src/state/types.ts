@@ -8,7 +8,17 @@ import type {
 import type { AxialCoord } from "../hex/coords.js";
 import type { PrngState } from "../prng.js";
 import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
+import type {
+  DilemmaHistoryEntry,
+  PendingDilemma,
+  ScheduledConsequence
+} from "../systems/dilemmas.js";
 import type { ScienceId, TraditionId } from "../systems/progression.js";
+import type {
+  ChosenFaithPath,
+  FactionReligionState,
+  NorseCultFocus
+} from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
 import type { Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
@@ -32,6 +42,9 @@ export interface FactionState {
   readonly unlockedSciences: readonly ScienceId[];
   readonly unlockedGearTier: number;
   readonly unlockedShipClass: UnlockedShipClass;
+  readonly religion: FactionReligionState;
+  readonly pendingDilemmas: readonly PendingDilemma[];
+  readonly dilemmaHistory: readonly DilemmaHistoryEntry[];
 }
 
 export interface GameState {
@@ -47,6 +60,7 @@ export interface GameState {
   readonly settlements: readonly Settlement[];
   readonly warbands: readonly Warband[];
   readonly sieges: readonly SiegeState[];
+  readonly delayedConsequences: readonly ScheduledConsequence[];
   readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
 }
@@ -148,6 +162,22 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly warbandId: string;
       readonly settlementId: string;
+    }
+  | {
+      readonly type: "SET_CULT_FOCUS";
+      readonly factionId: FactionId;
+      readonly cult: NorseCultFocus;
+    }
+  | {
+      readonly type: "CHOOSE_FAITH_PATH";
+      readonly factionId: FactionId;
+      readonly faithPath: ChosenFaithPath;
+    }
+  | {
+      readonly type: "RESOLVE_DILEMMA";
+      readonly factionId: FactionId;
+      readonly instanceId: string;
+      readonly optionId: string;
     };
 
 export interface TurnBatch {
@@ -180,7 +210,14 @@ export interface TurnEvent {
     | "WARBAND_DRILL_CHANGED"
     | "TRAINING_HALTED"
     | "XP_DECAY"
-    | "SETTLEMENT_PILLAGED";
+    | "SETTLEMENT_PILLAGED"
+    | "CULT_FOCUS_CHANGED"
+    | "CHRISTIAN_ARRIVAL"
+    | "FAITH_PATH_CHOSEN"
+    | "DILEMMA_TRIGGERED"
+    | "DILEMMA_RESOLVED"
+    | "DELAYED_CONSEQUENCE"
+    | "THRALLS_EMANCIPATED";
   readonly message: string;
 }
 

@@ -845,6 +845,16 @@ function awardCaptureRenown(
   if (!victor) return;
   const delta = 10 + computeFactionCaptureRenownBonus(victor);
   addFactionRenown(factions, victorFactionId, delta);
+  const updated = factions.get(victorFactionId);
+  if (updated) {
+    factions.set(victorFactionId, {
+      ...updated,
+      religion: {
+        ...updated.religion,
+        foreignContactCount: updated.religion.foreignContactCount + 1
+      }
+    });
+  }
 }
 
 function awardCombatRenown(

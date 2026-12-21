@@ -6,6 +6,12 @@ import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import {
+  resolveDelayedConsequencesForTurn,
+  resolveDilemmaChoice,
+  resolveReligionAndDilemmasForTurn,
+  type ScheduledConsequence
+} from "../systems/dilemmas.js";
+import {
   cancelSettlementConstruction,
   computeSeasonalWarbandMaxMp,
   createStartingSettlement,
@@ -24,6 +30,13 @@ import {
   unlockScienceNode,
   unlockTraditionNode
 } from "../systems/progression.js";
+import {
+  chooseFaithPathState,
+  createInitialReligionState,
+  CULT_SPECS,
+  FAITH_PATH_SPECS,
+  setCultFocusState
+} from "../systems/religion.js";
 import {
   applySiegeAssaultOutcome,
   applyWarbandBattleOutcome,
@@ -124,7 +137,10 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
       unlockedTraditions: [],
       unlockedSciences: [],
       unlockedGearTier: 0,
-      unlockedShipClass: "COASTAL" as const
+      unlockedShipClass: "COASTAL" as const,
+      religion: createInitialReligionState(),
+      pendingDilemmas: [],
+      dilemmaHistory: []
     }));
 
   const map = resolveMap(config.mapId, customMap);
@@ -226,6 +242,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     settlements,
     warbands,
     sieges: [],
+    delayedConsequences: [],
     ownedSettlements,
     exploredByFaction
   };
@@ -251,7 +268,13 @@ function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SET_WARBAND_DRILL") {
     return cmd.enabled ? 3 : 0;
   }
-  if (cmd.type === "UNLOCK_TRADITION" || cmd.type === "UNLOCK_SCIENCE") {
+  if (
+    cmd.type === "UNLOCK_TRADITION" ||
+    cmd.type === "UNLOCK_SCIENCE" ||
+    cmd.type === "SET_CULT_FOCUS" ||
+    cmd.type === "CHOOSE_FAITH_PATH" ||
+    cmd.type === "RESOLVE_DILEMMA"
+  ) {
     return 1;
   }
   return 2;
@@ -313,6 +336,7 @@ function executeCommandInPlace(
   settlementList: Settlement[],
   warbandList: Warband[],
   siegeList: SiegeState[],
+  delayedList: ScheduledConsequence[],
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
   map: HexMap | null,
@@ -544,6 +568,103 @@ function executeCommandInPlace(
       kind: "SCIENCE_UNLOCKED",
       message: `${faction.name} mastered ${SCIENCE_SPECS[cmd.nodeId].label}`
     });
+    return false;
+  }
+
+  if (cmd.type === "SET_CULT_FOCUS") {
+    const nextReligion = setCultFocusState(faction.religion, cmd.cult, state.turn);
+    const nextFaction: FactionState = {
+      ...faction,
+      religion: nextReligion
+    };
+    factionMap.set(cmd.factionId, nextFaction);
+    for (let wi = 0; wi < warbandList.length; wi++) {
+      const wb = warbandList[wi]!;
+      if (wb.factionId !== cmd.factionId) continue;
+      const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
+      const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
+      const mpDelta = nextMaxMp - wb.maxMp;
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+      warbandList[wi] = {
+        ...wb,
+        maxMp: nextMaxMp,
+        remainingMp: wb.fieldDrill
+          ? wb.remainingMp
+          : Math.max(0, Math.min(nextSeasonalCap, wb.remainingMp + Math.max(0, mpDelta)))
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "CULT_FOCUS_CHANGED",
+      message: `${faction.name} devoted its fjords to ${CULT_SPECS[cmd.cult].label}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "CHOOSE_FAITH_PATH") {
+    const chosen = chooseFaithPathState(faction.religion, cmd.faithPath, state.turn);
+    const nextFaction: FactionState = {
+      ...faction,
+      religion: chosen.religion,
+      pendingDilemmas: faction.pendingDilemmas.filter((p) => p.dilemmaId !== "CHRISTIAN_ARRIVAL")
+    };
+    factionMap.set(cmd.factionId, nextFaction);
+    if (chosen.cohesionShock > 0) {
+      for (let i = 0; i < settlementList.length; i++) {
+        const s = settlementList[i]!;
+        if (s.factionId !== cmd.factionId) continue;
+        settlementList[i] = {
+          ...s,
+          cohesion: Math.max(0, s.cohesion - chosen.cohesionShock)
+        };
+      }
+    }
+    // Refresh embarked warbands' naval MP in case THOR cult focus was cleared on Christian conversion
+    for (let wi = 0; wi < warbandList.length; wi++) {
+      const wb = warbandList[wi]!;
+      if (wb.factionId !== cmd.factionId) continue;
+      const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
+      const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+      warbandList[wi] = {
+        ...wb,
+        maxMp: nextMaxMp,
+        remainingMp: wb.fieldDrill ? wb.remainingMp : Math.min(wb.remainingMp, nextSeasonalCap)
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "FAITH_PATH_CHOSEN",
+      message: `${faction.name} embraced ${FAITH_PATH_SPECS[cmd.faithPath].label}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "RESOLVE_DILEMMA") {
+    const nextFaction = resolveDilemmaChoice(
+      faction,
+      settlementList,
+      delayedList,
+      cmd.instanceId,
+      cmd.optionId,
+      state.turn,
+      events
+    );
+    factionMap.set(cmd.factionId, nextFaction);
+    if (nextFaction.religion.cultFocus !== faction.religion.cultFocus) {
+      for (let wi = 0; wi < warbandList.length; wi++) {
+        const wb = warbandList[wi]!;
+        if (wb.factionId !== cmd.factionId) continue;
+        const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
+        const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
+        const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+        warbandList[wi] = {
+          ...wb,
+          maxMp: nextMaxMp,
+          remainingMp: wb.fieldDrill ? wb.remainingMp : Math.min(wb.remainingMp, nextSeasonalCap)
+        };
+      }
+    }
     return false;
   }
 
@@ -782,6 +903,7 @@ export function applyCommand(
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
+  const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const ownershipChanged = executeCommandInPlace(
@@ -790,6 +912,7 @@ export function applyCommand(
     settlementList,
     warbandList,
     siegeList,
+    delayedList,
     exploredMap,
     command,
     map,
@@ -801,6 +924,7 @@ export function applyCommand(
   settlementList.sort((a, b) => compareCodeUnits(a.id, b.id));
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
   siegeList.sort((a, b) => compareCodeUnits(a.id, b.id));
+  delayedList.sort((a, b) => a.triggerTurn - b.triggerTurn || compareCodeUnits(a.id, b.id));
 
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, settlementList)
@@ -812,6 +936,7 @@ export function applyCommand(
     settlements: settlementList,
     warbands: warbandList,
     sieges: siegeList,
+    delayedConsequences: delayedList,
     ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };
@@ -858,6 +983,7 @@ export function applyTurnBatch(
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
+  const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
@@ -870,6 +996,7 @@ export function applyTurnBatch(
         settlementList,
         warbandList,
         siegeList,
+        delayedList,
         exploredMap,
         cmd,
         map,
@@ -954,8 +1081,26 @@ export function applyTurnBatch(
     siegeResult.sieges
   );
 
+  const nextTurn = state.turn + 1;
+  const mutableSettlements: Settlement[] = [...siegeResult.settlements];
+  const remainingDelayed = resolveDelayedConsequencesForTurn(
+    nextTurn,
+    factionMap,
+    mutableSettlements,
+    delayedList,
+    events
+  );
+  resolveReligionAndDilemmasForTurn(
+    nextTurn,
+    nextSeason,
+    rng,
+    factionMap,
+    mutableSettlements,
+    events
+  );
+
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextSettlements = siegeResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextSettlements = mutableSettlements.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextWarbands = experiencedWarbands.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextOwned = ownershipChanged
@@ -964,7 +1109,7 @@ export function applyTurnBatch(
 
   const draftNext: GameState = {
     ...state,
-    turn: state.turn + 1,
+    turn: nextTurn,
     year: nextYear,
     seasonIndex: nextSeasonIndex,
     season: nextSeason,
@@ -973,6 +1118,7 @@ export function applyTurnBatch(
     settlements: nextSettlements,
     warbands: nextWarbands,
     sieges: nextSieges,
+    delayedConsequences: remainingDelayed,
     ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };

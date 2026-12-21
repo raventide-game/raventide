@@ -33,6 +33,7 @@ import {
   getFactionWinterFoodReliefPct,
   hasTradition
 } from "./progression.js";
+import { canBuildFaithBuilding, computeReligionThrallOutputBonusPct } from "./religion.js";
 import { computeWarbandMaxMp, type Warband } from "./warbands.js";
 import type { SiegeState } from "./siege.js";
 
@@ -141,6 +142,7 @@ export const BUILDING_KINDS = [
   "PALISADE",
   "RUNESTONE",
   "SHRINE",
+  "CHURCH",
   "THRALL_QUARTERS",
   "THING_ASSEMBLY"
 ] as const;
@@ -583,6 +585,67 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         defenseBonusPct: 0,
         thrallOutputBonusPct: 0,
         revoltRiskDelta: -2
+      },
+      {
+        tier: 2,
+        label: "Great Hof",
+        cost: { timber: 95, iron: 15, stone: 65, silver: 140 },
+        buildTurns: 2,
+        cropFood: 0,
+        fishingFood: 0,
+        granaryCapBonus: 0,
+        timber: 0,
+        iron: 0,
+        stone: 0,
+        silver: 0,
+        renown: 8,
+        cohesionBonus: 14,
+        defenseBonusPct: 4,
+        thrallOutputBonusPct: 10,
+        revoltRiskDelta: -4
+      }
+    ]
+  },
+  CHURCH: {
+    kind: "CHURCH",
+    category: "Culture",
+    requiresHarbor: false,
+    tiers: [
+      {
+        tier: 1,
+        label: "Stave Church",
+        cost: { timber: 60, iron: 5, stone: 25, silver: 70 },
+        buildTurns: 1,
+        cropFood: 0,
+        fishingFood: 0,
+        granaryCapBonus: 0,
+        timber: 0,
+        iron: 0,
+        stone: 0,
+        silver: 10,
+        renown: 3,
+        cohesionBonus: 8,
+        defenseBonusPct: 0,
+        thrallOutputBonusPct: 0,
+        revoltRiskDelta: -3
+      },
+      {
+        tier: 2,
+        label: "Monastery Abbey",
+        cost: { timber: 80, iron: 10, stone: 85, silver: 155 },
+        buildTurns: 2,
+        cropFood: 10,
+        fishingFood: 0,
+        granaryCapBonus: 40,
+        timber: 0,
+        iron: 0,
+        stone: 0,
+        silver: 24,
+        renown: 7,
+        cohesionBonus: 14,
+        defenseBonusPct: 0,
+        thrallOutputBonusPct: 0,
+        revoltRiskDelta: -5
       }
     ]
   },
@@ -814,7 +877,7 @@ export function computeSettlementYield(
   let silver = 18 + Math.floor(settlement.karls / 6);
   let renown = settlement.hallTier >= 2 ? settlement.hallTier - 1 : 0;
   let cohesionBonus = faction ? getFactionCohesionBonus(faction) : 0;
-  let thrallBonusPct = 100;
+  let thrallBonusPct = 100 + (faction ? computeReligionThrallOutputBonusPct(faction.religion) : 0);
 
   const scalePositive = (val: number, pct: number): number =>
     val > 0 ? Math.floor((val * pct) / 100) : val;
@@ -1052,6 +1115,10 @@ export function startSettlementConstruction(
       if (settlement.buildings.length >= cap.maxSlots) {
         throw new Error(`${settlement.name} has no free building slots (${cap.maxSlots}/${cap.maxSlots})`);
       }
+      const faithCheck = canBuildFaithBuilding(faction.religion, buildingKind, 1);
+      if (!faithCheck.allowed) {
+        throw new Error(faithCheck.reason ?? `Cannot build ${buildingKind} under current faith`);
+      }
       const spec = chain.tiers[0]!;
       cost = spec.cost;
       targetTier = 1;
@@ -1064,6 +1131,10 @@ export function startSettlementConstruction(
       const nextTierSpec = chain.tiers[existing.tier];
       if (!nextTierSpec) {
         throw new Error(`${buildingKind} in ${settlement.name} is already at max tier`);
+      }
+      const faithCheck = canBuildFaithBuilding(faction.religion, buildingKind, nextTierSpec.tier);
+      if (!faithCheck.allowed) {
+        throw new Error(faithCheck.reason ?? `Cannot upgrade ${buildingKind} under current faith`);
       }
       cost = nextTierSpec.cost;
       targetTier = nextTierSpec.tier;
@@ -1217,6 +1288,10 @@ export function pillageSettlement(
       treasury: {
         ...faction.treasury,
         silver: assertSafeInt(faction.treasury.silver + silverLooted, "treasury.silver")
+      },
+      religion: {
+        ...faction.religion,
+        foreignContactCount: faction.religion.foreignContactCount + 1
       }
     },
     ...(nextVictimFaction ? { victimFaction: nextVictimFaction } : {}),

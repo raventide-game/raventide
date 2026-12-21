@@ -1,6 +1,19 @@
 import type { ShipClass } from "../combat/types.js";
 import type { FactionState, UnlockedShipClass } from "../state/types.js";
 import type { Settlement } from "./economy.js";
+import {
+  computeReligionCohesionBonus,
+  computeReligionCombatRenownBonusPct,
+  computeReligionCropBonusPct,
+  computeReligionDefenseBonusPct,
+  computeReligionNavalMpBonus,
+  computeReligionPopCapBonus,
+  computeReligionRaidLootBonusPct,
+  computeReligionResearchBonusPct,
+  computeReligionTradeSilverBonusPct,
+  computeReligionTrainingSpeedBonus,
+  computeReligionWinterAttritionScalePct
+} from "./religion.js";
 
 export const SHIP_CLASS_RANK: Readonly<Record<UnlockedShipClass, number>> = {
   COASTAL: 0,
@@ -1086,9 +1099,10 @@ export function computeFactionScholars(
   let scholars = BASE_SCHOLARS_PER_FACTION;
   for (const s of settlements) {
     if (s.factionId !== faction.id) continue;
-    const runestone = s.buildings.find((b) => b.kind === "RUNESTONE");
-    if (runestone) {
-      scholars += runestone.tier;
+    for (const b of s.buildings) {
+      if (b.kind === "RUNESTONE" || b.kind === "CHURCH") {
+        scholars += b.tier;
+      }
     }
   }
   return scholars;
@@ -1101,6 +1115,7 @@ export function computeFactionResearchBonusPct(faction: FactionState): number {
   if (hasScience(faction, "AGRI_RUNIC_TALLIES")) pct += 10;
   if (hasScience(faction, "AGRI_HERB_GARDENS")) pct += 10;
   if (hasScience(faction, "AGRI_SKALD_SCRIPTORIA")) pct += 15;
+  pct += computeReligionResearchBonusPct(faction.religion);
   return pct;
 }
 
@@ -1130,6 +1145,7 @@ export function computeFactionNavalMpBonus(faction: FactionState): number {
   if (hasScience(faction, "SHIP_WOOL_SAILS")) bonus += 4;
   if (hasScience(faction, "SHIP_DRAKKAR")) bonus += 7;
   if (hasScience(faction, "AGRI_SUNSTONE")) bonus += 10;
+  bonus += computeReligionNavalMpBonus(faction.religion);
   return bonus;
 }
 
@@ -1143,6 +1159,7 @@ export function computeFactionTrainingSpeedBonus(faction: FactionState): number 
   if (hasTradition(faction, "AXE_MARCH_CADENCE")) bonus += 2;
   if (hasTradition(faction, "AXE_3")) bonus += 3;
   if (hasScience(faction, "METAL_PATTERN_WELD")) bonus += 2;
+  bonus += computeReligionTrainingSpeedBonus(faction.religion);
   return bonus;
 }
 
@@ -1178,6 +1195,7 @@ export function computeFactionRaidLootBonusPct(faction: FactionState): number {
   if (hasTradition(faction, "AXE_IRON_SPOILS")) pct += 5;
   if (hasTradition(faction, "AXE_WERGILD_BOOTY")) pct += 10;
   if (hasTradition(faction, "AXE_3")) pct += 10;
+  pct += computeReligionRaidLootBonusPct(faction.religion);
   return pct;
 }
 
@@ -1185,6 +1203,7 @@ export function computeFactionCombatRenownBonusPct(faction: FactionState): numbe
   let pct = 0;
   if (hasTradition(faction, "AXE_SKALD_BOASTS")) pct += 10;
   if (hasTradition(faction, "AXE_3")) pct += 20;
+  pct += computeReligionCombatRenownBonusPct(faction.religion);
   return pct;
 }
 
@@ -1219,6 +1238,7 @@ export function getFactionCropBonusPct(faction: FactionState): number {
   if (hasScience(faction, "AGRI_CROP_ROTATION")) pct += 5;
   if (hasScience(faction, "AGRI_IRON_PLOW")) pct += 12;
   if (hasScience(faction, "AGRI_WATERMILLS")) pct += 8;
+  pct += computeReligionCropBonusPct(faction.religion);
   return pct;
 }
 
@@ -1271,6 +1291,7 @@ export function computeFactionTradeSilverBonusPct(
     if (hasScience(faction, "SHIP_HARBOR_CRANES")) pct += 3;
     if (hasScience(faction, "SHIP_PINE_TAR")) pct += 4;
   }
+  pct += computeReligionTradeSilverBonusPct(faction.religion);
   return pct;
 }
 
@@ -1287,6 +1308,8 @@ export function getFactionWinterAttritionScalePct(faction: FactionState): number
   if (hasTradition(faction, "HEARTH_PEAT_FIRES")) scale = Math.floor((scale * 75) / 100);
   if (hasTradition(faction, "HEARTH_3")) scale = Math.floor(scale / 2);
   if (hasScience(faction, "AGRI_HERBAL_MED")) scale = Math.floor(scale / 2);
+  const relScale = computeReligionWinterAttritionScalePct(faction.religion);
+  if (relScale !== 100) scale = Math.floor((scale * relScale) / 100);
   return scale;
 }
 
@@ -1297,6 +1320,7 @@ export function getFactionCohesionBonus(faction: FactionState): number {
   if (hasTradition(faction, "THING_BOND_COURTS")) bonus += 4;
   if (hasTradition(faction, "THING_BORDER_TREATIES")) bonus += 4;
   if (hasTradition(faction, "THING_3")) bonus += 10;
+  bonus += computeReligionCohesionBonus(faction.religion);
   return bonus;
 }
 
@@ -1328,6 +1352,7 @@ export function computeFactionDefenseBonusPct(faction: FactionState): number {
   if (hasScience(faction, "ENG_GATEHOUSES")) pct += 4;
   if (hasScience(faction, "ENG_WATCH_BEACONS")) pct += 4;
   if (hasScience(faction, "ENG_STONE_KEEPS")) pct += 10;
+  pct += computeReligionDefenseBonusPct(faction.religion);
   return pct;
 }
 
@@ -1347,6 +1372,7 @@ export function computeFactionPopCapBonus(faction: FactionState): number {
   if (hasTradition(faction, "THING_THRALL_MANUMISSION")) bonus += 10;
   if (hasTradition(faction, "HEARTH_PEAT_FIRES")) bonus += 15;
   if (hasScience(faction, "AGRI_BARN_CELLARS")) bonus += 15;
+  bonus += computeReligionPopCapBonus(faction.religion);
   return bonus;
 }
 
