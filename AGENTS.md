@@ -30,3 +30,10 @@ Follow these rules for all work in this repository.
 - Watch the CI run until it completes.
 - If CI fails, fix the issues, push the fix, and watch CI again until it passes.
 - Do not start the next milestone until CI is green.
+
+## 6. Parallel work with AI agents
+- When starting a task, multiple agents are allowed to work on it in parallel. Keep track of each agent's progress and ensure that no agent makes redundant work.
+- Divide the task into smaller, independent subtasks. Assign tasks to agents and keep track of their progress.
+- This may include multiple review agents working in parallel.
+- If possible, the tasks should be independent and not depend on each other. Overlap of any sort is to be reduced, preferably to zero to avoid redundant work and one agent overwriting another agent's work.
+- Do not start the next milestone until all agents have completed their work and all milestones are complete.
