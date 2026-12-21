@@ -196,6 +196,7 @@ export function mountWorldScene(
   let renderer: THREE.WebGLRenderer | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let frameId = 0;
+  let throttleTimerId = 0;
   let disposed = false;
   let contextLost = false;
   let removeListeners: (() => void) | null = null;
@@ -206,6 +207,10 @@ export function mountWorldScene(
       return;
     }
     disposed = true;
+    if (throttleTimerId !== 0) {
+      window.clearTimeout(throttleTimerId);
+      throttleTimerId = 0;
+    }
     if (frameId !== 0) {
       cancelAnimationFrame(frameId);
       frameId = 0;
@@ -238,7 +243,15 @@ export function mountWorldScene(
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 240);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "default" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const gl = renderer.getContext();
+    const debugExt = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendererInfo = String(
+      debugExt
+        ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER)
+    );
+    const isSoftwareWebGL = /swiftshader|llvmpipe|software/i.test(rendererInfo);
+    renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
@@ -702,12 +715,27 @@ export function mountWorldScene(
       waterBundle.update(elapsed);
       warbandBundle.update(elapsed);
       renderer.render(scene, camera);
-      frameId = requestAnimationFrame(renderLoop);
+      frameId = 0;
+      if (isSoftwareWebGL && keysHeld.size === 0) {
+        // Yield main-thread headroom on CPU software WebGL (e.g. headless CI SwiftShader)
+        throttleTimerId = window.setTimeout(() => {
+          throttleTimerId = 0;
+          if (!disposed && !contextLost) {
+            frameId = requestAnimationFrame(renderLoop);
+          }
+        }, 120);
+      } else {
+        frameId = requestAnimationFrame(renderLoop);
+      }
     };
 
     const onContextLost = (ev: Event): void => {
       ev.preventDefault();
       contextLost = true;
+      if (throttleTimerId !== 0) {
+        window.clearTimeout(throttleTimerId);
+        throttleTimerId = 0;
+      }
       if (frameId !== 0) {
         cancelAnimationFrame(frameId);
         frameId = 0;
@@ -716,7 +744,7 @@ export function mountWorldScene(
 
     const onContextRestored = (): void => {
       contextLost = false;
-      if (!disposed && frameId === 0) {
+      if (!disposed && frameId === 0 && throttleTimerId === 0) {
         lastTime = performance.now();
         frameId = requestAnimationFrame(renderLoop);
       }
