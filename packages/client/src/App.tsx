@@ -2,12 +2,24 @@ import {
   applyTurnBatch,
   computeStateHash,
   createInitialState,
+  HexMap,
   loadSimWasm,
+  MOVE_COST_SCALE,
+  TERRAIN_SPECS,
+  TsPathfinder,
+  TWIN_FJORDS_MAP,
   Xoshiro128StarStar,
-  type GameState
+  type GameState,
+  type MapTile,
+  type MovementMode,
+  type PathResult
 } from "@ravenswake/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mountHexPreviewScene } from "./renderer/previewScene";
+import {
+  mountWorldScene,
+  type CameraViewState,
+  type WorldSceneHandle
+} from "./renderer/worldScene";
 
 const INITIAL_CONFIG = {
   seed: 79301,
@@ -18,14 +30,77 @@ const INITIAL_CONFIG = {
   ]
 } as const;
 
+const MOVEMENT_MODES: ReadonlyArray<{ readonly id: MovementMode; readonly label: string }> = [
+  { id: "land", label: "Land" },
+  { id: "naval_shallow", label: "Fjord Ship" },
+  { id: "naval_ocean", label: "Ocean Ship" },
+  { id: "amphibious", label: "Amphibious" }
+];
+
+function formatMoveCost(cost: number | null): string {
+  if (cost === null) return "Impassable";
+  return `${(cost / MOVE_COST_SCALE).toFixed(1)} MP`;
+}
+
+function formatVisibility(effect: string): string {
+  switch (effect) {
+    case "blocks_los_and_hides":
+      return "Blocks LoS · Hides Units";
+    case "vision_plus_1":
+      return "+1 Vision Range";
+    case "blocks_los":
+      return "Blocks LoS";
+    case "clear_watchtower":
+      return "Clear + Watchtower";
+    case "clear":
+      return "Clear";
+    default:
+      return "Normal";
+  }
+}
+
+function countRiverEdges(mask: number): number {
+  let count = 0;
+  for (let d = 0; d < 6; d++) {
+    if ((mask & (1 << d)) !== 0) count += 1;
+  }
+  return count;
+}
+
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<WorldSceneHandle | null>(null);
+
+  const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
+  const pathfinder = useMemo(() => new TsPathfinder(), []);
+
   const [gameState, setGameState] = useState<GameState>(() => createInitialState(INITIAL_CONFIG));
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
   const [wasmDetails, setWasmDetails] = useState<string>("Initializing sim-wasm...");
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
 
+  const [selectedTile, setSelectedTile] = useState<MapTile | null>(() => {
+    const start0 = TWIN_FJORDS_MAP.starts[0];
+    return start0 ? (hexMap.getTile(start0) ?? null) : null;
+  });
+  const [targetTile, setTargetTile] = useState<MapTile | null>(null);
+  const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
+  const [movementMode, setMovementMode] = useState<MovementMode>("land");
+  const [cameraState, setCameraState] = useState<CameraViewState>({
+    targetX: 0,
+    targetZ: 0,
+    distance: 28,
+    yaw: 0
+  });
+
   const stateHash = useMemo(() => computeStateHash(gameState), [gameState]);
+
+  const pathResult: PathResult | null = useMemo(() => {
+    if (!selectedTile || !targetTile) {
+      return null;
+    }
+    return pathfinder.findPath(hexMap, selectedTile, targetTile, movementMode);
+  }, [hexMap, pathfinder, selectedTile, targetTile, movementMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,14 +151,45 @@ export function App() {
       return undefined;
     }
     try {
-      const handle = mountHexPreviewScene(el);
+      const handle = mountWorldScene(el, hexMap, {
+        onSelectHex: (tile, isPathClick) => {
+          if (isPathClick) {
+            setTargetTile(tile);
+          } else {
+            setSelectedTile(tile);
+            setTargetTile(null);
+          }
+        },
+        onHoverHex: (tile) => {
+          setHoveredTile(tile);
+        },
+        onCameraChange: (next) => {
+          setCameraState(next);
+        }
+      });
+      sceneRef.current = handle;
+      const start0 = TWIN_FJORDS_MAP.starts[0];
+      if (start0) {
+        handle.selectHex(start0);
+      }
       setWebglStatus("ready");
-      return () => handle.dispose();
+      return () => {
+        sceneRef.current = null;
+        handle.dispose();
+      };
     } catch {
       setWebglStatus("error");
       return undefined;
     }
-  }, []);
+  }, [hexMap]);
+
+  useEffect(() => {
+    sceneRef.current?.selectHex(selectedTile);
+  }, [selectedTile]);
+
+  useEffect(() => {
+    sceneRef.current?.setPathPreview(pathResult?.found ? pathResult.path : []);
+  }, [pathResult]);
 
   const handleAdvanceSeason = () => {
     setGameState((prev) =>
@@ -94,12 +200,40 @@ export function App() {
     );
   };
 
+  const handleFocusStart = (slot: number) => {
+    const start = hexMap.starts[slot];
+    if (!start) return;
+    const tile = hexMap.getTile(start) ?? null;
+    setSelectedTile(tile);
+    setTargetTile(null);
+    sceneRef.current?.focusHex(start);
+  };
+
+  const handlePreviewRouteToRival = () => {
+    const origin = selectedTile ?? (hexMap.starts[0] ? hexMap.getTile(hexMap.starts[0]) ?? null : null);
+    const rival = hexMap.starts[1] ? hexMap.getTile(hexMap.starts[1]) ?? null : null;
+    if (!origin || !rival) return;
+    setSelectedTile(origin);
+    setTargetTile(rival);
+  };
+
+  const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
+  const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
+
   return (
     <div className="app-shell">
       <div className="canvas-host" ref={canvasHostRef} data-testid="canvas-host" />
-      <aside className="hud-panel">
-        <div className="hud-title">Ravenswake</div>
-        <div className="hud-subtitle">M0 Foundation · Deterministic Engine + Rust/WASM</div>
+
+      <aside className="hud-panel hud-left">
+        <div className="hud-header">
+          <div>
+            <div className="hud-title">Ravenswake</div>
+            <div className="hud-subtitle" data-testid="map-label">
+              {hexMap.name} · {hexMap.tiles.length} Hexes
+            </div>
+          </div>
+          <span className="hud-badge">M1</span>
+        </div>
 
         <div className="hud-row">
           <span>Season / Year</span>
@@ -139,6 +273,21 @@ export function App() {
           {stateHash}
         </div>
 
+        <div className="hud-section-label">Start Holds</div>
+        <div className="hud-chip-row">
+          {hexMap.starts.map((s) => (
+            <button
+              key={s.slot}
+              type="button"
+              className="hud-chip"
+              data-testid={`focus-start-${s.slot}`}
+              onClick={() => handleFocusStart(s.slot)}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+
         <button
           type="button"
           className="hud-btn"
@@ -148,6 +297,214 @@ export function App() {
           Advance Season
         </button>
       </aside>
+
+      <aside className="hud-panel hud-right" data-testid="hex-inspector">
+        <div className="hud-section-title">Hex Inspector</div>
+        {selectedTile && selectedSpec ? (
+          <>
+            <div className="hud-row">
+              <span>Location</span>
+              <span className="hud-value" data-testid="selected-hex-name">
+                {selectedTile.settlementName ?? selectedSpec.label}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Axial (q, r)</span>
+              <span className="hud-value" data-testid="selected-hex-coords">
+                ({selectedTile.q}, {selectedTile.r})
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Terrain</span>
+              <span className="hud-value" data-testid="selected-hex-terrain">
+                {selectedSpec.label}
+                {selectedTile.isPass ? " (Pass)" : ""}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Elevation</span>
+              <span className="hud-value" data-testid="selected-hex-elevation">
+                Tier {selectedTile.elevation}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Land / Naval</span>
+              <span className="hud-value">
+                {selectedTile.terrain === "MOUNTAINS" && !selectedTile.isPass
+                  ? "Impassable"
+                  : formatMoveCost(selectedSpec.landMoveCost)}{" "}
+                /{" "}
+                {selectedTile.hasHarbor
+                  ? "Harbor"
+                  : formatMoveCost(selectedSpec.navalMoveCost)}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Defense</span>
+              <span className="hud-value">
+                {selectedSpec.defenseBonusPct >= 0
+                  ? `+${selectedSpec.defenseBonusPct}%`
+                  : `${selectedSpec.defenseBonusPct}%`}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Visibility</span>
+              <span className="hud-value">{formatVisibility(selectedSpec.visibilityEffect)}</span>
+            </div>
+            <div className="hud-row">
+              <span>Yield</span>
+              <span className="hud-value">{selectedSpec.primaryYield.join(", ")}</span>
+            </div>
+            {riverCount > 0 && (
+              <div className="hud-row">
+                <span>River Edges</span>
+                <span className="hud-value ok">{riverCount} edge(s) (+1.0 MP cross)</span>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="hud-muted">Click any hex on the map to inspect terrain.</div>
+        )}
+
+        <div className="hud-section-label">Pathfinding Preview (Shift+Click / Right-Click)</div>
+        <div className="hud-chip-row">
+          {MOVEMENT_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`hud-chip ${movementMode === m.id ? "active" : ""}`}
+              data-testid={`mode-${m.id}`}
+              onClick={() => setMovementMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="hud-btn-secondary"
+          data-testid="preview-rival-route-btn"
+          onClick={handlePreviewRouteToRival}
+        >
+          Plot Route to Ulfheim
+        </button>
+
+        <div className="hud-path-box" data-testid="path-summary">
+          {pathResult ? (
+            pathResult.found ? (
+              <>
+                Route: {pathResult.path.length - 1} steps ·{" "}
+                {(pathResult.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ({pathResult.nodesExplored}{" "}
+                nodes)
+              </>
+            ) : (
+              <>No valid {movementMode} route to ({targetTile?.q}, {targetTile?.r})</>
+            )
+          ) : (
+            <>Select a hex, then Shift+Click a destination</>
+          )}
+        </div>
+
+        {hoveredTile && (
+          <div className="hud-hover-line" data-testid="hover-hex">
+            Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
+            {hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}
+          </div>
+        )}
+      </aside>
+
+      <div className="hud-bottom-bar">
+        <div className="camera-controls">
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-pan-left"
+            onClick={() => sceneRef.current?.panBy(-3, 0)}
+            title="Pan West"
+          >
+            ◀
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-pan-up"
+            onClick={() => sceneRef.current?.panBy(0, 3)}
+            title="Pan North"
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-pan-down"
+            onClick={() => sceneRef.current?.panBy(0, -3)}
+            title="Pan South"
+          >
+            ▼
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-pan-right"
+            onClick={() => sceneRef.current?.panBy(3, 0)}
+            title="Pan East"
+          >
+            ▶
+          </button>
+          <span className="cam-sep" />
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-zoom-in"
+            onClick={() => sceneRef.current?.zoomBy(-4)}
+            title="Zoom In"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-zoom-out"
+            onClick={() => sceneRef.current?.zoomBy(4)}
+            title="Zoom Out"
+          >
+            −
+          </button>
+          <span className="cam-sep" />
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-rotate-left"
+            onClick={() => sceneRef.current?.rotateBy(-0.35)}
+            title="Rotate Left (Q)"
+          >
+            ⟲
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-rotate-right"
+            onClick={() => sceneRef.current?.rotateBy(0.35)}
+            title="Rotate Right (E)"
+          >
+            ⟳
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="cam-reset"
+            onClick={() => sceneRef.current?.resetView()}
+            title="Reset Camera"
+          >
+            Reset
+          </button>
+        </div>
+        <div className="camera-readout" data-testid="camera-state">
+          Cam ({cameraState.targetX.toFixed(1)}, {cameraState.targetZ.toFixed(1)}) · Zoom{" "}
+          {cameraState.distance.toFixed(1)} · Yaw {cameraState.yaw.toFixed(2)}
+        </div>
+      </div>
     </div>
   );
 }

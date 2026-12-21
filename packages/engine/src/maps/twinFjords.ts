@@ -58,61 +58,87 @@ const SETTLEMENT_METADATA: Readonly<
 
 /**
  * Hex-edge rivers specified as pairs of adjacent offset (col, row) coordinates.
+ * Alternating vertical + diagonal shared hex edges form continuous vertex-to-vertex
+ * rivers flowing from the northern highlands into the fjords and southern bay.
  * Both sides of each edge receive the symmetric river bit.
  */
 const RIVER_OFFSET_PAIRS: ReadonlyArray<
   readonly [readonly [number, number], readonly [number, number]]
 > = [
-  // Western glacial river flowing from northern ridge into Skagafjord
+  // Western glacial river flowing continuously into Skagafjord
   [
     [5, 1],
     [6, 1]
+  ],
+  [
+    [5, 1],
+    [6, 2]
   ],
   [
     [5, 2],
     [6, 2]
   ],
   [
+    [6, 2],
+    [5, 3]
+  ],
+  [
     [5, 3],
     [6, 3]
   ],
-  [
-    [4, 3],
-    [5, 3]
-  ],
-  // Eastern glacial river flowing from northeast highlands into Hrafnsfjord
+  // Eastern glacial river flowing continuously into Hrafnsfjord
   [
     [16, 1],
     [17, 1]
+  ],
+  [
+    [16, 1],
+    [17, 2]
   ],
   [
     [16, 2],
     [17, 2]
   ],
   [
+    [17, 2],
+    [16, 3]
+  ],
+  [
     [16, 3],
     [17, 3]
   ],
-  [
-    [17, 3],
-    [18, 3]
-  ],
-  // Central valley river running south past Midgard Crossing
+  // Central valley river winding continuously past Midgard Crossing
   [
     [10, 8],
     [11, 8]
+  ],
+  [
+    [11, 8],
+    [10, 9]
   ],
   [
     [10, 9],
     [11, 9]
   ],
   [
+    [10, 9],
+    [11, 10]
+  ],
+  [
     [10, 10],
     [11, 10]
   ],
   [
+    [11, 10],
+    [10, 11]
+  ],
+  [
     [10, 11],
     [11, 11]
+  ],
+  [
+    [10, 11],
+    [11, 12]
   ],
   [
     [10, 12],

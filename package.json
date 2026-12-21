@@ -15,7 +15,8 @@
     "dev": "npm run dev --workspace=@ravenswake/client",
     "build": "npm run build:wasm && npm run build --workspace=@ravenswake/engine && npm run build --workspace=@ravenswake/client",
     "test:e2e": "playwright test",
-    "verify:m0": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
+    "verify:m0": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
+    "verify:m1": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
