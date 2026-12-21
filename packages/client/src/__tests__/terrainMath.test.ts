@@ -359,4 +359,195 @@ describe("M1.5 terrainMath (continuous terraced heightfield, hex grid, picking &
       expect(Math.abs(cOut - cIn)).toBeLessThan(0.03);
     }
   });
+
+  it("maintains continuous heightfield without step discontinuities across dense Twin Fjords transects, cliff transitions, river corners, and map perimeter", () => {
+    // 1. Dense horizontal & vertical transects across Twin Fjords including map perimeter (ds = 0.01)
+    const ds = 0.01;
+    let maxTransectJump = 0;
+    const zSlices = 14;
+    for (let s = 0; s < zSlices; s++) {
+      const z =
+        field.bounds.minZ - 1.2 + ((field.bounds.maxZ - field.bounds.minZ + 2.4) * s) / (zSlices - 1);
+      let prevH = field.sampleHeight(field.bounds.minX - 1.5, z);
+      for (let x = field.bounds.minX - 1.5 + ds; x <= field.bounds.maxX + 1.5; x += ds) {
+        const h = field.sampleHeight(x, z);
+        const jump = Math.abs(h - prevH);
+        if (jump > maxTransectJump) maxTransectJump = jump;
+        prevH = h;
+      }
+    }
+    const xSlices = 14;
+    for (let s = 0; s < xSlices; s++) {
+      const x =
+        field.bounds.minX - 1.2 + ((field.bounds.maxX - field.bounds.minX + 2.4) * s) / (xSlices - 1);
+      let prevH = field.sampleHeight(x, field.bounds.minZ - 1.5);
+      for (let z = field.bounds.minZ - 1.5 + ds; z <= field.bounds.maxZ + 1.5; z += ds) {
+        const h = field.sampleHeight(x, z);
+        const jump = Math.abs(h - prevH);
+        if (jump > maxTransectJump) maxTransectJump = jump;
+        prevH = h;
+      }
+    }
+    expect(maxTransectJump).toBeLessThan(0.08);
+
+    // 1b. Fine 0.002 step transects across high-contrast cliff transitions (including warped boundaries)
+    let maxCliffFineJump = 0;
+    let checkedCliffs = 0;
+    for (let i = 0; i < hexMap.tiles.length && checkedCliffs < 16; i++) {
+      const tile = hexMap.tiles[i]!;
+      const hA = getTileBaseHeight(tile);
+      const posA = axialToWorld(tile, HEX_RADIUS);
+      for (let d = 0; d < 3; d++) {
+        const nIdx = hexMap.getNeighborIndex(i, d as 0 | 1 | 2);
+        if (nIdx === -1) continue;
+        const nTile = hexMap.tiles[nIdx]!;
+        if (Math.abs(hA - getTileBaseHeight(nTile)) < 0.6) continue;
+        const posB = axialToWorld(nTile, HEX_RADIUS);
+        const fineSteps = 866; // ~0.002 world units per step across full center-to-center span
+        let prevH = field.sampleHeight(posA.x, posA.z);
+        for (let step = 1; step <= fineSteps; step++) {
+          const t = step / fineSteps;
+          const h = field.sampleHeight(
+            posA.x + (posB.x - posA.x) * t,
+            posA.z + (posB.z - posA.z) * t
+          );
+          const jump = Math.abs(h - prevH);
+          if (jump > maxCliffFineJump) maxCliffFineJump = jump;
+          prevH = h;
+        }
+        checkedCliffs += 1;
+        break;
+      }
+    }
+    expect(checkedCliffs).toBeGreaterThan(0);
+    expect(maxCliffFineJump).toBeLessThan(0.025);
+
+    // 2. Ultra-fine 0.002 step checks around EVERY river corner vertex (including 3-hex junctions with non-river hexes)
+    let maxRiverCornerSpread = 0;
+    let checkedCorners = 0;
+    for (const tile of hexMap.tiles) {
+      if (tile.riverEdges === 0) continue;
+      const center = axialToWorld(tile, HEX_RADIUS);
+      for (let d = 0; d < 6; d++) {
+        if ((tile.riverEdges & (1 << d)) === 0) continue;
+        for (const angleOffset of [-Math.PI / 6, Math.PI / 6]) {
+          const angle = (d * Math.PI) / 3 + angleOffset;
+          const vx = center.x + Math.cos(angle) * HEX_RADIUS;
+          const vz = center.z + Math.sin(angle) * HEX_RADIUS;
+          let minH = Infinity;
+          let maxH = -Infinity;
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3 + 0.17;
+            const h = field.sampleHeight(vx + Math.cos(a) * 0.001, vz + Math.sin(a) * 0.001);
+            if (h < minH) minH = h;
+            if (h > maxH) maxH = h;
+          }
+          const spread = maxH - minH;
+          if (spread > maxRiverCornerSpread) maxRiverCornerSpread = spread;
+          checkedCorners += 1;
+        }
+      }
+    }
+    expect(checkedCorners).toBeGreaterThan(0);
+    expect(maxRiverCornerSpread).toBeLessThan(0.025);
+
+    // 3. Fine 0.002 step across perimeter hex edges (in-map -> out-of-map)
+    const apothem = (HEX_RADIUS * Math.sqrt(3)) / 2;
+    let maxPerimeterJump = 0;
+    for (let i = 0; i < hexMap.tiles.length; i++) {
+      const tile = hexMap.tiles[i]!;
+      const c = axialToWorld(tile, HEX_RADIUS);
+      for (let d = 0; d < 6; d++) {
+        if (hexMap.getNeighborIndex(i, d as 0 | 1 | 2 | 3 | 4 | 5) !== -1) continue;
+        const angle = (d * Math.PI) / 3;
+        const nx = Math.cos(angle);
+        const nz = Math.sin(angle);
+        const hIn = field.sampleHeight(c.x + nx * (apothem - 0.001), c.z + nz * (apothem - 0.001));
+        const hOut = field.sampleHeight(c.x + nx * (apothem + 0.001), c.z + nz * (apothem + 0.001));
+        const jump = Math.abs(hOut - hIn);
+        if (jump > maxPerimeterJump) maxPerimeterJump = jump;
+      }
+    }
+    expect(maxPerimeterJump).toBeLessThan(0.025);
+  });
+
+  it("keeps every river polyline vertex and segment midpoint cleanly above the terrain heightfield", () => {
+    const polylines = computeRiverEdgePolylines(hexMap, field);
+    expect(polylines.length).toBeGreaterThan(0);
+
+    for (const chain of polylines) {
+      for (let i = 0; i < chain.points.length; i++) {
+        const p = chain.points[i]!;
+        expect(p.y).toBeGreaterThanOrEqual(field.sampleHeight(p.x, p.z));
+        if (i > 0) {
+          const prev = chain.points[i - 1]!;
+          const midX = (prev.x + p.x) * 0.5;
+          const midY = (prev.y + p.y) * 0.5;
+          const midZ = (prev.z + p.z) * 0.5;
+          expect(midY).toBeGreaterThanOrEqual(field.sampleHeight(midX, midZ));
+        }
+      }
+    }
+  });
+
+  it("starts river chains from degree-1 leaf endpoints before junctions and defaults to field.hexRadius", () => {
+    // Build a Y-junction where 3 river edges meet at the shared corner of (0,0), (1,0), and (0,1).
+    // Place (0,0) first so the degree-3 junction vertex is created before leaf endpoints.
+    const tiles: MapTile[] = [
+      {
+        q: 0,
+        r: 0,
+        terrain: "FARMLAND",
+        elevation: 1,
+        riverEdges: setRiverOnEdge(setRiverOnEdge(0, 0), 1)
+      },
+      {
+        q: 1,
+        r: 0,
+        terrain: "HILLS",
+        elevation: 2,
+        riverEdges: setRiverOnEdge(setRiverOnEdge(0, 3), 2)
+      },
+      {
+        q: 0,
+        r: 1,
+        terrain: "FARMLAND",
+        elevation: 1,
+        riverEdges: setRiverOnEdge(setRiverOnEdge(0, 4), 5)
+      }
+    ];
+    const yDef: MapDefinition = {
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "y-junction-test",
+      name: "Y Junction Test",
+      description: "Verifies degree-1 river chain start priority and non-default hexRadius",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles,
+      starts: []
+    };
+    const yMap = HexMap.fromDefinition(yDef);
+    const customRadius = 1.5;
+    const yField = createTerrainField(yMap, customRadius);
+
+    // Omitting the optional hexRadius parameter must default to field.hexRadius (1.5)
+    const chains = computeRiverEdgePolylines(yMap, yField);
+    // 3 edges meeting at one Y-junction must produce 2 chains (one 2-edge trunk + one 1-edge tributary), not 3 stubs
+    expect(chains.length).toBe(2);
+    const edgeCounts = chains.map((c) => c.edgeCount).sort((a, b) => a - b);
+    expect(edgeCounts).toEqual([1, 2]);
+
+    // Check scale matches customRadius = 1.5 (each hex edge has length customRadius)
+    const totalSegLen = chains.reduce((acc, chain) => {
+      let len = 0;
+      for (let i = 1; i < chain.points.length; i++) {
+        const a = chain.points[i - 1]!;
+        const b = chain.points[i]!;
+        len += Math.hypot(b.x - a.x, b.z - a.z);
+      }
+      return acc + len;
+    }, 0);
+    expect(totalSegLen).toBeGreaterThan(3 * customRadius * 0.9);
+    expect(totalSegLen).toBeLessThan(3 * customRadius * 1.15);
+  });
 });

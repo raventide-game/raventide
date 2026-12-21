@@ -216,19 +216,30 @@ function pointToSegmentDistSq(
   return dx * dx + dz * dz;
 }
 
+const EDGE_COS0 = new Float64Array(6);
+const EDGE_SIN0 = new Float64Array(6);
+const EDGE_COS1 = new Float64Array(6);
+const EDGE_SIN1 = new Float64Array(6);
+for (let d = 0; d < 6; d++) {
+  const a0 = (d * Math.PI) / 3 - Math.PI / 6;
+  const a1 = (d * Math.PI) / 3 + Math.PI / 6;
+  EDGE_COS0[d] = Math.cos(a0);
+  EDGE_SIN0[d] = Math.sin(a0);
+  EDGE_COS1[d] = Math.cos(a1);
+  EDGE_SIN1[d] = Math.sin(a1);
+}
+
 function hexEdgeEndpoints(
   cx: number,
   cz: number,
   dir: HexDirection,
   radius: number
 ): [number, number, number, number] {
-  const a0 = (dir * Math.PI) / 3 - Math.PI / 6;
-  const a1 = (dir * Math.PI) / 3 + Math.PI / 6;
   return [
-    cx + Math.cos(a0) * radius,
-    cz + Math.sin(a0) * radius,
-    cx + Math.cos(a1) * radius,
-    cz + Math.sin(a1) * radius
+    cx + EDGE_COS0[dir]! * radius,
+    cz + EDGE_SIN0[dir]! * radius,
+    cx + EDGE_COS1[dir]! * radius,
+    cz + EDGE_SIN1[dir]! * radius
   ];
 }
 
@@ -343,11 +354,26 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
   const tileBaseHeights = new Float32Array(hexMap.tiles.length);
   const tileTerrainIds = new Uint8Array(hexMap.tiles.length);
   const tileIsPass = new Uint8Array(hexMap.tiles.length);
+  const tileRiverEdges = new Uint8Array(hexMap.tiles.length);
+  const nearRiverWidth = widthQ + 2;
+  const nearRiverHeight = heightR + 2;
+  const nearRiverGrid = new Uint8Array(nearRiverWidth * nearRiverHeight);
+
   for (let i = 0; i < hexMap.tiles.length; i++) {
     const t = hexMap.tiles[i]!;
     tileBaseHeights[i] = getTileBaseHeight(t);
     tileTerrainIds[i] = TERRAIN_TYPE_INDEX[t.terrain];
     tileIsPass[i] = t.isPass ? 1 : 0;
+    tileRiverEdges[i] = t.riverEdges;
+    if (t.riverEdges !== 0) {
+      for (let k = 0; k < 7; k++) {
+        const ncol = t.q + dirQ[k]! - minQ + 1;
+        const nrow = t.r + dirR[k]! - minR + 1;
+        if (ncol >= 0 && ncol < nearRiverWidth && nrow >= 0 && nrow < nearRiverHeight) {
+          nearRiverGrid[nrow * nearRiverWidth + ncol] = 1;
+        }
+      }
+    }
   }
 
   const lookupIndex = (q: number, r: number): number => {
@@ -380,18 +406,19 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
     const d1 = Math.abs(0.5 * lx + HALF_SQRT3 * lz);
     const d2 = Math.abs(-0.5 * lx + HALF_SQRT3 * lz);
     const edgeNorm = Math.max(d0, d1, d2) * invApothem;
-    const edgeFade = smoothstep(0.98, 0.52, edgeNorm);
+    const edgeFade = smoothstep(0.95, 0.38, edgeNorm);
+
+    const detail = fbm2D(x * 0.85, z * 0.85);
+    h += detail * 0.05;
 
     if (exactTile) {
       const amp = tileRoughnessAmp(exactTile);
-      const effectiveAmp = 0.05 + (amp - 0.05) * edgeFade;
-      const detail = fbm2D(x * 0.85, z * 0.85);
 
       if (exactTile.terrain === "DEEP_SEA" || exactTile.terrain === "COAST") {
-        h += detail * effectiveAmp;
+        h += detail * (amp - 0.05) * edgeFade;
         const maxWaterFloor = exactTile.terrain === "COAST" ? WATER_LEVEL - 0.08 : WATER_LEVEL - 0.32;
         if (h > maxWaterFloor) {
-          h = h + (maxWaterFloor - h) * edgeFade;
+          h += (maxWaterFloor - h) * edgeFade;
         }
       } else {
         const radial = Math.min(1, Math.sqrt(lx * lx + lz * lz) * invRadius);
@@ -399,41 +426,60 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
         if (exactTile.terrain === "MOUNTAINS" && !exactTile.isPass) {
           const peakLift = (1 - radial * radial) * 0.42 * edgeFade;
           const ridge = Math.abs(fbm2D(x * 1.45 + 3.1, z * 1.45 - 2.3)) * 0.26 * edgeFade;
-          h += peakLift + ridge + detail * (0.05 + (amp * 0.6 - 0.05) * edgeFade);
+          h += peakLift + ridge + detail * (amp * 0.6 - 0.05) * edgeFade;
         } else if (exactTile.terrain === "MOUNTAINS" && exactTile.isPass) {
           const saddleDip = (1 - radial) * -0.14 * edgeFade;
-          h += saddleDip + detail * effectiveAmp;
+          h += saddleDip + detail * (amp - 0.05) * edgeFade;
         } else if (exactTile.terrain === "HILLS") {
           const mound = (1 - radial * radial) * 0.16 * edgeFade;
-          h += mound + detail * effectiveAmp;
+          h += mound + detail * (amp - 0.05) * edgeFade;
         } else {
-          h += detail * effectiveAmp;
-        }
-
-        if (exactTile.riverEdges !== 0) {
-          let minRiverDistSq = Infinity;
-          for (let d = 0; d < 6; d++) {
-            if ((exactTile.riverEdges & (1 << d)) === 0) continue;
-            const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, d as HexDirection, hexRadius);
-            const dSq = pointToSegmentDistSq(x, z, ax, az, bx, bz);
-            if (dSq < minRiverDistSq) minRiverDistSq = dSq;
-          }
-          if (minRiverDistSq < riverCarveRadiusSq) {
-            const carve = smoothstep(riverCarveRadius, 0.0, Math.sqrt(minRiverDistSq));
-            h -= carve * 0.11;
-          }
+          h += detail * (amp - 0.05) * edgeFade;
         }
 
         const landFloor = WATER_LEVEL + 0.12;
         if (h < landFloor) {
           const landFloorFade = smoothstep(0.76, 0.38, edgeNorm);
-          h = h + (landFloor - h) * landFloorFade;
+          h += (landFloor - h) * landFloorFade;
         }
       }
     } else {
       const outFloor = WATER_LEVEL - 0.35;
       if (h > outFloor) {
-        h = h + (outFloor - h) * edgeFade;
+        h += (outFloor - h) * edgeFade;
+      }
+    }
+
+    const rCol = exactQ - minQ + 1;
+    const rRow = exactR - minR + 1;
+    if (
+      rCol >= 0 &&
+      rCol < nearRiverWidth &&
+      rRow >= 0 &&
+      rRow < nearRiverHeight &&
+      nearRiverGrid[rRow * nearRiverWidth + rCol] === 1
+    ) {
+      let minRiverDistSq = riverCarveRadiusSq;
+      for (let k = 0; k < 7; k++) {
+        const nIdx = lookupIndex(exactQ + dirQ[k]!, exactR + dirR[k]!);
+        if (nIdx < 0) continue;
+        const rMask = tileRiverEdges[nIdx]!;
+        if (rMask === 0) continue;
+        const ncx = tileCenters[nIdx * 3]!;
+        const ncz = tileCenters[nIdx * 3 + 2]!;
+        for (let d = 0; d < 6; d++) {
+          if ((rMask & (1 << d)) === 0) continue;
+          const ax = ncx + EDGE_COS0[d]! * hexRadius;
+          const az = ncz + EDGE_SIN0[d]! * hexRadius;
+          const bx = ncx + EDGE_COS1[d]! * hexRadius;
+          const bz = ncz + EDGE_SIN1[d]! * hexRadius;
+          const dSq = pointToSegmentDistSq(x, z, ax, az, bx, bz);
+          if (dSq < minRiverDistSq) minRiverDistSq = dSq;
+        }
+      }
+      if (minRiverDistSq < riverCarveRadiusSq) {
+        const carve = smoothstep(riverCarveRadius, 0.0, Math.sqrt(minRiverDistSq));
+        h -= carve * 0.11;
       }
     }
 
@@ -467,20 +513,14 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       const dz = sz - wz;
       const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
 
-      const dh = Math.abs(h - centerH);
-      const isCliff = dh > 0.42;
-      const innerR = isCliff ? 0.58 : 0.34;
-      const outerR = isCliff ? 1.06 : 1.24;
-      const baseW = smoothstep(outerR, innerR, dist);
-      const w = isCliff ? baseW * baseW * baseW : baseW * baseW;
-
-      if (w > 1e-5) {
+      const w = smoothstep(1.26, 0.34, dist);
+      if (w > 0) {
         weightedH += h * w;
         totalW += w;
       }
     }
 
-    const baseH = totalW > 1e-5 ? weightedH / totalW : centerH;
+    const baseH = totalW > 0 ? weightedH / totalW : centerH;
     return applyTileHeightDetail(x, z, baseH);
   };
 
@@ -534,20 +574,15 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       const dz = sz - wz;
       const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
 
-      const dh = Math.abs(h - centerH);
-      const isCliff = dh > 0.42;
-      const innerR = isCliff ? 0.58 : 0.34;
-      const outerR = isCliff ? 1.06 : 1.24;
-      const baseHW = smoothstep(outerR, innerR, dist);
-      const hw = isCliff ? baseHW * baseHW * baseHW : baseHW * baseHW;
-      if (hw > 1e-5) {
+      const hw = smoothstep(1.26, 0.34, dist);
+      if (hw > 0) {
         weightedH += h * hw;
         totalHW += hw;
       }
 
       const b0 = smoothstep(1.18, 0.36, dist);
       const bw = b0 * b0;
-      if (bw > 1e-5) {
+      if (bw > 0) {
         totalBW += bw;
         if (tIdx < 0) {
           waterCoast += bw;
@@ -573,11 +608,11 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       }
     }
 
-    const baseH = totalHW > 1e-5 ? weightedH / totalHW : centerH;
+    const baseH = totalHW > 0 ? weightedH / totalHW : centerH;
     const h = applyTileHeightDetail(x, z, baseH);
 
     heights[idx] = h;
-    const invBW = totalBW > 1e-5 ? 1 / totalBW : 1;
+    const invBW = totalBW > 0 ? 1 / totalBW : 1;
     const o4 = idx * 4;
     biome0[o4] = farmland * invBW;
     biome0[o4 + 1] = lightForest * invBW;
@@ -641,7 +676,7 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
       const w0 = smoothstep(1.18, 0.36, dist);
       const w = w0 * w0;
-      if (w <= 1e-5) continue;
+      if (w <= 0) continue;
       totalW += w;
 
       if (tIdx < 0) {
@@ -667,7 +702,7 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
       }
     }
 
-    const inv = totalW > 1e-5 ? 1 / totalW : 1;
+    const inv = totalW > 0 ? 1 / totalW : 1;
     return {
       w0: [farmland * inv, lightForest * inv, denseForest * inv, hills * inv],
       w1: [mountains * inv, tundra * inv, settlement * inv, waterCoast * inv],
@@ -917,9 +952,11 @@ function catmullRom1D(p0: number, p1: number, p2: number, p3: number, t: number)
 export function computeRiverEdgePolylines(
   hexMap: HexMap,
   field: TerrainField,
-  hexRadius = HEX_RADIUS
+  hexRadius = field.hexRadius
 ): RiverEdgePolyline[] {
-  const invR = 1 / hexRadius;
+  const radius = hexRadius;
+  const useFieldCenters = radius === field.hexRadius;
+  const invR = 1 / radius;
   const vertexByKey = new Map<string, number>();
   const vertices: RiverGraphVertex[] = [];
   const seenEdgeKeys = new Set<string>();
@@ -944,14 +981,22 @@ export function computeRiverEdgePolylines(
     const tile = hexMap.tiles[i]!;
     if (tile.riverEdges === 0) continue;
 
-    const cx = field.tileCenters[i * 3]!;
-    const cz = field.tileCenters[i * 3 + 2]!;
+    let cx: number;
+    let cz: number;
+    if (useFieldCenters) {
+      cx = field.tileCenters[i * 3]!;
+      cz = field.tileCenters[i * 3 + 2]!;
+    } else {
+      const center = axialToWorld(tile, radius);
+      cx = center.x;
+      cz = center.z;
+    }
 
     for (let d = 0; d < 6; d++) {
       const dir = d as HexDirection;
       if (!hasRiverOnEdge(tile.riverEdges, dir)) continue;
 
-      const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, dir, hexRadius);
+      const [ax, az, bx, bz] = hexEdgeEndpoints(cx, cz, dir, radius);
       const v0 = getOrCreateVertex(ax, az);
       const v1 = getOrCreateVertex(bx, bz);
       const lo = v0 < v1 ? v0 : v1;
@@ -1028,10 +1073,20 @@ export function computeRiverEdgePolylines(
     rawChains.push({ verts, edgeRefs });
   };
 
-  // Start from endpoints and junctions (degree !== 2) first for maximal natural chains
+  // Start from degree-1 leaf endpoints first so main river trunks run continuously through junctions
   for (let v = 0; v < vertices.length; v++) {
     const vEdges = vertices[v]!.edges;
-    if (vEdges.length === 2) continue;
+    if (vEdges.length !== 1) continue;
+    const eId = vEdges[0]!;
+    if (usedEdge[eId] === 0) {
+      traceChainFrom(v, eId);
+    }
+  }
+
+  // Trace remaining branches starting from junctions (degree >= 3)
+  for (let v = 0; v < vertices.length; v++) {
+    const vEdges = vertices[v]!.edges;
+    if (vEdges.length <= 2) continue;
     for (let i = 0; i < vEdges.length; i++) {
       const eId = vEdges[i]!;
       if (usedEdge[eId] === 0) {
@@ -1047,7 +1102,7 @@ export function computeRiverEdgePolylines(
     }
   }
 
-  const subdivisions = 4;
+  const subdivisions = 6;
   const result: RiverEdgePolyline[] = [];
 
   for (const chain of rawChains) {
@@ -1097,7 +1152,7 @@ export function computeRiverEdgePolylines(
       const nz = dx / len;
       const wobbleSign = hashCoords(ref.q * 7 + ref.dir, ref.r * 13 - ref.dir) > 0.5 ? 1 : -1;
       const wobbleAmp =
-        (0.04 + hashCoords(ref.r * 19 + ref.dir, ref.q * 5) * 0.04) * hexRadius * wobbleSign;
+        (0.04 + hashCoords(ref.r * 19 + ref.dir, ref.q * 5) * 0.04) * radius * wobbleSign;
 
       for (let s = 0; s <= subdivisions; s++) {
         const t = s / subdivisions;
@@ -1105,7 +1160,7 @@ export function computeRiverEdgePolylines(
         const px = a.x + dx * t + nx * offset;
         const pz = a.z + dz * t + nz * offset;
         const groundY = field.sampleHeight(px, pz);
-        const py = Math.max(WATER_LEVEL + 0.025, groundY + 0.032);
+        const py = Math.max(WATER_LEVEL + 0.025, groundY + 0.042);
         points.push({ x: px, y: py, z: pz });
       }
     } else {

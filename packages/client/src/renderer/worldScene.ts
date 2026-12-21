@@ -470,6 +470,11 @@ export function mountWorldScene(
     };
 
     const onPointerMove = (ev: PointerEvent): void => {
+      if (pointerDown && ev.buttons === 0) {
+        pointerDown = false;
+        activePointerId = null;
+        dragged = false;
+      }
       if (pointerDown && ev.pointerId !== activePointerId) {
         return;
       }
@@ -694,6 +699,7 @@ export function mountWorldScene(
         selectedRing.updateForCoord(coord, field);
       },
       setPathPreview(path: readonly AxialCoord[]): void {
+        if (disposed) return;
         clearPathVisuals();
         if (path.length < 2) {
           return;
