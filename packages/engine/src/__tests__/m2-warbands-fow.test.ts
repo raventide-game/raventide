@@ -355,9 +355,9 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
     expect(visAtEnd.tiers[riverAndCoastMap.getTileIndex(0, 0)]).toBe(VISIBILITY_FOG);
     expect(visAtEnd.tiers[riverAndCoastMap.getTileIndex(4, 0)]).toBe(VISIBILITY_VISIBLE);
 
-    // Advancing season replenishes warband MP back to maxMp
+    // Advancing season from Spring to Summer replenishes warband MP with Summer's +1.0 MP campaign bonus
     const nextSeason = applyTurnBatch(moveDisembark.state, { turn: 1, commands: [] }, riverAndCoastMap);
-    expect(nextSeason.state.warbands[0]!.remainingMp).toBe(60);
+    expect(nextSeason.state.warbands[0]!.remainingMp).toBe(70);
   });
 
   it("maintains deterministic stateHash for identical MOVE_WARBAND sequences on Twin Fjords", () => {

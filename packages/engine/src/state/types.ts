@@ -1,5 +1,6 @@
 import type { AxialCoord } from "../hex/coords.js";
 import type { PrngState } from "../prng.js";
+import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
 import type { Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
 export type { IVisibilityEngine } from "../hex/visibility.js";
@@ -14,6 +15,7 @@ export interface FactionState {
   readonly name: string;
   readonly isHuman: boolean;
   readonly renown: number;
+  readonly treasury: FactionTreasury;
 }
 
 export interface GameState {
@@ -26,6 +28,7 @@ export interface GameState {
   readonly season: Season;
   readonly prngState: PrngState;
   readonly factions: readonly FactionState[];
+  readonly settlements: readonly Settlement[];
   readonly warbands: readonly Warband[];
   readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
@@ -57,6 +60,18 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly warbandId: string;
       readonly path: readonly AxialCoord[];
+    }
+  | {
+      readonly type: "START_CONSTRUCTION";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly action: "UPGRADE_HALL" | "BUILD" | "UPGRADE_BUILDING";
+      readonly buildingKind?: BuildingKind;
+    }
+  | {
+      readonly type: "CANCEL_CONSTRUCTION";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
     };
 
 export interface TurnBatch {
@@ -66,7 +81,16 @@ export interface TurnBatch {
 
 export interface TurnEvent {
   readonly turn: number;
-  readonly kind: "SEASON_ADVANCED" | "DEED_RECORDED" | "WARBAND_MOVED" | "WARBAND_MOVE_BLOCKED";
+  readonly kind:
+    | "SEASON_ADVANCED"
+    | "DEED_RECORDED"
+    | "WARBAND_MOVED"
+    | "WARBAND_MOVE_BLOCKED"
+    | "CONSTRUCTION_STARTED"
+    | "CONSTRUCTION_CANCELLED"
+    | "CONSTRUCTION_COMPLETED"
+    | "FAMINE"
+    | "WINTER_ATTRITION";
   readonly message: string;
 }
 
@@ -80,6 +104,16 @@ export interface TurnResult {
 export interface ISimEngine {
   readonly abiVersion: number;
   samplePrng(seed: number | bigint, count: number): Uint32Array;
+  encryptSave(
+    headerBytes: Uint8Array,
+    payloadBytes: Uint8Array,
+    salt: Uint8Array,
+    nonce: Uint8Array
+  ): Uint8Array;
+  decryptSave(saveBytes: Uint8Array): {
+    readonly headerBytes: Uint8Array;
+    readonly payloadBytes: Uint8Array;
+  };
 }
 
 /** Swappable hot-path interface for Bot AI turn planning (M7). */

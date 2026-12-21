@@ -3,6 +3,8 @@ import type { ISimEngine } from "../state/types.js";
 const FRAME_HEADER_LEN = 5;
 const STATUS_OK = 0;
 const MAX_PRNG_SAMPLE_COUNT = 65_536;
+const SALT_LEN = 16;
+const NONCE_LEN = 12;
 const MASK_64 = (1n << 64n) - 1n;
 const utf8Decoder = new TextDecoder();
 
@@ -12,6 +14,15 @@ export interface RawWasmExports {
   rw_alloc(len: number): number;
   rw_dealloc(ptr: number, len: number): void;
   rw_prng_sample(seedLo: number, seedHi: number, count: number): number;
+  rw_save_encrypt?: (
+    headerPtr: number,
+    headerLen: number,
+    payloadPtr: number,
+    payloadLen: number,
+    saltPtr: number,
+    noncePtr: number
+  ) => number;
+  rw_save_decrypt?: (savePtr: number, saveLen: number) => number;
 }
 
 export function readFramedBytes(exports: RawWasmExports, ptr: number): Uint8Array {
@@ -48,6 +59,16 @@ export function readFramedBytes(exports: RawWasmExports, ptr: number): Uint8Arra
       exports.rw_dealloc(addr, totalLen);
     }
   }
+}
+
+function allocAndWrite(exports: RawWasmExports, bytes: Uint8Array): number {
+  const ptr = exports.rw_alloc(bytes.byteLength) >>> 0;
+  if (ptr === 0) {
+    throw new Error(`sim-wasm allocation failed for ${bytes.byteLength} bytes`);
+  }
+  const mem = new Uint8Array(exports.memory.buffer);
+  mem.set(bytes, ptr);
+  return ptr;
 }
 
 export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<ISimEngine> {
@@ -96,6 +117,80 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
         out[i] = view.getUint32(i * 4, true);
       }
       return out;
+    },
+
+    encryptSave(
+      headerBytes: Uint8Array,
+      payloadBytes: Uint8Array,
+      salt: Uint8Array,
+      nonce: Uint8Array
+    ): Uint8Array {
+      if (!exports.rw_save_encrypt) {
+        throw new Error("sim-wasm export rw_save_encrypt is unavailable");
+      }
+      if (salt.byteLength !== SALT_LEN) {
+        throw new RangeError(`salt must be ${SALT_LEN} bytes, got ${salt.byteLength}`);
+      }
+      if (nonce.byteLength !== NONCE_LEN) {
+        throw new RangeError(`nonce must be ${NONCE_LEN} bytes, got ${nonce.byteLength}`);
+      }
+      if (headerBytes.byteLength === 0 || payloadBytes.byteLength === 0) {
+        throw new RangeError("headerBytes and payloadBytes must be non-empty");
+      }
+
+      let headerPtr = 0;
+      let payloadPtr = 0;
+      let saltPtr = 0;
+      let noncePtr = 0;
+      try {
+        headerPtr = allocAndWrite(exports, headerBytes);
+        payloadPtr = allocAndWrite(exports, payloadBytes);
+        saltPtr = allocAndWrite(exports, salt);
+        noncePtr = allocAndWrite(exports, nonce);
+        const outPtr = exports.rw_save_encrypt(
+          headerPtr,
+          headerBytes.byteLength,
+          payloadPtr,
+          payloadBytes.byteLength,
+          saltPtr,
+          noncePtr
+        );
+        return readFramedBytes(exports, outPtr);
+      } finally {
+        if (noncePtr !== 0) exports.rw_dealloc(noncePtr, nonce.byteLength);
+        if (saltPtr !== 0) exports.rw_dealloc(saltPtr, salt.byteLength);
+        if (payloadPtr !== 0) exports.rw_dealloc(payloadPtr, payloadBytes.byteLength);
+        if (headerPtr !== 0) exports.rw_dealloc(headerPtr, headerBytes.byteLength);
+      }
+    },
+
+    decryptSave(saveBytes: Uint8Array): { readonly headerBytes: Uint8Array; readonly payloadBytes: Uint8Array } {
+      if (!exports.rw_save_decrypt) {
+        throw new Error("sim-wasm export rw_save_decrypt is unavailable");
+      }
+      if (saveBytes.byteLength === 0) {
+        throw new Error("Save file corrupted or tampered: empty file");
+      }
+      let savePtr = 0;
+      try {
+        savePtr = allocAndWrite(exports, saveBytes);
+        const outPtr = exports.rw_save_decrypt(savePtr, saveBytes.byteLength);
+        const combined = readFramedBytes(exports, outPtr);
+        if (combined.byteLength < 4) {
+          throw new Error("Save file corrupted or tampered: malformed decrypted frame");
+        }
+        const view = new DataView(combined.buffer, combined.byteOffset, 4);
+        const headerLen = view.getUint32(0, true);
+        if (4 + headerLen > combined.byteLength) {
+          throw new Error("Save file corrupted or tampered: decrypted header length out of bounds");
+        }
+        return {
+          headerBytes: combined.slice(4, 4 + headerLen),
+          payloadBytes: combined.slice(4 + headerLen)
+        };
+      } finally {
+        if (savePtr !== 0) exports.rw_dealloc(savePtr, saveBytes.byteLength);
+      }
     }
   };
 }

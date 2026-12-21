@@ -19,6 +19,14 @@ export {
 } from "./state/types.js";
 export { applyCommand, applyTurnBatch, createInitialState } from "./state/reducer.js";
 export { loadSimWasm } from "./wasm/simWasmBridge.js";
+export {
+  GAME_VERSION,
+  SAVE_FORMAT_VERSION,
+  decodeSaveFile,
+  encodeSaveFile,
+  type EncodeSaveOptions,
+  type SaveFileHeader
+} from "./storage/saveCodec.js";
 
 export {
   HEX_DIRECTIONS,
@@ -94,11 +102,37 @@ export {
   type Regiment,
   type RegimentKind,
   type RegimentSpec,
-  type ResolvedBatchMove,
-  type SpawnLocation,
   type ValidatedMove,
   type Warband
 } from "./systems/warbands.js";
+export {
+  BUILDING_KINDS,
+  BUILDING_SPECS,
+  HALL_TIER_SPECS,
+  INITIAL_FACTION_TREASURY,
+  SEASON_MODIFIERS,
+  canAfford,
+  cancelSettlementConstruction,
+  computeSettlementCapacity,
+  computeSettlementYield,
+  computeSlaveRevoltRiskPct,
+  createStartingSettlement,
+  resolveEconomyAndSeasonTurn,
+  startSettlementConstruction,
+  type ActiveConstruction,
+  type BuildingChainSpec,
+  type BuildingKind,
+  type BuildingTierSpec,
+  type FactionTreasury,
+  type HallTier,
+  type HallTierSpec,
+  type ResourceBundle,
+  type SeasonModifier,
+  type Settlement,
+  type SettlementBuilding,
+  type SettlementCapacity,
+  type SettlementYieldPreview
+} from "./systems/economy.js";
 export {
   MAP_SCHEMA_VERSION,
   type ElevationTier,

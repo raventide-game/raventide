@@ -6,6 +6,14 @@ import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import {
+  cancelSettlementConstruction,
+  createStartingSettlement,
+  INITIAL_FACTION_TREASURY,
+  resolveEconomyAndSeasonTurn,
+  startSettlementConstruction,
+  type Settlement
+} from "../systems/economy.js";
+import {
   computeWarbandMaxMp,
   computeWarbandObserver,
   findAdjacentSpawnTile,
@@ -85,11 +93,13 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
       id: f.id,
       name: f.name,
       isHuman: f.isHuman,
-      renown: 0
+      renown: 0,
+      treasury: { ...INITIAL_FACTION_TREASURY }
     }));
 
   const map = resolveMap(config.mapId, customMap);
   const warbands: Warband[] = [];
+  const settlements: Settlement[] = [];
   const ownedSettlements: Record<FactionId, readonly AxialCoord[]> = {};
   const exploredByFaction: Record<FactionId, readonly number[]> = {};
   const occupied: AxialCoord[] = [];
@@ -116,6 +126,10 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     if (map && start) {
       const holdCoord: AxialCoord = { q: start.q, r: start.r };
       ownedSettlements[faction.id] = [holdCoord];
+      const startTile = map.getTile(holdCoord);
+      if (startTile) {
+        settlements.push(createStartingSettlement(faction.id, start.name, startTile, true));
+      }
 
       const hirdRegs: Regiment[] = [
         makeStartingRegiment(`${faction.id}-hird-r1`, "HIRD_WARRIORS"),
@@ -165,6 +179,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   }
 
   warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftState: GameState = {
     schemaVersion: 1,
@@ -176,6 +191,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     season: SEASONS[0],
     prngState: rng.state(),
     factions,
+    settlements,
     warbands,
     ownedSettlements,
     exploredByFaction
@@ -213,6 +229,7 @@ function compareCommands(a: GameCommand, b: GameCommand): number {
 function executeCommandInPlace(
   state: GameState,
   factionMap: Map<string, FactionState>,
+  settlementList: Settlement[],
   warbandList: Warband[],
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
@@ -243,6 +260,43 @@ function executeCommandInPlace(
       turn: state.turn,
       kind: "DEED_RECORDED",
       message: `${faction.name} gained ${cmd.renownDelta} renown`
+    });
+    return;
+  }
+
+  if (cmd.type === "START_CONSTRUCTION") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in START_CONSTRUCTION: ${cmd.settlementId}`);
+    }
+    const result = startSettlementConstruction(
+      faction,
+      settlementList[sIdx]!,
+      cmd.action,
+      cmd.buildingKind
+    );
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "CONSTRUCTION_STARTED",
+      message: `${result.settlement.name} began building ${result.label}`
+    });
+    return;
+  }
+
+  if (cmd.type === "CANCEL_CONSTRUCTION") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in CANCEL_CONSTRUCTION: ${cmd.settlementId}`);
+    }
+    const result = cancelSettlementConstruction(faction, settlementList[sIdx]!);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "CONSTRUCTION_CANCELLED",
+      message: `${result.settlement.name} cancelled construction (50% refunded)`
     });
     return;
   }
@@ -317,7 +371,7 @@ function executeCommandInPlace(
 
 /**
  * Applies a single deterministic command within the current turn without advancing
- * the season (used for live single-player movement & FoW exploration before End Turn).
+ * the season (used for live single-player movement, construction & FoW exploration).
  */
 export function applyCommand(
   state: GameState,
@@ -326,18 +380,33 @@ export function applyCommand(
 ): TurnResult {
   const map = resolveMap(state.mapId, customMap);
   const events: TurnEvent[] = [];
-  const factionMap = new Map<string, FactionState>(state.factions.map((f) => [f.id, { ...f }]));
+  const factionMap = new Map<string, FactionState>(
+    state.factions.map((f) => [f.id, { ...f, treasury: { ...f.treasury } }])
+  );
+  const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
-  executeCommandInPlace(state, factionMap, warbandList, exploredMap, command, map, events, false);
+  executeCommandInPlace(
+    state,
+    factionMap,
+    settlementList,
+    warbandList,
+    exploredMap,
+    command,
+    map,
+    events,
+    false
+  );
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
+  settlementList.sort((a, b) => compareCodeUnits(a.id, b.id));
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const nextState: GameState = {
     ...state,
     factions: nextFactions,
+    settlements: settlementList,
     warbands: warbandList,
     exploredByFaction: exploredMap
   };
@@ -361,14 +430,25 @@ export function applyTurnBatch(
   const map = resolveMap(state.mapId, customMap);
   const events: TurnEvent[] = [];
   const factionMap = new Map<string, FactionState>(
-    state.factions.map((f) => [f.id, { ...f }])
+    state.factions.map((f) => [f.id, { ...f, treasury: { ...f.treasury } }])
   );
+  const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
   for (const cmd of sortedCommands) {
-    executeCommandInPlace(state, factionMap, warbandList, exploredMap, cmd, map, events, true);
+    executeCommandInPlace(
+      state,
+      factionMap,
+      settlementList,
+      warbandList,
+      exploredMap,
+      cmd,
+      map,
+      events,
+      true
+    );
   }
 
   const rng = Xoshiro128StarStar.fromState(state.prngState);
@@ -379,10 +459,20 @@ export function applyTurnBatch(
   const nextYear = nextSeasonIndex === 0 ? state.year + 1 : state.year;
   const nextSeason = SEASONS[nextSeasonIndex]!;
 
+  // Resolve settlements, harvests, construction completions, winter attrition & seasonal MP
+  const econResult = resolveEconomyAndSeasonTurn(
+    state.turn,
+    state.season,
+    nextSeason,
+    factionMap,
+    settlementList,
+    warbandList,
+    events
+  );
+
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
-  const replenishedWarbands: Warband[] = warbandList
-    .map((w) => ({ ...w, remainingMp: w.maxMp }))
-    .sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextSettlements = econResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = econResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftNext: GameState = {
     ...state,
@@ -392,7 +482,8 @@ export function applyTurnBatch(
     season: nextSeason,
     prngState: rng.state(),
     factions: nextFactions,
-    warbands: replenishedWarbands,
+    settlements: nextSettlements,
+    warbands: nextWarbands,
     exploredByFaction: exploredMap
   };
 
