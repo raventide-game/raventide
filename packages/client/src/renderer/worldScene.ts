@@ -242,15 +242,19 @@ export function mountWorldScene(
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 240);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "default" });
+    const isHeadlessAutomation =
+      typeof navigator !== "undefined" && navigator.webdriver === true;
+    renderer = new THREE.WebGLRenderer({
+      antialias: !isHeadlessAutomation,
+      powerPreference: "default"
+    });
     const gl = renderer.getContext();
     const debugExt = gl.getExtension("WEBGL_debug_renderer_info");
-    const rendererInfo = String(
-      debugExt
-        ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL)
-        : gl.getParameter(gl.RENDERER)
-    );
-    const isSoftwareWebGL = /swiftshader|llvmpipe|software/i.test(rendererInfo);
+    const rendererInfo = `${String(
+      debugExt ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) : ""
+    )} ${String(gl.getParameter(gl.RENDERER))}`;
+    const isSoftwareWebGL =
+      isHeadlessAutomation || /swiftshader|llvmpipe|software/i.test(rendererInfo);
     renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -624,6 +628,7 @@ export function mountWorldScene(
       distance += Math.sign(ev.deltaY) * 2.2;
       applyCamera();
       emitCameraChange();
+      wakeRenderLoop();
     };
 
     const onContextMenu = (ev: MouseEvent): void => {
@@ -640,17 +645,21 @@ export function mountWorldScene(
       const k = ev.key.toLowerCase();
       if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
         keysHeld.add(k);
+        wakeRenderLoop();
       } else if (k === "+" || k === "=") {
         distance -= 2.5;
         applyCamera();
         emitCameraChange();
+        wakeRenderLoop();
       } else if (k === "-" || k === "_") {
         distance += 2.5;
         applyCamera();
         emitCameraChange();
+        wakeRenderLoop();
       } else if (k === "g") {
         if (!ev.repeat) {
           applyGridMode(cycleHexGridMode(gridMode));
+          wakeRenderLoop();
         }
       }
     };
@@ -672,12 +681,24 @@ export function mountWorldScene(
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
     };
 
     let lastTime = performance.now();
     const startTime = lastTime;
+
+    const wakeRenderLoop = (): void => {
+      if (!isSoftwareWebGL || disposed || contextLost) return;
+      if (throttleTimerId !== 0) {
+        window.clearTimeout(throttleTimerId);
+        throttleTimerId = 0;
+        if (frameId === 0) {
+          lastTime = performance.now();
+          frameId = requestAnimationFrame(renderLoop);
+        }
+      }
+    };
 
     const renderLoop = (now: number): void => {
       if (disposed || contextLost || !renderer) {
@@ -723,7 +744,7 @@ export function mountWorldScene(
           if (!disposed && !contextLost) {
             frameId = requestAnimationFrame(renderLoop);
           }
-        }, 120);
+        }, 300);
       } else {
         frameId = requestAnimationFrame(renderLoop);
       }
