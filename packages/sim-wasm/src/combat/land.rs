@@ -720,85 +720,96 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
             allocate_capped_kills(&mut attackers, &atk_contribs, &def_actual_deaths);
             allocate_capped_kills(&mut defenders, &def_contribs, &atk_actual_deaths);
 
-            // Advance / kiting distance closure
-            let kite_terrain_bp = terrain_kite_factor_bp(input.terrain);
-            let close_bp: u32 = if atk_wants_kite && !def_wants_kite {
-                let kiter_spd = attackers
-                    .iter()
-                    .filter(|r| r.can_kite())
-                    .map(|r| r.effective_speed(input.attacker_doctrine, true))
-                    .min()
-                    .unwrap_or(20);
-                let chaser_spd = defenders
-                    .iter()
-                    .filter(|r| r.is_active())
-                    .map(|r| r.effective_speed(input.defender_doctrine, false))
-                    .max()
-                    .unwrap_or(20);
-                let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
-                let chase = chaser_spd as u64;
-                if eff_kite > chase {
-                    95 + ((chase * 4) as u32)
-                } else {
-                    (((chase - eff_kite) * 26) as u32).max(320)
-                }
-            } else if def_wants_kite && !atk_wants_kite {
-                let kiter_spd = defenders
-                    .iter()
-                    .filter(|r| r.can_kite())
-                    .map(|r| r.effective_speed(input.defender_doctrine, true))
-                    .min()
-                    .unwrap_or(20);
-                let chaser_spd = attackers
-                    .iter()
-                    .filter(|r| r.is_active())
-                    .map(|r| r.effective_speed(input.attacker_doctrine, false))
-                    .max()
-                    .unwrap_or(20);
-                let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
-                let chase = chaser_spd as u64;
-                if eff_kite > chase {
-                    95 + ((chase * 4) as u32)
-                } else {
-                    (((chase - eff_kite) * 26) as u32).max(320)
-                }
-            } else {
-                let atk_spd = attackers
-                    .iter()
-                    .filter(|r| r.is_active())
-                    .map(|r| r.effective_speed(input.attacker_doctrine, false))
-                    .max()
-                    .unwrap_or(20);
-                let def_spd = defenders
-                    .iter()
-                    .filter(|r| r.is_active())
-                    .map(|r| r.effective_speed(input.defender_doctrine, false))
-                    .max()
-                    .unwrap_or(20);
-                let closer = atk_spd.max(def_spd);
-                (closer * 26).clamp(380, 1_150)
-            };
+            // Advance / kiting distance closure only if both sides remain active post-volley
+            if side_active(&attackers) && side_active(&defenders) {
+                let post_atk_wants_kite = (input.attacker_doctrine == BattleDoctrine::HitAndRun
+                    || (input.attacker_doctrine == BattleDoctrine::FeignedRetreat
+                        && distance_bp >= 1_200))
+                    && attackers.iter().any(|r| r.can_kite());
+                let post_def_wants_kite = (input.defender_doctrine == BattleDoctrine::HitAndRun
+                    || (input.defender_doctrine == BattleDoctrine::FeignedRetreat
+                        && distance_bp >= 1_200))
+                    && defenders.iter().any(|r| r.can_kite());
 
-            distance_bp = distance_bp.saturating_sub(close_bp);
+                let kite_terrain_bp = terrain_kite_factor_bp(input.terrain);
+                let close_bp: u32 = if post_atk_wants_kite && !post_def_wants_kite {
+                    let kiter_spd = attackers
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.attacker_doctrine, true))
+                        .min()
+                        .unwrap_or(20);
+                    let chaser_spd = defenders
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.defender_doctrine, false))
+                        .max()
+                        .unwrap_or(20);
+                    let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
+                    let chase = chaser_spd as u64;
+                    if eff_kite > chase {
+                        95 + ((chase * 4) as u32)
+                    } else {
+                        (((chase - eff_kite) * 26) as u32).max(320)
+                    }
+                } else if post_def_wants_kite && !post_atk_wants_kite {
+                    let kiter_spd = defenders
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.defender_doctrine, true))
+                        .min()
+                        .unwrap_or(20);
+                    let chaser_spd = attackers
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.attacker_doctrine, false))
+                        .max()
+                        .unwrap_or(20);
+                    let eff_kite = (kiter_spd as u64) * kite_terrain_bp / BP;
+                    let chase = chaser_spd as u64;
+                    if eff_kite > chase {
+                        95 + ((chase * 4) as u32)
+                    } else {
+                        (((chase - eff_kite) * 26) as u32).max(320)
+                    }
+                } else {
+                    let atk_spd = attackers
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.attacker_doctrine, false))
+                        .max()
+                        .unwrap_or(20);
+                    let def_spd = defenders
+                        .iter()
+                        .filter(|r| r.is_active())
+                        .map(|r| r.effective_speed(input.defender_doctrine, false))
+                        .max()
+                        .unwrap_or(20);
+                    let closer = atk_spd.max(def_spd);
+                    (closer * 26).clamp(380, 1_150)
+                };
 
-            // Symmetric stamina drain during advance/kiting
-            let (atk_drain_pct, def_drain_pct) = if atk_wants_kite && !def_wants_kite {
-                (70u32, 125u32)
-            } else if def_wants_kite && !atk_wants_kite {
-                (125u32, 70u32)
-            } else {
-                (100u32, 100u32)
-            };
-            for r in &mut attackers {
-                if r.is_active() {
-                    let drain = r.stats.stamina_drain_bp * atk_drain_pct / 100;
-                    r.stamina_bp = r.stamina_bp.saturating_sub(drain);
+                distance_bp = distance_bp.saturating_sub(close_bp);
+
+                // Symmetric stamina drain during advance/kiting
+                let (atk_drain_pct, def_drain_pct) = if post_atk_wants_kite && !post_def_wants_kite {
+                    (70u32, 125u32)
+                } else if post_def_wants_kite && !post_atk_wants_kite {
+                    (125u32, 70u32)
+                } else {
+                    (100u32, 100u32)
+                };
+                for r in &mut attackers {
+                    if r.is_active() {
+                        let drain = r.stats.stamina_drain_bp * atk_drain_pct / 100;
+                        r.stamina_bp = r.stamina_bp.saturating_sub(drain);
+                    }
                 }
-            }
-            for r in &mut defenders {
-                if r.is_active() {
-                    let drain = r.stats.stamina_drain_bp * def_drain_pct / 100;
-                    r.stamina_bp = r.stamina_bp.saturating_sub(drain);
+                for r in &mut defenders {
+                    if r.is_active() {
+                        let drain = r.stats.stamina_drain_bp * def_drain_pct / 100;
+                        r.stamina_bp = r.stamina_bp.saturating_sub(drain);
+                    }
                 }
             }
         } else {
@@ -1472,5 +1483,76 @@ mod tests {
             ..dup_within
         };
         assert!(simulate_land_battle(&dup_across).is_err());
+    }
+
+    #[test]
+    fn ranged_rout_at_mid_or_far_does_not_close_distance_or_trigger_pursuit() {
+        let input = LandBattleInput {
+            seed: 777,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 2,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 60,
+            attacker_doctrine: BattleDoctrine::HitAndRun,
+            defender_doctrine: BattleDoctrine::WedgeCharge,
+            attackers: vec![
+                reg("a1", RegimentArchetype::Archers, 120, GroupOrder::Skirmish),
+                reg("a2", RegimentArchetype::Archers, 120, GroupOrder::Skirmish),
+                reg("a3", RegimentArchetype::Archers, 120, GroupOrder::Skirmish),
+            ],
+            defenders: vec![reg("d1", RegimentArchetype::Scouts, 10, GroupOrder::Hold)],
+        };
+
+        let res = simulate_land_battle(&input).expect("ranged rout battle must succeed");
+        assert_eq!(res.winner, BattleWinner::Attacker);
+        assert_eq!(res.frames.len(), 1, "Defender should break on opening volley without pursuit");
+        let last = res.frames.last().unwrap();
+        assert_eq!(
+            last.distance_bp, 3_000,
+            "Opening volley rout must not close distance_bp (got {})",
+            last.distance_bp
+        );
+        assert_eq!(last.band, DistanceBand::Far);
+        assert!(
+            res.frames.iter().all(|f| f.phase != "Pursuit"),
+            "Ranged rout at Far must not trigger close-range Pursuit"
+        );
+    }
+
+    #[test]
+    fn mixed_slow_infantry_and_scouts_cannot_kite_at_scout_speed() {
+        let pure_scouts = LandBattleInput {
+            seed: 888,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Summer,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::HitAndRun,
+            defender_doctrine: BattleDoctrine::WedgeCharge,
+            attackers: vec![reg("a1", RegimentArchetype::Scouts, 50, GroupOrder::Skirmish)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
+        };
+        let mixed_with_huskarls = LandBattleInput {
+            attackers: vec![
+                reg("a1", RegimentArchetype::Scouts, 50, GroupOrder::Skirmish),
+                reg("a2", RegimentArchetype::Huskarls, 60, GroupOrder::Hold),
+            ],
+            ..pure_scouts.clone()
+        };
+
+        let r_pure = simulate_land_battle(&pure_scouts).unwrap();
+        let r_mixed = simulate_land_battle(&mixed_with_huskarls).unwrap();
+        assert!(
+            r_mixed.frames[0].distance_bp < r_pure.frames[0].distance_bp,
+            "Mixed Scouts+Huskarls ({}) must close faster than pure Scouts ({}) because slow infantry constrains kiting speed",
+            r_mixed.frames[0].distance_bp,
+            r_pure.frames[0].distance_bp
+        );
     }
 }
