@@ -14,6 +14,7 @@ import {
   encodeSaveFile,
   getFactionObservers,
   getWarbandMovementMode,
+  hasSiegeDefenders,
   hexDistance,
   HexMap,
   isScoutWarband,
@@ -257,6 +258,11 @@ export function App() {
     [fogEnabled, gameState.warbands, hexMap, playerVisibility]
   );
 
+  const hostileSettlements = useMemo(
+    () => gameState.settlements.filter((s) => s.factionId !== HUMAN_FACTION_ID),
+    [gameState.settlements]
+  );
+
   const reachableTiles: readonly ReachableTile[] = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.remainingMp <= 0) {
       return [];
@@ -271,9 +277,9 @@ export function App() {
       (entry) =>
         !visibleWarbands.some(
           (other) => other.id !== activeWarband.id && axialEquals(other.coord, entry.coord)
-        )
+        ) && !hostileSettlements.some((s) => axialEquals(s.coord, entry.coord))
     );
-  }, [activeWarband, visibleWarbands, hexMap, pathfinder]);
+  }, [activeWarband, visibleWarbands, hostileSettlements, hexMap, pathfinder]);
 
   const effectivePathMode: MovementMode = useMemo(() => {
     if (selectedTile && selectedWarband && axialEquals(selectedWarband.coord, selectedTile)) {
@@ -300,10 +306,17 @@ export function App() {
       return false;
     }
     const dest = pathResult.path[pathResult.path.length - 1]!;
+    if (
+      pathResult.path
+        .slice(1)
+        .some((step) => hostileSettlements.some((s) => axialEquals(s.coord, step)))
+    ) {
+      return false;
+    }
     return !visibleWarbands.some(
       (other) => other.id !== activeWarband.id && axialEquals(other.coord, dest)
     );
-  }, [activeWarband, pathResult, visibleWarbands]);
+  }, [activeWarband, pathResult, visibleWarbands, hostileSettlements]);
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
@@ -315,6 +328,14 @@ export function App() {
       );
       if (!route.found || route.path.length < 2 || route.totalCost > warband.remainingMp) {
         setMoveFeedback("Target out of remaining movement range");
+        return false;
+      }
+      if (
+        route.path
+          .slice(1)
+          .some((step) => hostileSettlements.some((s) => axialEquals(s.coord, step)))
+      ) {
+        setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
         return false;
       }
       const friendlyOccupant = gameState.warbands.find(
@@ -348,7 +369,9 @@ export function App() {
         return true;
       } catch (err) {
         const rawMessage = err instanceof Error ? err.message : String(err);
-        if (/occupied by warband|blocked at .* by enemy warband/i.test(rawMessage)) {
+        if (/hostile settlement/i.test(rawMessage)) {
+          setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
+        } else if (/occupied by warband|blocked at .* by enemy warband/i.test(rawMessage)) {
           setMoveFeedback("Blocked: enemy forces detected along the route");
         } else {
           setMoveFeedback(rawMessage);
@@ -356,7 +379,7 @@ export function App() {
         return false;
       }
     },
-    [gameState, hexMap, pathfinder]
+    [gameState, hexMap, pathfinder, hostileSettlements]
   );
 
   // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
@@ -867,8 +890,12 @@ export function App() {
     }
   };
 
-  const handleCommitSiegeBattle = (result: LandBattleResult) => {
-    if (!battleModalSiegeMeta) return;
+  const handleCommitSiegeBattle = (
+    result: LandBattleResult
+  ): { readonly ok: boolean; readonly message?: string } => {
+    if (!battleModalSiegeMeta) {
+      return { ok: false, message: "No active siege battle context" };
+    }
     try {
       const res = applyCommand(
         gameState,
@@ -889,9 +916,11 @@ export function App() {
       setBattleModalLandInput(null);
       setBattleModalSiegeMeta(null);
       persistAutoSave(res.state);
+      return { ok: true, message: msg };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setSiegeFeedback({ kind: "err", message: msg });
+      return { ok: false, message: msg };
     }
   };
 
@@ -1247,6 +1276,12 @@ export function App() {
                   humanFaction !== null &&
                   sg.towers < towerSpec.maxCount &&
                   canAfford(humanFaction.treasury, towerSpec.cost);
+                const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
+                const canAssault =
+                  wasmStatus === "ready" &&
+                  !sg.assaultedThisTurn &&
+                  besiegerWb !== undefined &&
+                  besiegerWb.remainingMp > 0;
                 return (
                   <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
                     <div className="building-name">
@@ -1282,7 +1317,14 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`assault-siege-${sg.id}`}
-                          disabled={wasmStatus !== "ready"}
+                          disabled={!canAssault}
+                          title={
+                            sg.assaultedThisTurn
+                              ? "Already assaulted this turn"
+                              : !besiegerWb || besiegerWb.remainingMp <= 0
+                                ? "Besieger has no remaining MP"
+                                : undefined
+                          }
                           onClick={() => handleOpenSiegeAssault(sg)}
                         >
                           Assault
@@ -1729,6 +1771,9 @@ export function App() {
           treasury={humanFaction.treasury}
           season={gameState.season}
           activeSiege={openSettlementSiege}
+          hasSiegeDefenders={
+            openSettlementSiege ? hasSiegeDefenders(gameState, openSettlementSiege) : false
+          }
           constructionMessage={constructionMessage}
           onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
           onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}

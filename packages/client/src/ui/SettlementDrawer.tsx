@@ -26,6 +26,7 @@ export interface SettlementDrawerProps {
   readonly treasury: FactionTreasury;
   readonly season: Season;
   readonly activeSiege?: SiegeState | null;
+  readonly hasSiegeDefenders?: boolean | undefined;
   readonly constructionMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string };
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
@@ -54,6 +55,7 @@ export function SettlementDrawer({
   treasury,
   season,
   activeSiege = null,
+  hasSiegeDefenders = true,
   constructionMessage,
   onBuild,
   onUpgradeBuilding,
@@ -200,6 +202,14 @@ export function SettlementDrawer({
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="sally-out-btn"
+                  disabled={activeSiege.salliedThisTurn || !hasSiegeDefenders}
+                  title={
+                    activeSiege.salliedThisTurn
+                      ? "Garrison has already sallied out this turn"
+                      : !hasSiegeDefenders
+                        ? "No active defenders remain"
+                        : undefined
+                  }
                   onClick={onSallyOut}
                 >
                   Sally Out

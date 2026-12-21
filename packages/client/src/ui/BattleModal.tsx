@@ -33,7 +33,9 @@ export interface BattleModalProps {
   readonly initialLandInput?: LandBattleInput | null | undefined;
   readonly liveSiegeMeta?: LiveSiegeBattleMeta | null | undefined;
   readonly initialTab?: "land" | "naval" | undefined;
-  readonly onCommitLandBattle?: ((result: LandBattleResult) => void) | undefined;
+  readonly onCommitLandBattle?:
+    | ((result: LandBattleResult) => { readonly ok: boolean; readonly message?: string } | void)
+    | undefined;
   readonly onClose: () => void;
 }
 
@@ -405,7 +407,9 @@ export function BattleModal({
               type="button"
               className={`hud-chip ${tab === "naval" ? "active" : ""}`}
               data-testid="battle-tab-naval"
+              disabled={battleContext.isLiveSiege && landResult !== null}
               onClick={() => {
+                if (battleContext.isLiveSiege && landResult !== null) return;
                 setTab("naval");
                 setFrameIndex(0);
                 setIsPlaying(false);
@@ -515,7 +519,9 @@ export function BattleModal({
                 </div>
 
                 <div className="battle-side-card">
-                  <div className="hud-section-label">Enemy Doctrine (Scouted)</div>
+                  <div className="hud-section-label">
+                    Enemy Doctrine (Scouted{battleContext.isLiveSiege ? " · Locked" : ""})
+                  </div>
                   <div className="doctrine-grid">
                     {BATTLE_DOCTRINES.map((doc) => (
                       <button
@@ -523,7 +529,17 @@ export function BattleModal({
                         type="button"
                         className={`doctrine-btn ${defenderDoctrine === doc ? "active" : ""}`}
                         data-testid={`def-doctrine-${doc}`}
-                        onClick={() => setDefenderDoctrine(doc)}
+                        disabled={battleContext.isLiveSiege}
+                        title={
+                          battleContext.isLiveSiege
+                            ? "Enemy doctrine is locked in live campaign battles"
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (!battleContext.isLiveSiege) {
+                            setDefenderDoctrine(doc);
+                          }
+                        }}
                       >
                         <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
                         <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
@@ -704,8 +720,19 @@ export function BattleModal({
                       data-testid="commit-battle-outcome-btn"
                       disabled={committedOutcome}
                       onClick={() => {
-                        setCommittedOutcome(true);
-                        onCommitLandBattle(landResult);
+                        setErrorMsg("");
+                        try {
+                          const outcome = onCommitLandBattle(landResult);
+                          if (outcome && !outcome.ok) {
+                            setErrorMsg(outcome.message ?? "Failed to commit battle outcome");
+                            setCommittedOutcome(false);
+                            return;
+                          }
+                          setCommittedOutcome(true);
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : String(err));
+                          setCommittedOutcome(false);
+                        }
                       }}
                     >
                       {committedOutcome ? "Outcome Committed" : "Commit Battle Outcome to Campaign"}
@@ -715,7 +742,14 @@ export function BattleModal({
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="refight-battle-btn"
+                  disabled={tab === "land" && battleContext.isLiveSiege}
+                  title={
+                    tab === "land" && battleContext.isLiveSiege
+                      ? "Live campaign battle outcomes cannot be rerolled"
+                      : undefined
+                  }
                   onClick={() => {
+                    if (tab === "land" && battleContext.isLiveSiege) return;
                     if (tab === "land") setLandResult(null);
                     else setNavalResult(null);
                     setCommittedOutcome(false);

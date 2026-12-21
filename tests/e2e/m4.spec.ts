@@ -105,6 +105,9 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
         if (w.id === "clan-bjorn-hird") {
           return { ...w, coord: { q: ulfheim.coord.q - 1, r: ulfheim.coord.r }, embarked: false };
         }
+        if (w.id === "clan-bjorn-scout") {
+          return { ...w, coord: { q: hrafnsvik.coord.q, r: hrafnsvik.coord.r }, embarked: false };
+        }
         if (w.id === "clan-astrid-scout") {
           return { ...w, coord: { q: hrafnsvik.coord.q + 1, r: hrafnsvik.coord.r }, embarked: false };
         }
@@ -135,6 +138,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   ).state;
 
   const bjornSiege = siegeState.sieges.find((sg) => sg.settlementId === ulfheim.id)!;
+  const astridSiege = siegeState.sieges.find((sg) => sg.settlementId === hrafnsvik.id)!;
   const savePath = "test-results/m4-live-siege.raventide";
   writeFileSync(savePath, encodeSaveFile(sim, siegeState, { mode: "sp" }));
 
@@ -144,7 +148,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await expect(page.getByTestId("battle-modal")).toHaveCount(0);
     await expect(page.getByTestId("active-sieges-list")).toBeVisible();
 
-    // 1) Defender SettlementDrawer rationing & siege economy preview + Sally Out button
+    // 1) Defender SettlementDrawer rationing & siege economy preview + live Sally Out flow
     await page.getByTestId("open-settlement-btn").click();
     await expect(page.getByTestId("settlement-siege-banner")).toBeVisible();
     await expect(page.getByTestId("settlement-food")).toContainText("(-");
@@ -154,7 +158,20 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     const starveOutputText = (await page.getByTestId("settlement-output").textContent()) ?? "";
     expect(starveOutputText).not.toBe(fullOutputText);
     await expect(page.getByTestId("sally-out-btn")).toBeVisible();
-    await page.getByTestId("close-settlement-btn").click();
+
+    // Launch live Sally Out from SettlementDrawer, verify locked enemy doctrine, fight & commit
+    await page.getByTestId("sally-out-btn").click();
+    await expect(page.getByTestId("battle-modal")).toBeVisible();
+    await expect(page.getByTestId("preset-live-siege")).toHaveClass(/active/);
+    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toBeDisabled();
+    await page.getByTestId("fight-land-battle-btn").click();
+    await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
+    await expect(page.getByTestId("refight-battle-btn")).toBeDisabled();
+    await page.getByTestId("commit-battle-outcome-btn").click();
+
+    // Sally Out victory closes modal and lifts Astrid's siege of Hrafnsvik
+    await expect(page.getByTestId("battle-modal")).toHaveCount(0);
+    await expect(page.getByTestId(`siege-card-${astridSiege.id}`)).toHaveCount(0);
 
     // 2) Attacker Active Sieges panel: build Ram with cap/cost readout & inline feedback
     const siegeCard = page.getByTestId(`siege-card-${bjornSiege.id}`);
@@ -163,12 +180,14 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await expect(siegeCard).toContainText("Rams 1/3 · Towers 0/2");
     await expect(page.getByTestId("siege-feedback")).toContainText(/built siege RAM/i);
 
-    // 3) Launch live Siege Assault, fight battle via WASM, and Commit capture to campaign state
+    // 3) Launch live Siege Assault, verify locked enemy doctrine & no refight, fight & commit capture
     await page.getByTestId(`assault-siege-${bjornSiege.id}`).click();
     await expect(page.getByTestId("battle-modal")).toBeVisible();
     await expect(page.getByTestId("preset-live-siege")).toHaveClass(/active/);
+    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toBeDisabled();
     await page.getByTestId("fight-land-battle-btn").click();
     await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
+    await expect(page.getByTestId("refight-battle-btn")).toBeDisabled();
     await page.getByTestId("commit-battle-outcome-btn").click();
 
     // Modal closes and Ulfheim is now owned by Clan Bjorn, while Ulfheim siege card is removed
