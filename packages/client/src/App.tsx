@@ -2,6 +2,7 @@ import {
   applyCommand,
   applyTurnBatch,
   axialEquals,
+  buildSiegeAssaultInput,
   computeFactionVisibility,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
@@ -11,6 +12,7 @@ import {
   encodeSaveFile,
   getFactionObservers,
   getWarbandMovementMode,
+  hexDistance,
   HexMap,
   isScoutWarband,
   isWarbandStealthed,
@@ -31,10 +33,14 @@ import {
   type FactionVisibility,
   type GameState,
   type ISimEngine,
+  type LandBattleInput,
   type MapTile,
   type MovementMode,
   type PathResult,
+  type RationingPolicy,
   type ReachableTile,
+  type SiegeEquipmentKind,
+  type SiegeState,
   type Warband
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -52,6 +58,7 @@ import {
   writeAutoSave,
   type AutoSaveMeta
 } from "./storage/saveStorage";
+import { BattleModal } from "./ui/BattleModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
@@ -137,6 +144,9 @@ export function App() {
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
+  const [battleModalOpen, setBattleModalOpen] = useState<boolean>(false);
+  const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
+  const [battleModalTab, setBattleModalTab] = useState<"land" | "naval">("land");
   const [constructionMessage, setConstructionMessage] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -526,6 +536,28 @@ export function App() {
     [gameState.settlements, openSettlementId]
   );
 
+  const openSettlementSiege = useMemo(
+    () =>
+      openSettlement
+        ? (gameState.sieges.find((s) => s.settlementId === openSettlement.id) ?? null)
+        : null,
+    [gameState.sieges, openSettlement]
+  );
+
+  const adjacentBesiegeableSettlement = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.embarked) {
+      return null;
+    }
+    return (
+      gameState.settlements.find(
+        (s) =>
+          s.factionId !== HUMAN_FACTION_ID &&
+          hexDistance(activeWarband.coord, s.coord) <= 1 &&
+          !gameState.sieges.some((sg) => sg.settlementId === s.id)
+      ) ?? null
+    );
+  }, [activeWarband, gameState.settlements, gameState.sieges]);
+
   const persistAutoSave = useCallback((stateToSave: GameState, preSealed?: Uint8Array): void => {
     const sim = simRef.current;
     if (!sim) return;
@@ -675,6 +707,104 @@ export function App() {
         kind: "err",
         message: err instanceof Error ? err.message : String(err)
       });
+    }
+  };
+
+  const handleSetSiegeRations = (settlementId: string, policy: RationingPolicy) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "SET_SIEGE_RATIONS",
+          factionId: HUMAN_FACTION_ID,
+          settlementId,
+          policy
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Rationing updated"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleStartSiege = (warbandId: string, settlementId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "START_SIEGE",
+          factionId: HUMAN_FACTION_ID,
+          warbandId,
+          settlementId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setMoveFeedback(res.events[0]?.message ?? "Siege begun");
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleBuildSiegeEquipment = (siegeId: string, equipment: SiegeEquipmentKind) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "BUILD_SIEGE_EQUIPMENT",
+          factionId: HUMAN_FACTION_ID,
+          siegeId,
+          equipment
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setMoveFeedback(res.events[0]?.message ?? "Siege equipment built");
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleLiftSiege = (siegeId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "LIFT_SIEGE",
+          factionId: HUMAN_FACTION_ID,
+          siegeId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setMoveFeedback(res.events[0]?.message ?? "Siege lifted");
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleOpenSiegeAssault = (siege: SiegeState) => {
+    try {
+      const input = buildSiegeAssaultInput(
+        gameState,
+        siege,
+        hexMap,
+        "WEDGE_CHARGE",
+        "SHIELD_WALL"
+      );
+      setBattleModalLandInput(input);
+      setBattleModalTab("land");
+      setBattleModalOpen(true);
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -859,7 +989,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M3</span>
+          <span className="hud-badge">M4</span>
         </div>
 
         <div className="hud-row">
@@ -994,6 +1124,79 @@ export function App() {
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="hud-btn-secondary"
+          data-testid="open-battle-sim-btn"
+          disabled={wasmStatus !== "ready"}
+          onClick={() => {
+            setBattleModalLandInput(null);
+            setBattleModalTab("land");
+            setBattleModalOpen(true);
+          }}
+        >
+          Tactical Battle Sim (WASM)
+        </button>
+
+        {gameState.sieges.length > 0 && (
+          <>
+            <div className="hud-section-label">Active Sieges</div>
+            <div className="hud-warband-list" data-testid="active-sieges-list">
+              {gameState.sieges.map((sg) => {
+                const target = gameState.settlements.find((s) => s.id === sg.settlementId);
+                return (
+                  <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
+                    <div className="building-name">
+                      Siege of {target?.name ?? sg.settlementId} (T{sg.turnsUnderSiege})
+                    </div>
+                    <div className="building-meta">
+                      Rams {sg.rams} · Towers {sg.towers} ·{" "}
+                      {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
+                    </div>
+                    {sg.besiegerFactionId === HUMAN_FACTION_ID && (
+                      <div className="hud-chip-row">
+                        <button
+                          type="button"
+                          className="hud-chip"
+                          data-testid={`build-ram-${sg.id}`}
+                          onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
+                        >
+                          +Ram
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-chip"
+                          data-testid={`build-tower-${sg.id}`}
+                          onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
+                        >
+                          +Tower
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-chip"
+                          data-testid={`assault-siege-${sg.id}`}
+                          disabled={wasmStatus !== "ready"}
+                          onClick={() => handleOpenSiegeAssault(sg)}
+                        >
+                          Assault
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-chip"
+                          data-testid={`lift-siege-${sg.id}`}
+                          onClick={() => handleLiftSiege(sg.id)}
+                        >
+                          Lift
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         <button
           type="button"
@@ -1210,6 +1413,16 @@ export function App() {
             <div className="hud-muted">
               Right-Click any highlighted hex to march or embark.
             </div>
+            {adjacentBesiegeableSettlement && (
+              <button
+                type="button"
+                className="hud-btn"
+                data-testid="start-siege-btn"
+                onClick={() => handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)}
+              >
+                Lay Siege to {adjacentBesiegeableSettlement.name}
+              </button>
+            )}
           </div>
         )}
 
@@ -1401,12 +1614,25 @@ export function App() {
           settlement={openSettlement}
           treasury={humanFaction.treasury}
           season={gameState.season}
+          activeSiege={openSettlementSiege}
           constructionMessage={constructionMessage}
           onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
           onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
           onCancelConstruction={() => handleCancelConstruction(openSettlement.id)}
+          onSetRations={(policy) => handleSetSiegeRations(openSettlement.id, policy)}
           onClose={closeSettlementDrawer}
+        />
+      )}
+
+      {battleModalOpen && simRef.current && (
+        <BattleModal
+          sim={simRef.current}
+          season={gameState.season}
+          seed={gameState.seed + gameState.turn * 97}
+          initialLandInput={battleModalLandInput}
+          initialTab={battleModalTab}
+          onClose={() => setBattleModalOpen(false)}
         />
       )}
     </div>

@@ -5,24 +5,32 @@ import {
   canAfford,
   computeSettlementCapacity,
   computeSettlementYield,
+  computeSiegeFoodDrain,
+  computeSiegeSurvivalTurns,
   HALL_TIER_SPECS,
+  RATIONING_POLICIES,
+  RATIONING_SPECS,
   type BuildingKind,
   type FactionTreasury,
   type HallTier,
+  type RationingPolicy,
   type ResourceBundle,
   type Season,
-  type Settlement
+  type Settlement,
+  type SiegeState
 } from "@raventide/engine";
 
 export interface SettlementDrawerProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
   readonly season: Season;
+  readonly activeSiege?: SiegeState | null;
   readonly constructionMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string };
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
   readonly onCancelConstruction: () => void;
+  readonly onSetRations?: (policy: RationingPolicy) => void;
   readonly onClose: () => void;
 }
 
@@ -43,11 +51,13 @@ export function SettlementDrawer({
   settlement,
   treasury,
   season,
+  activeSiege = null,
   constructionMessage,
   onBuild,
   onUpgradeBuilding,
   onUpgradeHall,
   onCancelConstruction,
+  onSetRations,
   onClose
 }: SettlementDrawerProps) {
   useEffect(() => {
@@ -143,6 +153,48 @@ export function SettlementDrawer({
             </div>
           </div>
         </div>
+
+        {activeSiege && (
+          <div className="siege-banner" data-testid="settlement-siege-banner">
+            <div className="hud-section-label">
+              Under Siege (Turn {activeSiege.turnsUnderSiege}) ·{" "}
+              {activeSiege.coastalBlockaded ? "Coastal Blockaded" : "Harbor Smuggling Active"} ·{" "}
+              Est.{" "}
+              {computeSiegeSurvivalTurns(
+                settlement,
+                activeSiege.rationing,
+                activeSiege.coastalBlockaded,
+                season
+              )}{" "}
+              turn(s) of provisions left (-
+              {computeSiegeFoodDrain(
+                settlement,
+                activeSiege.rationing,
+                activeSiege.coastalBlockaded,
+                season
+              )}
+              /t)
+            </div>
+            {onSetRations && (
+              <div className="hud-chip-row">
+                {RATIONING_POLICIES.map((pol) => {
+                  const spec = RATIONING_SPECS[pol];
+                  return (
+                    <button
+                      key={pol}
+                      type="button"
+                      className={`hud-chip ${activeSiege.rationing === pol ? "active" : ""}`}
+                      data-testid={`ration-btn-${pol}`}
+                      onClick={() => onSetRations(pol)}
+                    >
+                      {spec.label} (-{spec.garrisonCombatPenaltyPct}% Combat)
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {constructionMessage?.message && (
           <div

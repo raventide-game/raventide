@@ -533,3 +533,238 @@ body,
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* M4 Battle Modal & Tactical Replay */
+.battle-modal-box {
+  width: min(920px, 100%);
+}
+
+.battle-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.battle-config-body,
+.battle-replay-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.battle-env-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(18, 30, 42, 0.8);
+  border: 1px solid rgba(135, 180, 219, 0.22);
+  font-size: 0.76rem;
+  color: #b7cadb;
+}
+
+.battle-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.battle-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(18, 29, 41, 0.78);
+  border: 1px solid rgba(185, 149, 92, 0.25);
+}
+
+.doctrine-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.doctrine-btn {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(12, 21, 30, 0.8);
+  border: 1px solid rgba(135, 180, 219, 0.22);
+  color: #e6edf3;
+  cursor: pointer;
+}
+
+.doctrine-btn:hover {
+  border-color: rgba(244, 196, 98, 0.55);
+}
+
+.doctrine-btn.active {
+  background: rgba(198, 156, 87, 0.22);
+  border-color: rgba(244, 196, 98, 0.75);
+}
+
+.doctrine-name {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: #f3dfbd;
+}
+
+.doctrine-hint {
+  font-size: 0.69rem;
+  color: #9cb4c9;
+  margin-top: 2px;
+}
+
+.regiment-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.regiment-order-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(12, 21, 30, 0.75);
+  border: 1px solid rgba(135, 180, 219, 0.16);
+}
+
+.battle-launch-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.replay-outcome-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(198, 156, 87, 0.16);
+  border: 1px solid rgba(244, 196, 98, 0.45);
+}
+
+.replay-winner-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #f9e4b7;
+}
+
+.replay-outcome-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: #d7e3ee;
+}
+
+.ambush-pill,
+.phase-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  background: rgba(126, 231, 135, 0.18);
+  border: 1px solid rgba(126, 231, 135, 0.5);
+  color: #9ff5a6;
+}
+
+.replay-stage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(14, 24, 35, 0.85);
+  border: 1px solid rgba(135, 180, 219, 0.25);
+}
+
+.distance-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.distance-step {
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(20, 33, 46, 0.8);
+  border: 1px solid rgba(135, 180, 219, 0.18);
+  color: #89a2b8;
+}
+
+.distance-step.active {
+  background: rgba(244, 196, 98, 0.24);
+  border-color: rgba(244, 196, 98, 0.8);
+  color: #fff2cf;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-scrubber {
+  flex: 1;
+  accent-color: #d6a453;
+}
+
+.replay-frame-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.replay-summary-text {
+  font-size: 0.78rem;
+  color: #e6edf3;
+}
+
+.bar-track {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  transition: width 180ms ease;
+}
+
+.bar-fill.atk {
+  background: #58a6ff;
+}
+
+.bar-fill.def {
+  background: #f85149;
+}
+
+.siege-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(248, 81, 73, 0.14);
+  border: 1px solid rgba(248, 81, 73, 0.45);
+}
+
+@media (max-width: 780px) {
+  .battle-two-col {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,771 @@
+import { useEffect, useState } from "react";
+import {
+  BATTLE_DOCTRINES,
+  GROUP_ORDERS,
+  NAVAL_TACTICS,
+  REGIMENT_SPECS,
+  type BattleDoctrine,
+  type CombatRegimentInput,
+  type CombatTerrainKind,
+  type DistanceBand,
+  type GroupOrder,
+  type ISimEngine,
+  type LandBattleInput,
+  type LandBattleResult,
+  type NavalBattleInput,
+  type NavalBattleResult,
+  type NavalEnvironment,
+  type NavalShipInput,
+  type NavalTactic,
+  type Season
+} from "@raventide/engine";
+
+export interface BattleModalProps {
+  readonly sim: ISimEngine;
+  readonly season: Season;
+  readonly seed: number;
+  readonly initialLandInput?: LandBattleInput | null;
+  readonly initialTab?: "land" | "naval";
+  readonly onClose: () => void;
+}
+
+const DOCTRINE_LABELS: Readonly<Record<BattleDoctrine, { readonly name: string; readonly hint: string }>> = {
+  SHIELD_WALL: { name: "Shield Wall", hint: "+Armor & Morale, slow closing speed" },
+  HIT_AND_RUN: { name: "Hit-and-Run Skirmish", hint: "High kiting speed & ranged efficiency, opens gap" },
+  WEDGE_CHARGE: { name: "Wedge Charge", hint: "Fast closing & heavy shock charge into melee" },
+  FOREST_AMBUSH: { name: "Forest Ambush", hint: "Skips opening volley in forest & starts in melee" },
+  FEIGNED_RETREAT: { name: "Feigned Retreat", hint: "Draws pursuers, then counter-flanks at close range" }
+};
+
+const ORDER_LABELS: Readonly<Record<GroupOrder, string>> = {
+  SKIRMISH: "Skirmish",
+  FOCUS_RANGED: "Focus Ranged",
+  HOLD: "Hold",
+  FLANK: "Flank"
+};
+
+const NAVAL_TACTIC_LABELS: Readonly<Record<NavalTactic, { readonly name: string; readonly hint: string }>> = {
+  ARROW_EXCHANGE: { name: "Arrow Exchange", hint: "Extended ranged volleys across water" },
+  RAM: { name: "Ramming Run", hint: "High-speed prow impact; Drakkar excels" },
+  GRAPPLE_AND_BOARD: { name: "Grapple & Board", hint: "Locks hulls for fierce melee deck boarding" }
+};
+
+const DISTANCE_BANDS: readonly DistanceBand[] = ["FAR", "MID", "SKIRMISH", "MELEE"];
+
+interface LandPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly terrain: CombatTerrainKind;
+  readonly fortificationPct: number;
+  readonly defenderRationPenaltyPct: number;
+  readonly attackerDoctrine: BattleDoctrine;
+  readonly defenderDoctrine: BattleDoctrine;
+  readonly attackers: readonly CombatRegimentInput[];
+  readonly defenders: readonly CombatRegimentInput[];
+}
+
+const LAND_PRESETS: readonly LandPreset[] = [
+  {
+    id: "kiting-skirmish",
+    label: "Skirmish: Archers vs Huskarls",
+    terrain: "FARMLAND",
+    fortificationPct: 0,
+    defenderRationPenaltyPct: 0,
+    attackerDoctrine: "HIT_AND_RUN",
+    defenderDoctrine: "SHIELD_WALL",
+    attackers: [
+      { id: "atk-arch-1", kind: "ARCHERS", count: 60, maxCount: 60, xp: 60, gearTier: 1, order: "SKIRMISH" },
+      { id: "atk-arch-2", kind: "ARCHERS", count: 60, maxCount: 60, xp: 60, gearTier: 1, order: "SKIRMISH" }
+    ],
+    defenders: [
+      { id: "def-husk-1", kind: "HUSKARLS", count: 60, maxCount: 60, xp: 100, gearTier: 1, order: "HOLD" }
+    ]
+  },
+  {
+    id: "forest-ambush",
+    label: "Forest Ambush: Hird vs Archers",
+    terrain: "DENSE_FOREST",
+    fortificationPct: 0,
+    defenderRationPenaltyPct: 0,
+    attackerDoctrine: "FOREST_AMBUSH",
+    defenderDoctrine: "SHIELD_WALL",
+    attackers: [
+      { id: "atk-hird-1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 100, gearTier: 1, order: "FLANK" },
+      { id: "atk-scout-1", kind: "SCOUTS", count: 40, maxCount: 40, xp: 80, gearTier: 0, order: "FLANK" }
+    ],
+    defenders: [
+      { id: "def-arch-1", kind: "ARCHERS", count: 60, maxCount: 60, xp: 50, gearTier: 0, order: "HOLD" },
+      { id: "def-spear-1", kind: "SPEARMEN", count: 50, maxCount: 50, xp: 50, gearTier: 0, order: "HOLD" }
+    ]
+  },
+  {
+    id: "siege-assault",
+    label: "Wall Assault: Starving Hold",
+    terrain: "SETTLEMENT",
+    fortificationPct: 20,
+    defenderRationPenaltyPct: 45,
+    attackerDoctrine: "WEDGE_CHARGE",
+    defenderDoctrine: "SHIELD_WALL",
+    attackers: [
+      { id: "atk-hird-s1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 120, gearTier: 1, order: "FLANK" },
+      { id: "atk-hird-s2", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 80, gearTier: 1, order: "HOLD" },
+      { id: "atk-arch-s3", kind: "ARCHERS", count: 60, maxCount: 60, xp: 60, gearTier: 0, order: "FOCUS_RANGED" }
+    ],
+    defenders: [
+      { id: "def-garr-1", kind: "SPEARMEN", count: 70, maxCount: 80, xp: 40, gearTier: 0, order: "HOLD" },
+      { id: "def-garr-2", kind: "ARCHERS", count: 45, maxCount: 60, xp: 40, gearTier: 0, order: "HOLD" }
+    ]
+  }
+];
+
+const DEFAULT_NAVAL_ATTACKERS: readonly NavalShipInput[] = [
+  { id: "bjorn-drakkar", shipClass: "DRAKKAR", hullHp: 140, maxHullHp: 140, crewCount: 60, crewMax: 60, crewXp: 120, gearTier: 1 },
+  { id: "bjorn-karve", shipClass: "KARVE", hullHp: 85, maxHullHp: 85, crewCount: 30, crewMax: 30, crewXp: 80, gearTier: 0 }
+];
+
+const DEFAULT_NAVAL_DEFENDERS: readonly NavalShipInput[] = [
+  { id: "astrid-knarr", shipClass: "KNARR", hullHp: 110, maxHullHp: 110, crewCount: 35, crewMax: 35, crewXp: 60, gearTier: 0 },
+  { id: "astrid-karve", shipClass: "KARVE", hullHp: 85, maxHullHp: 85, crewCount: 30, crewMax: 30, crewXp: 60, gearTier: 0 }
+];
+
+export function BattleModal({
+  sim,
+  season,
+  seed,
+  initialLandInput = null,
+  initialTab = "land",
+  onClose
+}: BattleModalProps) {
+  const [tab, setTab] = useState<"land" | "naval">(initialTab);
+  const [presetId, setPresetId] = useState<string>(initialLandInput ? "custom-siege" : LAND_PRESETS[0]!.id);
+  const [terrain, setTerrain] = useState<CombatTerrainKind>(
+    initialLandInput?.terrain ?? LAND_PRESETS[0]!.terrain
+  );
+  const [fortificationPct, setFortificationPct] = useState<number>(
+    initialLandInput?.fortificationPct ?? LAND_PRESETS[0]!.fortificationPct
+  );
+  const [defenderRationPenaltyPct, setDefenderRationPenaltyPct] = useState<number>(
+    initialLandInput?.defenderRationPenaltyPct ?? LAND_PRESETS[0]!.defenderRationPenaltyPct
+  );
+  const [attackerDoctrine, setAttackerDoctrine] = useState<BattleDoctrine>(
+    initialLandInput?.attackerDoctrine ?? LAND_PRESETS[0]!.attackerDoctrine
+  );
+  const [defenderDoctrine, setDefenderDoctrine] = useState<BattleDoctrine>(
+    initialLandInput?.defenderDoctrine ?? LAND_PRESETS[0]!.defenderDoctrine
+  );
+  const [attackers, setAttackers] = useState<readonly CombatRegimentInput[]>(
+    initialLandInput?.attackers ?? LAND_PRESETS[0]!.attackers
+  );
+  const [defenders, setDefenders] = useState<readonly CombatRegimentInput[]>(
+    initialLandInput?.defenders ?? LAND_PRESETS[0]!.defenders
+  );
+
+  // Naval state
+  const [navalEnv, setNavalEnv] = useState<NavalEnvironment>("COASTAL_FJORD");
+  const [attackerTactic, setAttackerTactic] = useState<NavalTactic>("RAM");
+  const [defenderTactic, setDefenderTactic] = useState<NavalTactic>("ARROW_EXCHANGE");
+
+  // Results & Replay state
+  const [landResult, setLandResult] = useState<LandBattleResult | null>(null);
+  const [navalResult, setNavalResult] = useState<NavalBattleResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [frameIndex, setFrameIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+
+  const activeResult = tab === "land" ? landResult : navalResult;
+  const activeFrames = activeResult?.frames ?? [];
+  const currentFrame = activeFrames[Math.min(frameIndex, Math.max(0, activeFrames.length - 1))] ?? null;
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isPlaying || activeFrames.length === 0) return undefined;
+    const id = window.setInterval(() => {
+      setFrameIndex((prev) => {
+        if (prev >= activeFrames.length - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(id);
+  }, [isPlaying, activeFrames.length]);
+
+  const applyPreset = (preset: LandPreset): void => {
+    setPresetId(preset.id);
+    setTerrain(preset.terrain);
+    setFortificationPct(preset.fortificationPct);
+    setDefenderRationPenaltyPct(preset.defenderRationPenaltyPct);
+    setAttackerDoctrine(preset.attackerDoctrine);
+    setDefenderDoctrine(preset.defenderDoctrine);
+    setAttackers(preset.attackers);
+    setDefenders(preset.defenders);
+    setLandResult(null);
+    setFrameIndex(0);
+    setIsPlaying(false);
+    setErrorMsg("");
+  };
+
+  const updateRegimentOrder = (regId: string, order: GroupOrder): void => {
+    setAttackers((prev) => prev.map((r) => (r.id === regId ? { ...r, order } : r)));
+  };
+
+  const handleFightLandBattle = (): void => {
+    setErrorMsg("");
+    try {
+      const req: LandBattleInput = {
+        seed: (initialLandInput?.seed ?? seed) >>> 0,
+        terrain,
+        season,
+        attackerElevation: initialLandInput?.attackerElevation ?? 1,
+        defenderElevation: initialLandInput?.defenderElevation ?? 1,
+        riverCrossing: initialLandInput?.riverCrossing ?? false,
+        fortificationPct,
+        defenderRationPenaltyPct,
+        attackerDoctrine,
+        defenderDoctrine,
+        attackers,
+        defenders
+      };
+      const res = sim.simulateLandBattle(req);
+      setLandResult(res);
+      setFrameIndex(0);
+      setIsPlaying(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleFightNavalBattle = (): void => {
+    setErrorMsg("");
+    try {
+      const req: NavalBattleInput = {
+        seed: (seed ^ 0x51a9) >>> 0,
+        environment: navalEnv,
+        season,
+        attackerTactic,
+        defenderTactic,
+        attackers: DEFAULT_NAVAL_ATTACKERS,
+        defenders: DEFAULT_NAVAL_DEFENDERS
+      };
+      const res = sim.simulateNavalBattle(req);
+      setNavalResult(res);
+      setFrameIndex(0);
+      setIsPlaying(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const maxAttackerStart =
+    tab === "land"
+      ? attackers.reduce((sum, r) => sum + r.count, 0)
+      : DEFAULT_NAVAL_ATTACKERS.reduce((sum, s) => sum + s.crewCount, 0);
+  const maxDefenderStart =
+    tab === "land"
+      ? defenders.reduce((sum, r) => sum + r.count, 0)
+      : DEFAULT_NAVAL_DEFENDERS.reduce((sum, s) => sum + s.crewCount, 0);
+
+  return (
+    <div className="settlement-overlay" data-testid="battle-modal">
+      <div className="settlement-modal battle-modal-box">
+        <div className="settlement-header">
+          <div>
+            <div className="hud-title" data-testid="battle-modal-title">
+              War Council · Tactical Combat Simulator
+            </div>
+            <div className="hud-subtitle">
+              Deterministic Rust/WASM Fixed-Point Resolution · {season} · Seed #{seed}
+            </div>
+          </div>
+          <div className="battle-header-actions">
+            <button
+              type="button"
+              className={`hud-chip ${tab === "land" ? "active" : ""}`}
+              data-testid="battle-tab-land"
+              onClick={() => {
+                setTab("land");
+                setFrameIndex(0);
+                setIsPlaying(false);
+              }}
+            >
+              Land &amp; Siege
+            </button>
+            <button
+              type="button"
+              className={`hud-chip ${tab === "naval" ? "active" : ""}`}
+              data-testid="battle-tab-naval"
+              onClick={() => {
+                setTab("naval");
+                setFrameIndex(0);
+                setIsPlaying(false);
+              }}
+            >
+              Naval Engagement
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="close-battle-btn"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="hud-save-status err" data-testid="battle-error">
+            {errorMsg}
+          </div>
+        )}
+
+        {!activeResult ? (
+          tab === "land" ? (
+            <div className="battle-config-body" data-testid="prebattle-land-panel">
+              <div className="settlement-section">
+                <div className="hud-section-label">Battlefield Scenario</div>
+                <div className="hud-chip-row">
+                  {LAND_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`hud-chip ${presetId === p.id ? "active" : ""}`}
+                      data-testid={`preset-${p.id}`}
+                      onClick={() => applyPreset(p)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="battle-env-strip">
+                  <span>Terrain: <strong>{terrain}</strong></span>
+                  <span>Fortification: <strong>+{fortificationPct}%</strong></span>
+                  <span>Defender Ration Penalty: <strong>-{defenderRationPenaltyPct}%</strong></span>
+                </div>
+              </div>
+
+              <div className="battle-two-col">
+                <div className="battle-side-card">
+                  <div className="hud-section-label">Attacker Doctrine (Your Hird)</div>
+                  <div className="doctrine-grid">
+                    {BATTLE_DOCTRINES.map((doc) => (
+                      <button
+                        key={doc}
+                        type="button"
+                        className={`doctrine-btn ${attackerDoctrine === doc ? "active" : ""}`}
+                        data-testid={`atk-doctrine-${doc}`}
+                        onClick={() => setAttackerDoctrine(doc)}
+                      >
+                        <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
+                        <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="hud-section-label">Attacker Regiments &amp; Group Orders</div>
+                  <div className="regiment-order-list">
+                    {attackers.map((reg) => (
+                      <div key={reg.id} className="regiment-order-row" data-testid={`atk-reg-${reg.id}`}>
+                        <div>
+                          <div className="building-name">
+                            {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
+                          </div>
+                          <div className="building-meta">
+                            XP {reg.xp} · Gear T{reg.gearTier}
+                          </div>
+                        </div>
+                        <div className="hud-chip-row">
+                          {GROUP_ORDERS.map((ord) => (
+                            <button
+                              key={ord}
+                              type="button"
+                              className={`hud-chip ${reg.order === ord ? "active" : ""}`}
+                              data-testid={`order-${reg.id}-${ord}`}
+                              onClick={() => updateRegimentOrder(reg.id, ord)}
+                            >
+                              {ORDER_LABELS[ord]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="battle-side-card">
+                  <div className="hud-section-label">Enemy Doctrine (Scouted)</div>
+                  <div className="doctrine-grid">
+                    {BATTLE_DOCTRINES.map((doc) => (
+                      <button
+                        key={doc}
+                        type="button"
+                        className={`doctrine-btn ${defenderDoctrine === doc ? "active" : ""}`}
+                        data-testid={`def-doctrine-${doc}`}
+                        onClick={() => setDefenderDoctrine(doc)}
+                      >
+                        <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
+                        <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="hud-section-label">Scouted Enemy Garrison / Warband</div>
+                  <div className="regiment-order-list">
+                    {defenders.map((reg) => (
+                      <div key={reg.id} className="regiment-order-row">
+                        <div>
+                          <div className="building-name">
+                            {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
+                          </div>
+                          <div className="building-meta">
+                            XP {reg.xp} · Gear T{reg.gearTier} · Order: {ORDER_LABELS[reg.order]}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="battle-launch-row">
+                <button
+                  type="button"
+                  className="hud-btn"
+                  data-testid="fight-land-battle-btn"
+                  onClick={handleFightLandBattle}
+                >
+                  Sound the War Horn · Fight Battle (Rust/WASM)
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="battle-config-body" data-testid="prebattle-naval-panel">
+              <div className="settlement-section">
+                <div className="hud-section-label">Sea Conditions</div>
+                <div className="hud-chip-row">
+                  <button
+                    type="button"
+                    className={`hud-chip ${navalEnv === "COASTAL_FJORD" ? "active" : ""}`}
+                    data-testid="naval-env-COASTAL_FJORD"
+                    onClick={() => setNavalEnv("COASTAL_FJORD")}
+                  >
+                    Coastal Fjord (Calm · Karve Agile)
+                  </button>
+                  <button
+                    type="button"
+                    className={`hud-chip ${navalEnv === "OPEN_SEA" ? "active" : ""}`}
+                    data-testid="naval-env-OPEN_SEA"
+                    onClick={() => setNavalEnv("OPEN_SEA")}
+                  >
+                    Open Sea (Swell · Drakkar Favored)
+                  </button>
+                </div>
+              </div>
+
+              <div className="battle-two-col">
+                <div className="battle-side-card">
+                  <div className="hud-section-label">Your Fleet Tactic</div>
+                  <div className="doctrine-grid">
+                    {NAVAL_TACTICS.map((tac) => (
+                      <button
+                        key={tac}
+                        type="button"
+                        className={`doctrine-btn ${attackerTactic === tac ? "active" : ""}`}
+                        data-testid={`atk-naval-${tac}`}
+                        onClick={() => setAttackerTactic(tac)}
+                      >
+                        <div className="doctrine-name">{NAVAL_TACTIC_LABELS[tac].name}</div>
+                        <div className="doctrine-hint">{NAVAL_TACTIC_LABELS[tac].hint}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="hud-section-label">Clan Bjorn Longships</div>
+                  <div className="regiment-order-list">
+                    {DEFAULT_NAVAL_ATTACKERS.map((ship) => (
+                      <div key={ship.id} className="regiment-order-row">
+                        <div className="building-name">{ship.shipClass} ({ship.id})</div>
+                        <div className="building-meta">
+                          Hull {ship.hullHp}/{ship.maxHullHp} · Crew {ship.crewCount}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="battle-side-card">
+                  <div className="hud-section-label">Enemy Fleet Tactic</div>
+                  <div className="doctrine-grid">
+                    {NAVAL_TACTICS.map((tac) => (
+                      <button
+                        key={tac}
+                        type="button"
+                        className={`doctrine-btn ${defenderTactic === tac ? "active" : ""}`}
+                        data-testid={`def-naval-${tac}`}
+                        onClick={() => setDefenderTactic(tac)}
+                      >
+                        <div className="doctrine-name">{NAVAL_TACTIC_LABELS[tac].name}</div>
+                        <div className="doctrine-hint">{NAVAL_TACTIC_LABELS[tac].hint}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="hud-section-label">Enemy Ships</div>
+                  <div className="regiment-order-list">
+                    {DEFAULT_NAVAL_DEFENDERS.map((ship) => (
+                      <div key={ship.id} className="regiment-order-row">
+                        <div className="building-name">{ship.shipClass} ({ship.id})</div>
+                        <div className="building-meta">
+                          Hull {ship.hullHp}/{ship.maxHullHp} · Crew {ship.crewCount}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="battle-launch-row">
+                <button
+                  type="button"
+                  className="hud-btn"
+                  data-testid="fight-naval-battle-btn"
+                  onClick={handleFightNavalBattle}
+                >
+                  Engage Enemy Fleet (Rust/WASM)
+                </button>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="battle-replay-body" data-testid="battle-replay-panel">
+            <div className="replay-outcome-banner">
+              <div>
+                <div className="metric-label">Battle Outcome</div>
+                <div className="replay-winner-title" data-testid="battle-winner">
+                  Winner: {activeResult.winner} ({activeResult.ticks} ticks)
+                </div>
+              </div>
+              <div className="replay-outcome-stats">
+                {tab === "land" && landResult ? (
+                  <>
+                    <span data-testid="battle-atk-casualties">
+                      Your Losses: <strong>{landResult.attackerCasualties}</strong>
+                    </span>
+                    <span data-testid="battle-def-casualties">
+                      Enemy Losses: <strong>{landResult.defenderCasualties}</strong>
+                    </span>
+                    {landResult.skippedOpeningVolley && (
+                      <span className="ambush-pill" data-testid="ambush-badge">
+                        Ambush · Opening Volley Skipped
+                      </span>
+                    )}
+                  </>
+                ) : navalResult ? (
+                  <>
+                    <span>
+                      Ships Lost: <strong>{navalResult.attackerShipsLost}</strong> vs{" "}
+                      <strong>{navalResult.defenderShipsLost}</strong>
+                    </span>
+                    <span>
+                      Crew Lost: <strong>{navalResult.attackerCrewLost}</strong> vs{" "}
+                      <strong>{navalResult.defenderCrewLost}</strong>
+                    </span>
+                  </>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="refight-battle-btn"
+                onClick={() => {
+                  if (tab === "land") setLandResult(null);
+                  else setNavalResult(null);
+                  setFrameIndex(0);
+                  setIsPlaying(false);
+                }}
+              >
+                Change Orders &amp; Refight
+              </button>
+            </div>
+
+            {currentFrame && (
+              <div className="replay-stage-card">
+                <div className="distance-track" data-testid="replay-distance-band">
+                  {DISTANCE_BANDS.map((band) => (
+                    <div
+                      key={band}
+                      className={`distance-step ${currentFrame.band === band ? "active" : ""}`}
+                    >
+                      {band}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="replay-controls">
+                  <button
+                    type="button"
+                    className="cam-btn"
+                    data-testid="replay-prev-btn"
+                    disabled={frameIndex <= 0}
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setFrameIndex((i) => Math.max(0, i - 1));
+                    }}
+                  >
+                    ◀ Prev
+                  </button>
+                  <button
+                    type="button"
+                    className="cam-btn"
+                    data-testid="replay-play-btn"
+                    onClick={() => setIsPlaying((p) => !p)}
+                  >
+                    {isPlaying ? "Pause" : "Play"}
+                  </button>
+                  <button
+                    type="button"
+                    className="cam-btn"
+                    data-testid="replay-next-btn"
+                    disabled={frameIndex >= activeFrames.length - 1}
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setFrameIndex((i) => Math.min(activeFrames.length - 1, i + 1));
+                    }}
+                  >
+                    Next ▶
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, activeFrames.length - 1)}
+                    value={frameIndex}
+                    onChange={(e) => {
+                      setIsPlaying(false);
+                      setFrameIndex(Number(e.target.value));
+                    }}
+                    className="replay-scrubber"
+                    aria-label="Replay tick"
+                  />
+                  <span className="hud-value" data-testid="replay-tick-label">
+                    Tick {currentFrame.tick} / {activeFrames.length}
+                  </span>
+                </div>
+
+                <div className="replay-frame-meta">
+                  <span className="phase-pill" data-testid="replay-phase">
+                    Phase: {currentFrame.phase}
+                  </span>
+                  <span className="building-meta">
+                    Gap: {(currentFrame.distanceBp / 100).toFixed(0)}m
+                  </span>
+                  <span className="replay-summary-text" data-testid="replay-summary">
+                    {currentFrame.summary}
+                  </span>
+                </div>
+
+                <div className="battle-two-col">
+                  <div className="metric-card">
+                    <div className="metric-label">Attacker Force</div>
+                    <div className="metric-val">
+                      Alive: {currentFrame.attackerAlive}/{maxAttackerStart} (-{currentFrame.attackerLosses}) ·
+                      Morale {Math.round(currentFrame.attackerMoraleBp / 100)}% · Arrows {currentFrame.attackerArrows}
+                    </div>
+                    <div className="bar-track">
+                      <div
+                        className="bar-fill atk"
+                        style={{
+                          width: `${Math.min(100, Math.round((currentFrame.attackerAlive / Math.max(1, maxAttackerStart)) * 100))}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="metric-card">
+                    <div className="metric-label">Defender Force</div>
+                    <div className="metric-val">
+                      Alive: {currentFrame.defenderAlive}/{maxDefenderStart} (-{currentFrame.defenderLosses}) ·
+                      Morale {Math.round(currentFrame.defenderMoraleBp / 100)}% · Arrows {currentFrame.defenderArrows}
+                    </div>
+                    <div className="bar-track">
+                      <div
+                        className="bar-fill def"
+                        style={{
+                          width: `${Math.min(100, Math.round((currentFrame.defenderAlive / Math.max(1, maxDefenderStart)) * 100))}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="battle-two-col">
+              {tab === "land" && landResult ? (
+                <>
+                  <div className="battle-side-card">
+                    <div className="hud-section-label">Attacker Regiment Report</div>
+                    {landResult.attackers.map((r) => (
+                      <div key={r.id} className="regiment-order-row">
+                        <span className="building-name">{r.id}</span>
+                        <span className="building-meta">
+                          Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
+                          {r.routed ? " · ROUTED" : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="battle-side-card">
+                    <div className="hud-section-label">Defender Regiment Report</div>
+                    {landResult.defenders.map((r) => (
+                      <div key={r.id} className="regiment-order-row">
+                        <span className="building-name">{r.id}</span>
+                        <span className="building-meta">
+                          Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
+                          {r.routed ? " · ROUTED" : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : navalResult ? (
+                <>
+                  <div className="battle-side-card">
+                    <div className="hud-section-label">Attacker Fleet Report</div>
+                    {navalResult.attackers.map((s) => (
+                      <div key={s.id} className="regiment-order-row">
+                        <span className="building-name">{s.id}</span>
+                        <span className="building-meta">
+                          Hull {s.remainingHullHp} · Crew {s.remainingCrew} · +{s.xpGained} XP
+                          {s.sunk ? " · SUNK" : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="battle-side-card">
+                    <div className="hud-section-label">Defender Fleet Report</div>
+                    {navalResult.defenders.map((s) => (
+                      <div key={s.id} className="regiment-order-row">
+                        <span className="building-name">{s.id}</span>
+                        <span className="building-meta">
+                          Hull {s.remainingHullHp} · Crew {s.remainingCrew} · +{s.xpGained} XP
+                          {s.sunk ? " · SUNK" : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
