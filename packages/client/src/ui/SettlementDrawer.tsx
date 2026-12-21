@@ -3,12 +3,14 @@ import {
   BUILDING_KINDS,
   BUILDING_SPECS,
   canAfford,
+  canBuildFaithBuilding,
   computeSettlementCapacity,
   computeSettlementYield,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
   computeWorkshopMasteryBonusPct,
   computeWorkshopMasteryRank,
+  CONVERSION_UNREST_COHESION_PENALTY,
   getSiegeYieldModifier,
   HALL_TIER_SPECS,
   isWorkshopBuilding,
@@ -19,6 +21,7 @@ import {
   type BuildingKind,
   type FactionState,
   type FactionTreasury,
+  type FaithBuildingCheckResult,
   type HallTier,
   type RationingPolicy,
   type ResourceBundle,
@@ -163,6 +166,16 @@ export function SettlementDrawer({
                 {yieldInfo.slaveRevoltRiskPct}% Risk
               </span>
             </div>
+            {faction && faction.religion.religiousUnrestTurns > 0 && (
+              <div
+                className="drill-pill decay"
+                data-testid="settlement-religious-unrest"
+                style={{ marginTop: 4, textAlign: "left" }}
+              >
+                Religious Unrest ({faction.religion.religiousUnrestTurns}t · -
+                {CONVERSION_UNREST_COHESION_PENALTY} Coh)
+              </div>
+            )}
           </div>
           <div className="metric-card">
             <div className="metric-label">Turn Output ({season})</div>
@@ -302,12 +315,22 @@ export function SettlementDrawer({
                 const workshop = isWorkshopBuilding(b.kind);
                 const masteryRank = workshop ? computeWorkshopMasteryRank(b.masteryXp) : 1;
                 const masteryBonusPct = workshop ? computeWorkshopMasteryBonusPct(b.masteryXp) : 0;
+                const scholarCount = b.kind === "RUNESTONE" || b.kind === "CHURCH" ? b.tier : 0;
+                const faithCheck: FaithBuildingCheckResult =
+                  nextSpec && faction
+                    ? canBuildFaithBuilding(faction.religion, b.kind, nextSpec.tier)
+                    : { allowed: true };
                 return (
                   <div key={b.kind} className="building-card built" data-testid={`built-${b.kind}`}>
                     <div className="building-name">
                       {curSpec.label} (Tier {b.tier})
                     </div>
-                    <div className="building-meta">{chain.category}</div>
+                    <div className="building-meta">
+                      {chain.category}
+                      {scholarCount > 0
+                        ? ` · +${scholarCount} ${scholarCount === 1 ? "Scholar" : "Scholars"}`
+                        : ""}
+                    </div>
                     {workshop && (
                       <div className="mastery-badge" data-testid={`mastery-${b.kind}`}>
                         M{masteryRank} · +{masteryBonusPct}% Output · {b.masteryXp}/
@@ -320,15 +343,27 @@ export function SettlementDrawer({
                       </div>
                     )}
                     {nextSpec ? (
-                      <button
-                        type="button"
-                        className="hud-btn-secondary"
-                        data-testid={`upgrade-building-${b.kind}`}
-                        disabled={hasActiveBuild || !canAfford(treasury, nextSpec.cost)}
-                        onClick={() => onUpgradeBuilding(b.kind)}
-                      >
-                        Upgrade: {nextSpec.label} ({formatCost(nextSpec.cost)})
-                      </button>
+                      <>
+                        {!faithCheck.allowed && faithCheck.reason && (
+                          <div className="building-meta" style={{ color: "#ff9c94" }}>
+                            {faithCheck.reason}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid={`upgrade-building-${b.kind}`}
+                          disabled={
+                            hasActiveBuild ||
+                            !faithCheck.allowed ||
+                            !canAfford(treasury, nextSpec.cost)
+                          }
+                          title={!faithCheck.allowed ? faithCheck.reason : undefined}
+                          onClick={() => onUpgradeBuilding(b.kind)}
+                        >
+                          Upgrade: {nextSpec.label} ({formatCost(nextSpec.cost)})
+                        </button>
+                      </>
                     ) : (
                       <div className="hud-muted">Max Tier</div>
                     )}
@@ -347,17 +382,26 @@ export function SettlementDrawer({
               const spec = chain.tiers[0]!;
               const affordable = canAfford(treasury, spec.cost);
               const slotsFull = settlement.buildings.length >= capacity.maxSlots;
+              const faithCheck: FaithBuildingCheckResult = faction
+                ? canBuildFaithBuilding(faction.religion, kind, 1)
+                : { allowed: true };
               return (
                 <div key={kind} className="building-card">
                   <div className="building-name">{spec.label}</div>
                   <div className="building-meta">
                     {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
                   </div>
+                  {!faithCheck.allowed && faithCheck.reason && (
+                    <div className="building-meta" style={{ color: "#ff9c94" }}>
+                      {faithCheck.reason}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="hud-btn-secondary"
                     data-testid={`build-${kind}`}
-                    disabled={hasActiveBuild || slotsFull || !affordable}
+                    disabled={hasActiveBuild || slotsFull || !affordable || !faithCheck.allowed}
+                    title={!faithCheck.allowed ? faithCheck.reason : undefined}
                     onClick={() => onBuild(kind)}
                   >
                     Build

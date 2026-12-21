@@ -18,8 +18,11 @@ import {
   countUnlockableSciencesInTree,
   countUnlockableTraditionsInTree,
   createInitialState,
+  CULT_SPECS,
   decodeSaveFile,
+  DILEMMA_BY_ID,
   encodeSaveFile,
+  FAITH_PATH_SPECS,
   getFactionObservers,
   getRegimentRank,
   getWarbandMovementMode,
@@ -48,6 +51,7 @@ import {
   Xoshiro128StarStar,
   type AxialCoord,
   type BuildingKind,
+  type ChosenFaithPath,
   type FactionVisibility,
   type GameState,
   type ISimEngine,
@@ -55,6 +59,7 @@ import {
   type LandBattleResult,
   type MapTile,
   type MovementMode,
+  type NorseCultFocus,
   type PathResult,
   type RationingPolicy,
   type ReachableTile,
@@ -81,7 +86,9 @@ import {
   type AutoSaveMeta
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
+import { DilemmaModal } from "./ui/DilemmaModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
+import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
@@ -169,6 +176,16 @@ export function App() {
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
   const [progressionModalOpen, setProgressionModalOpen] = useState<boolean>(false);
   const [progressionStatus, setProgressionStatus] = useState<{
+    kind: "ok" | "err" | "";
+    message: string;
+  }>({ kind: "", message: "" });
+  const [religionModalOpen, setReligionModalOpen] = useState<boolean>(false);
+  const [religionStatus, setReligionStatus] = useState<{
+    kind: "ok" | "err" | "";
+    message: string;
+  }>({ kind: "", message: "" });
+  const [dilemmaModalOpen, setDilemmaModalOpen] = useState<boolean>(false);
+  const [dilemmaStatus, setDilemmaStatus] = useState<{
     kind: "ok" | "err" | "";
     message: string;
   }>({ kind: "", message: "" });
@@ -718,6 +735,8 @@ export function App() {
     setSaveStatus({ kind: "", message: "" });
     setConstructionMessage({ kind: "", message: "" });
     setProgressionStatus({ kind: "", message: "" });
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaStatus({ kind: "", message: "" });
     persistAutoSave(res.state);
   };
 
@@ -725,6 +744,10 @@ export function App() {
     if (battleModalOpen && battleModalLocked) return;
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -746,6 +769,10 @@ export function App() {
     if (battleModalOpen && battleModalLocked) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -759,12 +786,58 @@ export function App() {
     setProgressionModalOpen(false);
   }, []);
 
+  const openReligionModal = () => {
+    if (battleModalOpen && battleModalLocked) return;
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+    setReligionStatus({ kind: "", message: "" });
+    setReligionModalOpen(true);
+  };
+
+  const closeReligionModal = useCallback(() => {
+    setReligionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+  }, []);
+
+  const openDilemmaModal = () => {
+    if (battleModalOpen && battleModalLocked) return;
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+    setDilemmaStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(true);
+  };
+
+  const closeDilemmaModal = useCallback(() => {
+    setDilemmaStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+  }, []);
+
   const openSandboxBattleModal = () => {
     if (battleModalOpen && battleModalLocked) return;
     setOpenSettlementId(null);
     setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
     setBattleModalLocked(false);
@@ -1007,8 +1080,85 @@ export function App() {
         kind: "ok",
         message: res.events[0]?.message ?? "Science researched"
       });
+      persistAutoSave(res.state);
     } catch (err) {
       setProgressionStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleSelectCult = (cult: Exclude<NorseCultFocus, "NONE">) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "SET_CULT_FOCUS",
+          factionId: HUMAN_FACTION_ID,
+          cult
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setReligionStatus({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Cult focus updated"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setReligionStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleChooseFaithPath = (faithPath: ChosenFaithPath) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "CHOOSE_FAITH_PATH",
+          factionId: HUMAN_FACTION_ID,
+          faithPath
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setReligionStatus({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Faith path chosen"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setReligionStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleResolveDilemma = (instanceId: string, optionId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "RESOLVE_DILEMMA",
+          factionId: HUMAN_FACTION_ID,
+          instanceId,
+          optionId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setDilemmaStatus({
+        kind: "ok",
+        message: res.events[res.events.length - 1]?.message ?? "Dilemma resolved"
+      });
+      persistAutoSave(res.state);
+    } catch (err) {
+      setDilemmaStatus({
         kind: "err",
         message: err instanceof Error ? err.message : String(err)
       });
@@ -1123,6 +1273,10 @@ export function App() {
       setConstructionMessage({ kind: "", message: "" });
       setProgressionModalOpen(false);
       setProgressionStatus({ kind: "", message: "" });
+      setReligionModalOpen(false);
+      setReligionStatus({ kind: "", message: "" });
+      setDilemmaModalOpen(false);
+      setDilemmaStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1154,6 +1308,10 @@ export function App() {
       setConstructionMessage({ kind: "", message: "" });
       setProgressionModalOpen(false);
       setProgressionStatus({ kind: "", message: "" });
+      setReligionModalOpen(false);
+      setReligionStatus({ kind: "", message: "" });
+      setDilemmaModalOpen(false);
+      setDilemmaStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
@@ -1223,6 +1381,10 @@ export function App() {
     setOpenSettlementId(null);
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -1459,7 +1621,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M5</span>
+          <span className="hud-badge">M6</span>
         </div>
 
         <div className="hud-row">
@@ -1613,6 +1775,54 @@ export function App() {
             </span>
           )}
         </button>
+
+        {humanFaction && (
+          <button
+            type="button"
+            className="hud-btn-secondary hud-progression-btn"
+            data-testid="open-religion-btn"
+            disabled={battleModalOpen && battleModalLocked}
+            onClick={openReligionModal}
+          >
+            <span>
+              Faith:{" "}
+              {humanFaction.religion.faithPath === "NORSE_TRADITIONAL"
+                ? humanFaction.religion.cultFocus === "NONE"
+                  ? "Choose Cult"
+                  : CULT_SPECS[humanFaction.religion.cultFocus].label
+                : FAITH_PATH_SPECS[humanFaction.religion.faithPath].label}
+            </span>
+            {humanFaction.religion.christianArrivalTriggered &&
+              humanFaction.religion.faithPath === "NORSE_TRADITIONAL" && (
+                <span className="hud-ready-badge" data-testid="faith-crisis-badge">
+                  !
+                </span>
+              )}
+          </button>
+        )}
+
+        {humanFaction &&
+          (humanFaction.pendingDilemmas.length > 0 ||
+            gameState.delayedConsequences.some((c) => c.factionId === humanFaction.id)) && (
+            <button
+              type="button"
+              className={`hud-btn-secondary hud-progression-btn ${humanFaction.pendingDilemmas.length > 0 ? "hud-dilemma-alert" : ""}`}
+              data-testid="open-dilemma-btn"
+              disabled={battleModalOpen && battleModalLocked}
+              onClick={openDilemmaModal}
+            >
+              <span>
+                {humanFaction.pendingDilemmas.length > 0
+                  ? `Dilemma: ${DILEMMA_BY_ID[humanFaction.pendingDilemmas[0]!.dilemmaId]?.title ?? "Council Event"}`
+                  : "Realm Chronicle"}
+              </span>
+              {humanFaction.pendingDilemmas.length > 0 && (
+                <span className="hud-ready-badge" data-testid="dilemma-pending-count">
+                  {humanFaction.pendingDilemmas.length}
+                </span>
+              )}
+            </button>
+          )}
 
         <button
           type="button"
@@ -2272,6 +2482,29 @@ export function App() {
           onUnlockScience={handleUnlockScience}
           onClearStatus={clearProgressionStatus}
           onClose={closeProgressionModal}
+        />
+      )}
+
+      {religionModalOpen && humanFaction && (
+        <ReligionModal
+          faction={humanFaction}
+          currentTurn={gameState.turn}
+          statusMessage={religionStatus}
+          onSelectCult={handleSelectCult}
+          onChooseFaithPath={handleChooseFaithPath}
+          onClose={closeReligionModal}
+        />
+      )}
+
+      {dilemmaModalOpen && humanFaction && (
+        <DilemmaModal
+          faction={humanFaction}
+          settlements={gameState.settlements}
+          delayedConsequences={gameState.delayedConsequences}
+          currentTurn={gameState.turn}
+          statusMessage={dilemmaStatus}
+          onResolveDilemma={handleResolveDilemma}
+          onClose={closeDilemmaModal}
         />
       )}
 
