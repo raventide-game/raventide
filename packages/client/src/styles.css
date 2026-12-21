@@ -444,6 +444,7 @@ body,
 
 .settlement-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -562,6 +563,7 @@ body,
 
 .battle-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

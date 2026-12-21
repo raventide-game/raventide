@@ -22,6 +22,7 @@ export interface ProgressionModalProps {
   readonly statusMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string } | undefined;
   readonly onUnlockTradition: (nodeId: TraditionId) => void;
   readonly onUnlockScience: (nodeId: ScienceId) => void;
+  readonly onClearStatus?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -45,6 +46,7 @@ export function ProgressionModal({
   statusMessage,
   onUnlockTradition,
   onUnlockScience,
+  onClearStatus,
   onClose
 }: ProgressionModalProps) {
   const [activeTab, setActiveTab] = useState<"tradition" | "science">("tradition");
@@ -62,36 +64,59 @@ export function ProgressionModal({
   const scholars = computeFactionScholars(faction, settlements);
   const researchPerTurn = computeFactionResearchPerTurn(faction, settlements);
 
+  const handleSelectTab = (nextTab: "tradition" | "science"): void => {
+    if (nextTab !== activeTab) {
+      setActiveTab(nextTab);
+      onClearStatus?.();
+    }
+  };
+
   return (
     <div className="settlement-overlay" data-testid="progression-modal">
-      <div className="settlement-modal progression-modal-box">
+      <div
+        className="settlement-modal progression-modal-box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="progression-modal-title"
+      >
         <div className="settlement-header">
           <div>
-            <div className="hud-title" data-testid="progression-modal-title">
+            <div
+              id="progression-modal-title"
+              className="hud-title"
+              data-testid="progression-modal-title"
+            >
               Clan Progression · Dual Trees
             </div>
             <div className="hud-subtitle" data-testid="progression-subtitle">
               {faction.renown} Renown · {faction.research} Res (+{researchPerTurn}/t · {scholars}{" "}
-              Scholars) · Gear T{faction.unlockedGearTier} · Ship {faction.unlockedShipClass}
+              {scholars === 1 ? "Scholar" : "Scholars"}) · Gear T{faction.unlockedGearTier} · Ship{" "}
+              {faction.unlockedShipClass}
             </div>
           </div>
           <div className="battle-header-actions">
-            <button
-              type="button"
-              className={`hud-chip ${activeTab === "tradition" ? "active" : ""}`}
-              data-testid="prog-tab-tradition"
-              onClick={() => setActiveTab("tradition")}
-            >
-              Tradition &amp; Legacy Tree
-            </button>
-            <button
-              type="button"
-              className={`hud-chip ${activeTab === "science" ? "active" : ""}`}
-              data-testid="prog-tab-science"
-              onClick={() => setActiveTab("science")}
-            >
-              Craft &amp; Science Tree
-            </button>
+            <div role="tablist" aria-label="Progression Trees" className="hud-chip-row">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "tradition"}
+                className={`hud-chip ${activeTab === "tradition" ? "active" : ""}`}
+                data-testid="prog-tab-tradition"
+                onClick={() => handleSelectTab("tradition")}
+              >
+                Tradition &amp; Legacy Tree
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "science"}
+                className={`hud-chip ${activeTab === "science" ? "active" : ""}`}
+                data-testid="prog-tab-science"
+                onClick={() => handleSelectTab("science")}
+              >
+                Craft &amp; Science Tree
+              </button>
+            </div>
             <button
               type="button"
               className="cam-btn"
@@ -127,6 +152,12 @@ export function ProgressionModal({
                     const unlocked = hasTradition(faction, id);
                     const prereqMet = spec.prereq === null || hasTradition(faction, spec.prereq);
                     const canAffordRenown = faction.renown >= spec.renownCost;
+                    const disabledReason =
+                      !prereqMet && spec.prereq
+                        ? `Requires ${TRADITION_SPECS[spec.prereq].label}`
+                        : !canAffordRenown
+                          ? `Requires ${spec.renownCost} Renown (have ${faction.renown})`
+                          : undefined;
 
                     return (
                       <div
@@ -159,6 +190,7 @@ export function ProgressionModal({
                               className="hud-btn-secondary"
                               data-testid={`unlock-tradition-${id}`}
                               disabled={!prereqMet || !canAffordRenown}
+                              title={disabledReason}
                               onClick={() => onUnlockTradition(id)}
                             >
                               Unlock
@@ -187,6 +219,12 @@ export function ProgressionModal({
                     const unlocked = hasScience(faction, id);
                     const prereqMet = spec.prereq === null || hasScience(faction, spec.prereq);
                     const canAffordResearch = faction.research >= spec.researchCost;
+                    const disabledReason =
+                      !prereqMet && spec.prereq
+                        ? `Requires ${SCIENCE_SPECS[spec.prereq].label}`
+                        : !canAffordResearch
+                          ? `Requires ${spec.researchCost} Research (have ${faction.research})`
+                          : undefined;
 
                     return (
                       <div
@@ -219,6 +257,7 @@ export function ProgressionModal({
                               className="hud-btn-secondary"
                               data-testid={`unlock-science-${id}`}
                               disabled={!prereqMet || !canAffordResearch}
+                              title={disabledReason}
                               onClick={() => onUnlockScience(id)}
                             >
                               Research

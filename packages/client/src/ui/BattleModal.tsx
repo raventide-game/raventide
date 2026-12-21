@@ -17,7 +17,9 @@ import {
   type NavalEnvironment,
   type NavalShipInput,
   type NavalTactic,
-  type Season
+  type Season,
+  type UnlockedShipClass,
+  type Warband
 } from "@raventide/engine";
 
 export interface LiveSiegeBattleMeta {
@@ -33,6 +35,10 @@ export interface BattleModalProps {
   readonly initialLandInput?: LandBattleInput | null | undefined;
   readonly liveSiegeMeta?: LiveSiegeBattleMeta | null | undefined;
   readonly initialTab?: "land" | "naval" | undefined;
+  readonly playerGearTier?: number | undefined;
+  readonly playerShipClass?: UnlockedShipClass | undefined;
+  readonly playerWarband?: Warband | null | undefined;
+  readonly onLockChange?: ((locked: boolean) => void) | undefined;
   readonly onCommitLandBattle?:
     | ((result: LandBattleResult) => { readonly ok: boolean; readonly message?: string } | void)
     | undefined;
@@ -138,6 +144,59 @@ const DEFAULT_NAVAL_DEFENDERS: readonly NavalShipInput[] = [
   { id: "astrid-karve", shipClass: "KARVE", hullHp: 85, maxHullHp: 85, crewCount: 30, crewMax: 30, crewXp: 60, gearTier: 0 }
 ];
 
+function applyPlayerGearTier(
+  regiments: readonly CombatRegimentInput[],
+  playerGearTier: number
+): readonly CombatRegimentInput[] {
+  if (playerGearTier <= 0) return regiments;
+  return regiments.map((r) => ({
+    ...r,
+    gearTier: Math.max(r.gearTier, playerGearTier)
+  }));
+}
+
+function buildSandboxNavalAttackers(
+  playerGearTier: number,
+  playerShipClass: UnlockedShipClass
+): readonly NavalShipInput[] {
+  const flagship = DEFAULT_NAVAL_ATTACKERS[0]!;
+  const escortBase = DEFAULT_NAVAL_ATTACKERS[1]!;
+  const upgradedFlagship: NavalShipInput = {
+    ...flagship,
+    gearTier: Math.max(flagship.gearTier, playerGearTier)
+  };
+  let upgradedEscort: NavalShipInput;
+  if (playerShipClass === "DRAKKAR") {
+    upgradedEscort = {
+      id: "bjorn-escort-drakkar",
+      shipClass: "DRAKKAR",
+      hullHp: 140,
+      maxHullHp: 140,
+      crewCount: 60,
+      crewMax: 60,
+      crewXp: 80,
+      gearTier: Math.max(1, playerGearTier)
+    };
+  } else if (playerShipClass === "KNARR") {
+    upgradedEscort = {
+      id: "bjorn-escort-knarr",
+      shipClass: "KNARR",
+      hullHp: 110,
+      maxHullHp: 110,
+      crewCount: 35,
+      crewMax: 35,
+      crewXp: 80,
+      gearTier: Math.max(0, playerGearTier)
+    };
+  } else {
+    upgradedEscort = {
+      ...escortBase,
+      gearTier: Math.max(escortBase.gearTier, playerGearTier)
+    };
+  }
+  return [upgradedFlagship, upgradedEscort];
+}
+
 interface LandBattleContext {
   readonly seed: number;
   readonly attackerElevation: number;
@@ -172,6 +231,10 @@ export function BattleModal({
   initialLandInput = null,
   liveSiegeMeta = null,
   initialTab = "land",
+  playerGearTier = 0,
+  playerShipClass = "COASTAL",
+  playerWarband = null,
+  onLockChange,
   onCommitLandBattle,
   onClose
 }: BattleModalProps) {
@@ -195,8 +258,10 @@ export function BattleModal({
   const [defenderDoctrine, setDefenderDoctrine] = useState<BattleDoctrine>(
     initialLandInput?.defenderDoctrine ?? LAND_PRESETS[0]!.defenderDoctrine
   );
-  const [attackers, setAttackers] = useState<readonly CombatRegimentInput[]>(
-    initialLandInput?.attackers ?? LAND_PRESETS[0]!.attackers
+  const [attackers, setAttackers] = useState<readonly CombatRegimentInput[]>(() =>
+    initialLandInput
+      ? initialLandInput.attackers
+      : applyPlayerGearTier(LAND_PRESETS[0]!.attackers, playerGearTier)
   );
   const [defenders, setDefenders] = useState<readonly CombatRegimentInput[]>(
     initialLandInput?.defenders ?? LAND_PRESETS[0]!.defenders
@@ -206,6 +271,7 @@ export function BattleModal({
   const [navalEnv, setNavalEnv] = useState<NavalEnvironment>("COASTAL_FJORD");
   const [attackerTactic, setAttackerTactic] = useState<NavalTactic>("RAM");
   const [defenderTactic, setDefenderTactic] = useState<NavalTactic>("ARROW_EXCHANGE");
+  const navalAttackers = buildSandboxNavalAttackers(playerGearTier, playerShipClass);
 
   // Results & Replay state
   const [landResult, setLandResult] = useState<LandBattleResult | null>(null);
@@ -251,10 +317,17 @@ export function BattleModal({
       setDefenderRationPenaltyPct(defPreset.defenderRationPenaltyPct);
       setAttackerDoctrine(defPreset.attackerDoctrine);
       setDefenderDoctrine(defPreset.defenderDoctrine);
-      setAttackers(defPreset.attackers);
+      setAttackers(applyPlayerGearTier(defPreset.attackers, playerGearTier));
       setDefenders(defPreset.defenders);
     }
-  }, [initialLandInput, initialTab, seed]);
+  }, [initialLandInput, initialTab, seed, playerGearTier]);
+
+  useEffect(() => {
+    onLockChange?.(mustCommitLiveResult);
+    return () => {
+      onLockChange?.(false);
+    };
+  }, [mustCommitLiveResult, onLockChange]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
@@ -312,8 +385,44 @@ export function BattleModal({
     setDefenderRationPenaltyPct(preset.defenderRationPenaltyPct);
     setAttackerDoctrine(preset.attackerDoctrine);
     setDefenderDoctrine(preset.defenderDoctrine);
-    setAttackers(preset.attackers);
+    setAttackers(applyPlayerGearTier(preset.attackers, playerGearTier));
     setDefenders(preset.defenders);
+    setLandResult(null);
+    setCommittedOutcome(false);
+    setFrameIndex(0);
+    setIsPlaying(false);
+    setErrorMsg("");
+  };
+
+  const applyPlayerWarbandPreset = (): void => {
+    if (!playerWarband || playerWarband.regiments.length === 0 || mustCommitLiveResult) return;
+    setPresetId("player-warband");
+    setBattleContext({
+      seed: seed >>> 0,
+      attackerElevation: 1,
+      defenderElevation: 1,
+      riverCrossing: false,
+      isLiveSiege: false
+    });
+    setTerrain("FARMLAND");
+    setFortificationPct(0);
+    setDefenderRationPenaltyPct(0);
+    setAttackerDoctrine("WEDGE_CHARGE");
+    setDefenderDoctrine("SHIELD_WALL");
+    setAttackers(
+      playerWarband.regiments
+        .filter((r) => r.count > 0)
+        .map((r) => ({
+          id: r.id,
+          kind: r.kind,
+          count: r.count,
+          maxCount: r.maxCount,
+          xp: r.xp,
+          gearTier: Math.max(r.gearTier, playerGearTier),
+          order: r.kind === "ARCHERS" ? "SKIRMISH" : "FLANK"
+        }))
+    );
+    setDefenders(LAND_PRESETS[1]!.defenders);
     setLandResult(null);
     setCommittedOutcome(false);
     setFrameIndex(0);
@@ -361,7 +470,7 @@ export function BattleModal({
         season,
         attackerTactic,
         defenderTactic,
-        attackers: DEFAULT_NAVAL_ATTACKERS,
+        attackers: navalAttackers,
         defenders: DEFAULT_NAVAL_DEFENDERS
       };
       const res = sim.simulateNavalBattle(req);
@@ -376,7 +485,7 @@ export function BattleModal({
   const maxAttackerStart =
     tab === "land"
       ? attackers.reduce((sum, r) => sum + r.count, 0)
-      : DEFAULT_NAVAL_ATTACKERS.reduce((sum, s) => sum + s.crewCount, 0);
+      : navalAttackers.reduce((sum, s) => sum + s.crewCount, 0);
   const maxDefenderStart =
     tab === "land"
       ? defenders.reduce((sum, r) => sum + r.count, 0)
@@ -476,11 +585,27 @@ export function BattleModal({
                       {p.label}
                     </button>
                   ))}
+                  {!initialLandInput && playerWarband && playerWarband.regiments.length > 0 && (
+                    <button
+                      type="button"
+                      className={`hud-chip ${presetId === "player-warband" ? "active" : ""}`}
+                      data-testid="preset-player-warband"
+                      disabled={mustCommitLiveResult}
+                      onClick={applyPlayerWarbandPreset}
+                    >
+                      Your Warband: {playerWarband.name}
+                    </button>
+                  )}
                 </div>
                 <div className="battle-env-strip">
                   <span>Terrain: <strong>{terrain}</strong></span>
                   <span>Fortification: <strong>+{fortificationPct}%</strong></span>
                   <span>Defender Ration Penalty: <strong>-{defenderRationPenaltyPct}%</strong></span>
+                  {!battleContext.isLiveSiege && (
+                    <span data-testid="battle-clan-gear">
+                      Clan Gear: <strong>T{playerGearTier}</strong>
+                    </span>
+                  )}
                   {battleContext.riverCrossing && <span><strong>River Crossing (-20% Atk)</strong></span>}
                 </div>
               </div>
@@ -632,13 +757,16 @@ export function BattleModal({
                       </button>
                     ))}
                   </div>
-                  <div className="hud-section-label">Clan Bjorn Longships</div>
+                  <div className="hud-section-label" data-testid="battle-naval-ship-class">
+                    Clan Bjorn Longships (Unlocked: {playerShipClass} · Gear T{playerGearTier})
+                  </div>
                   <div className="regiment-order-list">
-                    {DEFAULT_NAVAL_ATTACKERS.map((ship) => (
+                    {navalAttackers.map((ship) => (
                       <div key={ship.id} className="regiment-order-row">
                         <div className="building-name">{ship.shipClass} ({ship.id})</div>
                         <div className="building-meta">
-                          Hull {ship.hullHp}/{ship.maxHullHp} · Crew {ship.crewCount}
+                          Hull {ship.hullHp}/{ship.maxHullHp} · Crew {ship.crewCount} · Gear T
+                          {ship.gearTier}
                         </div>
                       </div>
                     ))}

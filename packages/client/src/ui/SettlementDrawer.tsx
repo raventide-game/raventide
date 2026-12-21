@@ -15,6 +15,7 @@ import {
   MAX_WORKSHOP_MASTERY_XP,
   RATIONING_POLICIES,
   RATIONING_SPECS,
+  WORKSHOP_IDLE_GRACE_TURNS,
   type BuildingKind,
   type FactionState,
   type FactionTreasury,
@@ -84,8 +85,10 @@ export function SettlementDrawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const capacity = computeSettlementCapacity(settlement);
-  const siegeModifier = activeSiege ? getSiegeYieldModifier(settlement, activeSiege, season) : null;
+  const capacity = computeSettlementCapacity(settlement, faction);
+  const siegeModifier = activeSiege
+    ? getSiegeYieldModifier(settlement, activeSiege, season, faction)
+    : null;
   const yieldInfo = computeSettlementYield(settlement, season, siegeModifier, faction);
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
@@ -179,14 +182,16 @@ export function SettlementDrawer({
                 settlement,
                 activeSiege.rationing,
                 activeSiege.coastalBlockaded,
-                season
+                season,
+                faction
               )}{" "}
               turn(s) of provisions left (-
               {computeSiegeFoodDrain(
                 settlement,
                 activeSiege.rationing,
                 activeSiege.coastalBlockaded,
-                season
+                season,
+                faction
               )}
               /t)
             </div>
@@ -307,6 +312,11 @@ export function SettlementDrawer({
                       <div className="mastery-badge" data-testid={`mastery-${b.kind}`}>
                         M{masteryRank} · +{masteryBonusPct}% Output · {b.masteryXp}/
                         {MAX_WORKSHOP_MASTERY_XP} XP
+                        {b.idleTurns > WORKSHOP_IDLE_GRACE_TURNS
+                          ? " · (Decaying)"
+                          : b.idleTurns > 0
+                            ? ` · (Idle ${b.idleTurns}/${WORKSHOP_IDLE_GRACE_TURNS}t)`
+                            : ""}
                       </div>
                     )}
                     {nextSpec ? (

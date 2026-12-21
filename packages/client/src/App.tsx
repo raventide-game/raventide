@@ -18,6 +18,7 @@ import {
   getRegimentRank,
   getWarbandMovementMode,
   getWarbandTrainingStatus,
+  hasScience,
   hasSiegeDefenders,
   hexDistance,
   HexMap,
@@ -34,6 +35,7 @@ import {
   TERRAIN_SPECS,
   TsPathfinder,
   TWIN_FJORDS_MAP,
+  VETERAN_MUSCLE_MEMORY_FLOOR_XP,
   VISIBILITY_FOG,
   VISIBILITY_VISIBLE,
   visibilityTierLabel,
@@ -165,6 +167,7 @@ export function App() {
     message: string;
   }>({ kind: "", message: "" });
   const [battleModalOpen, setBattleModalOpen] = useState<boolean>(false);
+  const [battleModalLocked, setBattleModalLocked] = useState<boolean>(false);
   const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
   const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<LiveSiegeBattleMeta | null>(null);
   const [battleModalTab, setBattleModalTab] = useState<"land" | "naval">("land");
@@ -290,7 +293,12 @@ export function App() {
   }, [hostileSettlements, hexMap]);
 
   const reachableTiles: readonly ReachableTile[] = useMemo(() => {
-    if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.remainingMp <= 0) {
+    if (
+      !activeWarband ||
+      activeWarband.factionId !== HUMAN_FACTION_ID ||
+      activeWarband.fieldDrill ||
+      activeWarband.remainingMp <= 0
+    ) {
       return [];
     }
     const raw = pathfinder.findReachable(
@@ -331,7 +339,12 @@ export function App() {
   }, [hexMap, pathfinder, selectedTile, targetTile, effectivePathMode, selectedWarband, hostileSettlementTileIndices]);
 
   const canMarchToTarget = useMemo(() => {
-    if (!activeWarband || !pathResult?.found || pathResult.path.length < 2) {
+    if (
+      !activeWarband ||
+      activeWarband.fieldDrill ||
+      !pathResult?.found ||
+      pathResult.path.length < 2
+    ) {
       return false;
     }
     if (!axialEquals(pathResult.path[0]!, activeWarband.coord)) {
@@ -355,6 +368,10 @@ export function App() {
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
+      if (warband.fieldDrill) {
+        setMoveFeedback(`Cannot march ${warband.name} while Field Drill is active`);
+        return false;
+      }
       if (hostileSettlements.some((s) => axialEquals(s.coord, destTile))) {
         setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
         return false;
@@ -686,6 +703,13 @@ export function App() {
   };
 
   const openSettlementDrawer = (settlementId: string) => {
+    if (battleModalOpen && battleModalLocked) return;
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
     setConstructionMessage({ kind: "", message: "" });
     setOpenSettlementId(settlementId);
   };
@@ -693,6 +717,47 @@ export function App() {
   const closeSettlementDrawer = useCallback(() => {
     setConstructionMessage({ kind: "", message: "" });
     setOpenSettlementId(null);
+  }, []);
+
+  const clearProgressionStatus = useCallback(() => {
+    setProgressionStatus({ kind: "", message: "" });
+  }, []);
+
+  const openProgressionModal = () => {
+    if (battleModalOpen && battleModalLocked) return;
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setProgressionModalOpen(true);
+  };
+
+  const closeProgressionModal = useCallback(() => {
+    setProgressionStatus({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+  }, []);
+
+  const openSandboxBattleModal = () => {
+    if (battleModalOpen && battleModalLocked) return;
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+    setBattleModalTab("land");
+    setBattleModalOpen(true);
+  };
+
+  const closeBattleModal = useCallback(() => {
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
   }, []);
 
   const handleBuildStructure = (settlementId: string, buildingKind: BuildingKind) => {
@@ -977,6 +1042,7 @@ export function App() {
   };
 
   const handleOpenSiegeAssault = (siege: SiegeState) => {
+    if (battleModalOpen && battleModalLocked) return;
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       if (!hasSiegeDefenders(gameState, siege)) {
@@ -1032,12 +1098,17 @@ export function App() {
         "WEDGE_CHARGE",
         "SHIELD_WALL"
       );
+      setOpenSettlementId(null);
+      setConstructionMessage({ kind: "", message: "" });
+      setProgressionModalOpen(false);
+      setProgressionStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Assault: ${target?.name ?? siege.settlementId}`,
         isSallyOut: false
       });
+      setBattleModalLocked(false);
       setBattleModalTab("land");
       setBattleModalOpen(true);
     } catch (err) {
@@ -1048,6 +1119,7 @@ export function App() {
   };
 
   const handleOpenSiegeSallyOut = (siege: SiegeState) => {
+    if (battleModalOpen && battleModalLocked) return;
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       const input = buildSiegeSallyOutInput(
@@ -1058,12 +1130,16 @@ export function App() {
         "SHIELD_WALL"
       );
       setOpenSettlementId(null);
+      setConstructionMessage({ kind: "", message: "" });
+      setProgressionModalOpen(false);
+      setProgressionStatus({ kind: "", message: "" });
       setBattleModalLandInput(input);
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Sally Out: ${target?.name ?? siege.settlementId}`,
         isSallyOut: true
       });
+      setBattleModalLocked(false);
       setBattleModalTab("land");
       setBattleModalOpen(true);
     } catch (err) {
@@ -1098,6 +1174,7 @@ export function App() {
       setBattleModalOpen(false);
       setBattleModalLandInput(null);
       setBattleModalSiegeMeta(null);
+      setBattleModalLocked(false);
       persistAutoSave(res.state);
       return { ok: true, message: msg };
     } catch (err) {
@@ -1128,6 +1205,7 @@ export function App() {
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
     setSiegeFeedback({ kind: "", message: "" });
     setConstructionMessage({ kind: "", message: "" });
     setGameState(loaded);
@@ -1282,7 +1360,12 @@ export function App() {
     if (!activeWarband || !humanFaction || activeWarband.factionId !== HUMAN_FACTION_ID) {
       return null;
     }
-    const status = getWarbandTrainingStatus(activeWarband, humanFaction, gameState.settlements);
+    const status = getWarbandTrainingStatus(
+      activeWarband,
+      humanFaction,
+      gameState.settlements,
+      gameState.sieges
+    );
     if (status.source === "MEAD_HALL") {
       return {
         status,
@@ -1304,19 +1387,33 @@ export function App() {
         tone: "active"
       };
     }
+    const hasDecayingRegiment = activeWarband.regiments.some((reg) => {
+      const floor = reg.peakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
+      return reg.turnsSinceCombat > INACTIVITY_GRACE_TURNS && reg.xp > floor;
+    });
+    if (hasDecayingRegiment) {
+      return { status, label: "Decaying!", tone: "decay" };
+    }
+    const hasDecayNextTurn = activeWarband.regiments.some((reg) => {
+      const floor = reg.peakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
+      return reg.turnsSinceCombat === INACTIVITY_GRACE_TURNS && reg.xp > floor;
+    });
+    if (hasDecayNextTurn) {
+      return { status, label: "Decay Next Turn", tone: "decay" };
+    }
     const maxIdleTurns = activeWarband.regiments.reduce(
       (max, reg) => Math.max(max, reg.turnsSinceCombat),
       0
     );
     if (maxIdleTurns >= INACTIVITY_GRACE_TURNS) {
-      return { status, label: "Decaying!", tone: "decay" };
+      return { status, label: "Idle (No Decay)", tone: "idle" };
     }
     return {
       status,
       label: `Idle (${maxIdleTurns}/${INACTIVITY_GRACE_TURNS}t grace)`,
       tone: "idle"
     };
-  }, [activeWarband, humanFaction, gameState.settlements]);
+  }, [activeWarband, humanFaction, gameState.settlements, gameState.sieges]);
 
   return (
     <div className="app-shell">
@@ -1446,6 +1543,7 @@ export function App() {
                   type="button"
                   className="hud-warband-btn"
                   data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
+                  disabled={battleModalOpen && battleModalLocked}
                   onClick={() => openSettlementDrawer(s.id)}
                 >
                   <span className="hud-wb-name">
@@ -1481,11 +1579,8 @@ export function App() {
           type="button"
           className="hud-btn-secondary"
           data-testid="open-progression-btn"
-          disabled={!humanFaction}
-          onClick={() => {
-            setProgressionStatus({ kind: "", message: "" });
-            setProgressionModalOpen(true);
-          }}
+          disabled={!humanFaction || (battleModalOpen && battleModalLocked)}
+          onClick={openProgressionModal}
         >
           Progression Trees
         </button>
@@ -1494,13 +1589,8 @@ export function App() {
           type="button"
           className="hud-btn-secondary"
           data-testid="open-battle-sim-btn"
-          disabled={wasmStatus !== "ready"}
-          onClick={() => {
-            setBattleModalLandInput(null);
-            setBattleModalSiegeMeta(null);
-            setBattleModalTab("land");
-            setBattleModalOpen(true);
-          }}
+          disabled={wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
+          onClick={openSandboxBattleModal}
         >
           Tactical Battle Sim (WASM)
         </button>
@@ -1513,6 +1603,8 @@ export function App() {
                 const target = gameState.settlements.find((s) => s.id === sg.settlementId);
                 const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
                 const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
+                const siegeCraftBonus =
+                  humanFaction && hasScience(humanFaction, "ENG_SIEGE_CRAFT") ? 5 : 0;
                 const canBuildRam =
                   humanFaction !== null &&
                   sg.rams < ramSpec.maxCount &&
@@ -1546,7 +1638,7 @@ export function App() {
                           className="hud-chip"
                           data-testid={`build-ram-${sg.id}`}
                           disabled={!canBuildRam}
-                          title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct}% fort)`}
+                          title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                         >
                           +Ram ({ramSpec.cost.timber}T/{ramSpec.cost.silver}Ag)
@@ -1556,7 +1648,7 @@ export function App() {
                           className="hud-chip"
                           data-testid={`build-tower-${sg.id}`}
                           disabled={!canBuildTower}
-                          title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct}% fort)`}
+                          title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                         >
                           +Tower ({towerSpec.cost.timber}T/{towerSpec.cost.silver}Ag)
@@ -1785,15 +1877,17 @@ export function App() {
             <div className="hud-row">
               <span>Status</span>
               <span className="hud-value" data-testid="warband-status">
-                {activeWarband.embarked
-                  ? activeWarband.fleetMode === "naval_ocean"
-                    ? "Embarked (Ocean Ship)"
-                    : "Embarked (Fjord Boat)"
-                  : isWarbandStealthed(hexMap, activeWarband)
-                    ? "Hidden in Dense Forest"
-                    : isScoutWarband(activeWarband)
-                      ? "Scout · Detects Stealth"
-                      : "March Ready"}
+                {activeWarband.fieldDrill
+                  ? "Field Drilling (Locked)"
+                  : activeWarband.embarked
+                    ? activeWarband.fleetMode === "naval_ocean"
+                      ? "Embarked (Ocean Ship)"
+                      : "Embarked (Fjord Boat)"
+                    : isWarbandStealthed(hexMap, activeWarband)
+                      ? "Hidden in Dense Forest"
+                      : isScoutWarband(activeWarband)
+                        ? "Scout · Detects Stealth"
+                        : "March Ready"}
               </span>
             </div>
             {activeWarbandObserver && (
@@ -1841,16 +1935,41 @@ export function App() {
                 );
               })}
             </div>
-            {activeWarband.factionId === HUMAN_FACTION_ID && (
-              <button
-                type="button"
-                className="hud-btn-secondary"
-                data-testid="toggle-drill-btn"
-                onClick={() => handleToggleWarbandDrill(activeWarband)}
-              >
-                Field Drill: {activeWarband.fieldDrill ? "On" : "Off"}
-              </button>
-            )}
+            {activeWarband.factionId === HUMAN_FACTION_ID && (() => {
+              const isBesieging = gameState.sieges.some(
+                (sg) => sg.besiegerWarbandId === activeWarband.id
+              );
+              const seasonalMaxMp = computeSeasonalWarbandMaxMp(activeWarband, gameState.season);
+              const trainingAtFacility =
+                activeWarbandTraining?.status.source === "TRAINING_YARD" ||
+                activeWarbandTraining?.status.source === "MEAD_HALL";
+              const drillDisableReason = !activeWarband.fieldDrill
+                ? activeWarband.embarked
+                  ? "Embarked warbands cannot perform Field Drill"
+                  : isBesieging
+                    ? "Besieging warbands cannot perform Field Drill"
+                    : activeWarband.remainingMp < seasonalMaxMp
+                      ? "Requires full MP to begin Field Drill"
+                      : trainingAtFacility
+                        ? "Already training at settlement facility (free)"
+                        : undefined
+                : undefined;
+              const drillTooltip =
+                drillDisableReason ??
+                "5 Silver/turn upkeep · locks movement while active · caps at 120 XP & halts veteran decay";
+              return (
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="toggle-drill-btn"
+                  disabled={drillDisableReason !== undefined}
+                  title={drillTooltip}
+                  onClick={() => handleToggleWarbandDrill(activeWarband)}
+                >
+                  Field Drill: {activeWarband.fieldDrill ? "On" : "Off"}
+                </button>
+              );
+            })()}
             <div className="hud-muted">
               Right-Click any highlighted hex to march or embark.
             </div>
@@ -1859,23 +1978,43 @@ export function App() {
                 type="button"
                 className="hud-btn"
                 data-testid="start-siege-btn"
+                disabled={activeWarband.fieldDrill}
+                title={
+                  activeWarband.fieldDrill
+                    ? "Disable Field Drill before laying siege"
+                    : undefined
+                }
                 onClick={() => handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)}
               >
                 Lay Siege to {adjacentBesiegeableSettlement.name}
               </button>
             )}
-            {adjacentBesiegeableSettlement && activeWarband.remainingMp > 0 && (
-              <button
-                type="button"
-                className="hud-btn-secondary"
-                data-testid="pillage-settlement-btn"
-                onClick={() =>
-                  handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
-                }
-              >
-                Pillage {adjacentBesiegeableSettlement.name}
-              </button>
-            )}
+            {adjacentBesiegeableSettlement && (() => {
+              const pillageOnCooldown =
+                adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
+                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 2;
+              const pillageDisabledReason = activeWarband.fieldDrill
+                ? "Disable Field Drill before pillaging"
+                : activeWarband.remainingMp <= 0
+                  ? "Requires remaining movement points to pillage"
+                  : pillageOnCooldown
+                    ? "Settlement was recently pillaged (2-turn cooldown)"
+                    : undefined;
+              return (
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="pillage-settlement-btn"
+                  disabled={pillageDisabledReason !== undefined}
+                  title={pillageDisabledReason}
+                  onClick={() =>
+                    handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
+                  }
+                >
+                  Pillage {adjacentBesiegeableSettlement.name}
+                </button>
+              );
+            })()}
           </div>
         )}
 
@@ -2095,10 +2234,8 @@ export function App() {
           statusMessage={progressionStatus}
           onUnlockTradition={handleUnlockTradition}
           onUnlockScience={handleUnlockScience}
-          onClose={() => {
-            setProgressionStatus({ kind: "", message: "" });
-            setProgressionModalOpen(false);
-          }}
+          onClearStatus={clearProgressionStatus}
+          onClose={closeProgressionModal}
         />
       )}
 
@@ -2110,12 +2247,12 @@ export function App() {
           initialLandInput={battleModalLandInput}
           liveSiegeMeta={battleModalSiegeMeta}
           initialTab={battleModalTab}
+          playerGearTier={humanFaction?.unlockedGearTier ?? 0}
+          playerShipClass={humanFaction?.unlockedShipClass ?? "COASTAL"}
+          playerWarband={activeWarband ?? friendlyWarbands[0] ?? null}
+          onLockChange={setBattleModalLocked}
           onCommitLandBattle={battleModalSiegeMeta ? handleCommitSiegeBattle : undefined}
-          onClose={() => {
-            setBattleModalOpen(false);
-            setBattleModalLandInput(null);
-            setBattleModalSiegeMeta(null);
-          }}
+          onClose={closeBattleModal}
         />
       )}
     </div>
