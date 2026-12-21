@@ -58,6 +58,21 @@ const MOVEMENT_MODES: ReadonlyArray<{ readonly id: MovementMode; readonly label:
   { id: "amphibious", label: "Amphibious" }
 ];
 
+function formatMovementModeLabel(mode: MovementMode): string {
+  switch (mode) {
+    case "land":
+      return "Land";
+    case "naval_shallow":
+      return "Fjord Ship";
+    case "naval_ocean":
+      return "Ocean Ship";
+    case "amphibious":
+      return "Amphibious";
+    case "amphibious_ocean":
+      return "Ocean Amphibious";
+  }
+}
+
 function formatMoveCost(cost: number | null): string {
   if (cost === null) return "Impassable";
   return `${(cost / MOVE_COST_SCALE).toFixed(1)} MP`;
@@ -211,16 +226,19 @@ export function App() {
     );
   }, [activeWarband, visibleWarbands, hexMap, pathfinder]);
 
+  const effectivePathMode: MovementMode = useMemo(() => {
+    if (selectedTile && selectedWarband && axialEquals(selectedWarband.coord, selectedTile)) {
+      return getWarbandMovementMode(selectedWarband);
+    }
+    return movementMode;
+  }, [selectedTile, selectedWarband, movementMode]);
+
   const pathResult: PathResult | null = useMemo(() => {
     if (!selectedTile || !targetTile) {
       return null;
     }
-    const effectiveMode =
-      selectedWarband && axialEquals(selectedWarband.coord, selectedTile)
-        ? getWarbandMovementMode(selectedWarband)
-        : movementMode;
-    return pathfinder.findPath(hexMap, selectedTile, targetTile, effectiveMode);
-  }, [hexMap, pathfinder, selectedTile, targetTile, movementMode, selectedWarband]);
+    return pathfinder.findPath(hexMap, selectedTile, targetTile, effectivePathMode);
+  }, [hexMap, pathfinder, selectedTile, targetTile, effectivePathMode]);
 
   const canMarchToTarget = useMemo(() => {
     if (!activeWarband || !pathResult?.found || pathResult.path.length < 2) {
@@ -248,6 +266,16 @@ export function App() {
       );
       if (!route.found || route.path.length < 2 || route.totalCost > warband.remainingMp) {
         setMoveFeedback("Target out of remaining movement range");
+        return false;
+      }
+      const friendlyOccupant = gameState.warbands.find(
+        (w) =>
+          w.factionId === HUMAN_FACTION_ID &&
+          w.id !== warband.id &&
+          axialEquals(w.coord, destTile)
+      );
+      if (friendlyOccupant) {
+        setMoveFeedback("Destination occupied by friendly warband");
         return false;
       }
       try {
@@ -453,6 +481,7 @@ export function App() {
     const tile = hexMap.getTile(start) ?? null;
     setSelectedTile(tile);
     setTargetTile(null);
+    setMoveFeedback("");
     const friendlyHere = gameState.warbands.find(
       (w) => w.factionId === HUMAN_FACTION_ID && axialEquals(w.coord, start)
     );
@@ -486,8 +515,7 @@ export function App() {
 
   const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
   const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
-  const activeModeLabel =
-    MOVEMENT_MODES.find((m) => m.id === movementMode)?.label ?? movementMode;
+  const effectivePathModeLabel = formatMovementModeLabel(effectivePathMode);
 
   const selectedVisibilityLabel = useMemo(() => {
     if (!selectedTile) return null;
@@ -753,7 +781,9 @@ export function App() {
               <span>Status</span>
               <span className="hud-value" data-testid="warband-status">
                 {activeWarband.embarked
-                  ? "Embarked (Fjord Boat)"
+                  ? activeWarband.fleetMode === "naval_ocean"
+                    ? "Embarked (Ocean Ship)"
+                    : "Embarked (Fjord Boat)"
                   : isWarbandStealthed(hexMap, activeWarband)
                     ? "Hidden in Dense Forest"
                     : isScoutWarband(activeWarband)
@@ -820,6 +850,12 @@ export function App() {
           </button>
         )}
 
+        {moveFeedback && (
+          <div className="hud-feedback-line" data-testid="move-feedback">
+            {moveFeedback}
+          </div>
+        )}
+
         <div className="hud-path-box" data-testid="path-summary">
           {pathResult ? (
             pathResult.found ? (
@@ -830,11 +866,9 @@ export function App() {
               </>
             ) : (
               <>
-                No valid {activeModeLabel} route to ({targetTile?.q}, {targetTile?.r})
+                No valid {effectivePathModeLabel} route to ({targetTile?.q}, {targetTile?.r})
               </>
             )
-          ) : moveFeedback ? (
-            moveFeedback
           ) : (
             <>Select a warband or Shift+Click a destination</>
           )}

@@ -41,7 +41,7 @@ body,
   position: absolute;
   top: 16px;
   width: 312px;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - 82px);
   overflow-y: auto;
   padding: 14px 16px;
   background: rgba(11, 18, 26, 0.84);
@@ -219,6 +219,16 @@ body,
 
 .hud-btn-secondary:hover {
   background: rgba(38, 68, 96, 0.92);
+}
+
+.hud-feedback-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  color: #f9d5a7;
+  background: rgba(58, 34, 22, 0.55);
+  border: 1px solid rgba(235, 164, 92, 0.4);
+  border-radius: 6px;
+  padding: 6px 8px;
 }
 
 .hud-path-box {

@@ -102,6 +102,13 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     return compareCodeUnits(a.id, b.id);
   });
 
+  if (map) {
+    for (let i = 0; i < startOrder.length && i < map.starts.length; i++) {
+      const start = map.starts[i]!;
+      occupied.push({ q: start.q, r: start.r });
+    }
+  }
+
   for (let i = 0; i < startOrder.length; i++) {
     const faction = startOrder[i]!;
     const start = map && i < map.starts.length ? map.starts[i] : undefined;
@@ -109,7 +116,6 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     if (map && start) {
       const holdCoord: AxialCoord = { q: start.q, r: start.r };
       ownedSettlements[faction.id] = [holdCoord];
-      occupied.push(holdCoord);
 
       const hirdRegs: Regiment[] = [
         makeStartingRegiment(`${faction.id}-hird-r1`, "HIRD_WARRIORS"),

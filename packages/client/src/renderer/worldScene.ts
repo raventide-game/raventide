@@ -170,6 +170,7 @@ function createConformingHexRing(color: number, opacity: number, renderOrder: nu
       }
     }
 
+    material.depthTest = !flattenUnexplored;
     posAttr.needsUpdate = true;
     geometry.computeBoundingSphere();
     mesh.visible = true;

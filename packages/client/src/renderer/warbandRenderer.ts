@@ -254,30 +254,51 @@ export function createWarbandRenderer(
     return cached;
   };
 
-  // Reachable tiles overlay (1 single merged mesh & 1 draw call)
-  const reachableMat = track(
+  // Reachable tiles overlay (explored terrain-conforming mesh + flat unexplored shroud overlay)
+  const reachableExploredMat = track(
     new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
       opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
+      depthTest: true,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1
     })
   );
-  let reachableMesh: THREE.Mesh | null = null;
-  let reachableGeom: THREE.BufferGeometry | null = null;
+  const reachableUnexploredMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x9aaec2,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      depthTest: false
+    })
+  );
+  let reachableExploredMesh: THREE.Mesh | null = null;
+  let reachableExploredGeom: THREE.BufferGeometry | null = null;
+  let reachableUnexploredMesh: THREE.Mesh | null = null;
+  let reachableUnexploredGeom: THREE.BufferGeometry | null = null;
 
   const clearReachable = (): void => {
-    if (reachableMesh) {
-      group.remove(reachableMesh);
-      reachableMesh = null;
+    if (reachableExploredMesh) {
+      group.remove(reachableExploredMesh);
+      reachableExploredMesh = null;
     }
-    if (reachableGeom) {
-      reachableGeom.dispose();
-      reachableGeom = null;
+    if (reachableExploredGeom) {
+      reachableExploredGeom.dispose();
+      reachableExploredGeom = null;
+    }
+    if (reachableUnexploredMesh) {
+      group.remove(reachableUnexploredMesh);
+      reachableUnexploredMesh = null;
+    }
+    if (reachableUnexploredGeom) {
+      reachableUnexploredGeom.dispose();
+      reachableUnexploredGeom = null;
     }
   };
 
@@ -288,13 +309,15 @@ export function createWarbandRenderer(
     clearReachable();
     if (tiles.length === 0) return;
 
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const indices: number[] = [];
+    const exploredPositions: number[] = [];
+    const exploredColors: number[] = [];
+    const exploredIndices: number[] = [];
+    const unexploredPositions: number[] = [];
+    const unexploredIndices: number[] = [];
+
     const fillRadius = field.hexRadius * 0.86;
     const landColor = new THREE.Color(0x52e096);
     const seaColor = new THREE.Color(0x4bc8f0);
-    const unexploredColor = new THREE.Color(0x9aaec2);
 
     for (let i = 0; i < tiles.length; i++) {
       const entry = tiles[i]!;
@@ -305,48 +328,77 @@ export function createWarbandRenderer(
 
       const isUnexplored = visibility !== null && (visibility.tiers[tileIdx] ?? 0) === 0;
       const center = axialToWorld(entry.coord, field.hexRadius);
-      // Never leak land vs sea color on UNEXPLORED shrouded tiles
-      const col = isUnexplored
-        ? unexploredColor
-        : isWaterTerrain(tile.terrain)
-          ? seaColor
-          : landColor;
-      const baseVert = positions.length / 3;
 
-      const cy = isUnexplored
-        ? 0.5
-        : Math.max(WATER_LEVEL + 0.04, field.sampleHeight(center.x, center.z) + 0.055);
-      positions.push(center.x, cy, center.z);
-      colors.push(col.r, col.g, col.b);
+      if (isUnexplored) {
+        const baseVert = unexploredPositions.length / 3;
+        unexploredPositions.push(center.x, 0.5, center.z);
 
-      for (let side = 0; side < 6; side++) {
-        const angle = Math.PI / 6 + (side * Math.PI) / 3;
-        const vx = center.x + Math.cos(angle) * fillRadius;
-        const vz = center.z + Math.sin(angle) * fillRadius;
-        const vy = isUnexplored
-          ? 0.5
-          : Math.max(WATER_LEVEL + 0.04, field.sampleHeight(vx, vz) + 0.055);
-        positions.push(vx, vy, vz);
-        colors.push(col.r, col.g, col.b);
-      }
+        for (let side = 0; side < 6; side++) {
+          const angle = Math.PI / 6 + (side * Math.PI) / 3;
+          const vx = center.x + Math.cos(angle) * fillRadius;
+          const vz = center.z + Math.sin(angle) * fillRadius;
+          unexploredPositions.push(vx, 0.5, vz);
+        }
 
-      for (let side = 0; side < 6; side++) {
-        const nextSide = (side + 1) % 6;
-        indices.push(baseVert, baseVert + 1 + nextSide, baseVert + 1 + side);
+        for (let side = 0; side < 6; side++) {
+          const nextSide = (side + 1) % 6;
+          unexploredIndices.push(baseVert, baseVert + 1 + nextSide, baseVert + 1 + side);
+        }
+      } else {
+        const col = isWaterTerrain(tile.terrain) ? seaColor : landColor;
+        const baseVert = exploredPositions.length / 3;
+
+        const cy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(center.x, center.z) + 0.055);
+        exploredPositions.push(center.x, cy, center.z);
+        exploredColors.push(col.r, col.g, col.b);
+
+        for (let side = 0; side < 6; side++) {
+          const angle = Math.PI / 6 + (side * Math.PI) / 3;
+          const vx = center.x + Math.cos(angle) * fillRadius;
+          const vz = center.z + Math.sin(angle) * fillRadius;
+          const vy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(vx, vz) + 0.055);
+          exploredPositions.push(vx, vy, vz);
+          exploredColors.push(col.r, col.g, col.b);
+        }
+
+        for (let side = 0; side < 6; side++) {
+          const nextSide = (side + 1) % 6;
+          exploredIndices.push(baseVert, baseVert + 1 + nextSide, baseVert + 1 + side);
+        }
       }
     }
 
-    if (indices.length === 0) return;
+    if (exploredIndices.length > 0) {
+      reachableExploredGeom = new THREE.BufferGeometry();
+      reachableExploredGeom.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(exploredPositions, 3)
+      );
+      reachableExploredGeom.setAttribute(
+        "color",
+        new THREE.Float32BufferAttribute(exploredColors, 3)
+      );
+      reachableExploredGeom.setIndex(exploredIndices);
+      reachableExploredGeom.computeBoundingSphere();
 
-    reachableGeom = new THREE.BufferGeometry();
-    reachableGeom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    reachableGeom.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    reachableGeom.setIndex(indices);
-    reachableGeom.computeBoundingSphere();
+      reachableExploredMesh = new THREE.Mesh(reachableExploredGeom, reachableExploredMat);
+      reachableExploredMesh.renderOrder = 3;
+      group.add(reachableExploredMesh);
+    }
 
-    reachableMesh = new THREE.Mesh(reachableGeom, reachableMat);
-    reachableMesh.renderOrder = 3;
-    group.add(reachableMesh);
+    if (unexploredIndices.length > 0) {
+      reachableUnexploredGeom = new THREE.BufferGeometry();
+      reachableUnexploredGeom.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(unexploredPositions, 3)
+      );
+      reachableUnexploredGeom.setIndex(unexploredIndices);
+      reachableUnexploredGeom.computeBoundingSphere();
+
+      reachableUnexploredMesh = new THREE.Mesh(reachableUnexploredGeom, reachableUnexploredMat);
+      reachableUnexploredMesh.renderOrder = 3;
+      group.add(reachableUnexploredMesh);
+    }
   };
 
   // Warband instances map

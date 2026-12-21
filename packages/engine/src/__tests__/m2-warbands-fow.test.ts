@@ -898,4 +898,46 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
       /No unoccupied spawn tile/i
     );
   });
+
+  it("reserves all assigned start holds before spawning scouts so adjacent starts never collide", () => {
+    const adjacentStartsMap = HexMap.fromDefinition({
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: "test-adjacent-starts",
+      name: "Test Adjacent Starts",
+      description: "Two start holds directly adjacent to each other",
+      minPlayers: 2,
+      maxPlayers: 2,
+      tiles: [
+        { q: 0, r: 0, terrain: "SETTLEMENT", elevation: 1, riverEdges: 0, settlementName: "Hold A" },
+        { q: 1, r: 0, terrain: "SETTLEMENT", elevation: 1, riverEdges: 0, settlementName: "Hold B" },
+        { q: -1, r: 0, terrain: "COAST", elevation: 0, riverEdges: 0 },
+        { q: 2, r: 0, terrain: "FARMLAND", elevation: 1, riverEdges: 0 },
+        { q: 1, r: 1, terrain: "FARMLAND", elevation: 1, riverEdges: 0 }
+      ],
+      starts: [
+        { slot: 0, q: 0, r: 0, name: "Hold A" },
+        { slot: 1, q: 1, r: 0, name: "Hold B" }
+      ]
+    });
+
+    const state = createInitialState(
+      {
+        seed: 79301,
+        mapId: "test-adjacent-starts",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      adjacentStartsMap
+    );
+
+    expect(state.warbands).toHaveLength(4);
+    const bjornScout = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    const astridHird = state.warbands.find((w) => w.id === "clan-astrid-hird")!;
+    expect(bjornScout.coord).not.toEqual(astridHird.coord);
+
+    const uniqueCoords = new Set(state.warbands.map((w) => `${w.coord.q},${w.coord.r}`));
+    expect(uniqueCoords.size).toBe(4);
+  });
 });
