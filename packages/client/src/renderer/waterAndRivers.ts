@@ -427,6 +427,12 @@ export function createWaterAndRivers(
   const waterGeom = buildWaterGeometry(field);
   disposables.push(waterGeom);
 
+  const mapDiag = Math.hypot(
+    field.bounds.maxX - field.bounds.minX,
+    field.bounds.maxZ - field.bounds.minZ
+  );
+  const fogDensity = 0.0085 * Math.min(1, 52 / Math.max(52, mapDiag));
+
   const waterMat = new THREE.ShaderMaterial({
     vertexShader: WATER_VERTEX_SHADER,
     fragmentShader: WATER_FRAGMENT_SHADER,
@@ -435,7 +441,7 @@ export function createWaterAndRivers(
     uniforms: {
       uTime: { value: 0 },
       uFogColor: { value: new THREE.Color(0x162738) },
-      uFogDensity: { value: 0.0085 },
+      uFogDensity: { value: fogDensity },
       uTileDataTex: { value: tileDataTex },
       uFogTex: { value: fogTex },
       uFogTexSize: { value: fogTexSize },
@@ -467,7 +473,7 @@ export function createWaterAndRivers(
       uniforms: {
         uTime: { value: 0 },
         uFogColor: { value: new THREE.Color(0x162738) },
-        uFogDensity: { value: 0.0085 },
+        uFogDensity: { value: fogDensity },
         uFogTex: { value: fogTex },
         uFogTexSize: { value: fogTexSize },
         uFogEnabled: { value: 0.0 },

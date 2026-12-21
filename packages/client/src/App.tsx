@@ -2,6 +2,7 @@ import {
   applyCommand,
   applyTurnBatch,
   axialEquals,
+  BOT_PERSONALITIES,
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   canAfford,
@@ -62,8 +63,10 @@ import {
   type ISimEngine,
   type LandBattleInput,
   type LandBattleResult,
+  type MapDefinition,
   type MapTile,
   type MovementMode,
+  type NewGameConfig,
   type NorseCultFocus,
   type PathResult,
   type ProposalTreatyKind,
@@ -94,6 +97,8 @@ import {
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
+import { MapEditorModal } from "./ui/MapEditorModal";
+import { MapSelectModal } from "./ui/MapSelectModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
@@ -120,6 +125,55 @@ const INITIAL_CONFIG = {
     }
   ]
 } as const;
+
+const EXTRA_BOT_CLANS: ReadonlyArray<{
+  readonly id: string;
+  readonly name: string;
+  readonly personalityIndex: number;
+}> = [
+  { id: "clan-astrid", name: "Clan Astrid", personalityIndex: 2 },
+  { id: "clan-sigurd", name: "Clan Sigurd", personalityIndex: 0 },
+  { id: "clan-freya", name: "Clan Freya", personalityIndex: 3 },
+  { id: "clan-harald", name: "Clan Harald", personalityIndex: 1 },
+  { id: "clan-lagertha", name: "Clan Lagertha", personalityIndex: 4 },
+  { id: "clan-ivar", name: "Clan Ivar", personalityIndex: 0 },
+  { id: "clan-ragnhild", name: "Clan Ragnhild", personalityIndex: 2 }
+];
+
+function buildMatchConfig(
+  definition: MapDefinition,
+  seed: number,
+  requestedFactions: number
+): NewGameConfig {
+  const maxAllowed = Math.min(definition.maxPlayers, definition.starts.length);
+  const minAllowed = Math.min(maxAllowed, Math.max(2, definition.minPlayers));
+  const count = Math.max(minAllowed, Math.min(maxAllowed, Math.trunc(requestedFactions)));
+  const factions: Array<{
+    readonly id: FactionId;
+    readonly name: string;
+    readonly isHuman: boolean;
+    readonly botPersonality?: (typeof BOT_PERSONALITIES)[number];
+  }> = [{ id: HUMAN_FACTION_ID, name: "Clan Bjorn", isHuman: true }];
+
+  for (let i = 1; i < count; i++) {
+    const preset = EXTRA_BOT_CLANS[i - 1];
+    const startName = definition.starts[i]?.name ?? `Hold ${i + 1}`;
+    const personality =
+      BOT_PERSONALITIES[(preset?.personalityIndex ?? i) % BOT_PERSONALITIES.length]!;
+    factions.push({
+      id: preset ? preset.id : `clan-bot-${i}`,
+      name: preset ? preset.name : `Clan ${startName}`,
+      isHuman: false,
+      botPersonality: personality
+    });
+  }
+
+  return {
+    seed: Math.trunc(seed) >>> 0,
+    mapId: definition.id,
+    factions
+  };
+}
 
 const MOVEMENT_MODES: ReadonlyArray<{ readonly id: MovementMode; readonly label: string }> = [
   { id: "land", label: "Land" },
@@ -192,9 +246,13 @@ export function App() {
   const stateGenRef = useRef<number>(0);
   const advancingTurnRef = useRef<boolean>(false);
 
-  const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
+  const [activeMapDef, setActiveMapDef] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
+  const hexMap = useMemo(() => HexMap.fromDefinition(activeMapDef), [activeMapDef]);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
-  const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
+  const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, HexMap.fromDefinition(TWIN_FJORDS_MAP)), []);
+  const [mapSelectModalOpen, setMapSelectModalOpen] = useState<boolean>(false);
+  const [mapEditorModalOpen, setMapEditorModalOpen] = useState<boolean>(false);
+  const [editorInitialMap, setEditorInitialMap] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
   const [advancingTurn, setAdvancingTurn] = useState<boolean>(false);
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
   const [progressionModalOpen, setProgressionModalOpen] = useState<boolean>(false);
@@ -552,16 +610,6 @@ export function App() {
           simRef.current = sim;
           setWasmStatus("ready");
           setWasmDetails(`ABI v${sim.abiVersion} · Rust/TS PRNG Parity OK`);
-          void readAutoSave().then((stored) => {
-            if (
-              !cancelled &&
-              autoSaveSeqRef.current === 0 &&
-              stored &&
-              stored.meta.mapId === hexMap.id
-            ) {
-              setAutoSaveMeta(stored.meta);
-            }
-          });
         }
       } catch (err) {
         if (!cancelled) {
@@ -574,7 +622,24 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [hexMap]);
+  }, []);
+
+  useEffect(() => {
+    if (wasmStatus !== "ready") return;
+    let cancelled = false;
+    void readAutoSave().then((stored) => {
+      if (!cancelled) {
+        if (stored && stored.meta.mapId === hexMap.id) {
+          setAutoSaveMeta(stored.meta);
+        } else {
+          setAutoSaveMeta(null);
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hexMap.id, wasmStatus]);
 
   const initialGridModeRef = useRef<HexGridMode>(hexGridMode);
   initialGridModeRef.current = hexGridMode;
@@ -612,7 +677,7 @@ export function App() {
       window.__RAVENTIDE_DEBUG__ = {
         getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord)
       };
-      const start0 = TWIN_FJORDS_MAP.starts[0];
+      const start0 = hexMap.starts[0];
       if (start0) {
         handle.selectHex(start0);
       }
@@ -791,7 +856,7 @@ export function App() {
     try {
       const workerClient = botWorkerRef.current;
       const botCommands = workerClient
-        ? (await workerClient.planAllBotsTurn(snapshotState, hexMap)).commands
+        ? (await workerClient.planAllBotsTurn(snapshotState, hexMap, activeMapDef)).commands
         : [];
       if (stateGenRef.current !== snapshotGen) {
         return;
@@ -826,8 +891,9 @@ export function App() {
     }
   };
 
-  const openSettlementDrawer = (settlementId: string) => {
-    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+  const closeAllOverlays = () => {
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
     setProgressionModalOpen(false);
     setProgressionStatus({ kind: "", message: "" });
     setReligionModalOpen(false);
@@ -836,11 +902,64 @@ export function App() {
     setDilemmaStatus({ kind: "", message: "" });
     setDiplomacyModalOpen(false);
     setDiplomacyStatus({ kind: "", message: "" });
+    setMapSelectModalOpen(false);
+    setMapEditorModalOpen(false);
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
     setBattleModalLocked(false);
-    setConstructionMessage({ kind: "", message: "" });
+  };
+
+  const openMapSelectModal = () => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    closeAllOverlays();
+    setMapSelectModalOpen(true);
+  };
+
+  const closeMapSelectModal = useCallback(() => {
+    setMapSelectModalOpen(false);
+  }, []);
+
+  const openMapEditorModal = (baseMap?: MapDefinition) => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    closeAllOverlays();
+    setEditorInitialMap(baseMap ?? activeMapDef);
+    setMapEditorModalOpen(true);
+  };
+
+  const closeMapEditorModal = useCallback(() => {
+    setMapEditorModalOpen(false);
+  }, []);
+
+  const handleStartMatchOnMap = (
+    definition: MapDefinition,
+    seed: number,
+    factionCount: number
+  ) => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    const nextHexMap = HexMap.fromDefinition(definition);
+    const config = buildMatchConfig(definition, seed, factionCount);
+    const nextState = createInitialState(config, nextHexMap);
+    stateGenRef.current += 1;
+    closeAllOverlays();
+    setActiveMapDef(definition);
+    setGameState(nextState);
+    const start0 = nextHexMap.starts[0];
+    setSelectedTile(start0 ? (nextHexMap.getTile(start0) ?? null) : null);
+    const firstUnit = nextState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
+    setSelectedWarbandId(firstUnit ? firstUnit.id : null);
+    setTargetTile(null);
+    setMoveFeedback("");
+    setSiegeFeedback({ kind: "", message: "" });
+    setSaveStatus({
+      kind: "ok",
+      message: `Started match on ${definition.name} (${config.factions.length} clans · Seed ${config.seed})`
+    });
+  };
+
+  const openSettlementDrawer = (settlementId: string) => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    closeAllOverlays();
     setOpenSettlementId(settlementId);
   };
 
@@ -859,19 +978,7 @@ export function App() {
 
   const openProgressionModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
-    setProgressionStatus({ kind: "", message: "" });
+    closeAllOverlays();
     setProgressionModalOpen(true);
   };
 
@@ -882,19 +989,7 @@ export function App() {
 
   const openReligionModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
-    setReligionStatus({ kind: "", message: "" });
+    closeAllOverlays();
     setReligionModalOpen(true);
   };
 
@@ -905,19 +1000,7 @@ export function App() {
 
   const openDilemmaModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
-    setDilemmaStatus({ kind: "", message: "" });
+    closeAllOverlays();
     setDilemmaModalOpen(true);
   };
 
@@ -928,19 +1011,7 @@ export function App() {
 
   const openDiplomacyModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
-    setDiplomacyStatus({ kind: "", message: "" });
+    closeAllOverlays();
     setDiplomacyModalOpen(true);
   };
 
@@ -951,19 +1022,7 @@ export function App() {
 
   const openSandboxBattleModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
+    closeAllOverlays();
     setBattleModalTab("land");
     setBattleModalOpen(true);
   };
@@ -1703,21 +1762,8 @@ export function App() {
       return false;
     }
     stateGenRef.current += 1;
-    setOpenSettlementId(null);
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
+    closeAllOverlays();
     setSiegeFeedback({ kind: "", message: "" });
-    setConstructionMessage({ kind: "", message: "" });
     setGameState(loaded);
     setTargetTile(null);
     setMoveFeedback("");
@@ -1956,7 +2002,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M7</span>
+          <span className="hud-badge">M8</span>
         </div>
 
         <div className="hud-row">
@@ -2186,10 +2232,36 @@ export function App() {
           className="hud-btn-secondary"
           data-testid="open-battle-sim-btn"
           disabled={advancingTurn || wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
+          title="Open the deterministic Rust/WASM land & naval battle simulator"
           onClick={openSandboxBattleModal}
         >
           Tactical Battle Sim (WASM)
         </button>
+
+        <div className="hud-chip-row">
+          <button
+            type="button"
+            className="hud-btn-secondary"
+            style={{ flex: 1 }}
+            data-testid="open-map-select-btn"
+            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+            title="Switch between handcrafted realms, procedural seeds, or imported map JSON"
+            onClick={openMapSelectModal}
+          >
+            Realms &amp; Maps
+          </button>
+          <button
+            type="button"
+            className="hud-btn-secondary"
+            style={{ flex: 1 }}
+            data-testid="open-map-editor-btn"
+            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+            title="Paint terrain, elevation, rivers, harbors, and start positions in the Map Editor"
+            onClick={() => openMapEditorModal(activeMapDef)}
+          >
+            Map Editor
+          </button>
+        </div>
 
         {gameState.sieges.length > 0 && (
           <>
@@ -2954,6 +3026,21 @@ export function App() {
           onClose={closeBattleModal}
         />
       )}
+
+      <MapSelectModal
+        open={mapSelectModalOpen}
+        currentMapId={activeMapDef.id}
+        onClose={closeMapSelectModal}
+        onStartMatch={handleStartMatchOnMap}
+        onOpenEditor={(initial) => openMapEditorModal(initial)}
+      />
+
+      <MapEditorModal
+        open={mapEditorModalOpen}
+        initialMap={editorInitialMap}
+        onClose={closeMapEditorModal}
+        onPlayMap={(def, factionCount) => handleStartMatchOnMap(def, gameState.seed, factionCount)}
+      />
     </div>
   );
 }

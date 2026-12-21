@@ -226,6 +226,9 @@ export function mountWorldScene(
     }
     disposables.length = 0;
     if (renderer) {
+      if (!contextLost) {
+        renderer.forceContextLoss();
+      }
       renderer.dispose();
       renderer.domElement.remove();
       renderer = null;
@@ -236,11 +239,18 @@ export function mountWorldScene(
     const width = Math.max(1, container.clientWidth || window.innerWidth);
     const height = Math.max(1, container.clientHeight || window.innerHeight);
 
+    const field = createTerrainField(hexMap, HEX_RADIUS);
+    const spanX = field.bounds.maxX - field.bounds.minX;
+    const spanZ = field.bounds.maxZ - field.bounds.minZ;
+    const diag = Math.hypot(spanX, spanZ);
+    const cameraFar = Math.max(240, Math.ceil(diag * 4.5));
+    const fogDensity = 0.0085 * Math.min(1, 52 / Math.max(52, diag));
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x162738);
-    scene.fog = new THREE.FogExp2(0x162738, 0.0085);
+    scene.fog = new THREE.FogExp2(0x162738, fogDensity);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 240);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, cameraFar);
 
     const isHeadlessAutomation =
       typeof navigator !== "undefined" && navigator.webdriver === true;
@@ -275,8 +285,7 @@ export function mountWorldScene(
 
     let gridMode: HexGridMode = options.initialGridMode ?? "bold";
 
-    // 1. Build continuous sculpted terrain field, repeatable painterly patterns & stylized terrain mesh
-    const field = createTerrainField(hexMap, HEX_RADIUS);
+    // 1. Build repeatable painterly patterns & stylized terrain mesh
     const patterns = track(createTerrainPatternSet());
     const terrainBundle = track(
       createTerrainMesh(field, patterns, gridMode, options.initialSeasonIndex ?? 0)
@@ -424,7 +433,7 @@ export function mountWorldScene(
     let yaw = defaultYaw;
 
     const minDistance = 9;
-    const maxDistance = 44;
+    const maxDistance = Math.max(44, Math.min(72, Math.round(diag * 0.85)));
 
     const clampCamera = (): void => {
       targetX = Math.max(field.bounds.minX - 2, Math.min(field.bounds.maxX + 2, targetX));

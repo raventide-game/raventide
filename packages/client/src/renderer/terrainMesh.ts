@@ -383,7 +383,8 @@ export function createTerrainMesh(
 
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
-  const cellSize = 0.26;
+  const diag = Math.hypot(spanX, spanZ);
+  const cellSize = Math.max(0.26, diag / 240);
   const segX = Math.max(32, Math.round(spanX / cellSize));
   const segZ = Math.max(24, Math.round(spanZ / cellSize));
 
@@ -542,7 +543,21 @@ export function createTerrainMesh(
       uSkyColor: { value: new THREE.Color(0x9fc2e4) },
       uGroundColor: { value: new THREE.Color(0x2a3542) },
       uFogColor: { value: new THREE.Color(0x162738) },
-      uFogDensity: { value: 0.0085 },
+      uFogDensity: {
+        value:
+          0.0085 *
+          Math.min(
+            1,
+            52 /
+              Math.max(
+                52,
+                Math.hypot(
+                  field.bounds.maxX - field.bounds.minX,
+                  field.bounds.maxZ - field.bounds.minZ
+                )
+              )
+          )
+      },
       uWaterLevel: { value: WATER_LEVEL },
       uSeasonIndex: { value: initialSeasonIndex }
     }

@@ -32,7 +32,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await page.goto("/");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.locator(".hud-badge")).toHaveText("M7");
+  await expect(page.locator(".hud-badge")).toHaveText(/^M\d+$/);
 
   // Verify real Bot AI Web Worker was spawned
   await expect

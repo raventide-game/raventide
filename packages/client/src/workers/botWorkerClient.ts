@@ -1,8 +1,10 @@
 import {
   TsBotPlanner,
+  getBuiltinMap,
   type GameCommand,
   type GameState,
-  type HexMap
+  type HexMap,
+  type MapDefinition
 } from "@raventide/engine";
 import type { BotWorkerRequest, BotWorkerResponse } from "./botWorker.js";
 
@@ -28,6 +30,10 @@ export class BotWorkerClient {
   private readonly timeoutMs: number;
   private worker: Worker | null = null;
   private nextRequestId = 1;
+  private nextMapVersion = 1;
+  private lastSentMapDefRef: MapDefinition | null = null;
+  private lastSentMapId: string | null = null;
+  private lastSentMapVersion: number | null = null;
   private disposed = false;
 
   constructor(timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -39,7 +45,11 @@ export class BotWorkerClient {
     return this.worker !== null ? "worker" : "sync";
   }
 
-  planAllBotsTurn(state: GameState, fallbackMap: HexMap): Promise<BotWorkerResult> {
+  planAllBotsTurn(
+    state: GameState,
+    fallbackMap: HexMap,
+    mapDefinition?: MapDefinition
+  ): Promise<BotWorkerResult> {
     if (this.disposed) {
       return Promise.reject(new Error("BotWorkerClient has been disposed"));
     }
@@ -50,7 +60,33 @@ export class BotWorkerClient {
     }
 
     const requestId = this.nextRequestId++;
-    const request: BotWorkerRequest = { requestId, state };
+    const isCustomOrModified =
+      mapDefinition !== undefined &&
+      mapDefinition.id === state.mapId &&
+      mapDefinition !== getBuiltinMap(mapDefinition.id);
+
+    const prevMapDefRef = this.lastSentMapDefRef;
+    const prevMapId = this.lastSentMapId;
+    const prevMapVersion = this.lastSentMapVersion;
+
+    let request: BotWorkerRequest;
+    if (isCustomOrModified) {
+      if (
+        mapDefinition !== this.lastSentMapDefRef ||
+        mapDefinition.id !== this.lastSentMapId ||
+        this.lastSentMapVersion === null
+      ) {
+        const mapVersion = this.nextMapVersion++;
+        this.lastSentMapDefRef = mapDefinition;
+        this.lastSentMapId = mapDefinition.id;
+        this.lastSentMapVersion = mapVersion;
+        request = { requestId, state, mapDefinition, mapVersion };
+      } else {
+        request = { requestId, state, mapVersion: this.lastSentMapVersion };
+      }
+    } else {
+      request = { requestId, state };
+    }
 
     return new Promise<BotWorkerResult>((resolve, reject) => {
       const timer = globalThis.setTimeout(() => {
@@ -72,6 +108,9 @@ export class BotWorkerClient {
       try {
         worker.postMessage(request);
       } catch {
+        this.lastSentMapDefRef = prevMapDefRef;
+        this.lastSentMapId = prevMapId;
+        this.lastSentMapVersion = prevMapVersion;
         const entry = this.pending.get(requestId);
         if (entry !== undefined) {
           globalThis.clearTimeout(entry.timer);
@@ -172,6 +211,9 @@ export class BotWorkerClient {
     worker.onmessageerror = null;
     worker.terminate();
     this.worker = null;
+    this.lastSentMapDefRef = null;
+    this.lastSentMapId = null;
+    this.lastSentMapVersion = null;
   }
 
   private runSync(state: GameState, fallbackMap: HexMap): BotWorkerResult {

@@ -3,12 +3,15 @@ import {
   TsBotPlanner,
   getBuiltinMap,
   type GameCommand,
-  type GameState
+  type GameState,
+  type MapDefinition
 } from "@raventide/engine";
 
 export interface BotWorkerRequest {
   readonly requestId: number;
   readonly state: GameState;
+  readonly mapDefinition?: MapDefinition;
+  readonly mapVersion?: number;
 }
 
 export interface BotWorkerResponse {
@@ -24,29 +27,58 @@ interface BotWorkerScope {
 }
 
 const planner = new TsBotPlanner();
-const mapCache = new Map<string, HexMap>();
+const builtinMapCache = new Map<string, HexMap>();
+const customMapCache = new Map<string, { readonly version: number; readonly map: HexMap }>();
 
-function getOrBuildMap(mapId: string): HexMap {
-  const definition = getBuiltinMap(mapId);
-  if (definition === undefined) {
-    throw new Error(`Unknown built-in map: ${mapId}`);
+function getOrBuildMap(
+  mapId: string,
+  mapDefinition?: MapDefinition,
+  mapVersion?: number
+): HexMap {
+  if (mapDefinition !== undefined) {
+    const version = mapVersion ?? -1;
+    const existing = customMapCache.get(mapDefinition.id);
+    const built =
+      existing !== undefined && version >= 0 && existing.version === version
+        ? existing.map
+        : HexMap.fromDefinition(mapDefinition);
+    if (built !== existing?.map) {
+      customMapCache.set(mapDefinition.id, { version, map: built });
+    }
+    if (mapDefinition.id === mapId) {
+      return built;
+    }
   }
-  const cached = mapCache.get(definition.id);
-  if (cached !== undefined) {
-    return cached;
+
+  if (mapVersion !== undefined) {
+    const cachedCustom = customMapCache.get(mapId);
+    if (cachedCustom !== undefined && cachedCustom.version === mapVersion) {
+      return cachedCustom.map;
+    }
+    throw new Error(`Missing custom map definition: ${mapId} (v${mapVersion})`);
   }
-  const built = HexMap.fromDefinition(definition);
-  mapCache.set(definition.id, built);
-  return built;
+
+  const builtin = getBuiltinMap(mapId);
+  if (builtin !== undefined) {
+    const cached = builtinMapCache.get(builtin.id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const built = HexMap.fromDefinition(builtin);
+    builtinMapCache.set(builtin.id, built);
+    return built;
+  }
+
+  throw new Error(`Unknown built-in map: ${mapId}`);
 }
 
 const workerScope = self as unknown as BotWorkerScope;
 
 workerScope.onmessage = (event: MessageEvent<BotWorkerRequest>) => {
-  const { requestId, state } = event.data;
+  const { requestId, state, mapDefinition, mapVersion } = event.data;
   const start = performance.now();
   try {
-    const map = getOrBuildMap(state.mapId);
+    const map = getOrBuildMap(state.mapId, mapDefinition, mapVersion);
     const commands = planner.planAllBotsTurn(state, map);
     const elapsedMs = performance.now() - start;
     workerScope.postMessage({ requestId, commands, elapsedMs });
