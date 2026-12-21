@@ -1,0 +1,57 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# VS Code
+.vscode/*
+*.code-workspace
+.history/
+.ionide
+
+# GitHub / Git / Local Env
+*.orig
+*.rej
+.env
+.env.*
+!.env.example
+.github/*.local
+
+# Node / TypeScript / Vite
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Rust / Cargo / WebAssembly
+target/
+pkg/
+wasm-pack.log
+packages/engine/wasm/*.wasm
+packages/client/public/wasm/*.wasm
+
+# Playwright / Test Artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
