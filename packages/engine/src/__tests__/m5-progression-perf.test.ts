@@ -70,42 +70,80 @@ function buildM5PerfState(map: HexMap): GameState {
     )
   };
 
-  // Unlock traditions and sciences across both factions
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_2" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_1" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_2" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KARVE" },
-    map
-  ).state;
-  state = applyCommand(
-    state,
-    { type: "UNLOCK_SCIENCE", factionId: "clan-astrid", nodeId: "METAL_BOG_IRON" },
-    map
-  ).state;
+  // Unlock multi-tree branches across all 8 Tradition & Science trees including convergence keystones
+  const bjornTraditions = [
+    "AXE_1",
+    "AXE_MARCH_CADENCE",
+    "AXE_IRON_SPOILS",
+    "AXE_2",
+    "HEARTH_1",
+    "HEARTH_SALT_CURING",
+    "HEARTH_APPRENTICE_BENCH",
+    "HEARTH_2",
+    "SEA_1",
+    "SEA_TIDAL_LORE",
+    "SEA_FJORD_TOLLS",
+    "SEA_2"
+  ] as const;
+  for (const nodeId of bjornTraditions) {
+    state = applyCommand(
+      state,
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId },
+      map
+    ).state;
+  }
+
+  const bjornSciences = [
+    "METAL_CHARCOAL",
+    "METAL_BOG_IRON",
+    "METAL_ORE_WASHING",
+    "METAL_STEEL",
+    "SHIP_CLINKER",
+    "SHIP_KARVE",
+    "SHIP_HARBOR_CRANES",
+    "SHIP_KNARR",
+    "ENG_EARTHWORKS",
+    "ENG_PALISADES",
+    "ENG_QUARRY_WEDGES",
+    "ENG_SIEGE_CRAFT"
+  ] as const;
+  for (const nodeId of bjornSciences) {
+    state = applyCommand(
+      state,
+      { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId },
+      map
+    ).state;
+  }
+
+  const astridTraditions = [
+    "THING_1",
+    "THING_OATH_RINGS",
+    "THING_FREEMAN_CHARTER",
+    "THING_2"
+  ] as const;
+  for (const nodeId of astridTraditions) {
+    state = applyCommand(
+      state,
+      { type: "UNLOCK_TRADITION", factionId: "clan-astrid", nodeId },
+      map
+    ).state;
+  }
+
+  const astridSciences = [
+    "METAL_CHARCOAL",
+    "METAL_BOG_IRON",
+    "AGRI_CROP_ROTATION",
+    "AGRI_IRON_PLOW",
+    "AGRI_RUNIC_TALLIES",
+    "AGRI_SUNSTONE"
+  ] as const;
+  for (const nodeId of astridSciences) {
+    state = applyCommand(
+      state,
+      { type: "UNLOCK_SCIENCE", factionId: "clan-astrid", nodeId },
+      map
+    ).state;
+  }
 
   // Put clan-bjorn-scout on Field Drill; keep bjorn-hird in Mead Hall, astrid-hird in Yard, astrid-scout idle
   state = applyCommand(

@@ -10,14 +10,27 @@ import {
   isWorkshopBuilding
 } from "./experience.js";
 import {
+  computeFactionCombatRenownBonusPct,
+  computeFactionDefenseBonusPct,
+  computeFactionFishingBonusPct,
+  computeFactionGarrisonRecoveryPerTurn,
+  computeFactionGranaryCapBonus,
+  computeFactionHoldRenownBonus,
+  computeFactionIronBonusPct,
+  computeFactionPopCapBonus,
+  computeFactionRaidLootBonusPct,
   computeFactionResearchPerTurn,
+  computeFactionStoneBonusPct,
+  computeFactionThrallRevoltRelief,
+  computeFactionTimberBonusPct,
+  computeFactionTradeSilverBonusPct,
   computeFactionWarbandMpBonus,
+  getFactionAllYieldBonusPct,
   getFactionCohesionBonus,
   getFactionCropBonusPct,
   getFactionMasteryGainPct,
   getFactionWinterAttritionScalePct,
   getFactionWinterFoodReliefPct,
-  hasScience,
   hasTradition
 } from "./progression.js";
 import { computeWarbandMaxMp, type Warband } from "./warbands.js";
@@ -724,11 +737,10 @@ export function computeSettlementCapacity(
 ): SettlementCapacity {
   const hall = HALL_TIER_SPECS[settlement.hallTier];
   let granaryCap =
-    hall.granaryCap + (faction && hasScience(faction, "ENG_STONE_KEEPS") ? 60 : 0);
+    hall.granaryCap + (faction ? computeFactionGranaryCapBonus(faction) : 0);
   let defenseBonusPct =
-    hall.defenseBonusPct +
-    (faction && hasScience(faction, "ENG_PALISADES") ? 5 : 0) +
-    (faction && hasScience(faction, "ENG_STONE_KEEPS") ? 10 : 0);
+    hall.defenseBonusPct + (faction ? computeFactionDefenseBonusPct(faction) : 0);
+  const popCap = hall.popCap + (faction ? computeFactionPopCapBonus(faction) : 0);
 
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
@@ -739,7 +751,7 @@ export function computeSettlementCapacity(
 
   return {
     maxSlots: settlement.isCapital ? hall.capitalSlots : hall.colonySlots,
-    popCap: hall.popCap,
+    popCap,
     granaryCap,
     garrisonCap: hall.garrisonCap,
     defenseBonusPct
@@ -765,8 +777,8 @@ export function computeSlaveRevoltRiskPct(
     return 0;
   }
   const rawRisk = Math.max(0, Math.min(100, baseRisk + lowCohesionPenalty + buildingDelta));
-  const traditionDelta = faction && hasTradition(faction, "THING_3") ? -8 : 0;
-  return Math.max(0, rawRisk + traditionDelta);
+  const traditionRelief = faction ? computeFactionThrallRevoltRelief(faction) : 0;
+  return Math.max(0, rawRisk - traditionRelief);
 }
 
 export interface SiegeYieldModifier {
@@ -830,27 +842,38 @@ export function computeSettlementYield(
   let totalCrop = cropBase + thrallCrop;
 
   if (faction) {
-    if (hasTradition(faction, "THING_2")) {
-      renown += 2;
-    }
+    renown += computeFactionHoldRenownBonus(faction, settlement.isCapital);
+
     const cropBonusPct = getFactionCropBonusPct(faction);
     if (cropBonusPct > 0) {
       totalCrop = Math.floor((totalCrop * (100 + cropBonusPct)) / 100);
     }
-    if (hasTradition(faction, "HEARTH_3")) {
-      fishBase = Math.floor((fishBase * 110) / 100);
-      thrallTimber = Math.floor((thrallTimber * 110) / 100);
-      timber = Math.floor((timber * 110) / 100);
-      iron = Math.floor((iron * 110) / 100);
-      stone = Math.floor((stone * 110) / 100);
-      if (silver > 0) {
-        silver = Math.floor((silver * 110) / 100);
-      }
-      renown = Math.floor((renown * 110) / 100);
+
+    const allYieldPct = getFactionAllYieldBonusPct(faction);
+    const fishPct = allYieldPct + computeFactionFishingBonusPct(faction);
+    if (fishPct > 0) {
+      fishBase = Math.floor((fishBase * (100 + fishPct)) / 100);
     }
-    let tradeBonusPct = 0;
-    if (hasScience(faction, "SHIP_KNARR")) tradeBonusPct += 10;
-    if (settlement.hasHarbor && hasTradition(faction, "SEA_2")) tradeBonusPct += 5;
+    const timberPct = allYieldPct + computeFactionTimberBonusPct(faction);
+    if (timberPct > 0) {
+      thrallTimber = Math.floor((thrallTimber * (100 + timberPct)) / 100);
+      timber = Math.floor((timber * (100 + timberPct)) / 100);
+    }
+    const ironPct = allYieldPct + computeFactionIronBonusPct(faction);
+    if (ironPct > 0) {
+      iron = Math.floor((iron * (100 + ironPct)) / 100);
+    }
+    const stonePct = allYieldPct + computeFactionStoneBonusPct(faction);
+    if (stonePct > 0) {
+      stone = Math.floor((stone * (100 + stonePct)) / 100);
+    }
+    if (allYieldPct > 0) {
+      if (silver > 0) {
+        silver = Math.floor((silver * (100 + allYieldPct)) / 100);
+      }
+      renown = Math.floor((renown * (100 + allYieldPct)) / 100);
+    }
+    const tradeBonusPct = computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor);
     if (tradeBonusPct > 0 && silver > 0) {
       silver = Math.floor((silver * (100 + tradeBonusPct)) / 100);
     }
@@ -1163,9 +1186,9 @@ export function pillageSettlement(
     ? Math.min(victimFaction.treasury.silver, baseLoot)
     : 0;
   const localPlunder = Math.min(10, settlement.food);
-  const lootBonusPct = hasTradition(faction, "AXE_3") ? 110 : 100;
+  const lootBonusPct = 100 + computeFactionRaidLootBonusPct(faction);
   const silverLooted = Math.floor(((stolenFromTreasury + localPlunder) * lootBonusPct) / 100);
-  const renownGain = Math.floor((5 * (hasTradition(faction, "AXE_3") ? 125 : 100)) / 100);
+  const renownGain = Math.floor((5 * (100 + computeFactionCombatRenownBonusPct(faction))) / 100);
   const nextBuildings = degradeBuildingMasteryOnPillage(settlement.buildings, false);
 
   const nextVictimFaction: FactionState | undefined = victimFaction
@@ -1361,7 +1384,7 @@ export function resolveEconomyAndSeasonTurn(
       })
     });
 
-    const recoveryPerTurn = hasScience(faction, "AGRI_HERBAL_MED") ? 40 : 20;
+    const recoveryPerTurn = computeFactionGarrisonRecoveryPerTurn(faction);
     const nextGarrisonCasualties = isBesieged
       ? s.garrisonCasualties
       : Math.max(0, s.garrisonCasualties - recoveryPerTurn);

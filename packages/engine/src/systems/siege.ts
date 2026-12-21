@@ -34,10 +34,11 @@ import {
   type RegimentRank
 } from "./experience.js";
 import {
+  computeFactionCaptureRenownBonus,
+  computeFactionCombatRenownBonusPct,
+  computeFactionSiegeRamBonus,
   computeFactionWarbandMpBonus,
-  getFactionWinterFoodReliefPct,
-  hasScience,
-  hasTradition
+  getFactionWinterFoodReliefPct
 } from "./progression.js";
 import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
@@ -501,8 +502,7 @@ export function buildSiegeAssaultInput(
   const defenderFaction = state.factions.find((f) => f.id === settlement.factionId);
   const besiegerFaction = state.factions.find((f) => f.id === siege.besiegerFactionId);
   const cap = computeSettlementCapacity(settlement, defenderFaction);
-  const siegeCraftBonus =
-    besiegerFaction && hasScience(besiegerFaction, "ENG_SIEGE_CRAFT") ? 5 : 0;
+  const siegeCraftBonus = besiegerFaction ? computeFactionSiegeRamBonus(besiegerFaction) : 0;
   const equipmentReduction =
     siege.rams * (SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct + siegeCraftBonus) +
     siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
@@ -843,7 +843,7 @@ function awardCaptureRenown(
   if (!factions) return;
   const victor = factions.get(victorFactionId);
   if (!victor) return;
-  const delta = 10 + (hasTradition(victor, "SEA_3") ? 15 : 0);
+  const delta = 10 + computeFactionCaptureRenownBonus(victor);
   addFactionRenown(factions, victorFactionId, delta);
 }
 
@@ -856,7 +856,8 @@ function awardCombatRenown(
   if (!factions) return;
   const scale = (factionId: FactionId, base: number): number => {
     const f = factions.get(factionId);
-    return f && hasTradition(f, "AXE_3") ? Math.floor((base * 125) / 100) : base;
+    const bonusPct = f ? computeFactionCombatRenownBonusPct(f) : 0;
+    return bonusPct > 0 ? Math.floor((base * (100 + bonusPct)) / 100) : base;
   };
   if (winner === "ATTACKER") {
     addFactionRenown(factions, attackerFactionId, scale(attackerFactionId, 8));

@@ -378,8 +378,9 @@ function isValidGameState(state: unknown): state is GameState {
       tradSet.add(tid);
     }
     for (const tid of tradSet) {
-      const prereq = TRADITION_SPECS[tid as TraditionId].prereq;
-      if (prereq && !tradSet.has(prereq)) return false;
+      for (const prereq of TRADITION_SPECS[tid as TraditionId].prereqs) {
+        if (!tradSet.has(prereq)) return false;
+      }
     }
     if (!Array.isArray(faction.unlockedSciences)) return false;
     const sciSet = new Set<string>();
@@ -393,8 +394,9 @@ function isValidGameState(state: unknown): state is GameState {
       if (g !== undefined && g > expectedGearTier) expectedGearTier = g;
     }
     for (const sid of sciSet) {
-      const prereq = SCIENCE_SPECS[sid as ScienceId].prereq;
-      if (prereq && !sciSet.has(prereq)) return false;
+      for (const prereq of SCIENCE_SPECS[sid as ScienceId].prereqs) {
+        if (!sciSet.has(prereq)) return false;
+      }
     }
     if (
       !isSafeInt(faction.unlockedGearTier) ||

@@ -1,6 +1,11 @@
 import type { FactionState, TurnEvent } from "../state/types.js";
 import type { BuildingKind, Settlement, SettlementBuilding } from "./economy.js";
-import { hasTradition } from "./progression.js";
+import {
+  computeFactionDecayGraceTurns,
+  computeFactionFieldDrillUpkeep,
+  computeFactionTrainingCap,
+  computeFactionTrainingSpeedBonus
+} from "./progression.js";
 import type { SiegeState } from "./siege.js";
 import { MAX_REGIMENT_XP, REGIMENT_SPECS, type Regiment, type Warband } from "./warbands.js";
 
@@ -127,7 +132,7 @@ export function getWarbandTrainingStatus(
   settlements: readonly Settlement[],
   sieges: readonly SiegeState[] = []
 ): WarbandTrainingStatus {
-  const drillBonus = hasTradition(faction, "AXE_1") ? 5 : 0;
+  const drillBonus = computeFactionTrainingSpeedBonus(faction);
 
   // Check if stationed inside an unbesieged friendly settlement with a Training Yard / Mead Hall
   if (!warband.embarked) {
@@ -142,13 +147,10 @@ export function getWarbandTrainingStatus(
       const yard = home.buildings.find((b) => b.kind === "TRAINING_YARD");
       if (yard) {
         if (yard.tier >= 2) {
-          const cap = hasTradition(faction, "AXE_2")
-            ? TRAINING_CAP_MEAD_HALL_DOCTRINE
-            : TRAINING_CAP_MEAD_HALL;
           return {
             isTraining: true,
             source: "MEAD_HALL",
-            capXp: cap,
+            capXp: computeFactionTrainingCap(faction, "MEAD_HALL"),
             gainPerTurn: TRAINING_GAIN_MEAD_HALL + drillBonus,
             silverUpkeep: 0
           };
@@ -156,7 +158,7 @@ export function getWarbandTrainingStatus(
         return {
           isTraining: true,
           source: "TRAINING_YARD",
-          capXp: TRAINING_CAP_YARD,
+          capXp: computeFactionTrainingCap(faction, "TRAINING_YARD"),
           gainPerTurn: TRAINING_GAIN_YARD + drillBonus,
           silverUpkeep: 0
         };
@@ -169,9 +171,9 @@ export function getWarbandTrainingStatus(
     return {
       isTraining: true,
       source: "FIELD_DRILL",
-      capXp: TRAINING_CAP_FIELD_DRILL,
+      capXp: computeFactionTrainingCap(faction, "FIELD_DRILL"),
       gainPerTurn: TRAINING_GAIN_FIELD_DRILL + drillBonus,
-      silverUpkeep: FIELD_DRILL_SILVER_UPKEEP
+      silverUpkeep: computeFactionFieldDrillUpkeep(faction)
     };
   }
 
@@ -238,6 +240,7 @@ export function resolveWarbandExperienceTurn(
       }
     }
 
+    const decayGraceTurns = computeFactionDecayGraceTurns(faction);
     let anyDecayed = false;
     const nextRegiments: Regiment[] = wb.regiments.map((reg) => {
       const nextTurnsSinceCombat = reg.turnsSinceCombat + 1;
@@ -259,8 +262,8 @@ export function resolveWarbandExperienceTurn(
         };
       }
 
-      // Not training: apply inactivity decay strictly after INACTIVITY_GRACE_TURNS
-      if (nextTurnsSinceCombat > INACTIVITY_GRACE_TURNS) {
+      // Not training: apply inactivity decay strictly after decayGraceTurns
+      if (nextTurnsSinceCombat > decayGraceTurns) {
         const floorXp = nextPeakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
         const decay = RANK_SPECS[currentRank].decayPerTurn;
         const nextXp = Math.max(floorXp, reg.xp - decay);

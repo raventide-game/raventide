@@ -86,30 +86,45 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.getByTestId("build-RUNESTONE").click();
   await page.getByTestId("close-settlement-btn").click();
 
-  // Open Dual Progression Trees modal and check ARIA + singular "1 Scholar" grammar
+  // Open Multi-Tree Progression modal and check HUD ready badge, ARIA, SVG edges, and "1 Scholar" grammar
+  await expect(page.getByTestId("progression-ready-count")).toBeVisible();
   await page.getByTestId("open-progression-btn").click();
   await expect(page.getByTestId("progression-modal")).toBeVisible();
-  await expect(page.getByTestId("progression-modal-title")).toHaveText(
-    "Clan Progression · Dual Trees"
+  await expect(page.getByTestId("progression-modal-title")).toContainText("8 Trees (72 Nodes)");
+  await expect(page.getByTestId("progression-subtitle")).toContainText(
+    "15 Renown · 36 Res (+12/t · 1 Scholar)"
   );
-  await expect(page.getByTestId("progression-subtitle")).toContainText("15 Renown · 36 Res (+12/t · 1 Scholar)");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("0/72 Unlocked");
   await expect(page.getByTestId("prog-tab-tradition")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tree-edges-svg")).toBeVisible();
+  expect(await page.getByTestId("tree-edges-svg").locator("path").count()).toBeGreaterThanOrEqual(
+    10
+  );
 
-  // Tradition & Legacy Tree: AXE_2 locked behind AXE_1; unlock AXE_1 -> 0 Renown left, sibling T1 disabled
-  await expect(page.getByTestId("unlock-tradition-AXE_2")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_2")).toHaveAttribute(
+  // Switch to Way of the Axe tree: verify branching prereqs and unlock 2 steps in a row (AXE_1 -> AXE_MARCH_CADENCE)
+  await page.getByTestId("tree-select-AXE").click();
+  await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toBeDisabled();
+  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toHaveAttribute(
     "title",
     /Requires Shield-Brother Drill/
   );
+  await expect(page.getByTestId("unlock-tradition-AXE_2")).toBeDisabled();
   await expect(page.getByTestId("unlock-tradition-AXE_1")).toBeEnabled();
   await page.getByTestId("unlock-tradition-AXE_1").click();
   await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
   await expect(page.getByTestId("progression-status")).toContainText("Shield-Brother Drill");
-  await expect(page.getByTestId("progression-subtitle")).toContainText("0 Renown");
-  await expect(page.getByTestId("unlock-tradition-SEA_1")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-SEA_1")).toHaveAttribute(
+  await expect(page.getByTestId("progression-subtitle")).toContainText("10 Renown");
+
+  // Unlock Tier 2 branch node AXE_MARCH_CADENCE (8 Renown -> 2 Renown left)
+  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toBeEnabled();
+  await page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE").click();
+  await expect(page.getByTestId("tradition-unlocked-AXE_MARCH_CADENCE")).toBeVisible();
+  await expect(page.getByTestId("progression-subtitle")).toContainText("2 Renown");
+  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toBeDisabled();
+  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toHaveAttribute(
     "title",
-    /Requires 15 Renown/
+    /Requires 8 Renown/
   );
   await page.screenshot({ path: "test-results/m5-tradition-tree.png" });
 
@@ -118,18 +133,30 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("prog-tab-science")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("progression-status")).toHaveCount(0);
 
-  // METAL_STEEL locked behind METAL_BOG_IRON; unlock METAL_BOG_IRON (36 -> 16 Res left), sibling 20-Res disabled
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
+  // Switch to Metallurgy tree: unlock METAL_CHARCOAL (8 Res) -> METAL_BOG_IRON Keystone (16 Res, Gear T1) -> METAL_ORE_WASHING (12 Res)
+  await page.getByTestId("tree-select-METALLURGY").click();
+  await expect(page.getByTestId("tree-select-METALLURGY")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("unlock-science-METAL_BOG_IRON")).toBeDisabled();
+  await expect(page.getByTestId("unlock-science-METAL_CHARCOAL")).toBeEnabled();
+  await page.getByTestId("unlock-science-METAL_CHARCOAL").click();
+  await expect(page.getByTestId("science-unlocked-METAL_CHARCOAL")).toBeVisible();
+
   await expect(page.getByTestId("unlock-science-METAL_BOG_IRON")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_BOG_IRON").click();
   await expect(page.getByTestId("science-unlocked-METAL_BOG_IRON")).toBeVisible();
   await expect(page.getByTestId("progression-status")).toContainText("Bog Iron Smelting");
-  await expect(page.getByTestId("progression-subtitle")).toContainText("16 Res");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("12 Res");
   await expect(page.getByTestId("progression-subtitle")).toContainText("Gear T1");
-  await expect(page.getByTestId("unlock-science-ENG_PALISADES")).toBeDisabled();
-  await expect(page.getByTestId("unlock-science-ENG_PALISADES")).toHaveAttribute(
+
+  await expect(page.getByTestId("unlock-science-METAL_ORE_WASHING")).toBeEnabled();
+  await page.getByTestId("unlock-science-METAL_ORE_WASHING").click();
+  await expect(page.getByTestId("science-unlocked-METAL_ORE_WASHING")).toBeVisible();
+  await expect(page.getByTestId("progression-subtitle")).toContainText("0 Res");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("5/72 Unlocked");
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAttribute(
     "title",
-    /Requires 20 Research/
+    /Requires 26 Research/
   );
   await page.screenshot({ path: "test-results/m5-science-tree.png" });
 
@@ -196,9 +223,14 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await page.getByTestId("close-settlement-btn").click();
 
     await page.getByTestId("open-progression-btn").click();
+    await page.getByTestId("tree-select-AXE").click();
     await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
+    await expect(page.getByTestId("tradition-unlocked-AXE_MARCH_CADENCE")).toBeVisible();
     await page.getByTestId("prog-tab-science").click();
+    await page.getByTestId("tree-select-METALLURGY").click();
+    await expect(page.getByTestId("science-unlocked-METAL_CHARCOAL")).toBeVisible();
     await expect(page.getByTestId("science-unlocked-METAL_BOG_IRON")).toBeVisible();
+    await expect(page.getByTestId("science-unlocked-METAL_ORE_WASHING")).toBeVisible();
     await page.keyboard.press("Escape");
 
     // Load a staged valid .raventide save with Clan Bjorn Hird adjacent to Ulfheim to test Pillage & Drill guards

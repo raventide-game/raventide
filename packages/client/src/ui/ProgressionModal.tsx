@@ -1,17 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   computeFactionResearchPerTurn,
   computeFactionScholars,
+  countUnlockableSciencesInTree,
+  countUnlockableTraditionsInTree,
+  getSciencePrereqsMet,
+  getTraditionPrereqsMet,
   hasScience,
   hasTradition,
   SCIENCE_IDS,
   SCIENCE_SPECS,
+  SCIENCE_TREES,
   TRADITION_IDS,
   TRADITION_SPECS,
+  TRADITION_TREES,
   type FactionState,
+  type ProgressionRow,
+  type ProgressionTier,
   type ScienceBranch,
   type ScienceId,
   type Settlement,
+  type ShipClass,
   type TraditionBranch,
   type TraditionId
 } from "@raventide/engine";
@@ -26,19 +35,85 @@ export interface ProgressionModalProps {
   readonly onClose: () => void;
 }
 
-const TRADITION_BRANCHES: ReadonlyArray<{ readonly id: TraditionBranch; readonly label: string }> = [
-  { id: "SEA", label: "Way of the Sea" },
-  { id: "AXE", label: "Way of the Axe" },
-  { id: "THING", label: "Way of the Thing" },
-  { id: "HEARTH", label: "Way of the Hearth" }
+const CARD_W = 194;
+const CARD_H = 122;
+const COL_GAP = 40;
+const ROW_GAP = 10;
+const PAD_X = 12;
+const PAD_Y = 8;
+const COLS = 5;
+const ROWS = 3;
+
+const CANVAS_W = PAD_X * 2 + COLS * CARD_W + (COLS - 1) * COL_GAP;
+const CANVAS_H = PAD_Y * 2 + ROWS * CARD_H + (ROWS - 1) * ROW_GAP;
+
+const TIER_HEADERS: readonly string[] = [
+  "Tier 1 · Root",
+  "Tier 2",
+  "Tier 3 · Midstone",
+  "Tier 4",
+  "Tier 5 · Capstone"
 ];
 
-const SCIENCE_BRANCHES: ReadonlyArray<{ readonly id: ScienceBranch; readonly label: string }> = [
-  { id: "SHIPBUILDING", label: "Shipbuilding" },
-  { id: "METALLURGY", label: "Metallurgy" },
-  { id: "ENGINEERING", label: "Engineering" },
-  { id: "AGRICULTURE", label: "Agriculture" }
-];
+type EdgeState = "unlocked" | "available" | "locked";
+
+interface NormalizedNode {
+  readonly id: string;
+  readonly kind: "tradition" | "science";
+  readonly x: number;
+  readonly y: number;
+  readonly label: string;
+  readonly description: string;
+  readonly cost: number;
+  readonly unitShort: "Ren" | "Res";
+  readonly isKeystone: boolean;
+  readonly prereqs: readonly string[];
+  readonly metPrereqCount: number;
+  readonly unlocked: boolean;
+  readonly prereqsMet: boolean;
+  readonly canAfford: boolean;
+  readonly isReady: boolean;
+  readonly disabledReason?: string | undefined;
+  readonly specialTag?: { readonly kind: "gear" | "ship"; readonly text: string } | undefined;
+}
+
+interface GraphEdge {
+  readonly key: string;
+  readonly state: EdgeState;
+  readonly d: string;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
+interface TreeTabItem {
+  readonly id: string;
+  readonly label: string;
+  readonly nodeCount: number;
+  readonly unlockedCount: number;
+  readonly readyCount: number;
+  readonly isSelected: boolean;
+}
+
+const SHIP_LABELS: Readonly<Record<ShipClass, string>> = {
+  KARVE: "Karve",
+  KNARR: "Knarr",
+  DRAKKAR: "Drakkar"
+};
+
+const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
+  locked: 0,
+  available: 1,
+  unlocked: 2
+};
+
+function nodePos(tier: ProgressionTier, row: ProgressionRow): { x: number; y: number } {
+  return {
+    x: PAD_X + (tier - 1) * (CARD_W + COL_GAP),
+    y: PAD_Y + row * (CARD_H + ROW_GAP)
+  };
+}
 
 export function ProgressionModal({
   faction,
@@ -50,12 +125,12 @@ export function ProgressionModal({
   onClose
 }: ProgressionModalProps) {
   const [activeTab, setActiveTab] = useState<"tradition" | "science">("tradition");
+  const [selectedTraditionTree, setSelectedTraditionTree] = useState<TraditionBranch>("SEA");
+  const [selectedScienceTree, setSelectedScienceTree] = useState<ScienceBranch>("SHIPBUILDING");
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key === "Escape") {
-        onClose();
-      }
+      if (ev.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -64,9 +139,161 @@ export function ProgressionModal({
   const scholars = computeFactionScholars(faction, settlements);
   const researchPerTurn = computeFactionResearchPerTurn(faction, settlements);
 
+  const traditionSummary = useMemo(() => {
+    let readyTotal = 0;
+    const perTree = TRADITION_TREES.map((tree) => {
+      const unlockedCount = tree.nodeIds.filter((id) => hasTradition(faction, id)).length;
+      const readyCount = countUnlockableTraditionsInTree(faction, tree.id);
+      readyTotal += readyCount;
+      return { tree, unlockedCount, readyCount };
+    });
+    return { unlockedTotal: faction.unlockedTraditions.length, readyTotal, perTree };
+  }, [faction]);
+
+  const scienceSummary = useMemo(() => {
+    let readyTotal = 0;
+    const perTree = SCIENCE_TREES.map((tree) => {
+      const unlockedCount = tree.nodeIds.filter((id) => hasScience(faction, id)).length;
+      const readyCount = countUnlockableSciencesInTree(faction, tree.id);
+      readyTotal += readyCount;
+      return { tree, unlockedCount, readyCount };
+    });
+    return { unlockedTotal: faction.unlockedSciences.length, readyTotal, perTree };
+  }, [faction]);
+
+  const totalUnlocked = traditionSummary.unlockedTotal + scienceSummary.unlockedTotal;
+  const totalNodes = TRADITION_IDS.length + SCIENCE_IDS.length;
+
+  const activeTreeSpec =
+    activeTab === "tradition"
+      ? (TRADITION_TREES.find((t) => t.id === selectedTraditionTree) ?? TRADITION_TREES[0]!)
+      : (SCIENCE_TREES.find((t) => t.id === selectedScienceTree) ?? SCIENCE_TREES[0]!);
+
+  const treeTabs: TreeTabItem[] =
+    activeTab === "tradition"
+      ? traditionSummary.perTree.map(({ tree, unlockedCount, readyCount }) => ({
+          id: tree.id,
+          label: tree.label,
+          nodeCount: tree.nodeIds.length,
+          unlockedCount,
+          readyCount,
+          isSelected: tree.id === selectedTraditionTree
+        }))
+      : scienceSummary.perTree.map(({ tree, unlockedCount, readyCount }) => ({
+          id: tree.id,
+          label: tree.label,
+          nodeCount: tree.nodeIds.length,
+          unlockedCount,
+          readyCount,
+          isSelected: tree.id === selectedScienceTree
+        }));
+
+  const { nodes, edges } = useMemo(() => {
+    const builtNodes: NormalizedNode[] = [];
+
+    for (const rawId of activeTreeSpec.nodeIds) {
+      const isTradition = activeTab === "tradition";
+      const tSpec = isTradition ? TRADITION_SPECS[rawId as TraditionId] : null;
+      const sSpec = isTradition ? null : SCIENCE_SPECS[rawId as ScienceId];
+      const spec = (tSpec ?? sSpec)!;
+      const pos = nodePos(spec.tier, spec.row);
+      const unlocked = isTradition
+        ? hasTradition(faction, rawId as TraditionId)
+        : hasScience(faction, rawId as ScienceId);
+      const prereqsMet = isTradition
+        ? getTraditionPrereqsMet(faction, rawId as TraditionId)
+        : getSciencePrereqsMet(faction, rawId as ScienceId);
+      const cost = tSpec ? tSpec.renownCost : sSpec!.researchCost;
+      const currency = isTradition ? faction.renown : faction.research;
+      const canAfford = currency >= cost;
+      const missing = isTradition
+        ? tSpec!.prereqs
+            .filter((p) => !hasTradition(faction, p))
+            .map((p) => TRADITION_SPECS[p].label)
+        : sSpec!.prereqs
+            .filter((p) => !hasScience(faction, p))
+            .map((p) => SCIENCE_SPECS[p].label);
+      const specialTag =
+        sSpec?.unlocksGearTier !== undefined
+          ? ({ kind: "gear", text: `Gear T${sSpec.unlocksGearTier}` } as const)
+          : sSpec?.unlocksShipClass !== undefined
+            ? ({ kind: "ship", text: `Ship: ${SHIP_LABELS[sSpec.unlocksShipClass]}` } as const)
+            : undefined;
+
+      builtNodes.push({
+        id: rawId,
+        kind: activeTab,
+        x: pos.x,
+        y: pos.y,
+        label: spec.label,
+        description: spec.description,
+        cost,
+        unitShort: isTradition ? "Ren" : "Res",
+        isKeystone: spec.isKeystone,
+        prereqs: spec.prereqs,
+        metPrereqCount: spec.prereqs.length - missing.length,
+        unlocked,
+        prereqsMet,
+        canAfford,
+        isReady: !unlocked && prereqsMet && canAfford,
+        disabledReason: !prereqsMet
+          ? `Requires ${missing.join(" & ")}`
+          : !canAfford
+            ? `Requires ${cost} ${isTradition ? "Renown" : "Research"} (have ${currency})`
+            : undefined,
+        specialTag
+      });
+    }
+
+    const byId = new Map<string, NormalizedNode>(builtNodes.map((n) => [n.id, n]));
+    const builtEdges: GraphEdge[] = [];
+
+    for (const child of builtNodes) {
+      for (const prereqId of child.prereqs) {
+        const parent = byId.get(prereqId);
+        if (!parent) continue;
+        const x1 = parent.x + CARD_W;
+        const y1 = parent.y + CARD_H / 2;
+        const x2 = child.x;
+        const y2 = child.y + CARD_H / 2;
+        const ctrl = (x2 - x1) * 0.55;
+        const state: EdgeState =
+          parent.unlocked && child.unlocked
+            ? "unlocked"
+            : parent.unlocked
+              ? "available"
+              : "locked";
+        builtEdges.push({
+          key: `${parent.id}->${child.id}`,
+          state,
+          d: `M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`,
+          x1,
+          y1,
+          x2,
+          y2
+        });
+      }
+    }
+
+    builtEdges.sort((a, b) => EDGE_Z_ORDER[a.state] - EDGE_Z_ORDER[b.state]);
+    return { nodes: builtNodes, edges: builtEdges };
+  }, [activeTab, activeTreeSpec, faction]);
+
   const handleSelectTab = (nextTab: "tradition" | "science"): void => {
     if (nextTab !== activeTab) {
       setActiveTab(nextTab);
+      onClearStatus?.();
+    }
+  };
+
+  const handleSelectTree = (treeId: string): void => {
+    if (activeTab === "tradition") {
+      if (treeId !== selectedTraditionTree) {
+        setSelectedTraditionTree(treeId as TraditionBranch);
+        onClearStatus?.();
+      }
+    } else if (treeId !== selectedScienceTree) {
+      setSelectedScienceTree(treeId as ScienceBranch);
       onClearStatus?.();
     }
   };
@@ -79,42 +306,66 @@ export function ProgressionModal({
         aria-modal="true"
         aria-labelledby="progression-modal-title"
       >
-        <div className="settlement-header">
+        <div className="settlement-header progression-header">
           <div>
             <div
               id="progression-modal-title"
               className="hud-title"
               data-testid="progression-modal-title"
             >
-              Clan Progression · Dual Trees
+              Clan Progression · 8 Trees ({totalNodes} Nodes)
             </div>
             <div className="hud-subtitle" data-testid="progression-subtitle">
               {faction.renown} Renown · {faction.research} Res (+{researchPerTurn}/t · {scholars}{" "}
               {scholars === 1 ? "Scholar" : "Scholars"}) · Gear T{faction.unlockedGearTier} · Ship{" "}
-              {faction.unlockedShipClass}
+              {faction.unlockedShipClass} · {totalUnlocked}/{totalNodes} Unlocked
             </div>
           </div>
           <div className="battle-header-actions">
-            <div role="tablist" aria-label="Progression Trees" className="hud-chip-row">
+            <div role="tablist" aria-label="Progression Categories" className="hud-chip-row">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "tradition"}
-                className={`hud-chip ${activeTab === "tradition" ? "active" : ""}`}
+                className={`hud-chip prog-category-tab ${activeTab === "tradition" ? "active" : ""}`}
                 data-testid="prog-tab-tradition"
                 onClick={() => handleSelectTab("tradition")}
               >
-                Tradition &amp; Legacy Tree
+                <span>Tradition &amp; Legacy</span>
+                <span className="prog-count-pill">
+                  {traditionSummary.unlockedTotal}/{TRADITION_IDS.length}
+                </span>
+                {traditionSummary.readyTotal > 0 && (
+                  <span
+                    className="tree-ready-pill"
+                    data-testid="prog-tab-tradition-ready"
+                    title={`${traditionSummary.readyTotal} tradition node(s) ready to unlock`}
+                  >
+                    {traditionSummary.readyTotal}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "science"}
-                className={`hud-chip ${activeTab === "science" ? "active" : ""}`}
+                className={`hud-chip prog-category-tab ${activeTab === "science" ? "active" : ""}`}
                 data-testid="prog-tab-science"
                 onClick={() => handleSelectTab("science")}
               >
-                Craft &amp; Science Tree
+                <span>Craft &amp; Science</span>
+                <span className="prog-count-pill">
+                  {scienceSummary.unlockedTotal}/{SCIENCE_IDS.length}
+                </span>
+                {scienceSummary.readyTotal > 0 && (
+                  <span
+                    className="tree-ready-pill"
+                    data-testid="prog-tab-science-ready"
+                    title={`${scienceSummary.readyTotal} science node(s) ready to research`}
+                  >
+                    {scienceSummary.readyTotal}
+                  </span>
+                )}
               </button>
             </div>
             <button
@@ -137,141 +388,201 @@ export function ProgressionModal({
           </div>
         )}
 
-        {activeTab === "tradition" ? (
-          <div className="tree-branch-grid" data-testid="tradition-tree-grid">
-            {TRADITION_BRANCHES.map((branch) => {
-              const branchNodes = TRADITION_IDS.filter(
-                (id) => TRADITION_SPECS[id].branch === branch.id
-              ).sort((a, b) => TRADITION_SPECS[a].tier - TRADITION_SPECS[b].tier);
+        <div className="tree-selector-strip" role="tablist" aria-label="Tree Selector">
+          {treeTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={tab.isSelected}
+              className={`tree-selector-btn ${tab.isSelected ? "active" : ""}`}
+              data-testid={`tree-select-${tab.id}`}
+              onClick={() => handleSelectTree(tab.id)}
+            >
+              <span className="tree-selector-name">{tab.label}</span>
+              <span className="tree-selector-badges">
+                <span className="prog-count-pill">
+                  {tab.unlockedCount}/{tab.nodeCount}
+                </span>
+                {tab.readyCount > 0 && (
+                  <span
+                    className="tree-ready-pill"
+                    data-testid={`tree-ready-${tab.id}`}
+                    title={`${tab.readyCount} ready in ${tab.label}`}
+                  >
+                    {tab.readyCount} Ready
+                  </span>
+                )}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="tree-info-bar">
+          <div className="tree-info-title-group">
+            <span className="tree-active-title" data-testid="active-tree-title">
+              {activeTreeSpec.label}
+            </span>
+            <span className="tree-active-subtitle">{activeTreeSpec.subtitle}</span>
+          </div>
+          <div className="tree-legend" aria-label="Node Legend">
+            <span className="tree-legend-item">
+              <span className="tree-legend-swatch regular" />
+              Regular Node
+            </span>
+            <span className="tree-legend-item">
+              <span className="tree-legend-swatch keystone" />
+              Keystone Milestone
+            </span>
+            <span className="tree-legend-item">
+              <span className="tree-legend-swatch ready" />
+              Ready
+            </span>
+            <span className="tree-legend-item">
+              <span className="tree-legend-swatch unlocked" />
+              Unlocked
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="tree-canvas-scroll"
+          data-testid={activeTab === "tradition" ? "tradition-tree-grid" : "science-tree-grid"}
+        >
+          <div
+            className="tree-tier-headers"
+            style={{
+              width: `${CANVAS_W}px`,
+              paddingLeft: `${PAD_X}px`,
+              paddingRight: `${PAD_X}px`,
+              gridTemplateColumns: `repeat(${COLS}, ${CARD_W}px)`,
+              columnGap: `${COL_GAP}px`
+            }}
+          >
+            {TIER_HEADERS.map((label, idx) => (
+              <div
+                key={label}
+                className={`tree-tier-header ${idx === 2 || idx === 4 ? "milestone" : ""}`}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          <div
+            className="tree-graph-canvas"
+            data-testid="tree-graph-canvas"
+            style={{ width: `${CANVAS_W}px`, height: `${CANVAS_H}px` }}
+          >
+            <svg
+              className="tree-edges-svg"
+              data-testid="tree-edges-svg"
+              width={CANVAS_W}
+              height={CANVAS_H}
+              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+              aria-hidden="true"
+            >
+              {edges.map((edge) => (
+                <g key={edge.key}>
+                  <path className={`tree-edge ${edge.state}`} d={edge.d} />
+                  <circle
+                    className={`tree-edge-dot ${edge.state}`}
+                    cx={edge.x1}
+                    cy={edge.y1}
+                    r={3.2}
+                  />
+                  <circle
+                    className={`tree-edge-dot ${edge.state}`}
+                    cx={edge.x2}
+                    cy={edge.y2}
+                    r={3.2}
+                  />
+                </g>
+              ))}
+            </svg>
+
+            {nodes.map((node) => {
+              const stateClass = node.unlocked
+                ? "unlocked"
+                : node.isReady
+                  ? "ready"
+                  : !node.prereqsMet
+                    ? "locked"
+                    : "available";
 
               return (
-                <div key={branch.id} className="tree-branch-col">
-                  <div className="hud-section-label">{branch.label}</div>
-                  {branchNodes.map((id) => {
-                    const spec = TRADITION_SPECS[id];
-                    const unlocked = hasTradition(faction, id);
-                    const prereqMet = spec.prereq === null || hasTradition(faction, spec.prereq);
-                    const canAffordRenown = faction.renown >= spec.renownCost;
-                    const disabledReason =
-                      !prereqMet && spec.prereq
-                        ? `Requires ${TRADITION_SPECS[spec.prereq].label}`
-                        : !canAffordRenown
-                          ? `Requires ${spec.renownCost} Renown (have ${faction.renown})`
-                          : undefined;
+                <div
+                  key={node.id}
+                  className={`tree-node-card ${node.isKeystone ? "keystone" : ""} ${stateClass}`}
+                  data-testid={`${node.kind}-node-${node.id}`}
+                  style={{
+                    left: `${node.x}px`,
+                    top: `${node.y}px`,
+                    width: `${CARD_W}px`,
+                    height: `${CARD_H}px`
+                  }}
+                >
+                  <div className="tree-node-top">
+                    <div className="tree-node-header">
+                      <span className="tree-node-name">{node.label}</span>
+                      {node.isKeystone ? (
+                        <span className="tree-keystone-pill">KEYSTONE</span>
+                      ) : (
+                        <span className="tree-cost-pill">
+                          {node.cost} {node.unitShort}
+                        </span>
+                      )}
+                    </div>
 
-                    return (
-                      <div
-                        key={id}
-                        className={`tree-node-card ${unlocked ? "unlocked" : !prereqMet ? "locked" : ""}`}
-                        data-testid={`tradition-node-${id}`}
-                      >
-                        <div className="tree-node-header">
-                          <span className="building-name">{spec.label}</span>
-                          <span className="tree-node-tier">Tier {spec.tier}</span>
-                        </div>
-                        <div className="tree-node-desc">{spec.description}</div>
-                        <div className="building-meta">
-                          Cost: {spec.renownCost} Renown ·{" "}
-                          {spec.prereq
-                            ? `Req: ${TRADITION_SPECS[spec.prereq].label}${prereqMet ? " ✓" : " (Locked)"}`
-                            : "Tier 1 Root"}
-                        </div>
-                        <div className="tree-node-footer">
-                          {unlocked ? (
-                            <span
-                              className="tree-unlocked-badge"
-                              data-testid={`tradition-unlocked-${id}`}
-                            >
-                              Unlocked
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="hud-btn-secondary"
-                              data-testid={`unlock-tradition-${id}`}
-                              disabled={!prereqMet || !canAffordRenown}
-                              title={disabledReason}
-                              onClick={() => onUnlockTradition(id)}
-                            >
-                              Unlock
-                            </button>
-                          )}
-                        </div>
+                    {node.specialTag && (
+                      <div className="tree-special-row">
+                        <span className={`tree-unlock-tag ${node.specialTag.kind}`}>
+                          {node.specialTag.text}
+                        </span>
                       </div>
-                    );
-                  })}
+                    )}
+
+                    <div className="tree-node-desc">{node.description}</div>
+                  </div>
+
+                  <div className="tree-node-footer">
+                    <span className="tree-node-meta">
+                      {node.unlocked
+                        ? `${node.cost} ${node.unitShort}`
+                        : node.prereqs.length === 0
+                          ? `${node.cost} ${node.unitShort} · Root`
+                          : `${node.cost} ${node.unitShort} · ${node.metPrereqCount}/${node.prereqs.length} req`}
+                    </span>
+
+                    {node.unlocked ? (
+                      <span
+                        className="tree-unlocked-badge"
+                        data-testid={`${node.kind}-unlocked-${node.id}`}
+                      >
+                        Unlocked
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`tree-action-btn ${node.isReady ? "ready" : ""}`}
+                        data-testid={`unlock-${node.kind}-${node.id}`}
+                        disabled={!node.prereqsMet || !node.canAfford}
+                        title={node.disabledReason}
+                        onClick={() =>
+                          node.kind === "tradition"
+                            ? onUnlockTradition(node.id as TraditionId)
+                            : onUnlockScience(node.id as ScienceId)
+                        }
+                      >
+                        {node.kind === "tradition" ? "Unlock" : "Research"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
-        ) : (
-          <div className="tree-branch-grid" data-testid="science-tree-grid">
-            {SCIENCE_BRANCHES.map((branch) => {
-              const branchNodes = SCIENCE_IDS.filter(
-                (id) => SCIENCE_SPECS[id].branch === branch.id
-              ).sort((a, b) => SCIENCE_SPECS[a].tier - SCIENCE_SPECS[b].tier);
-
-              return (
-                <div key={branch.id} className="tree-branch-col">
-                  <div className="hud-section-label">{branch.label}</div>
-                  {branchNodes.map((id) => {
-                    const spec = SCIENCE_SPECS[id];
-                    const unlocked = hasScience(faction, id);
-                    const prereqMet = spec.prereq === null || hasScience(faction, spec.prereq);
-                    const canAffordResearch = faction.research >= spec.researchCost;
-                    const disabledReason =
-                      !prereqMet && spec.prereq
-                        ? `Requires ${SCIENCE_SPECS[spec.prereq].label}`
-                        : !canAffordResearch
-                          ? `Requires ${spec.researchCost} Research (have ${faction.research})`
-                          : undefined;
-
-                    return (
-                      <div
-                        key={id}
-                        className={`tree-node-card ${unlocked ? "unlocked" : !prereqMet ? "locked" : ""}`}
-                        data-testid={`science-node-${id}`}
-                      >
-                        <div className="tree-node-header">
-                          <span className="building-name">{spec.label}</span>
-                          <span className="tree-node-tier">Tier {spec.tier}</span>
-                        </div>
-                        <div className="tree-node-desc">{spec.description}</div>
-                        <div className="building-meta">
-                          Cost: {spec.researchCost} Res ·{" "}
-                          {spec.prereq
-                            ? `Req: ${SCIENCE_SPECS[spec.prereq].label}${prereqMet ? " ✓" : " (Locked)"}`
-                            : "Tier 1 Root"}
-                        </div>
-                        <div className="tree-node-footer">
-                          {unlocked ? (
-                            <span
-                              className="tree-unlocked-badge"
-                              data-testid={`science-unlocked-${id}`}
-                            >
-                              Unlocked
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="hud-btn-secondary"
-                              data-testid={`unlock-science-${id}`}
-                              disabled={!prereqMet || !canAffordResearch}
-                              title={disabledReason}
-                              onClick={() => onUnlockScience(id)}
-                            >
-                              Research
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

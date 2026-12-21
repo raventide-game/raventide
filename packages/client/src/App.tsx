@@ -6,11 +6,14 @@ import {
   buildSiegeSallyOutInput,
   canAfford,
   computeFactionResearchPerTurn,
+  computeFactionSiegeRamBonus,
   computeFactionVisibility,
   computeRegimentCombatRating,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
   computeWarbandObserver,
+  countUnlockableSciencesInTree,
+  countUnlockableTraditionsInTree,
   createInitialState,
   decodeSaveFile,
   encodeSaveFile,
@@ -18,7 +21,6 @@ import {
   getRegimentRank,
   getWarbandMovementMode,
   getWarbandTrainingStatus,
-  hasScience,
   hasSiegeDefenders,
   hexDistance,
   HexMap,
@@ -30,9 +32,11 @@ import {
   MAX_REGIMENT_XP,
   MOVE_COST_SCALE,
   REGIMENT_SPECS,
+  SCIENCE_TREES,
   SEASON_MODIFIERS,
   SIEGE_EQUIPMENT_SPECS,
   TERRAIN_SPECS,
+  TRADITION_TREES,
   TsPathfinder,
   TWIN_FJORDS_MAP,
   VETERAN_MUSCLE_MEMORY_FLOOR_XP,
@@ -617,6 +621,18 @@ export function App() {
       humanFaction ? computeFactionResearchPerTurn(humanFaction, gameState.settlements) : 0,
     [humanFaction, gameState.settlements]
   );
+
+  const totalReadyProgressions = useMemo(() => {
+    if (!humanFaction) return 0;
+    let total = 0;
+    for (const tree of TRADITION_TREES) {
+      total += countUnlockableTraditionsInTree(humanFaction, tree.id);
+    }
+    for (const tree of SCIENCE_TREES) {
+      total += countUnlockableSciencesInTree(humanFaction, tree.id);
+    }
+    return total;
+  }, [humanFaction]);
 
   const humanSettlements = useMemo(
     () => gameState.settlements.filter((s) => s.factionId === HUMAN_FACTION_ID),
@@ -1582,12 +1598,17 @@ export function App() {
 
         <button
           type="button"
-          className="hud-btn-secondary"
+          className="hud-btn-secondary hud-progression-btn"
           data-testid="open-progression-btn"
           disabled={!humanFaction || (battleModalOpen && battleModalLocked)}
           onClick={openProgressionModal}
         >
-          Progression Trees
+          <span>Progression Trees</span>
+          {totalReadyProgressions > 0 && (
+            <span className="hud-ready-badge" data-testid="progression-ready-count">
+              {totalReadyProgressions}
+            </span>
+          )}
         </button>
 
         <button
@@ -1608,8 +1629,9 @@ export function App() {
                 const target = gameState.settlements.find((s) => s.id === sg.settlementId);
                 const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
                 const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
-                const siegeCraftBonus =
-                  humanFaction && hasScience(humanFaction, "ENG_SIEGE_CRAFT") ? 5 : 0;
+                const siegeCraftBonus = humanFaction
+                  ? computeFactionSiegeRamBonus(humanFaction)
+                  : 0;
                 const canBuildRam =
                   humanFaction !== null &&
                   sg.rams < ramSpec.maxCount &&
