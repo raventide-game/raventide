@@ -7,11 +7,16 @@ import {
   computeSettlementYield,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
+  computeWorkshopMasteryBonusPct,
+  computeWorkshopMasteryRank,
   getSiegeYieldModifier,
   HALL_TIER_SPECS,
+  isWorkshopBuilding,
+  MAX_WORKSHOP_MASTERY_XP,
   RATIONING_POLICIES,
   RATIONING_SPECS,
   type BuildingKind,
+  type FactionState,
   type FactionTreasury,
   type HallTier,
   type RationingPolicy,
@@ -24,6 +29,7 @@ import {
 export interface SettlementDrawerProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
+  readonly faction?: FactionState | undefined;
   readonly season: Season;
   readonly currentTurn: number;
   readonly activeSiege?: SiegeState | null;
@@ -54,6 +60,7 @@ function formatSigned(val: number): string {
 export function SettlementDrawer({
   settlement,
   treasury,
+  faction,
   season,
   currentTurn,
   activeSiege = null,
@@ -79,7 +86,7 @@ export function SettlementDrawer({
 
   const capacity = computeSettlementCapacity(settlement);
   const siegeModifier = activeSiege ? getSiegeYieldModifier(settlement, activeSiege, season) : null;
-  const yieldInfo = computeSettlementYield(settlement, season, siegeModifier);
+  const yieldInfo = computeSettlementYield(settlement, season, siegeModifier, faction);
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
     settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
@@ -287,12 +294,21 @@ export function SettlementDrawer({
                 const chain = BUILDING_SPECS[b.kind];
                 const curSpec = chain.tiers[b.tier - 1]!;
                 const nextSpec = chain.tiers[b.tier];
+                const workshop = isWorkshopBuilding(b.kind);
+                const masteryRank = workshop ? computeWorkshopMasteryRank(b.masteryXp) : 1;
+                const masteryBonusPct = workshop ? computeWorkshopMasteryBonusPct(b.masteryXp) : 0;
                 return (
                   <div key={b.kind} className="building-card built" data-testid={`built-${b.kind}`}>
                     <div className="building-name">
                       {curSpec.label} (Tier {b.tier})
                     </div>
                     <div className="building-meta">{chain.category}</div>
+                    {workshop && (
+                      <div className="mastery-badge" data-testid={`mastery-${b.kind}`}>
+                        M{masteryRank} · +{masteryBonusPct}% Output · {b.masteryXp}/
+                        {MAX_WORKSHOP_MASTERY_XP} XP
+                      </div>
+                    )}
                     {nextSpec ? (
                       <button
                         type="button"

@@ -6,6 +6,7 @@ import {
   applyCommand,
   applyTurnBatch,
   buildSiegeAssaultInput,
+  canonicalStringify,
   computeFactionResearchPerTurn,
   computeRegimentCombatRating,
   computeSettlementYield,
@@ -14,10 +15,16 @@ import {
   createInitialState,
   decodeSaveFile,
   encodeSaveFile,
+  FIELD_DRILL_SILVER_UPKEEP,
+  GAME_VERSION,
   getRegimentRank,
   HexMap,
+  hexNeighbors,
   INACTIVITY_GRACE_TURNS,
+  isLandPassable,
   loadSimWasm,
+  MAX_WORKSHOP_MASTERY_XP,
+  SAVE_FORMAT_VERSION,
   SCIENCE_SPECS,
   TRADITION_SPECS,
   TRAINING_CAP_FIELD_DRILL,
@@ -25,8 +32,12 @@ import {
   TRAINING_CAP_MEAD_HALL_DOCTRINE,
   TRAINING_CAP_YARD,
   TWIN_FJORDS_MAP,
+  WORKSHOP_BASE_MASTERY_GAIN,
+  WORKSHOP_IDLE_DECAY,
+  WORKSHOP_IDLE_GRACE_TURNS,
   type FactionState,
   type GameState,
+  type ISimEngine,
   type LandBattleInput
 } from "../index.js";
 
@@ -39,6 +50,32 @@ function advanceTurns(state: GameState, count: number, map: HexMap): GameState {
     cur = applyTurnBatch(cur, { turn: cur.turn, commands: [] }, map).state;
   }
   return cur;
+}
+
+const enc = new TextEncoder();
+
+function sealCustomState(
+  sim: ISimEngine,
+  state: GameState,
+  salt = new Uint8Array(16).fill(0x11),
+  nonce = new Uint8Array(12).fill(0x22)
+): Uint8Array {
+  const header = {
+    formatVersion: SAVE_FORMAT_VERSION,
+    gameVersion: GAME_VERSION,
+    turn: state.turn,
+    year: state.year,
+    season: state.season,
+    mapId: state.mapId,
+    stateHash: computeStateHash(state),
+    mode: "sp" as const
+  };
+  return sim.encryptSave(
+    enc.encode(canonicalStringify(header)),
+    enc.encode(canonicalStringify(state)),
+    salt,
+    nonce
+  );
 }
 
 describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
@@ -442,5 +479,621 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       "SHIELD_WALL"
     );
     expect(assaultInput.attackers[0]!.gearTier).toBe(2);
+  });
+
+  it("rejects duplicate tradition/science unlocks and insufficient renown or research", () => {
+    const base = createInitialState(
+      {
+        seed: 50505,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+
+    const lowCurrency: GameState = {
+      ...base,
+      factions: base.factions.map((f) => ({
+        ...f,
+        renown: TRADITION_SPECS.AXE_1.renownCost - 1,
+        research: SCIENCE_SPECS.METAL_BOG_IRON.researchCost - 1
+      }))
+    };
+
+    expect(() =>
+      applyCommand(
+        lowCurrency,
+        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+        twinFjords
+      )
+    ).toThrow(/insufficient renown/i);
+
+    expect(() =>
+      applyCommand(
+        lowCurrency,
+        { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
+        twinFjords
+      )
+    ).toThrow(/insufficient research/i);
+
+    const rich: GameState = {
+      ...base,
+      factions: base.factions.map((f) => ({
+        ...f,
+        renown: 200,
+        research: 200
+      }))
+    };
+
+    let state = applyCommand(
+      rich,
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+      twinFjords
+    ).state;
+    expect(() =>
+      applyCommand(
+        state,
+        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+        twinFjords
+      )
+    ).toThrow(/already unlocked/i);
+
+    state = applyCommand(
+      state,
+      { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
+      twinFjords
+    ).state;
+    expect(() =>
+      applyCommand(
+        state,
+        { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
+        twinFjords
+      )
+    ).toThrow(/already unlocked/i);
+  });
+
+  it("consumes silver upkeep & 100% MP during Field Drill, blocks MOVE_WARBAND, and halts with TRAINING_HALTED when silver < 5", () => {
+    const base = createInitialState(
+      {
+        seed: 50506,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+
+    const drilling = applyCommand(
+      base,
+      {
+        type: "SET_WARBAND_DRILL",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-scout",
+        enabled: true
+      },
+      twinFjords
+    ).state;
+
+    // Blocks MOVE_WARBAND while Field Drill is active
+    const scout = drilling.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    const neighbor = hexNeighbors(scout.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    });
+    expect(neighbor).toBeDefined();
+    expect(() =>
+      applyCommand(
+        drilling,
+        {
+          type: "MOVE_WARBAND",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-scout",
+          path: [neighbor!]
+        },
+        twinFjords
+      )
+    ).toThrow(/Field Drill is active/i);
+
+    // Normal turn with settlement: deducts exactly FIELD_DRILL_SILVER_UPKEEP after yield and sets remainingMp to 0
+    const settlement = drilling.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const yieldBefore = computeSettlementYield(settlement, drilling.season, null, drilling.factions[0]!);
+    const silverBefore = drilling.factions[0]!.treasury.silver;
+    const afterDrillTurn = applyTurnBatch(
+      drilling,
+      { turn: drilling.turn, commands: [] },
+      twinFjords
+    );
+    expect(afterDrillTurn.state.factions[0]!.treasury.silver).toBe(
+      silverBefore + yieldBefore.silver - FIELD_DRILL_SILVER_UPKEEP
+    );
+    const scoutAfterDrill = afterDrillTurn.state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    expect(scoutAfterDrill.remainingMp).toBe(0);
+    expect(scoutAfterDrill.fieldDrill).toBe(true);
+
+    // Low-silver faction (no settlement income so silver remains < 5): emits TRAINING_HALTED, clears fieldDrill, and decay resumes after grace turns
+    const brokeState: GameState = {
+      ...base,
+      settlements: [],
+      ownedSettlements: { "clan-bjorn": [] },
+      factions: base.factions.map((f) => ({
+        ...f,
+        treasury: { ...f.treasury, silver: FIELD_DRILL_SILVER_UPKEEP - 1 }
+      })),
+      warbands: base.warbands
+        .filter((w) => w.id === "clan-bjorn-scout")
+        .map((w) => ({
+          ...w,
+          fieldDrill: true,
+          regiments: w.regiments.map((r) => ({
+            ...r,
+            xp: 300,
+            peakRank: 3 as const,
+            turnsSinceCombat: INACTIVITY_GRACE_TURNS
+          }))
+        }))
+    };
+
+    const halted = applyTurnBatch(brokeState, { turn: brokeState.turn, commands: [] }, twinFjords);
+    expect(halted.events.some((e) => e.kind === "TRAINING_HALTED")).toBe(true);
+    expect(halted.state.factions[0]!.treasury.silver).toBe(FIELD_DRILL_SILVER_UPKEEP - 1);
+    const haltedScout = halted.state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    expect(haltedScout.fieldDrill).toBe(false);
+    // Because turnsSinceCombat crossed INACTIVITY_GRACE_TURNS on the halted turn, decay resumes immediately
+    expect(haltedScout.regiments[0]!.xp).toBeLessThan(300);
+    expect(halted.events.some((e) => e.kind === "XP_DECAY")).toBe(true);
+  });
+
+  it("resets turnsSinceCombat to 0 and updates peakRank after combat, preventing decay for another 8 turns", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const base = createInitialState(
+      {
+        seed: 50507,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const bjornHird = base.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const adjTile = hexNeighbors(bjornHird.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    });
+    expect(adjTile).toBeDefined();
+
+    // Seed attacker near Rank 4 threshold (445 XP, peakRank 3) and 7 turns since combat
+    const preBattle: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) => {
+        if (w.id === "clan-bjorn-hird") {
+          return {
+            ...w,
+            regiments: w.regiments.map((r) => ({
+              ...r,
+              xp: 445,
+              peakRank: 3 as const,
+              turnsSinceCombat: 7,
+              gearTier: 2
+            }))
+          };
+        }
+        if (w.id === "clan-astrid-hird") {
+          return {
+            ...w,
+            coord: adjTile!,
+            regiments: [
+              {
+                ...w.regiments[0]!,
+                count: 40,
+                xp: 100,
+                peakRank: 2 as const,
+                turnsSinceCombat: 7
+              }
+            ]
+          };
+        }
+        return w;
+      })
+    };
+
+    const attacker = preBattle.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const defender = preBattle.warbands.find((w) => w.id === "clan-astrid-hird")!;
+    const battleResult = sim.simulateLandBattle({
+      seed: 9101,
+      terrain: "FARMLAND",
+      season: preBattle.season,
+      attackerElevation: 1,
+      defenderElevation: 1,
+      riverCrossing: false,
+      fortificationPct: 0,
+      defenderRationPenaltyPct: 0,
+      attackerDoctrine: "WEDGE_CHARGE",
+      defenderDoctrine: "SHIELD_WALL",
+      attackers: attacker.regiments.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        count: r.count,
+        maxCount: r.maxCount,
+        xp: r.xp,
+        gearTier: r.gearTier,
+        order: "FLANK"
+      })),
+      defenders: defender.regiments.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        count: r.count,
+        maxCount: r.maxCount,
+        xp: r.xp,
+        gearTier: r.gearTier,
+        order: "HOLD"
+      }))
+    });
+
+    const postBattle = applyCommand(
+      preBattle,
+      {
+        type: "APPLY_WARBAND_BATTLE",
+        factionId: "clan-bjorn",
+        attackerWarbandId: "clan-bjorn-hird",
+        defenderWarbandId: "clan-astrid-hird",
+        result: battleResult
+      },
+      twinFjords
+    ).state;
+
+    const postHird = postBattle.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const postReg = postHird.regiments[0]!;
+    expect(postReg.turnsSinceCombat).toBe(0);
+    expect(postReg.xp).toBeGreaterThan(445);
+    expect(postReg.peakRank).toBe(getRegimentRank(postReg.xp));
+    expect(postReg.peakRank).toBeGreaterThanOrEqual(4);
+
+    // No decay for another full INACTIVITY_GRACE_TURNS (8) turns
+    const afterGrace = advanceTurns(postBattle, INACTIVITY_GRACE_TURNS, twinFjords);
+    const afterGraceReg = afterGrace.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!;
+    expect(afterGraceReg.xp).toBe(postReg.xp);
+    expect(afterGraceReg.turnsSinceCombat).toBe(INACTIVITY_GRACE_TURNS);
+
+    // Turn 9 post-combat decays XP
+    const afterDecay = advanceTurns(afterGrace, 1, twinFjords);
+    const afterDecayReg = afterDecay.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!;
+    expect(afterDecayReg.xp).toBeLessThan(postReg.xp);
+  });
+
+  it("decays workshop mastery after 4 idle turns under siege and accelerates gain by +50% with HEARTH_2", () => {
+    const base = createInitialState(
+      {
+        seed: 50508,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const bjornHold = base.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const siegeCoord = hexNeighbors(bjornHold.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    });
+    expect(siegeCoord).toBeDefined();
+
+    // 1. Besieged settlement workshop idle decay (> WORKSHOP_IDLE_GRACE_TURNS)
+    let besieged = applyCommand(
+      {
+        ...base,
+        settlements: base.settlements.map((s) =>
+          s.id === bjornHold.id
+            ? {
+                ...s,
+                food: 2000,
+                buildings: [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 200, idleTurns: 0 }]
+              }
+            : s
+        ),
+        warbands: base.warbands.map((w) =>
+          w.id === "clan-astrid-hird" ? { ...w, coord: siegeCoord! } : w
+        )
+      },
+      {
+        type: "START_SIEGE",
+        factionId: "clan-astrid",
+        warbandId: "clan-astrid-hird",
+        settlementId: bjornHold.id
+      },
+      twinFjords
+    ).state;
+
+    besieged = advanceTurns(besieged, WORKSHOP_IDLE_GRACE_TURNS, twinFjords);
+    const campAtGrace = besieged.settlements
+      .find((s) => s.id === bjornHold.id)!
+      .buildings.find((b) => b.kind === "LUMBER_CAMP")!;
+    expect(campAtGrace.masteryXp).toBe(200);
+    expect(campAtGrace.idleTurns).toBe(WORKSHOP_IDLE_GRACE_TURNS);
+
+    besieged = advanceTurns(besieged, 1, twinFjords);
+    const campAfterDecay = besieged.settlements
+      .find((s) => s.id === bjornHold.id)!
+      .buildings.find((b) => b.kind === "LUMBER_CAMP")!;
+    expect(campAfterDecay.masteryXp).toBe(200 - WORKSHOP_IDLE_DECAY);
+    expect(campAfterDecay.idleTurns).toBe(WORKSHOP_IDLE_GRACE_TURNS + 1);
+
+    // 2. HEARTH_2 (Master Guilds) accelerates mastery XP gain by +50%
+    const peacefulBase: GameState = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === "clan-bjorn" ? { ...f, renown: 200 } : f
+      ),
+      settlements: base.settlements.map((s) =>
+        s.id === bjornHold.id
+          ? {
+              ...s,
+              buildings: [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 }]
+            }
+          : s
+      )
+    };
+
+    const withoutGuilds = advanceTurns(peacefulBase, 3, twinFjords);
+    const xpWithout = withoutGuilds.settlements
+      .find((s) => s.id === bjornHold.id)!
+      .buildings.find((b) => b.kind === "LUMBER_CAMP")!.masteryXp;
+    expect(xpWithout).toBe(3 * WORKSHOP_BASE_MASTERY_GAIN);
+
+    let withGuildsState = applyCommand(
+      peacefulBase,
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_1" },
+      twinFjords
+    ).state;
+    withGuildsState = applyCommand(
+      withGuildsState,
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_2" },
+      twinFjords
+    ).state;
+    const withGuildsAfter = advanceTurns(withGuildsState, 3, twinFjords);
+    const xpWith = withGuildsAfter.settlements
+      .find((s) => s.id === bjornHold.id)!
+      .buildings.find((b) => b.kind === "LUMBER_CAMP")!.masteryXp;
+    expect(xpWith).toBe(3 * Math.floor((WORKSHOP_BASE_MASTERY_GAIN * 150) / 100));
+  });
+
+  it("rejects tampered saves with invalid M5 progression, regiment, or workshop mastery fields", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const base = createInitialState(
+      {
+        seed: 50509,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+
+    const valid: GameState = {
+      ...base,
+      settlements: base.settlements.map((s) => ({
+        ...s,
+        buildings: [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 50, idleTurns: 0 }]
+      }))
+    };
+
+    // Baseline valid state passes decodeSaveFile
+    expect(decodeSaveFile(sim, sealCustomState(sim, valid)).state.turn).toBe(valid.turn);
+
+    const tamperedCases: Array<{ label: string; mutate: (s: GameState) => GameState }> = [
+      {
+        label: "unlockedTraditions missing prerequisite AXE_1",
+        mutate: (s) => ({
+          ...s,
+          factions: s.factions.map((f) => ({ ...f, unlockedTraditions: ["AXE_2"] }))
+        })
+      },
+      {
+        label: "unlockedSciences mismatched unlockedGearTier (too low)",
+        mutate: (s) => ({
+          ...s,
+          factions: s.factions.map((f) => ({
+            ...f,
+            unlockedSciences: ["METAL_BOG_IRON"],
+            unlockedGearTier: 0
+          }))
+        })
+      },
+      {
+        label: "unlockedSciences mismatched unlockedGearTier (too high)",
+        mutate: (s) => ({
+          ...s,
+          factions: s.factions.map((f) => ({
+            ...f,
+            unlockedSciences: [],
+            unlockedGearTier: 2
+          }))
+        })
+      },
+      {
+        label: "unlockedSciences mismatched unlockedShipClass (missing)",
+        mutate: (s) => ({
+          ...s,
+          factions: s.factions.map((f) => ({
+            ...f,
+            unlockedSciences: ["SHIP_KARVE"],
+            unlockedShipClass: "COASTAL"
+          }))
+        })
+      },
+      {
+        label: "unlockedSciences mismatched unlockedShipClass (spoofed DRAKKAR)",
+        mutate: (s) => ({
+          ...s,
+          factions: s.factions.map((f) => ({
+            ...f,
+            unlockedSciences: [],
+            unlockedShipClass: "DRAKKAR"
+          }))
+        })
+      },
+      {
+        label: "regiment.gearTier > 3",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? { ...w, regiments: w.regiments.map((r, j) => (j === 0 ? { ...r, gearTier: 4 } : r)) }
+              : w
+          )
+        })
+      },
+      {
+        label: "regiment.peakRank > 5",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? {
+                  ...w,
+                  regiments: w.regiments.map((r, j) =>
+                    j === 0 ? { ...r, peakRank: 6 as 5 } : r
+                  )
+                }
+              : w
+          )
+        })
+      },
+      {
+        label: "regiment.turnsSinceCombat < 0",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? {
+                  ...w,
+                  regiments: w.regiments.map((r, j) =>
+                    j === 0 ? { ...r, turnsSinceCombat: -1 } : r
+                  )
+                }
+              : w
+          )
+        })
+      },
+      {
+        label: "building.masteryXp > MAX_WORKSHOP_MASTERY_XP",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) =>
+            i === 0
+              ? {
+                  ...st,
+                  buildings: st.buildings.map((b, j) =>
+                    j === 0 ? { ...b, masteryXp: MAX_WORKSHOP_MASTERY_XP + 1 } : b
+                  )
+                }
+              : st
+          )
+        })
+      },
+      {
+        label: "building.idleTurns < 0",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) =>
+            i === 0
+              ? {
+                  ...st,
+                  buildings: st.buildings.map((b, j) =>
+                    j === 0 ? { ...b, idleTurns: -1 } : b
+                  )
+                }
+              : st
+          )
+        })
+      }
+    ];
+
+    for (const tc of tamperedCases) {
+      const sealed = sealCustomState(sim, tc.mutate(valid));
+      expect(() => decodeSaveFile(sim, sealed), tc.label).toThrow(/unsupported game state schema/i);
+    }
+  });
+
+  it("produces identical stateHash across two 15-turn runs with unlocks, field drill, and workshop mastery", () => {
+    const runScenario = (): string[] => {
+      const base = createInitialState(
+        {
+          seed: 50510,
+          mapId: "twin-fjords",
+          factions: [
+            { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+            { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+          ]
+        },
+        twinFjords
+      );
+      let state: GameState = {
+        ...base,
+        factions: base.factions.map((f) => ({
+          ...f,
+          renown: 200,
+          research: 200
+        })),
+        settlements: base.settlements.map((s) =>
+          s.factionId === "clan-bjorn"
+            ? {
+                ...s,
+                buildings: [
+                  { kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 },
+                  { kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 }
+                ]
+              }
+            : s
+        )
+      };
+
+      const hashes: string[] = [];
+      for (let t = 0; t < 15; t++) {
+        const commands = [];
+        if (t === 0) {
+          commands.push(
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "AXE_1" as const },
+            { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" as const },
+            {
+              type: "SET_WARBAND_DRILL" as const,
+              factionId: "clan-bjorn",
+              warbandId: "clan-bjorn-scout",
+              enabled: true
+            }
+          );
+        } else if (t === 3) {
+          commands.push(
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_1" as const },
+            { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "SHIP_KARVE" as const }
+          );
+        } else if (t === 5) {
+          commands.push({
+            type: "UNLOCK_TRADITION" as const,
+            factionId: "clan-bjorn",
+            nodeId: "HEARTH_2" as const
+          });
+        } else if (t === 8) {
+          commands.push({
+            type: "SET_WARBAND_DRILL" as const,
+            factionId: "clan-bjorn",
+            warbandId: "clan-bjorn-scout",
+            enabled: false
+          });
+        }
+        const res = applyTurnBatch(state, { turn: state.turn, commands }, twinFjords);
+        state = res.state;
+        hashes.push(res.stateHash);
+      }
+      return hashes;
+    };
+
+    const runA = runScenario();
+    const runB = runScenario();
+    expect(runA).toHaveLength(15);
+    expect(runB).toEqual(runA);
   });
 });

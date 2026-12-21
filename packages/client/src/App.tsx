@@ -5,7 +5,9 @@ import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   canAfford,
+  computeFactionResearchPerTurn,
   computeFactionVisibility,
+  computeRegimentCombatRating,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
   computeWarbandObserver,
@@ -13,14 +15,18 @@ import {
   decodeSaveFile,
   encodeSaveFile,
   getFactionObservers,
+  getRegimentRank,
   getWarbandMovementMode,
+  getWarbandTrainingStatus,
   hasSiegeDefenders,
   hexDistance,
   HexMap,
+  INACTIVITY_GRACE_TURNS,
   isScoutWarband,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   loadSimWasm,
+  MAX_REGIMENT_XP,
   MOVE_COST_SCALE,
   REGIMENT_SPECS,
   SEASON_MODIFIERS,
@@ -44,9 +50,12 @@ import {
   type PathResult,
   type RationingPolicy,
   type ReachableTile,
+  type ScienceId,
   type SiegeEquipmentKind,
   type SiegeState,
-  type Warband
+  type TraditionId,
+  type Warband,
+  type WarbandTrainingStatus
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -64,6 +73,7 @@ import {
   type AutoSaveMeta
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
+import { ProgressionModal } from "./ui/ProgressionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
@@ -149,6 +159,11 @@ export function App() {
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
+  const [progressionModalOpen, setProgressionModalOpen] = useState<boolean>(false);
+  const [progressionStatus, setProgressionStatus] = useState<{
+    kind: "ok" | "err" | "";
+    message: string;
+  }>({ kind: "", message: "" });
   const [battleModalOpen, setBattleModalOpen] = useState<boolean>(false);
   const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
   const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<LiveSiegeBattleMeta | null>(null);
@@ -580,6 +595,12 @@ export function App() {
     [gameState.factions]
   );
 
+  const researchPerTurn = useMemo(
+    () =>
+      humanFaction ? computeFactionResearchPerTurn(humanFaction, gameState.settlements) : 0,
+    [humanFaction, gameState.settlements]
+  );
+
   const humanSettlements = useMemo(
     () => gameState.settlements.filter((s) => s.factionId === HUMAN_FACTION_ID),
     [gameState.settlements]
@@ -660,6 +681,7 @@ export function App() {
     setSiegeFeedback({ kind: "", message: "" });
     setSaveStatus({ kind: "", message: "" });
     setConstructionMessage({ kind: "", message: "" });
+    setProgressionStatus({ kind: "", message: "" });
     persistAutoSave(res.state);
   };
 
@@ -816,6 +838,96 @@ export function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handlePillageSettlement = (warbandId: string, settlementId: string) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "PILLAGE_SETTLEMENT",
+          factionId: HUMAN_FACTION_ID,
+          warbandId,
+          settlementId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      const msg = res.events[0]?.message ?? "Settlement pillaged";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handleToggleWarbandDrill = (warband: Warband) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "SET_WARBAND_DRILL",
+          factionId: HUMAN_FACTION_ID,
+          warbandId: warband.id,
+          enabled: !warband.fieldDrill
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setMoveFeedback(res.events[0]?.message ?? "Field Drill updated");
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUnlockTradition = (nodeId: TraditionId) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "UNLOCK_TRADITION",
+          factionId: HUMAN_FACTION_ID,
+          nodeId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setProgressionStatus({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Tradition unlocked"
+      });
+    } catch (err) {
+      setProgressionStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleUnlockScience = (nodeId: ScienceId) => {
+    try {
+      const res = applyCommand(
+        gameState,
+        {
+          type: "UNLOCK_SCIENCE",
+          factionId: HUMAN_FACTION_ID,
+          nodeId
+        },
+        hexMap
+      );
+      setGameState(res.state);
+      setProgressionStatus({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Science researched"
+      });
+    } catch (err) {
+      setProgressionStatus({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
     }
   };
 
@@ -1011,6 +1123,8 @@ export function App() {
       return false;
     }
     setOpenSettlementId(null);
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
     setBattleModalOpen(false);
     setBattleModalLandInput(null);
     setBattleModalSiegeMeta(null);
@@ -1160,6 +1274,50 @@ export function App() {
     return computeWarbandObserver(hexMap, activeWarband);
   }, [activeWarband, hexMap]);
 
+  const activeWarbandTraining: {
+    readonly status: WarbandTrainingStatus;
+    readonly label: string;
+    readonly tone: "active" | "idle" | "decay";
+  } | null = useMemo(() => {
+    if (!activeWarband || !humanFaction || activeWarband.factionId !== HUMAN_FACTION_ID) {
+      return null;
+    }
+    const status = getWarbandTrainingStatus(activeWarband, humanFaction, gameState.settlements);
+    if (status.source === "MEAD_HALL") {
+      return {
+        status,
+        label: `Training (Mead Hall · Cap ${status.capXp})`,
+        tone: "active"
+      };
+    }
+    if (status.source === "TRAINING_YARD") {
+      return {
+        status,
+        label: `Training (Yard · Cap ${status.capXp})`,
+        tone: "active"
+      };
+    }
+    if (status.source === "FIELD_DRILL") {
+      return {
+        status,
+        label: `Field Drill (Cap ${status.capXp} · Decay Halted)`,
+        tone: "active"
+      };
+    }
+    const maxIdleTurns = activeWarband.regiments.reduce(
+      (max, reg) => Math.max(max, reg.turnsSinceCombat),
+      0
+    );
+    if (maxIdleTurns >= INACTIVITY_GRACE_TURNS) {
+      return { status, label: "Decaying!", tone: "decay" };
+    }
+    return {
+      status,
+      label: `Idle (${maxIdleTurns}/${INACTIVITY_GRACE_TURNS}t grace)`,
+      tone: "idle"
+    };
+  }, [activeWarband, humanFaction, gameState.settlements]);
+
   return (
     <div className="app-shell">
       <div className="canvas-host" ref={canvasHostRef} data-testid="canvas-host" />
@@ -1180,7 +1338,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M4</span>
+          <span className="hud-badge">M5</span>
         </div>
 
         <div className="hud-row">
@@ -1201,6 +1359,9 @@ export function App() {
             <span data-testid="treasury-stone">{humanFaction.treasury.stone} Stone</span>
             <span data-testid="treasury-silver">{humanFaction.treasury.silver} Silver</span>
             <span data-testid="treasury-renown">{humanFaction.renown} Renown</span>
+            <span data-testid="treasury-research">
+              {humanFaction.research} Res (+{researchPerTurn}/t)
+            </span>
           </div>
         )}
 
@@ -1315,6 +1476,19 @@ export function App() {
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="hud-btn-secondary"
+          data-testid="open-progression-btn"
+          disabled={!humanFaction}
+          onClick={() => {
+            setProgressionStatus({ kind: "", message: "" });
+            setProgressionModalOpen(true);
+          }}
+        >
+          Progression Trees
+        </button>
 
         <button
           type="button"
@@ -1630,16 +1804,53 @@ export function App() {
                 </span>
               </div>
             )}
+            {activeWarbandTraining && (
+              <div className="hud-row">
+                <span>Training</span>
+                <span
+                  className={`drill-pill ${activeWarbandTraining.tone}`}
+                  data-testid="warband-training-status"
+                >
+                  {activeWarbandTraining.label}
+                </span>
+              </div>
+            )}
             <div className="hud-regiment-list">
-              {activeWarband.regiments.map((reg) => (
-                <div key={reg.id} className="hud-regiment-item">
-                  <span>{REGIMENT_SPECS[reg.kind].label}</span>
-                  <span>
-                    {reg.count}/{reg.maxCount}
-                  </span>
-                </div>
-              ))}
+              {activeWarband.regiments.map((reg) => {
+                const rank = getRegimentRank(reg.xp);
+                const combatRating = computeRegimentCombatRating(reg);
+                return (
+                  <div
+                    key={reg.id}
+                    className="hud-regiment-item"
+                    data-testid={`warband-regiment-${reg.id}`}
+                  >
+                    <div className="hud-regiment-top">
+                      <span>{REGIMENT_SPECS[reg.kind].label}</span>
+                      <span>
+                        {reg.count}/{reg.maxCount}
+                      </span>
+                    </div>
+                    <div className="hud-regiment-meta">
+                      <span>
+                        R{rank} · {reg.xp}/{MAX_REGIMENT_XP} XP · T{reg.gearTier}
+                      </span>
+                      <span>CR {combatRating}</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+            {activeWarband.factionId === HUMAN_FACTION_ID && (
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="toggle-drill-btn"
+                onClick={() => handleToggleWarbandDrill(activeWarband)}
+              >
+                Field Drill: {activeWarband.fieldDrill ? "On" : "Off"}
+              </button>
+            )}
             <div className="hud-muted">
               Right-Click any highlighted hex to march or embark.
             </div>
@@ -1651,6 +1862,18 @@ export function App() {
                 onClick={() => handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)}
               >
                 Lay Siege to {adjacentBesiegeableSettlement.name}
+              </button>
+            )}
+            {adjacentBesiegeableSettlement && activeWarband.remainingMp > 0 && (
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="pillage-settlement-btn"
+                onClick={() =>
+                  handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
+                }
+              >
+                Pillage {adjacentBesiegeableSettlement.name}
               </button>
             )}
           </div>
@@ -1843,6 +2066,7 @@ export function App() {
         <SettlementDrawer
           settlement={openSettlement}
           treasury={humanFaction.treasury}
+          faction={humanFaction}
           season={gameState.season}
           currentTurn={gameState.turn}
           activeSiege={openSettlementSiege}
@@ -1861,6 +2085,20 @@ export function App() {
               : undefined
           }
           onClose={closeSettlementDrawer}
+        />
+      )}
+
+      {progressionModalOpen && humanFaction && (
+        <ProgressionModal
+          faction={humanFaction}
+          settlements={gameState.settlements}
+          statusMessage={progressionStatus}
+          onUnlockTradition={handleUnlockTradition}
+          onUnlockScience={handleUnlockScience}
+          onClose={() => {
+            setProgressionStatus({ kind: "", message: "" });
+            setProgressionModalOpen(false);
+          }}
         />
       )}
 

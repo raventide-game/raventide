@@ -354,16 +354,37 @@ body,
 .hud-regiment-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin: 2px 0;
 }
 
 .hud-regiment-item {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(11, 18, 26, 0.55);
+  border: 1px solid rgba(135, 180, 219, 0.16);
   font-size: 0.72rem;
   color: #bfd4e6;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hud-regiment-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #e6edf3;
+  font-weight: 600;
+}
+
+.hud-regiment-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.67rem;
+  color: #9cb4c9;
 }
 
 .hud-treasury-bar {
@@ -765,6 +786,137 @@ body,
 
 @media (max-width: 780px) {
   .battle-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* M5 Progression Modal, Mastery Badges & Training Pills */
+.progression-modal-box {
+  width: min(1040px, 96vw);
+}
+
+.tree-branch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tree-branch-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tree-node-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(18, 30, 42, 0.8);
+  border: 1px solid rgba(135, 180, 219, 0.28);
+}
+
+.tree-node-card.locked {
+  opacity: 0.78;
+  border-color: rgba(135, 180, 219, 0.16);
+}
+
+.tree-node-card.unlocked {
+  background: rgba(24, 46, 36, 0.72);
+  border-color: rgba(126, 231, 135, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(126, 231, 135, 0.18);
+}
+
+.tree-node-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tree-node-tier {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #e7c58a;
+  background: rgba(198, 156, 87, 0.18);
+  border: 1px solid rgba(198, 156, 87, 0.42);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.tree-node-desc {
+  font-size: 0.73rem;
+  line-height: 1.35;
+  color: #cddceb;
+}
+
+.tree-node-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.tree-unlocked-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #9ff5a6;
+  background: rgba(126, 231, 135, 0.16);
+  border: 1px solid rgba(126, 231, 135, 0.55);
+}
+
+.mastery-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: #f4d9a0;
+  background: rgba(198, 156, 87, 0.18);
+  border: 1px solid rgba(198, 156, 87, 0.48);
+}
+
+.drill-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-align: right;
+  color: #cfe4f7;
+  background: rgba(30, 48, 66, 0.75);
+  border: 1px solid rgba(135, 180, 219, 0.35);
+}
+
+.drill-pill.active {
+  color: #9ff5a6;
+  background: rgba(126, 231, 135, 0.16);
+  border-color: rgba(126, 231, 135, 0.5);
+}
+
+.drill-pill.decay {
+  color: #ff9c94;
+  background: rgba(248, 81, 73, 0.16);
+  border-color: rgba(248, 81, 73, 0.5);
+}
+
+@media (max-width: 960px) {
+  .tree-branch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .tree-branch-grid {
     grid-template-columns: 1fr;
   }
 }
