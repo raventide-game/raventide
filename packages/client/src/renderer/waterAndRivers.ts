@@ -5,12 +5,13 @@ import {
   type HexGridMode,
   type TerrainField
 } from "./terrainMath";
-import { HEX_GRID_GLSL, hexGridModeToUniform } from "./terrainMesh";
+import { FOG_OF_WAR_GLSL, HEX_GRID_GLSL, hexGridModeToUniform } from "./terrainMesh";
 
 export interface WaterAndRiversBundle {
   readonly group: THREE.Group;
   readonly waterMesh: THREE.Mesh;
   setHexGridMode(mode: HexGridMode): void;
+  setFogEnabled(enabled: boolean): void;
   update(elapsedSeconds: number): void;
   dispose(): void;
 }
@@ -40,6 +41,7 @@ uniform vec3 uFogColor;
 uniform float uFogDensity;
 
 ${HEX_GRID_GLSL}
+${FOG_OF_WAR_GLSL}
 
 varying vec3 vWorldPos;
 varying float vDepth;
@@ -88,21 +90,29 @@ void main() {
   float shoreInk = (1.0 - smoothstep(0.0, 0.032, depth)) * 0.36;
   waterCol = mix(waterCol, vec3(0.004, 0.008, 0.014), shoreInk);
 
+  // 3-Tier GPU Fog of War on fjord & sea water
+  float fogVis = sampleFogVisibility(wp, vec2(0.0));
+  waterCol = applyThreeTierFog(waterCol, fogVis, waveA);
+
   // Consistent analytical hex grid across map water tiles
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    waterCol = mix(waterCol, waterCol + vec3(0.012, 0.024, 0.036), hexGrid.y * 0.85);
-    waterCol = mix(waterCol, vec3(0.003, 0.005, 0.009), hexGrid.x * 0.9);
+    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis));
+    waterCol = mix(waterCol, waterCol + vec3(0.012, 0.024, 0.036), hexGrid.y * 0.85 * gridVisScale);
+    waterCol = mix(waterCol, vec3(0.003, 0.005, 0.009), hexGrid.x * 0.9 * gridVisScale);
   }
 
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
   waterCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  // Translucent right at the shoreline, richly opaque in deeper fjord water
+  // Translucent right at the shoreline, richly opaque in deeper fjord water and shroud
   float alpha = mix(0.76, 0.96, smoothstep(0.0, 0.24, depth));
   alpha = max(alpha, foam * 0.92);
+  if (uFogEnabled > 0.5 && fogVis < 0.25) {
+    alpha = max(alpha, 0.96);
+  }
   if (hexGrid.w > 0.5) {
-    alpha = max(alpha, hexGrid.x);
+    alpha = max(alpha, hexGrid.x * mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)));
   }
 
   gl_FragColor = vec4(waterCol, alpha);
@@ -113,11 +123,13 @@ void main() {
 
 const RIVER_VERTEX_SHADER = /* glsl */ `
 varying vec2 vUv;
+varying vec3 vWorldPos;
 varying float vFogDepth;
 
 void main() {
   vUv = uv;
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPosition.xyz;
   vec4 mvPosition = viewMatrix * worldPosition;
   vFogDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -130,8 +142,12 @@ precision highp float;
 uniform float uTime;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform vec2 uAxialMin;
+uniform float uHexRadius;
+${FOG_OF_WAR_GLSL}
 
 varying vec2 vUv;
+varying vec3 vWorldPos;
 varying float vFogDepth;
 
 void main() {
@@ -156,7 +172,10 @@ void main() {
   float inkBand = smoothstep(0.84, 0.96, across);
   col = mix(col, bankInk, inkBand * 0.78);
 
-  float alpha = 1.0 - smoothstep(0.92, 1.0, across);
+  float fogVis = sampleFogVisibility(vWorldPos.xz, vec2(0.0));
+  col = applyThreeTierFog(col, fogVis, 0.5);
+
+  float alpha = (1.0 - smoothstep(0.92, 1.0, across)) * smoothstep(0.06, 0.35, fogVis);
 
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
@@ -394,10 +413,15 @@ function buildRiversGeometry(field: TerrainField): THREE.BufferGeometry | null {
 export function createWaterAndRivers(
   field: TerrainField,
   tileDataTex: THREE.DataTexture,
+  fogTex: THREE.DataTexture,
   initialGridMode: HexGridMode = "bold"
 ): WaterAndRiversBundle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
+  const fogTexSize = new THREE.Vector2(
+    field.axialBounds.widthQ + 2,
+    field.axialBounds.heightR + 2
+  );
 
   const waterGeom = buildWaterGeometry(field);
   disposables.push(waterGeom);
@@ -412,6 +436,9 @@ export function createWaterAndRivers(
       uFogColor: { value: new THREE.Color(0x162738) },
       uFogDensity: { value: 0.0085 },
       uTileDataTex: { value: tileDataTex },
+      uFogTex: { value: fogTex },
+      uFogTexSize: { value: fogTexSize },
+      uFogEnabled: { value: 0.0 },
       uAxialMin: { value: new THREE.Vector2(field.axialBounds.minQ, field.axialBounds.minR) },
       uAxialSize: { value: new THREE.Vector2(field.axialBounds.widthQ, field.axialBounds.heightR) },
       uHexRadius: { value: field.hexRadius },
@@ -439,7 +466,12 @@ export function createWaterAndRivers(
       uniforms: {
         uTime: { value: 0 },
         uFogColor: { value: new THREE.Color(0x162738) },
-        uFogDensity: { value: 0.0085 }
+        uFogDensity: { value: 0.0085 },
+        uFogTex: { value: fogTex },
+        uFogTexSize: { value: fogTexSize },
+        uFogEnabled: { value: 0.0 },
+        uAxialMin: { value: new THREE.Vector2(field.axialBounds.minQ, field.axialBounds.minR) },
+        uHexRadius: { value: field.hexRadius }
       }
     });
     disposables.push(riverMat);
@@ -454,6 +486,13 @@ export function createWaterAndRivers(
     waterMesh,
     setHexGridMode(mode: HexGridMode): void {
       waterMat.uniforms.uGridMode!.value = hexGridModeToUniform(mode);
+    },
+    setFogEnabled(enabled: boolean): void {
+      const val = enabled ? 1.0 : 0.0;
+      waterMat.uniforms.uFogEnabled!.value = val;
+      if (riverMat) {
+        riverMat.uniforms.uFogEnabled!.value = val;
+      }
     },
     update(elapsedSeconds: number): void {
       waterMat.uniforms.uTime!.value = elapsedSeconds;

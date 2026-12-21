@@ -93,8 +93,16 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   const exploredByFaction: Record<FactionId, readonly number[]> = {};
   const occupied: AxialCoord[] = [];
 
-  for (let i = 0; i < factions.length; i++) {
-    const faction = factions[i]!;
+  // Assign start slots deterministically (human factions first, then canonical ID order)
+  const startOrder = [...factions].sort((a, b) => {
+    if (a.isHuman !== b.isHuman) {
+      return a.isHuman ? -1 : 1;
+    }
+    return compareCodeUnits(a.id, b.id);
+  });
+
+  for (let i = 0; i < startOrder.length; i++) {
+    const faction = startOrder[i]!;
     const start = map && i < map.starts.length ? map.starts[i] : undefined;
 
     if (map && start) {

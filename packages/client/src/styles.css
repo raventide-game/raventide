@@ -288,3 +288,70 @@ body,
   color: #b4cadc;
   white-space: nowrap;
 }
+
+.hud-warband-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hud-warband-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(185, 149, 92, 0.35);
+  background: rgba(24, 38, 52, 0.78);
+  color: #dce9f5;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.hud-warband-btn:hover {
+  background: rgba(38, 58, 78, 0.92);
+}
+
+.hud-warband-btn.active {
+  border-color: #f4c462;
+  background: rgba(198, 156, 87, 0.24);
+  color: #fff0cb;
+}
+
+.hud-wb-name {
+  font-weight: 600;
+  text-align: left;
+}
+
+.hud-wb-mp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  color: #8ee89f;
+  white-space: nowrap;
+}
+
+.hud-warband-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 7px;
+  background: rgba(18, 30, 42, 0.65);
+  border: 1px solid rgba(135, 180, 219, 0.28);
+}
+
+.hud-regiment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0;
+}
+
+.hud-regiment-item {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: #bfd4e6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

@@ -7,7 +7,14 @@ export interface WorldPropsBundle {
   readonly group: THREE.Group;
   readonly pickablePeakMesh: THREE.InstancedMesh | null;
   readonly peakTileIndices: Int32Array;
+  updateVisibility(tiers: Uint8Array | null): void;
   dispose(): void;
+}
+
+interface TrackedPropSet {
+  readonly tileIndices: Int32Array;
+  readonly meshes: readonly THREE.InstancedMesh[];
+  readonly baseMatrices: readonly Float32Array[];
 }
 
 function minDistanceToTileRivers(
@@ -303,6 +310,19 @@ export function createWorldProps(
 ): WorldPropsBundle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
+  const trackedSets: TrackedPropSet[] = [];
+  const registerTrackedSet = (
+    tileIndices: Int32Array,
+    count: number,
+    meshes: readonly THREE.InstancedMesh[]
+  ): void => {
+    if (count <= 0) return;
+    const trimmed = tileIndices.subarray(0, count);
+    const baseMatrices = meshes.map((m) =>
+      new Float32Array((m.instanceMatrix.array as Float32Array).subarray(0, count * 16))
+    );
+    trackedSets.push({ tileIndices: trimmed, meshes, baseMatrices });
+  };
   const track = <T extends { dispose(): void }>(obj: T): T => {
     disposables.push(obj);
     return obj;
@@ -388,6 +408,7 @@ export function createWorldProps(
     const foliageMesh = track(new THREE.InstancedMesh(foliageGeom, foliageMat, treeCount));
     const foliageOutline = track(new THREE.InstancedMesh(foliageOutlineGeom, outlineMat, treeCount));
     const treeShadows = track(new THREE.InstancedMesh(shadowDiscGeom, shadowDiscMat, treeCount));
+    const treeTileIndices = new Int32Array(treeCount);
 
     let tIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -436,6 +457,7 @@ export function createWorldProps(
         color.setHex(baseColor);
         color.offsetHSL((seedA - 0.5) * 0.035, (seedB - 0.5) * 0.06, (seedB - 0.5) * 0.06);
         foliageMesh.setColorAt(tIdx, color);
+        treeTileIndices[tIdx] = i;
         tIdx += 1;
       }
     }
@@ -450,6 +472,12 @@ export function createWorldProps(
     treeShadows.instanceMatrix.needsUpdate = true;
     if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
     if (tIdx > 0) {
+      registerTrackedSet(treeTileIndices, tIdx, [
+        treeShadows,
+        trunkMesh,
+        foliageMesh,
+        foliageOutline
+      ]);
       group.add(treeShadows, trunkMesh, foliageMesh, foliageOutline);
     }
   }
@@ -510,6 +538,7 @@ export function createWorldProps(
     rockOutline.instanceMatrix.needsUpdate = true;
     snowMesh.instanceMatrix.needsUpdate = true;
     pickablePeakMesh = rockMesh;
+    registerTrackedSet(peakTileIndices, pIdx, [rockMesh, rockOutline, snowMesh]);
     group.add(rockMesh, rockOutline, snowMesh);
   }
 
@@ -525,6 +554,7 @@ export function createWorldProps(
     );
     const cragMesh = track(new THREE.InstancedMesh(cragGeom, cragMat, passCragCount));
     const cragOutline = track(new THREE.InstancedMesh(cragOutlineGeom, outlineMat, passCragCount));
+    const cragTileIndices = new Int32Array(passCragCount);
 
     let cIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -543,11 +573,13 @@ export function createWorldProps(
         dummy.updateMatrix();
         cragMesh.setMatrixAt(cIdx, dummy.matrix);
         cragOutline.setMatrixAt(cIdx, dummy.matrix);
+        cragTileIndices[cIdx] = i;
         cIdx += 1;
       }
     }
     cragMesh.instanceMatrix.needsUpdate = true;
     cragOutline.instanceMatrix.needsUpdate = true;
+    registerTrackedSet(cragTileIndices, cIdx, [cragMesh, cragOutline]);
     group.add(cragMesh, cragOutline);
   }
 
@@ -561,6 +593,7 @@ export function createWorldProps(
       })
     );
     const boulderMesh = track(new THREE.InstancedMesh(boulderGeom, boulderMat, boulderCount));
+    const boulderTileIndices = new Int32Array(boulderCount);
 
     let bIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -594,6 +627,7 @@ export function createWorldProps(
         color.setHex(tile.terrain === "TUNDRA" ? 0x8e9998 : 0x7a8070);
         color.offsetHSL(0, 0, (sA - 0.5) * 0.12);
         boulderMesh.setColorAt(bIdx, color);
+        boulderTileIndices[bIdx] = i;
         bIdx += 1;
       }
     }
@@ -602,6 +636,7 @@ export function createWorldProps(
     boulderMesh.instanceMatrix.needsUpdate = true;
     if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
     if (bIdx > 0) {
+      registerTrackedSet(boulderTileIndices, bIdx, [boulderMesh]);
       group.add(boulderMesh);
     }
   }
@@ -632,6 +667,7 @@ export function createWorldProps(
     const barnWallMesh = track(new THREE.InstancedMesh(barnWallGeom, barnWallMat, farmAccentCount));
     const barnRoofMesh = track(new THREE.InstancedMesh(barnRoofGeom, barnRoofMat, farmAccentCount));
     const barnOutlineMesh = track(new THREE.InstancedMesh(barnOutlineGeom, outlineMat, farmAccentCount));
+    const barnTileIndices = new Int32Array(farmAccentCount);
     let fIdx = 0;
 
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -655,6 +691,7 @@ export function createWorldProps(
       barnWallMesh.setMatrixAt(fIdx, dummy.matrix);
       barnRoofMesh.setMatrixAt(fIdx, dummy.matrix);
       barnOutlineMesh.setMatrixAt(fIdx, dummy.matrix);
+      barnTileIndices[fIdx] = i;
       fIdx += 1;
     }
 
@@ -665,6 +702,7 @@ export function createWorldProps(
     barnRoofMesh.instanceMatrix.needsUpdate = true;
     barnOutlineMesh.instanceMatrix.needsUpdate = true;
     if (fIdx > 0) {
+      registerTrackedSet(barnTileIndices, fIdx, [barnWallMesh, barnRoofMesh, barnOutlineMesh]);
       group.add(barnWallMesh, barnRoofMesh, barnOutlineMesh);
     }
   }
@@ -757,6 +795,8 @@ export function createWorldProps(
 
     let sIdx = 0;
     let hIdx = 0;
+    const settlementTileIndices = new Int32Array(settlementCount);
+    const harborTileIndices = new Int32Array(harborCount);
 
     for (let i = 0; i < hexMap.tiles.length; i++) {
       const tile = hexMap.tiles[i]!;
@@ -785,6 +825,7 @@ export function createWorldProps(
       dummy.position.set(cx + 0.34, cy + 0.54, cz - 0.24);
       dummy.updateMatrix();
       flameMesh.setMatrixAt(sIdx, dummy.matrix);
+      settlementTileIndices[sIdx] = i;
       sIdx += 1;
 
       if (tile.hasHarbor && pierMesh && shipMesh && shipOutline && sailMesh) {
@@ -821,6 +862,7 @@ export function createWorldProps(
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         sailMesh.setMatrixAt(hIdx, dummy.matrix);
+        harborTileIndices[hIdx] = i;
         hIdx += 1;
       }
     }
@@ -832,6 +874,15 @@ export function createWorldProps(
     palisadeMesh.instanceMatrix.needsUpdate = true;
     beaconMesh.instanceMatrix.needsUpdate = true;
     flameMesh.instanceMatrix.needsUpdate = true;
+    registerTrackedSet(settlementTileIndices, sIdx, [
+      palisadeMesh,
+      wallsMesh,
+      wallsOutline,
+      roofsMesh,
+      roofsOutline,
+      beaconMesh,
+      flameMesh
+    ]);
     group.add(
       palisadeMesh,
       wallsMesh,
@@ -847,14 +898,44 @@ export function createWorldProps(
       shipMesh.instanceMatrix.needsUpdate = true;
       shipOutline.instanceMatrix.needsUpdate = true;
       sailMesh.instanceMatrix.needsUpdate = true;
+      registerTrackedSet(harborTileIndices, hIdx, [pierMesh, shipMesh, shipOutline, sailMesh]);
       group.add(pierMesh, shipMesh, shipOutline, sailMesh);
     }
   }
+
+  const updateVisibility = (tiers: Uint8Array | null): void => {
+    for (let s = 0; s < trackedSets.length; s++) {
+      const set = trackedSets[s]!;
+      const { tileIndices, meshes, baseMatrices } = set;
+      const count = tileIndices.length;
+      for (let m = 0; m < meshes.length; m++) {
+        const mesh = meshes[m]!;
+        const dst = mesh.instanceMatrix.array as Float32Array;
+        const src = baseMatrices[m]!;
+        for (let i = 0; i < count; i++) {
+          const tileIdx = tileIndices[i]!;
+          const visible = tiers === null || (tiers[tileIdx] ?? 0) > 0;
+          const off = i * 16;
+          if (visible) {
+            for (let k = 0; k < 16; k++) {
+              dst[off + k] = src[off + k]!;
+            }
+          } else {
+            for (let k = 0; k < 16; k++) {
+              dst[off + k] = 0;
+            }
+          }
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  };
 
   return {
     group,
     pickablePeakMesh,
     peakTileIndices,
+    updateVisibility,
     dispose(): void {
       for (const d of disposables) {
         d.dispose();

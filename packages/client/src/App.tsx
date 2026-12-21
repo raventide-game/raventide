@@ -1,20 +1,35 @@
 import {
+  applyCommand,
   applyTurnBatch,
+  axialEquals,
+  computeFactionVisibility,
   computeStateHash,
+  computeWarbandObserver,
   createInitialState,
+  getFactionObservers,
+  getWarbandMovementMode,
   HexMap,
+  isScoutWarband,
+  isWarbandStealthed,
+  isWarbandVisibleToFaction,
   loadSimWasm,
   MOVE_COST_SCALE,
+  REGIMENT_SPECS,
   TERRAIN_SPECS,
   TsPathfinder,
   TWIN_FJORDS_MAP,
+  VISIBILITY_FOG,
+  VISIBILITY_VISIBLE,
+  visibilityTierLabel,
   Xoshiro128StarStar,
   type GameState,
   type MapTile,
   type MovementMode,
-  type PathResult
+  type PathResult,
+  type ReachableTile,
+  type Warband
 } from "@raventide/engine";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   mountWorldScene,
   type CameraViewState,
@@ -23,11 +38,13 @@ import {
 } from "./renderer/worldScene";
 import { cycleHexGridMode } from "./renderer/terrainMath";
 
+const HUMAN_FACTION_ID = "clan-bjorn";
+
 const INITIAL_CONFIG = {
   seed: 79301,
   mapId: "twin-fjords",
   factions: [
-    { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+    { id: HUMAN_FACTION_ID, name: "Clan Bjorn", isHuman: true },
     { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
   ]
 } as const;
@@ -76,7 +93,9 @@ export function App() {
   const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
 
-  const [gameState, setGameState] = useState<GameState>(() => createInitialState(INITIAL_CONFIG));
+  const [gameState, setGameState] = useState<GameState>(() =>
+    createInitialState(INITIAL_CONFIG, hexMap)
+  );
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
   const [wasmDetails, setWasmDetails] = useState<string>("Initializing sim-wasm...");
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -86,12 +105,13 @@ export function App() {
     const start0 = TWIN_FJORDS_MAP.starts[0];
     return start0 ? (hexMap.getTile(start0) ?? null) : null;
   });
+  const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("bold");
-  const hexGridModeRef = useRef<HexGridMode>(hexGridMode);
-  hexGridModeRef.current = hexGridMode;
+  const [fogEnabled, setFogEnabled] = useState<boolean>(true);
+  const [moveFeedback, setMoveFeedback] = useState<string>("");
   const [cameraState, setCameraState] = useState<CameraViewState>({
     targetX: 0,
     targetZ: 0,
@@ -101,12 +121,161 @@ export function App() {
 
   const stateHash = useMemo(() => computeStateHash(gameState), [gameState]);
 
+  // Live 3-Tier Fog of War visibility for the human faction
+  const playerVisibility = useMemo(() => {
+    const observers = getFactionObservers(gameState, hexMap, HUMAN_FACTION_ID);
+    const prevExplored = gameState.exploredByFaction[HUMAN_FACTION_ID] ?? [];
+    return computeFactionVisibility(hexMap, prevExplored, observers);
+  }, [gameState, hexMap]);
+
+  const fowSummary = useMemo(() => {
+    let visible = 0;
+    let fog = 0;
+    let unexplored = 0;
+    for (let i = 0; i < playerVisibility.tiers.length; i++) {
+      const t = playerVisibility.tiers[i]!;
+      if (t === VISIBILITY_VISIBLE) visible += 1;
+      else if (t === VISIBILITY_FOG) fog += 1;
+      else unexplored += 1;
+    }
+    return { visible, fog, unexplored };
+  }, [playerVisibility]);
+
+  const friendlyWarbands = useMemo(
+    () => gameState.warbands.filter((w) => w.factionId === HUMAN_FACTION_ID),
+    [gameState.warbands]
+  );
+
+  const selectedWarband: Warband | null = useMemo(() => {
+    if (!selectedWarbandId) return null;
+    return gameState.warbands.find((w) => w.id === selectedWarbandId) ?? null;
+  }, [gameState.warbands, selectedWarbandId]);
+
+  const warbandOnSelectedTile: Warband | null = useMemo(() => {
+    if (!selectedTile) return null;
+    const wb = gameState.warbands.find((w) => axialEquals(w.coord, selectedTile));
+    if (!wb) return null;
+    if (
+      fogEnabled &&
+      !isWarbandVisibleToFaction(hexMap, wb, HUMAN_FACTION_ID, playerVisibility)
+    ) {
+      return null;
+    }
+    return wb;
+  }, [gameState.warbands, selectedTile, fogEnabled, hexMap, playerVisibility]);
+
+  const activeWarband =
+    selectedWarband ?? (warbandOnSelectedTile?.factionId === HUMAN_FACTION_ID ? warbandOnSelectedTile : null);
+
+  const reachableTiles: readonly ReachableTile[] = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.remainingMp <= 0) {
+      return [];
+    }
+    const raw = pathfinder.findReachable(
+      hexMap,
+      activeWarband.coord,
+      activeWarband.remainingMp,
+      getWarbandMovementMode(activeWarband)
+    );
+    return raw.filter(
+      (entry) =>
+        !gameState.warbands.some(
+          (other) => other.id !== activeWarband.id && axialEquals(other.coord, entry.coord)
+        )
+    );
+  }, [activeWarband, gameState.warbands, hexMap, pathfinder]);
+
   const pathResult: PathResult | null = useMemo(() => {
     if (!selectedTile || !targetTile) {
       return null;
     }
-    return pathfinder.findPath(hexMap, selectedTile, targetTile, movementMode);
-  }, [hexMap, pathfinder, selectedTile, targetTile, movementMode]);
+    const effectiveMode =
+      selectedWarband && axialEquals(selectedWarband.coord, selectedTile)
+        ? getWarbandMovementMode(selectedWarband)
+        : movementMode;
+    return pathfinder.findPath(hexMap, selectedTile, targetTile, effectiveMode);
+  }, [hexMap, pathfinder, selectedTile, targetTile, movementMode, selectedWarband]);
+
+  const canMarchToTarget = useMemo(() => {
+    if (!activeWarband || !pathResult?.found || pathResult.path.length < 2) {
+      return false;
+    }
+    if (!axialEquals(pathResult.path[0]!, activeWarband.coord)) {
+      return false;
+    }
+    if (pathResult.totalCost > activeWarband.remainingMp) {
+      return false;
+    }
+    const dest = pathResult.path[pathResult.path.length - 1]!;
+    return !gameState.warbands.some(
+      (other) => other.id !== activeWarband.id && axialEquals(other.coord, dest)
+    );
+  }, [activeWarband, pathResult, gameState.warbands]);
+
+  const executeWarbandMove = useCallback(
+    (warband: Warband, destTile: MapTile): boolean => {
+      const route = pathfinder.findPath(
+        hexMap,
+        warband.coord,
+        destTile,
+        getWarbandMovementMode(warband)
+      );
+      if (!route.found || route.path.length < 2 || route.totalCost > warband.remainingMp) {
+        setMoveFeedback("Target out of remaining movement range");
+        return false;
+      }
+      try {
+        const res = applyCommand(
+          gameState,
+          {
+            type: "MOVE_WARBAND",
+            factionId: HUMAN_FACTION_ID,
+            warbandId: warband.id,
+            path: route.path
+          },
+          hexMap
+        );
+        setGameState(res.state);
+        setSelectedTile(destTile);
+        setSelectedWarbandId(warband.id);
+        setTargetTile(null);
+        setMoveFeedback(
+          `Marched ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP)`
+        );
+        return true;
+      } catch (err) {
+        setMoveFeedback(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [gameState, hexMap, pathfinder]
+  );
+
+  // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
+  const selectHandlerRef = useRef<(tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean) => void>(
+    () => {}
+  );
+  selectHandlerRef.current = (tile, isPathClick, isRightClick = false) => {
+    if (isRightClick && tile && selectedWarband && selectedWarband.factionId === HUMAN_FACTION_ID) {
+      const moved = executeWarbandMove(selectedWarband, tile);
+      if (moved) return;
+    }
+    if (isPathClick) {
+      setTargetTile(tile);
+      return;
+    }
+    setSelectedTile(tile);
+    setTargetTile(null);
+    setMoveFeedback("");
+    if (tile) {
+      const friendlyHere = gameState.warbands.find(
+        (w) => w.factionId === HUMAN_FACTION_ID && axialEquals(w.coord, tile)
+      );
+      setSelectedWarbandId(friendlyHere ? friendlyHere.id : null);
+    } else {
+      setSelectedWarbandId(null);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -150,23 +319,21 @@ export function App() {
     };
   }, []);
 
+  const initialGridModeRef = useRef<HexGridMode>(hexGridMode);
+  initialGridModeRef.current = hexGridMode;
+
   useEffect(() => {
     const el = canvasHostRef.current;
     if (!el) {
       setWebglStatus("error");
-      setWebglDetails("Canvas host element unavailable");
+      setWebglDetails("Canvas host container missing");
       return undefined;
     }
     try {
       const handle = mountWorldScene(el, hexMap, {
-        initialGridMode: hexGridModeRef.current,
-        onSelectHex: (tile, isPathClick) => {
-          if (isPathClick) {
-            setTargetTile(tile);
-          } else {
-            setSelectedTile(tile);
-            setTargetTile(null);
-          }
+        initialGridMode: initialGridModeRef.current,
+        onSelectHex: (tile, isPathClick, isRightClick) => {
+          selectHandlerRef.current(tile, isPathClick, isRightClick);
         },
         onHoverHex: (tile) => {
           setHoveredTile(tile);
@@ -198,6 +365,7 @@ export function App() {
     }
   }, [hexMap]);
 
+  // Sync selection, path preview, 3-tier FoW, warbands & reachable tiles into Three.js
   useEffect(() => {
     sceneRef.current?.selectHex(selectedTile);
   }, [selectedTile]);
@@ -206,13 +374,34 @@ export function App() {
     sceneRef.current?.setPathPreview(pathResult?.found ? pathResult.path : []);
   }, [pathResult]);
 
-  const handleAdvanceSeason = () => {
-    setGameState((prev) =>
-      applyTurnBatch(prev, {
-        turn: prev.turn,
-        commands: [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 5 }]
-      }).state
+  useEffect(() => {
+    const activeVis = fogEnabled ? playerVisibility : null;
+    sceneRef.current?.setVisibility(activeVis);
+    sceneRef.current?.syncWarbands(
+      gameState.warbands,
+      HUMAN_FACTION_ID,
+      activeVis,
+      selectedWarbandId
     );
+  }, [gameState.warbands, playerVisibility, fogEnabled, selectedWarbandId]);
+
+  useEffect(() => {
+    sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : []);
+  }, [selectedWarbandId, reachableTiles]);
+
+  const handleAdvanceSeason = () => {
+    setGameState(
+      (prev) =>
+        applyTurnBatch(
+          prev,
+          {
+            turn: prev.turn,
+            commands: [{ type: "RECORD_DEED", factionId: HUMAN_FACTION_ID, renownDelta: 5 }]
+          },
+          hexMap
+        ).state
+    );
+    setMoveFeedback("");
   };
 
   const handleFocusStart = (slot: number) => {
@@ -221,21 +410,53 @@ export function App() {
     const tile = hexMap.getTile(start) ?? null;
     setSelectedTile(tile);
     setTargetTile(null);
+    const friendlyHere = gameState.warbands.find(
+      (w) => w.factionId === HUMAN_FACTION_ID && axialEquals(w.coord, start)
+    );
+    setSelectedWarbandId(friendlyHere ? friendlyHere.id : null);
     sceneRef.current?.focusHex(start);
   };
 
+  const handleSelectWarbandChip = (wb: Warband) => {
+    const tile = hexMap.getTile(wb.coord) ?? null;
+    setSelectedWarbandId(wb.id);
+    setSelectedTile(tile);
+    setTargetTile(null);
+    setMoveFeedback("");
+    sceneRef.current?.focusHex(wb.coord);
+  };
+
   const handlePreviewRouteToRival = () => {
-    const origin = selectedTile ?? (hexMap.starts[0] ? hexMap.getTile(hexMap.starts[0]) ?? null : null);
-    const rival = hexMap.starts[1] ? hexMap.getTile(hexMap.starts[1]) ?? null : null;
+    const origin =
+      selectedTile ?? (hexMap.starts[0] ? (hexMap.getTile(hexMap.starts[0]) ?? null) : null);
+    const rival = hexMap.starts[1] ? (hexMap.getTile(hexMap.starts[1]) ?? null) : null;
     if (!origin || !rival) return;
+    setSelectedWarbandId(null);
     setSelectedTile(origin);
     setTargetTile(rival);
+  };
+
+  const handleMarchSelected = () => {
+    if (!activeWarband || !targetTile) return;
+    executeWarbandMove(activeWarband, targetTile);
   };
 
   const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
   const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
   const activeModeLabel =
     MOVEMENT_MODES.find((m) => m.id === movementMode)?.label ?? movementMode;
+
+  const selectedVisibilityLabel = useMemo(() => {
+    if (!selectedTile) return null;
+    const idx = hexMap.getTileIndex(selectedTile.q, selectedTile.r);
+    if (idx === -1) return "UNEXPLORED";
+    return visibilityTierLabel(playerVisibility.tiers[idx] ?? 0);
+  }, [selectedTile, hexMap, playerVisibility]);
+
+  const activeWarbandObserver = useMemo(() => {
+    if (!activeWarband) return null;
+    return computeWarbandObserver(hexMap, activeWarband);
+  }, [activeWarband, hexMap]);
 
   return (
     <div className="app-shell">
@@ -257,7 +478,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M1.5</span>
+          <span className="hud-badge">M2</span>
         </div>
 
         <div className="hud-row">
@@ -294,17 +515,47 @@ export function App() {
             {webglStatus}
           </span>
         </div>
-        {webglDetails && (
-          <div className="hud-row">
-            <span>WebGL Error</span>
-            <span className="hud-value err" data-testid="webgl-details">
-              {webglDetails}
-            </span>
+        {webglStatus === "error" && webglDetails && (
+          <div className="hud-muted" data-testid="webgl-error">
+            {webglDetails}
           </div>
         )}
 
+        <div className="hud-row">
+          <span>3-Tier FoW</span>
+          <span className="hud-value" data-testid="fow-counts">
+            {fowSummary.visible} Vis · {fowSummary.fog} Fog · {fowSummary.unexplored} Shroud
+          </span>
+        </div>
+
         <div className="hud-hash" data-testid="state-hash">
           {stateHash}
+        </div>
+
+        <div className="hud-section-label">Clan Warbands (Click to Command)</div>
+        <div className="hud-warband-list">
+          {friendlyWarbands.map((wb) => {
+            const stealthed = isWarbandStealthed(hexMap, wb);
+            const isActive = wb.id === selectedWarbandId;
+            return (
+              <button
+                key={wb.id}
+                type="button"
+                className={`hud-warband-btn ${isActive ? "active" : ""}`}
+                data-testid={`warband-btn-${wb.id}`}
+                onClick={() => handleSelectWarbandChip(wb)}
+              >
+                <span className="hud-wb-name">
+                  {wb.name}
+                  {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
+                </span>
+                <span className="hud-wb-mp">
+                  {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
+                  {(wb.maxMp / MOVE_COST_SCALE).toFixed(1)} MP
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="hud-section-label">Start Holds</div>
@@ -349,6 +600,15 @@ export function App() {
               </span>
             </div>
             <div className="hud-row">
+              <span>Visibility</span>
+              <span
+                className={`hud-value ${selectedVisibilityLabel === "VISIBLE" ? "ok" : ""}`}
+                data-testid="selected-hex-visibility"
+              >
+                {selectedVisibilityLabel}
+              </span>
+            </div>
+            <div className="hud-row">
               <span>Terrain</span>
               <span className="hud-value" data-testid="selected-hex-terrain">
                 {selectedSpec.label}
@@ -384,12 +644,8 @@ export function App() {
               </span>
             </div>
             <div className="hud-row">
-              <span>Visibility</span>
+              <span>LoS Effect</span>
               <span className="hud-value">{formatVisibility(selectedSpec.visibilityEffect)}</span>
-            </div>
-            <div className="hud-row">
-              <span>Yield</span>
-              <span className="hud-value">{selectedSpec.primaryYield.join(", ")}</span>
             </div>
             {riverCount > 0 && (
               <div className="hud-row">
@@ -400,6 +656,58 @@ export function App() {
           </>
         ) : (
           <div className="hud-muted">Click any hex on the map to inspect terrain.</div>
+        )}
+
+        {activeWarband && (
+          <div className="hud-warband-card" data-testid="warband-panel">
+            <div className="hud-section-label">Selected Warband</div>
+            <div className="hud-row">
+              <span>Unit</span>
+              <span className="hud-value" data-testid="warband-name">
+                {activeWarband.name}
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Movement</span>
+              <span className="hud-value ok" data-testid="warband-mp">
+                {(activeWarband.remainingMp / MOVE_COST_SCALE).toFixed(1)} /{" "}
+                {(activeWarband.maxMp / MOVE_COST_SCALE).toFixed(1)} MP
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Status</span>
+              <span className="hud-value" data-testid="warband-status">
+                {activeWarband.embarked
+                  ? "Embarked (Fjord Boat)"
+                  : isWarbandStealthed(hexMap, activeWarband)
+                    ? "Hidden in Dense Forest"
+                    : isScoutWarband(activeWarband)
+                      ? "Scout · Detects Stealth"
+                      : "March Ready"}
+              </span>
+            </div>
+            {activeWarbandObserver && (
+              <div className="hud-row">
+                <span>Vision</span>
+                <span className="hud-value" data-testid="warband-vision">
+                  {activeWarbandObserver.clearRange} Clear · {activeWarbandObserver.fogRange} Fog
+                </span>
+              </div>
+            )}
+            <div className="hud-regiment-list">
+              {activeWarband.regiments.map((reg) => (
+                <div key={reg.id} className="hud-regiment-item">
+                  <span>{REGIMENT_SPECS[reg.kind].label}</span>
+                  <span>
+                    {reg.count}/{reg.maxCount}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="hud-muted">
+              Right-Click any highlighted hex to march or embark.
+            </div>
+          </div>
         )}
 
         <div className="hud-section-label">Pathfinding Preview (Shift+Click / Right-Click)</div>
@@ -426,6 +734,17 @@ export function App() {
           Plot Route to Ulfheim
         </button>
 
+        {canMarchToTarget && (
+          <button
+            type="button"
+            className="hud-btn"
+            data-testid="march-warband-btn"
+            onClick={handleMarchSelected}
+          >
+            March {activeWarband?.name} Here
+          </button>
+        )}
+
         <div className="hud-path-box" data-testid="path-summary">
           {pathResult ? (
             pathResult.found ? (
@@ -435,10 +754,14 @@ export function App() {
                 nodes)
               </>
             ) : (
-              <>No valid {activeModeLabel} route to ({targetTile?.q}, {targetTile?.r})</>
+              <>
+                No valid {activeModeLabel} route to ({targetTile?.q}, {targetTile?.r})
+              </>
             )
+          ) : moveFeedback ? (
+            moveFeedback
           ) : (
-            <>Select a hex, then Shift+Click a destination</>
+            <>Select a warband or Shift+Click a destination</>
           )}
         </div>
 
@@ -542,15 +865,20 @@ export function App() {
             data-testid="grid-mode-btn"
             onClick={() => {
               const next = cycleHexGridMode(hexGridMode);
-              if (sceneRef.current) {
-                sceneRef.current.setHexGridMode(next);
-              } else {
-                setHexGridMode(next);
-              }
+              sceneRef.current?.setHexGridMode(next);
             }}
             title="Cycle Hex Grid Border (G)"
           >
             Grid: {hexGridMode === "bold" ? "Bold" : hexGridMode === "subtle" ? "Subtle" : "Off"}
+          </button>
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="fow-toggle-btn"
+            onClick={() => setFogEnabled((prev) => !prev)}
+            title="Toggle 3-Tier Fog of War Shader"
+          >
+            FoW: {fogEnabled ? "On" : "Off"}
           </button>
         </div>
         <div className="camera-readout" data-testid="camera-state">

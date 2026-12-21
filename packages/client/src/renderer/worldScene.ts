@@ -2,8 +2,12 @@ import * as THREE from "three";
 import {
   axialToWorld,
   type AxialCoord,
+  type FactionId,
+  type FactionVisibility,
   type HexMap,
-  type MapTile
+  type MapTile,
+  type ReachableTile,
+  type Warband
 } from "@raventide/engine";
 import {
   createTerrainField,
@@ -16,6 +20,7 @@ import {
 } from "./terrainMath";
 import { createTerrainMesh } from "./terrainMesh";
 import { createTerrainPatternSet } from "./terrainPatterns";
+import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
 
@@ -35,7 +40,7 @@ export interface RenderStats {
 }
 
 export interface WorldSceneCallbacks {
-  onSelectHex?: (tile: MapTile | null, shiftKey: boolean) => void;
+  onSelectHex?: (tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean) => void;
   onHoverHex?: (tile: MapTile | null) => void;
   onCameraChange?: (state: CameraViewState) => void;
   onGridModeChange?: (mode: HexGridMode) => void;
@@ -48,6 +53,14 @@ export interface WorldSceneOptions extends WorldSceneCallbacks {
 export interface WorldSceneHandle {
   selectHex(coord: AxialCoord | null): void;
   setPathPreview(path: readonly AxialCoord[]): void;
+  setVisibility(visibility: FactionVisibility | null): void;
+  syncWarbands(
+    warbands: readonly Warband[],
+    viewerFactionId: FactionId,
+    visibility: FactionVisibility | null,
+    selectedWarbandId: string | null
+  ): void;
+  setReachableTiles(tiles: readonly ReachableTile[]): void;
   setHexGridMode(mode: HexGridMode): void;
   getHexGridMode(): HexGridMode;
   panBy(dx: number, dz: number): void;
@@ -240,12 +253,20 @@ export function mountWorldScene(
     scene.add(terrainBundle.mesh);
 
     // 2. Stylized depth-tinted fjord water & organic carved rivers
-    const waterBundle = track(createWaterAndRivers(field, terrainBundle.tileDataTex, gridMode));
+    const waterBundle = track(
+      createWaterAndRivers(field, terrainBundle.tileDataTex, terrainBundle.fogTex, gridMode)
+    );
     scene.add(waterBundle.group);
 
     // 3. Modular stylized Nordic props with subtle comic silhouette outlines
     const propsBundle = track(createWorldProps(field, patterns));
     scene.add(propsBundle.group);
+
+    // 3b. Stylized 3D warbands, scouts, embarked longships & reachable hex overlay
+    const warbandBundle = track(createWarbandRenderer(field, patterns));
+    scene.add(warbandBundle.group);
+
+    let currentVisibilityTiers: Uint8Array | null = null;
 
     // 4. Terrain-conforming Selection & Hover Hex Rings
     const selectedRing = createConformingHexRing(0xf7c966, 0.94, 4);
@@ -422,7 +443,11 @@ export function mountWorldScene(
           const peakHit = peakHits[0]!;
           if (peakHit.instanceId !== undefined && peakHit.distance < bestDist) {
             const tileIdx = propsBundle.peakTileIndices[peakHit.instanceId];
-            if (tileIdx !== undefined && tileIdx >= 0) {
+            if (
+              tileIdx !== undefined &&
+              tileIdx >= 0 &&
+              (currentVisibilityTiers === null || (currentVisibilityTiers[tileIdx] ?? 0) > 0)
+            ) {
               bestDist = peakHit.distance;
               pickedTile = hexMap.tiles[tileIdx] ?? pickedTile;
             }
@@ -470,13 +495,13 @@ export function mountWorldScene(
     };
 
     const onPointerMove = (ev: PointerEvent): void => {
+      if (pointerDown && ev.pointerId !== activePointerId) {
+        return;
+      }
       if (pointerDown && ev.buttons === 0) {
         pointerDown = false;
         activePointerId = null;
         dragged = false;
-      }
-      if (pointerDown && ev.pointerId !== activePointerId) {
-        return;
       }
       if (!pointerDown && ev.target !== dom) {
         if (lastHoveredKey !== "") {
@@ -529,15 +554,16 @@ export function mountWorldScene(
 
       if (!wasDragged && (btn === 0 || btn === 2)) {
         const tile = pickTileAtClientPoint(ev.clientX, ev.clientY);
-        const isPathClick = btn === 2 || ev.shiftKey;
+        const isRightClick = btn === 2;
+        const isPathClick = isRightClick || ev.shiftKey;
         if (tile) {
           if (!isPathClick) {
             selectedRing.updateForCoord(tile, field);
           }
-          options.onSelectHex?.(tile, isPathClick);
+          options.onSelectHex?.(tile, isPathClick, isRightClick);
         } else if (!isPathClick) {
           selectedRing.updateForCoord(null, field);
-          options.onSelectHex?.(null, false);
+          options.onSelectHex?.(null, false, false);
         }
       }
     };
@@ -634,7 +660,9 @@ export function mountWorldScene(
         }
       }
 
-      waterBundle.update((now - startTime) / 1000);
+      const elapsed = (now - startTime) / 1000;
+      waterBundle.update(elapsed);
+      warbandBundle.update(elapsed);
       renderer.render(scene, camera);
       frameId = requestAnimationFrame(renderLoop);
     };
@@ -739,6 +767,27 @@ export function mountWorldScene(
           activePathLine.renderOrder = 5;
           pathGroup.add(activePathLine);
         }
+      },
+      setVisibility(visibility: FactionVisibility | null): void {
+        if (disposed) return;
+        const tiers = visibility ? visibility.tiers : null;
+        currentVisibilityTiers = tiers;
+        terrainBundle.updateVisibility(tiers);
+        waterBundle.setFogEnabled(tiers !== null);
+        propsBundle.updateVisibility(tiers);
+      },
+      syncWarbands(
+        warbands: readonly Warband[],
+        viewerFactionId: FactionId,
+        visibility: FactionVisibility | null,
+        selectedWarbandId: string | null
+      ): void {
+        if (disposed) return;
+        warbandBundle.syncWarbands(warbands, viewerFactionId, visibility, selectedWarbandId);
+      },
+      setReachableTiles(tiles: readonly ReachableTile[]): void {
+        if (disposed) return;
+        warbandBundle.setReachableTiles(tiles);
       },
       setHexGridMode(mode: HexGridMode): void {
         applyGridMode(mode);

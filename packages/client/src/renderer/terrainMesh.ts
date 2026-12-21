@@ -9,7 +9,9 @@ import type { TerrainPatternSet } from "./terrainPatterns";
 export interface TerrainMeshBundle {
   readonly mesh: THREE.Mesh;
   readonly tileDataTex: THREE.DataTexture;
+  readonly fogTex: THREE.DataTexture;
   setHexGridMode(mode: HexGridMode): void;
+  updateVisibility(tiers: Uint8Array | null): void;
   dispose(): void;
 }
 
@@ -106,6 +108,46 @@ vec4 computeHexGridMask(vec2 worldXZ) {
 }
 `;
 
+export const FOG_OF_WAR_GLSL = /* glsl */ `
+uniform sampler2D uFogTex;
+uniform vec2 uFogTexSize;
+uniform float uFogEnabled;
+
+/**
+ * Samples smooth 3-tier Fog of War visibility from the padded (widthQ+2, heightR+2)
+ * bilinear axial texture: 0.0 = UNEXPLORED, 0.5 = FOG, 1.0 = VISIBLE.
+ */
+float sampleFogVisibility(vec2 worldXZ, vec2 warpOffset) {
+  if (uFogEnabled < 0.5) {
+    return 1.0;
+  }
+  float sqrt3 = 1.7320508075688772;
+  vec2 p = worldXZ + warpOffset;
+  float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / uHexRadius;
+  float rf = ((2.0 / 3.0) * p.y) / uHexRadius;
+  vec2 uv = (vec2(qf, rf) - uAxialMin + 1.5) / uFogTexSize;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+    return 0.0;
+  }
+  return texture2D(uFogTex, uv).r;
+}
+
+vec3 applyThreeTierFog(vec3 baseColor, float fogVis, float mistNoise) {
+  if (uFogEnabled < 0.5) {
+    return baseColor;
+  }
+  // Tier 1 (FOG ~0.5): cool twilight dimmed terrain; Tier 0 (UNEXPLORED ~0.0): dark Nordic shroud
+  float luma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));
+  vec3 dimmedFog = mix(vec3(luma), baseColor, 0.42) * vec3(0.36, 0.44, 0.56) + vec3(0.012, 0.022, 0.036);
+  vec3 shroudCol = vec3(0.004, 0.007, 0.013) + vec3(0.004, 0.006, 0.010) * mistNoise;
+
+  float tShroudToFog = smoothstep(0.06, 0.44, fogVis);
+  float tFogToVis = smoothstep(0.56, 0.94, fogVis);
+  vec3 col = mix(shroudCol, dimmedFog, tShroudToFog);
+  return mix(col, baseColor, tFogToVis);
+}
+`;
+
 const TERRAIN_VERTEX_SHADER = /* glsl */ `
 attribute vec4 aBiome0;
 attribute vec4 aBiome1;
@@ -155,6 +197,7 @@ uniform float uFogDensity;
 uniform float uWaterLevel;
 
 ${HEX_GRID_GLSL}
+${FOG_OF_WAR_GLSL}
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
@@ -264,11 +307,17 @@ void main() {
   float inkCrease = clamp(creaseEdge * 0.22 + (1.0 - vShadowAO) * 0.14, 0.0, 0.32);
   color = mix(color, vec3(0.006, 0.009, 0.014), inkCrease);
 
-  // Always-available crisp analytical dark hex-grid border (linear space)
+  // 3-Tier GPU Fog of War mask (VISIBLE -> dimmed FOG -> dark UNEXPLORED shroud)
+  vec2 fogWarp = (texMacro.rg - 0.5) * 0.24 * uHexRadius;
+  float fogVis = sampleFogVisibility(wp, fogWarp);
+  color = applyThreeTierFog(color, fogVis, texMacro.b);
+
+  // Always-available crisp analytical dark hex-grid border (softened inside shroud)
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    color = mix(color, color * 1.2 + vec3(0.012), hexGrid.y);
-    color = mix(color, vec3(0.004, 0.006, 0.009), hexGrid.x);
+    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis));
+    color = mix(color, color * 1.2 + vec3(0.012), hexGrid.y * gridVisScale);
+    color = mix(color, vec3(0.004, 0.006, 0.009), hexGrid.x * gridVisScale);
   }
 
   // Atmospheric Nordic fjord fog
@@ -415,6 +464,20 @@ export function createTerrainMesh(
   tileDataTex.generateMipmaps = false;
   tileDataTex.needsUpdate = true;
 
+  // Padded (widthQ + 2) x (heightR + 2) bilinear Fog-of-War mask texture (0=UNEXPLORED, 128=FOG, 255=VISIBLE)
+  const fogW = field.axialBounds.widthQ + 2;
+  const fogH = field.axialBounds.heightR + 2;
+  const fogData = new Uint8Array(fogW * fogH * 4);
+  for (let i = 0; i < fogW * fogH; i++) {
+    fogData[i * 4] = 255;
+    fogData[i * 4 + 3] = 255;
+  }
+  const fogTex = new THREE.DataTexture(fogData, fogW, fogH, THREE.RGBAFormat);
+  fogTex.minFilter = THREE.LinearFilter;
+  fogTex.magFilter = THREE.LinearFilter;
+  fogTex.generateMipmaps = false;
+  fogTex.needsUpdate = true;
+
   const material = new THREE.ShaderMaterial({
     vertexShader: TERRAIN_VERTEX_SHADER,
     fragmentShader: TERRAIN_FRAGMENT_SHADER,
@@ -426,6 +489,9 @@ export function createTerrainMesh(
       uEarthTex: { value: patterns.earthCoast },
       uMacroTex: { value: patterns.macroWash },
       uTileDataTex: { value: tileDataTex },
+      uFogTex: { value: fogTex },
+      uFogTexSize: { value: new THREE.Vector2(fogW, fogH) },
+      uFogEnabled: { value: 0.0 },
       uAxialMin: { value: new THREE.Vector2(field.axialBounds.minQ, field.axialBounds.minR) },
       uAxialSize: { value: new THREE.Vector2(field.axialBounds.widthQ, field.axialBounds.heightR) },
       uHexRadius: { value: field.hexRadius },
@@ -442,16 +508,43 @@ export function createTerrainMesh(
 
   const mesh = new THREE.Mesh(geometry, material);
 
+  const updateVisibility = (tiers: Uint8Array | null): void => {
+    if (!tiers) {
+      material.uniforms.uFogEnabled!.value = 0.0;
+      return;
+    }
+    material.uniforms.uFogEnabled!.value = 1.0;
+    fogData.fill(0);
+    const { minQ, minR } = field.axialBounds;
+    const { tiles } = field.hexMap;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i]!;
+      const col = t.q - minQ + 1;
+      const row = t.r - minR + 1;
+      const tier = tiers[i] ?? 0;
+      const v = tier >= 2 ? 255 : tier === 1 ? 128 : 0;
+      const off = (row * fogW + col) * 4;
+      fogData[off] = v;
+      fogData[off + 1] = v;
+      fogData[off + 2] = v;
+      fogData[off + 3] = 255;
+    }
+    fogTex.needsUpdate = true;
+  };
+
   return {
     mesh,
     tileDataTex,
+    fogTex,
     setHexGridMode(mode: HexGridMode): void {
       material.uniforms.uGridMode!.value = hexGridModeToUniform(mode);
     },
+    updateVisibility,
     dispose(): void {
       geometry.dispose();
       material.dispose();
       tileDataTex.dispose();
+      fogTex.dispose();
     }
   };
 }

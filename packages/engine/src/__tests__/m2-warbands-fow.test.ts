@@ -113,6 +113,11 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
     const bjornMain = bjornUnits.find((w) => w.regiments.every((r) => r.kind !== "SCOUTS"));
     expect(bjornScout).toBeDefined();
     expect(bjornMain).toBeDefined();
+    // Human faction deterministically spawns at Start Slot 0 (Hrafnsvik)
+    expect(bjornMain!.coord).toEqual({
+      q: TWIN_FJORDS_MAP.starts[0]!.q,
+      r: TWIN_FJORDS_MAP.starts[0]!.r
+    });
     expect(bjornScout!.maxMp).toBeGreaterThan(bjornMain!.maxMp);
     expect(bjornMain!.regiments.length).toBeGreaterThanOrEqual(2);
     expect(bjornMain!.regiments.length).toBeLessThanOrEqual(MAX_REGIMENTS_PER_WARBAND);
