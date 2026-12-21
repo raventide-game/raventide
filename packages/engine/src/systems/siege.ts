@@ -40,7 +40,15 @@ import {
   computeFactionWarbandMpBonus,
   getFactionWinterFoodReliefPct
 } from "./progression.js";
+import { canBuildFaithBuilding } from "./religion.js";
 import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
+
+function assertSafeInt(val: number, label: string): number {
+  if (!Number.isSafeInteger(val)) {
+    throw new RangeError(`${label} overflow: ${val}`);
+  }
+  return val;
+}
 
 const MAX_COMBAT_REGIMENTS_PER_SIDE = 12;
 
@@ -788,7 +796,8 @@ function transferSettlementOwnership(
   settlement: Settlement,
   victorFactionId: FactionId,
   allSettlements: readonly Settlement[],
-  mode: "storm" | "starve"
+  mode: "storm" | "starve",
+  victorFaction?: FactionState
 ): Settlement {
   const victorHasCapital = allSettlements.some(
     (other) => other.id !== settlement.id && other.factionId === victorFactionId && other.isCapital
@@ -797,10 +806,21 @@ function transferSettlementOwnership(
   const maxSlots = nextIsCapital
     ? HALL_TIER_SPECS[settlement.hallTier].capitalSlots
     : HALL_TIER_SPECS[settlement.hallTier].colonySlots;
+  const faithSanitized = victorFaction
+    ? settlement.buildings.flatMap((b) => {
+        if (!canBuildFaithBuilding(victorFaction.religion, b.kind, 1).allowed) {
+          return [];
+        }
+        if (b.tier > 1 && !canBuildFaithBuilding(victorFaction.religion, b.kind, b.tier).allowed) {
+          return [{ ...b, tier: 1 }];
+        }
+        return [b];
+      })
+    : settlement.buildings;
   const trimmedBuildings =
-    settlement.buildings.length > maxSlots
-      ? settlement.buildings.slice(0, maxSlots)
-      : settlement.buildings;
+    faithSanitized.length > maxSlots
+      ? faithSanitized.slice(0, maxSlots)
+      : faithSanitized;
   const nextBuildings = degradeBuildingMasteryOnPillage(trimmedBuildings, mode === "storm");
 
   return {
@@ -851,7 +871,10 @@ function awardCaptureRenown(
       ...updated,
       religion: {
         ...updated.religion,
-        foreignContactCount: updated.religion.foreignContactCount + 1
+        foreignContactCount: assertSafeInt(
+          updated.religion.foreignContactCount + 1,
+          "foreignContactCount"
+        )
       }
     });
   }
@@ -1072,7 +1095,8 @@ export function applySiegeAssaultOutcome(
       settlement,
       siege.besiegerFactionId,
       settlements,
-      "storm"
+      "storm",
+      factions?.get(siege.besiegerFactionId)
     );
     awardCaptureRenown(factions, siege.besiegerFactionId);
     ownershipChanged = true;
@@ -1353,7 +1377,8 @@ export function resolveSiegesForTurn(
         settlement,
         siege.besiegerFactionId,
         nextSettlements,
-        "storm"
+        "storm",
+        factions?.get(siege.besiegerFactionId)
       );
       awardCaptureRenown(factions, siege.besiegerFactionId);
       ownershipChanged = true;
@@ -1389,7 +1414,8 @@ export function resolveSiegesForTurn(
         settlement,
         siege.besiegerFactionId,
         nextSettlements,
-        "starve"
+        "starve",
+        factions?.get(siege.besiegerFactionId)
       );
       awardCaptureRenown(factions, siege.besiegerFactionId);
       nextWarbands = nextWarbands.filter(

@@ -1056,6 +1056,7 @@ export function App() {
         kind: "ok",
         message: res.events[0]?.message ?? "Tradition unlocked"
       });
+      persistAutoSave(res.state);
     } catch (err) {
       setProgressionStatus({
         kind: "err",

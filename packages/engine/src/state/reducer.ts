@@ -12,6 +12,7 @@ import {
   type ScheduledConsequence
 } from "../systems/dilemmas.js";
 import {
+  cancelDisallowedFaithConstructions,
   cancelSettlementConstruction,
   computeSeasonalWarbandMaxMp,
   createStartingSettlement,
@@ -603,12 +604,11 @@ function executeCommandInPlace(
 
   if (cmd.type === "CHOOSE_FAITH_PATH") {
     const chosen = chooseFaithPathState(faction.religion, cmd.faithPath, state.turn);
-    const nextFaction: FactionState = {
+    let nextFaction: FactionState = {
       ...faction,
       religion: chosen.religion,
       pendingDilemmas: faction.pendingDilemmas.filter((p) => p.dilemmaId !== "CHRISTIAN_ARRIVAL")
     };
-    factionMap.set(cmd.factionId, nextFaction);
     if (chosen.cohesionShock > 0) {
       for (let i = 0; i < settlementList.length; i++) {
         const s = settlementList[i]!;
@@ -619,6 +619,13 @@ function executeCommandInPlace(
         };
       }
     }
+    nextFaction = cancelDisallowedFaithConstructions(
+      nextFaction,
+      settlementList,
+      state.turn,
+      events
+    );
+    factionMap.set(cmd.factionId, nextFaction);
     // Refresh embarked warbands' naval MP in case THOR cult focus was cleared on Christian conversion
     for (let wi = 0; wi < warbandList.length; wi++) {
       const wb = warbandList[wi]!;

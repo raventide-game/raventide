@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   DILEMMA_BY_ID,
+  FAITH_PATH_SPECS,
   type DilemmaCategory,
   type DilemmaEffectBundle,
-  type DilemmaFaithChoice,
   type FactionState,
   type ScheduledConsequence,
   type Settlement
@@ -33,12 +33,6 @@ const CATEGORY_LABELS: Readonly<Record<DilemmaCategory, string>> = {
   WARFARE: "Warfare",
   SEASONAL: "Seasonal",
   CULTURE: "Culture"
-};
-
-const FAITH_CHOICE_LABELS: Readonly<Record<DilemmaFaithChoice, string>> = {
-  CHRISTIAN: "Faith: Convert to Christianity",
-  RESIST_NORSE: "Faith: Defend the Old Gods",
-  SYNCRETIC: "Faith: Walk Both Paths"
 };
 
 const FOCUSABLE_SELECTOR = [
@@ -99,13 +93,16 @@ const SIGNED_EFFECT_METRICS: ReadonlyArray<{
   { key: "foreignContactDelta", label: "Foreign Contact", neutral: true }
 ];
 
-export function formatEffectChips(effects: DilemmaEffectBundle): EffectChip[] {
+export function formatEffectChips(
+  effects: DilemmaEffectBundle,
+  isChristian = false
+): EffectChip[] {
   const chips: EffectChip[] = [];
 
   if (effects.setFaithPath !== undefined) {
     chips.push({
       key: "setFaithPath",
-      label: FAITH_CHOICE_LABELS[effects.setFaithPath],
+      label: `Faith: ${FAITH_PATH_SPECS[effects.setFaithPath].label}`,
       tone: "neu"
     });
   }
@@ -113,6 +110,14 @@ export function formatEffectChips(effects: DilemmaEffectBundle): EffectChip[] {
   for (const metric of SIGNED_EFFECT_METRICS) {
     const val = effects[metric.key];
     if (val === undefined || val === 0) continue;
+    if (metric.key === "thralls" && val > 0 && isChristian) {
+      chips.push({
+        key: metric.key,
+        label: `${formatSigned(val)} ${metric.label} (Blocked: Christian)`,
+        tone: "neg"
+      });
+      continue;
+    }
     chips.push({
       key: metric.key,
       label: `${formatSigned(val)} ${metric.label}`,
@@ -229,6 +234,7 @@ export function DilemmaModal({
   const targetHoldName = activePending
     ? (settlementById.get(activePending.settlementId)?.name ?? faction.name)
     : faction.name;
+  const isChristian = faction.religion.faithPath === "CHRISTIAN";
 
   return (
     <div className="settlement-overlay" data-testid="dilemma-modal">
@@ -291,7 +297,7 @@ export function DilemmaModal({
             <div className="dilemma-options-list" data-testid="dilemma-options">
               {activeSpec.options.map((opt) => {
                 const disabledReasons: string[] = [];
-                if (opt.requiresNonChristian && faction.religion.faithPath === "CHRISTIAN") {
+                if (opt.requiresNonChristian && isChristian) {
                   disabledReasons.push("Forbidden by Christian doctrine");
                 }
                 if (opt.costSilver !== undefined && faction.treasury.silver < opt.costSilver) {
@@ -301,7 +307,7 @@ export function DilemmaModal({
                 }
                 const isDisabled = disabledReasons.length > 0;
                 const disabledTooltip = isDisabled ? disabledReasons.join(" · ") : undefined;
-                const immediateChips = formatEffectChips(opt.immediate);
+                const immediateChips = formatEffectChips(opt.immediate, isChristian);
 
                 return (
                   <div
@@ -341,7 +347,7 @@ export function DilemmaModal({
                     {opt.delayed && opt.delayed.length > 0 && (
                       <div className="dilemma-delayed-preview">
                         {opt.delayed.map((d, idx) => {
-                          const delayedChips = formatEffectChips(d.effects);
+                          const delayedChips = formatEffectChips(d.effects, isChristian);
                           return (
                             <div key={`${opt.id}-delayed-${idx}`} className="dilemma-delayed-entry">
                               <div className="dilemma-delayed-headline">
@@ -394,7 +400,7 @@ export function DilemmaModal({
                 const turnsRemaining = Math.max(1, consequence.triggerTurn - currentTurn);
                 const holdName =
                   settlementById.get(consequence.settlementId)?.name ?? faction.name;
-                const chips = formatEffectChips(consequence.effects);
+                const chips = formatEffectChips(consequence.effects, isChristian);
                 return (
                   <div
                     key={consequence.id}

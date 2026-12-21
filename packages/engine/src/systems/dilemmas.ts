@@ -7,6 +7,7 @@ import {
   type DilemmaSpec
 } from "./dilemmaCatalog.js";
 import {
+  cancelDisallowedFaithConstructions,
   computeSettlementCapacity,
   computeSlaveRevoltRiskPct,
   type Settlement
@@ -15,6 +16,7 @@ import {
   chooseFaithPathState,
   clampStanding,
   computeThrallEmancipationCount,
+  FAITH_PATH_SPECS,
   shouldTriggerChristianArrival
 } from "./religion.js";
 
@@ -132,12 +134,15 @@ export function applyDilemmaEffectBundle(
   targetSettlementId: string,
   effects: DilemmaEffectBundle,
   currentTurn: number,
-  events: TurnEvent[]
+  events: TurnEvent[],
+  allowSetFaithPath = true
 ): FactionState {
   let nextReligion = faction.religion;
   let cohesionShock = 0;
+  let faithPathChanged = false;
 
   if (
+    allowSetFaithPath &&
     effects.setFaithPath &&
     nextReligion.christianArrivalTriggered &&
     nextReligion.faithPath === "NORSE_TRADITIONAL"
@@ -145,10 +150,11 @@ export function applyDilemmaEffectBundle(
     const chosen = chooseFaithPathState(nextReligion, effects.setFaithPath, currentTurn);
     nextReligion = chosen.religion;
     cohesionShock = chosen.cohesionShock;
+    faithPathChanged = true;
     events.push({
       turn: currentTurn,
       kind: "FAITH_PATH_CHOSEN",
-      message: `${faction.name} chose the ${effects.setFaithPath} faith path`
+      message: `${faction.name} chose ${FAITH_PATH_SPECS[effects.setFaithPath].label}`
     });
   }
 
@@ -192,7 +198,7 @@ export function applyDilemmaEffectBundle(
     )
   };
 
-  const nextFaction: FactionState = {
+  let nextFaction: FactionState = {
     ...faction,
     renown: assertSafeInt(faction.renown + (effects.renown ?? 0), `renown (${faction.id})`),
     research: Math.max(
@@ -215,6 +221,10 @@ export function applyDilemmaEffectBundle(
     }
   }
 
+  if (faithPathChanged) {
+    nextFaction = cancelDisallowedFaithConstructions(nextFaction, settlements, currentTurn, events);
+  }
+
   // Locate target settlement (fallback to first owned settlement if target was lost)
   let targetIdx = settlements.findIndex(
     (s) => s.id === targetSettlementId && s.factionId === faction.id
@@ -226,6 +236,7 @@ export function applyDilemmaEffectBundle(
     const s = settlements[targetIdx]!;
     const cap = computeSettlementCapacity(s, nextFaction);
     const karlFloor = Math.min(s.karls, 10);
+    const maxIntrinsicGarrison = Math.max(20, Math.floor(cap.garrisonCap / 2));
 
     const nextFood = Math.max(
       0,
@@ -238,7 +249,7 @@ export function applyDilemmaEffectBundle(
     const nextGarrisonCasualties = Math.max(
       0,
       Math.min(
-        cap.garrisonCap,
+        maxIntrinsicGarrison,
         assertSafeInt(
           s.garrisonCasualties + (effects.garrisonCasualties ?? 0),
           "settlement.garrisonCasualties"
@@ -246,9 +257,17 @@ export function applyDilemmaEffectBundle(
       )
     );
 
+    const isManumission =
+      effects.thralls !== undefined &&
+      effects.thralls < 0 &&
+      effects.karls === -effects.thralls;
+    const effectiveKarlDelta = isManumission
+      ? Math.min(s.thralls, -effects.thralls!)
+      : (effects.karls ?? 0);
+
     let nextKarls = Math.max(
       karlFloor,
-      assertSafeInt(s.karls + (effects.karls ?? 0), "settlement.karls")
+      assertSafeInt(s.karls + effectiveKarlDelta, "settlement.karls")
     );
     const rawThrallDelta = effects.thralls ?? 0;
     const effectiveThrallDelta =
@@ -301,7 +320,9 @@ export function resolveDilemmaChoice(
     throw new Error(`No pending dilemma with instanceId '${instanceId}' for faction ${faction.id}`);
   }
   const pending = faction.pendingDilemmas[pendingIdx]!;
-  const spec = DILEMMA_BY_ID[pending.dilemmaId];
+  const spec = Object.hasOwn(DILEMMA_BY_ID, pending.dilemmaId)
+    ? DILEMMA_BY_ID[pending.dilemmaId]
+    : undefined;
   if (!spec) {
     throw new Error(`Unknown dilemmaId '${pending.dilemmaId}'`);
   }
@@ -311,6 +332,15 @@ export function resolveDilemmaChoice(
   }
   if (option.requiresNonChristian && faction.religion.faithPath === "CHRISTIAN") {
     throw new Error(`Christian doctrine forbids choosing '${option.label}'`);
+  }
+  if (
+    option.immediate.setFaithPath &&
+    (!faction.religion.christianArrivalTriggered ||
+      faction.religion.faithPath !== "NORSE_TRADITIONAL")
+  ) {
+    throw new Error(
+      `Cannot choose faith path '${option.immediate.setFaithPath}' in current religious state`
+    );
   }
   if (option.costSilver !== undefined && faction.treasury.silver < option.costSilver) {
     throw new Error(
@@ -331,7 +361,7 @@ export function resolveDilemmaChoice(
     for (let idx = 0; idx < option.delayed.length; idx++) {
       const d = option.delayed[idx]!;
       delayedConsequences.push({
-        id: `c-${currentTurn}-${faction.id}-${spec.id}-${idx}`,
+        id: `c-${currentTurn}-${pending.instanceId}-${idx}`,
         factionId: faction.id,
         settlementId: pending.settlementId,
         sourceDilemmaId: spec.id,
@@ -384,7 +414,8 @@ export function resolveDelayedConsequencesForTurn(
       c.settlementId,
       c.effects,
       nextTurn,
-      events
+      events,
+      false
     );
     factionMap.set(c.factionId, updated);
     events.push({
@@ -455,7 +486,9 @@ export function resolveReligionAndDilemmasForTurn(
     let pendingDilemmas = [...faction.pendingDilemmas];
     let dilemmaHistory = [...faction.dilemmaHistory];
 
-    const ownedSettlements = settlements.filter((s) => s.factionId === factionId);
+    const ownedSettlements = settlements
+      .filter((s) => s.factionId === factionId)
+      .sort((a, b) => compareCodeUnits(a.id, b.id));
     const primaryHold =
       ownedSettlements.find((s) => s.isCapital) ?? ownedSettlements[0];
 
@@ -519,7 +552,22 @@ export function resolveReligionAndDilemmasForTurn(
         let totalWeight = 0;
         const turnContext = { turn: nextTurn, season: nextSeason };
         for (const spec of DILEMMA_CATALOG) {
-          const target = spec.id === "THRALL_UPRISING" ? highestRiskHold : primaryHold;
+          let target = primaryHold;
+          if (spec.id === "THRALL_UPRISING") {
+            target = highestRiskHold;
+          } else if (
+            (spec.prereqs?.requiresHarbor && !target.hasHarbor) ||
+            (spec.prereqs?.requiresThralls && target.thralls <= 0)
+          ) {
+            const matchingHold = ownedSettlements.find(
+              (s) =>
+                (!spec.prereqs?.requiresHarbor || s.hasHarbor) &&
+                (!spec.prereqs?.requiresThralls || s.thralls > 0)
+            );
+            if (matchingHold) {
+              target = matchingHold;
+            }
+          }
           const weight = computeDilemmaWeight(spec, faction, target, turnContext);
           if (weight > 0) {
             weighted.push({ spec, target, weight });
@@ -564,8 +612,12 @@ export function resolveReligionAndDilemmasForTurn(
   }
 }
 
-export function isValidDilemmaEffectBundle(value: unknown): value is DilemmaEffectBundle {
+export function isValidDilemmaEffectBundle(
+  value: unknown,
+  options?: { readonly allowSetFaithPath?: boolean }
+): value is DilemmaEffectBundle {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const allowSetFaithPath = options?.allowSetFaithPath ?? true;
   const obj = value as Record<string, unknown>;
   const numericKeys = [
     "food",
@@ -589,6 +641,7 @@ export function isValidDilemmaEffectBundle(value: unknown): value is DilemmaEffe
     if (!allowedKeys.has(key)) return false;
     const v = obj[key];
     if (key === "setFaithPath") {
+      if (!allowSetFaithPath) return false;
       if (v !== "CHRISTIAN" && v !== "RESIST_NORSE" && v !== "SYNCRETIC") return false;
     } else if (typeof v !== "number" || !Number.isSafeInteger(v)) {
       return false;

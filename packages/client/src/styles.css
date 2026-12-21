@@ -1395,15 +1395,14 @@ body,
   box-shadow: inset 0 0 0 1px rgba(126, 231, 135, 0.22);
 }
 
-.religion-card-title {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: #f4dca8;
+.religion-card > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
-.religion-card-subtitle {
-  font-size: 0.73rem;
-  color: #9bb4ca;
+.religion-card p.hud-muted {
+  margin: 0;
 }
 
 .religion-bonus-list,

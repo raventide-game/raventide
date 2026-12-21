@@ -1200,6 +1200,32 @@ export function cancelSettlementConstruction(
   };
 }
 
+export function cancelDisallowedFaithConstructions(
+  faction: FactionState,
+  settlements: Settlement[],
+  currentTurn: number,
+  events: TurnEvent[]
+): FactionState {
+  let currentFaction = faction;
+  for (let i = 0; i < settlements.length; i++) {
+    const s = settlements[i]!;
+    if (s.factionId !== currentFaction.id) continue;
+    const active = s.activeConstruction;
+    if (!active || !active.buildingKind) continue;
+    if (!canBuildFaithBuilding(currentFaction.religion, active.buildingKind, active.targetTier).allowed) {
+      const cancelled = cancelSettlementConstruction(currentFaction, s);
+      currentFaction = cancelled.faction;
+      settlements[i] = cancelled.settlement;
+      events.push({
+        turn: currentTurn,
+        kind: "CONSTRUCTION_CANCELLED",
+        message: `${s.name} cancelled disallowed ${active.buildingKind} construction after faith change (50% refunded)`
+      });
+    }
+  }
+  return currentFaction;
+}
+
 export function pillageSettlement(
   turn: number,
   faction: FactionState,
@@ -1291,7 +1317,10 @@ export function pillageSettlement(
       },
       religion: {
         ...faction.religion,
-        foreignContactCount: faction.religion.foreignContactCount + 1
+        foreignContactCount: assertSafeInt(
+          faction.religion.foreignContactCount + 1,
+          "foreignContactCount"
+        )
       }
     },
     ...(nextVictimFaction ? { victimFaction: nextVictimFaction } : {}),
@@ -1323,17 +1352,17 @@ export function resolveEconomyAndSeasonTurn(
   const nextSettlements: Settlement[] = [];
 
   for (const s of settlements) {
-    const faction = factionMap.get(s.factionId);
-    if (!faction) {
+    let currentFaction = factionMap.get(s.factionId);
+    if (!currentFaction) {
       nextSettlements.push(s);
       continue;
     }
 
     const siegeMod = siegesBySettlement?.get(s.id) ?? null;
     const isBesieged = siegeMod !== null;
-    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod, faction);
+    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod, currentFaction);
     let hallTier = s.hallTier;
-    const masteryGainPct = getFactionMasteryGainPct(faction);
+    const masteryGainPct = getFactionMasteryGainPct(currentFaction);
     const activeProduction = !isBesieged && s.karls + s.thralls > 0;
     let buildings: SettlementBuilding[] = s.buildings.map((b) =>
       advanceBuildingMastery(b, activeProduction, masteryGainPct)
@@ -1352,30 +1381,41 @@ export function resolveEconomyAndSeasonTurn(
           });
         } else if (activeConstruction.buildingKind) {
           const kind = activeConstruction.buildingKind;
-          const idx = buildings.findIndex((b) => b.kind === kind);
-          if (idx >= 0) {
-            const existing = buildings[idx]!;
-            buildings[idx] = {
-              kind,
-              tier: activeConstruction.targetTier,
-              masteryXp: existing.masteryXp,
-              idleTurns: existing.idleTurns
-            };
-          } else {
-            buildings.push({
-              kind,
-              tier: activeConstruction.targetTier,
-              masteryXp: 0,
-              idleTurns: 0
+          if (!canBuildFaithBuilding(currentFaction.religion, kind, activeConstruction.targetTier).allowed) {
+            const cancelled = cancelSettlementConstruction(currentFaction, s);
+            currentFaction = cancelled.faction;
+            factionMap.set(currentFaction.id, currentFaction);
+            events.push({
+              turn,
+              kind: "CONSTRUCTION_CANCELLED",
+              message: `${s.name} cancelled disallowed ${kind} construction (50% refunded)`
             });
-            buildings.sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
+          } else {
+            const idx = buildings.findIndex((b) => b.kind === kind);
+            if (idx >= 0) {
+              const existing = buildings[idx]!;
+              buildings[idx] = {
+                kind,
+                tier: activeConstruction.targetTier,
+                masteryXp: existing.masteryXp,
+                idleTurns: existing.idleTurns
+              };
+            } else {
+              buildings.push({
+                kind,
+                tier: activeConstruction.targetTier,
+                masteryXp: 0,
+                idleTurns: 0
+              });
+              buildings.sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
+            }
+            const spec = BUILDING_SPECS[kind].tiers[activeConstruction.targetTier - 1];
+            events.push({
+              turn,
+              kind: "CONSTRUCTION_COMPLETED",
+              message: `${s.name} completed ${spec?.label ?? kind}`
+            });
           }
-          const spec = BUILDING_SPECS[kind].tiers[activeConstruction.targetTier - 1];
-          events.push({
-            turn,
-            kind: "CONSTRUCTION_COMPLETED",
-            message: `${s.name} completed ${spec?.label ?? kind}`
-          });
         }
         activeConstruction = null;
       } else {
@@ -1393,7 +1433,7 @@ export function resolveEconomyAndSeasonTurn(
       buildings,
       activeConstruction
     };
-    const cap = computeSettlementCapacity(draftAfterBuild, faction);
+    const cap = computeSettlementCapacity(draftAfterBuild, currentFaction);
     const effectiveGranaryCap = cap.granaryCap;
 
     // Besieged settlements have food & cohesion handled authoritatively by resolveSiegesForTurn
@@ -1432,7 +1472,7 @@ export function resolveEconomyAndSeasonTurn(
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {
-        const assimDiv = hasTradition(faction, "THING_2") ? 2 : 4;
+        const assimDiv = hasTradition(currentFaction, "THING_2") ? 2 : 4;
         const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / assimDiv)));
         nextRefugees -= assimilated;
         nextKarls += assimilated;
@@ -1453,11 +1493,14 @@ export function resolveEconomyAndSeasonTurn(
       nextKarls = Math.max(karlFloor, nextKarls - rem2);
     }
 
-    const nextRenown = assertSafeInt(faction.renown + yieldInfo.renown, `renown (${faction.id})`);
-    factionMap.set(faction.id, {
-      ...faction,
+    const nextRenown = assertSafeInt(
+      currentFaction.renown + yieldInfo.renown,
+      `renown (${currentFaction.id})`
+    );
+    factionMap.set(currentFaction.id, {
+      ...currentFaction,
       renown: nextRenown,
-      treasury: addResources(faction.treasury, {
+      treasury: addResources(currentFaction.treasury, {
         timber: yieldInfo.timber,
         iron: yieldInfo.iron,
         stone: yieldInfo.stone,
@@ -1465,7 +1508,7 @@ export function resolveEconomyAndSeasonTurn(
       })
     });
 
-    const recoveryPerTurn = computeFactionGarrisonRecoveryPerTurn(faction);
+    const recoveryPerTurn = computeFactionGarrisonRecoveryPerTurn(currentFaction);
     const nextGarrisonCasualties = isBesieged
       ? s.garrisonCasualties
       : Math.max(0, s.garrisonCasualties - recoveryPerTurn);

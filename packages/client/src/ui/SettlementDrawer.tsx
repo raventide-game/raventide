@@ -320,6 +320,18 @@ export function SettlementDrawer({
                   nextSpec && faction
                     ? canBuildFaithBuilding(faction.religion, b.kind, nextSpec.tier)
                     : { allowed: true };
+                const upgradeDisabledReasons: string[] = [];
+                if (nextSpec) {
+                  if (!faithCheck.allowed) {
+                    upgradeDisabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
+                  }
+                  if (hasActiveBuild) {
+                    upgradeDisabledReasons.push("Construction already in progress");
+                  }
+                  if (!canAfford(treasury, nextSpec.cost)) {
+                    upgradeDisabledReasons.push("Insufficient resources");
+                  }
+                }
                 return (
                   <div key={b.kind} className="building-card built" data-testid={`built-${b.kind}`}>
                     <div className="building-name">
@@ -353,12 +365,12 @@ export function SettlementDrawer({
                           type="button"
                           className="hud-btn-secondary"
                           data-testid={`upgrade-building-${b.kind}`}
-                          disabled={
-                            hasActiveBuild ||
-                            !faithCheck.allowed ||
-                            !canAfford(treasury, nextSpec.cost)
+                          disabled={upgradeDisabledReasons.length > 0}
+                          title={
+                            upgradeDisabledReasons.length > 0
+                              ? upgradeDisabledReasons.join(" · ")
+                              : undefined
                           }
-                          title={!faithCheck.allowed ? faithCheck.reason : undefined}
                           onClick={() => onUpgradeBuilding(b.kind)}
                         >
                           Upgrade: {nextSpec.label} ({formatCost(nextSpec.cost)})
@@ -385,6 +397,19 @@ export function SettlementDrawer({
               const faithCheck: FaithBuildingCheckResult = faction
                 ? canBuildFaithBuilding(faction.religion, kind, 1)
                 : { allowed: true };
+              const disabledReasons: string[] = [];
+              if (!faithCheck.allowed) {
+                disabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
+              }
+              if (hasActiveBuild) {
+                disabledReasons.push("Construction already in progress");
+              }
+              if (slotsFull) {
+                disabledReasons.push("No free building slots");
+              }
+              if (!affordable) {
+                disabledReasons.push("Insufficient resources");
+              }
               return (
                 <div key={kind} className="building-card">
                   <div className="building-name">{spec.label}</div>
@@ -400,8 +425,8 @@ export function SettlementDrawer({
                     type="button"
                     className="hud-btn-secondary"
                     data-testid={`build-${kind}`}
-                    disabled={hasActiveBuild || slotsFull || !affordable || !faithCheck.allowed}
-                    title={!faithCheck.allowed ? faithCheck.reason : undefined}
+                    disabled={disabledReasons.length > 0}
+                    title={disabledReasons.length > 0 ? disabledReasons.join(" · ") : undefined}
                     onClick={() => onBuild(kind)}
                   >
                     Build

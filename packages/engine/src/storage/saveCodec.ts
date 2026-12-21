@@ -33,7 +33,7 @@ import {
   type ScienceId,
   type TraditionId
 } from "../systems/progression.js";
-import { isValidReligionState } from "../systems/religion.js";
+import { canBuildFaithBuilding, isValidReligionState } from "../systems/religion.js";
 import {
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
@@ -434,10 +434,19 @@ function isValidGameState(state: unknown): state is GameState {
     if (!isValidReligionState(faction.religion, state.turn)) return false;
     if (!Array.isArray(faction.pendingDilemmas)) return false;
     const pendingInstanceIds = new Set<string>();
+    const pendingDilemmaIds = new Set<string>();
     for (const pd of faction.pendingDilemmas) {
       if (!isPlainObject(pd)) return false;
       if (!isNonEmptyString(pd.instanceId) || pendingInstanceIds.has(pd.instanceId)) return false;
       if (!isNonEmptyString(pd.dilemmaId) || !Object.hasOwn(DILEMMA_BY_ID, pd.dilemmaId)) {
+        return false;
+      }
+      if (pendingDilemmaIds.has(pd.dilemmaId)) return false;
+      if (
+        pd.dilemmaId === "CHRISTIAN_ARRIVAL" &&
+        (!faction.religion.christianArrivalTriggered ||
+          faction.religion.faithPath !== "NORSE_TRADITIONAL")
+      ) {
         return false;
       }
       if (pd.factionId !== faction.id) return false;
@@ -446,6 +455,7 @@ function isValidGameState(state: unknown): state is GameState {
         return false;
       }
       pendingInstanceIds.add(pd.instanceId);
+      pendingDilemmaIds.add(pd.dilemmaId);
     }
     if (!Array.isArray(faction.dilemmaHistory)) return false;
     const histIds = new Set<string>();
@@ -479,7 +489,18 @@ function isValidGameState(state: unknown): state is GameState {
     expectedOwnedByFaction.set(factionId, []);
   }
   for (const s of state.settlements as Settlement[]) {
-    if (!factionIds.has(s.factionId)) return false;
+    const owner = factionById.get(s.factionId);
+    if (!owner) return false;
+    if (
+      s.activeConstruction?.buildingKind &&
+      !canBuildFaithBuilding(
+        owner.religion,
+        s.activeConstruction.buildingKind,
+        s.activeConstruction.targetTier
+      ).allowed
+    ) {
+      return false;
+    }
     if (
       s.lastAssaultedTurn > state.turn ||
       s.lastSalliedTurn > state.turn ||
@@ -516,7 +537,7 @@ function isValidGameState(state: unknown): state is GameState {
     }
     if (!isSafeInt(dc.triggerTurn) || dc.triggerTurn <= state.turn) return false;
     if (!isNonEmptyString(dc.headline)) return false;
-    if (!isValidDilemmaEffectBundle(dc.effects)) return false;
+    if (!isValidDilemmaEffectBundle(dc.effects, { allowSetFaithPath: false })) return false;
     seenDelayedIds.add(dc.id);
   }
 

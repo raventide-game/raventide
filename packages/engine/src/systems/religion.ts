@@ -490,7 +490,11 @@ export function isValidReligionState(
   if (!isSafeInt(faithChosenTurn) || faithChosenTurn < 0) {
     return false;
   }
-  if (!isSafeInt(religiousUnrestTurns) || religiousUnrestTurns < 0) {
+  if (
+    !isSafeInt(religiousUnrestTurns) ||
+    religiousUnrestTurns < 0 ||
+    religiousUnrestTurns > CONVERSION_UNREST_TURNS
+  ) {
     return false;
   }
   if (!isSafeInt(christianStanding) || christianStanding < -100 || christianStanding > 100) {
@@ -524,11 +528,18 @@ export function isValidReligionState(
     return false;
   }
 
+  if (faithPath !== "CHRISTIAN" && religiousUnrestTurns !== 0) {
+    return false;
+  }
+
   if (cultFocus === "NONE") {
     if (cultSwitchCooldownUntilTurn !== 0) {
       return false;
     }
-  } else if (cultSwitchCooldownUntilTurn > currentTurn + CULT_SWITCH_COOLDOWN_TURNS) {
+  } else if (
+    cultSwitchCooldownUntilTurn < 1 ||
+    cultSwitchCooldownUntilTurn > currentTurn + CULT_SWITCH_COOLDOWN_TURNS
+  ) {
     return false;
   }
 
