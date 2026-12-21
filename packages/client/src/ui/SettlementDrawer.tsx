@@ -25,6 +25,7 @@ export interface SettlementDrawerProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
   readonly season: Season;
+  readonly currentTurn: number;
   readonly activeSiege?: SiegeState | null;
   readonly hasSiegeDefenders?: boolean | undefined;
   readonly constructionMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string };
@@ -54,6 +55,7 @@ export function SettlementDrawer({
   settlement,
   treasury,
   season,
+  currentTurn,
   activeSiege = null,
   hasSiegeDefenders = true,
   constructionMessage,
@@ -197,24 +199,27 @@ export function SettlementDrawer({
                     </button>
                   );
                 })}
-              {onSallyOut && (
-                <button
-                  type="button"
-                  className="hud-btn-secondary"
-                  data-testid="sally-out-btn"
-                  disabled={activeSiege.salliedThisTurn || !hasSiegeDefenders}
-                  title={
-                    activeSiege.salliedThisTurn
-                      ? "Garrison has already sallied out this turn"
-                      : !hasSiegeDefenders
-                        ? "No active defenders remain"
-                        : undefined
-                  }
-                  onClick={onSallyOut}
-                >
-                  Sally Out
-                </button>
-              )}
+              {onSallyOut && (() => {
+                const salliedThisTurn = settlement.lastSalliedTurn === currentTurn;
+                return (
+                  <button
+                    type="button"
+                    className="hud-btn-secondary"
+                    data-testid="sally-out-btn"
+                    disabled={salliedThisTurn || !hasSiegeDefenders}
+                    title={
+                      salliedThisTurn
+                        ? "Garrison has already sallied out this turn"
+                        : !hasSiegeDefenders
+                          ? "No active defenders remain"
+                          : undefined
+                    }
+                    onClick={onSallyOut}
+                  >
+                    Sally Out
+                  </button>
+                );
+              })()}
             </div>
           </div>
         )}

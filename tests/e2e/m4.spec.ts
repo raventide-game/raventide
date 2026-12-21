@@ -103,13 +103,13 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
       .filter((w) => w.id !== "clan-astrid-hird")
       .map((w) => {
         if (w.id === "clan-bjorn-hird") {
-          return { ...w, coord: { q: ulfheim.coord.q - 1, r: ulfheim.coord.r }, embarked: false };
+          return { ...w, coord: { q: ulfheim.coord.q + 1, r: ulfheim.coord.r }, embarked: false };
         }
         if (w.id === "clan-bjorn-scout") {
           return { ...w, coord: { q: hrafnsvik.coord.q, r: hrafnsvik.coord.r }, embarked: false };
         }
         if (w.id === "clan-astrid-scout") {
-          return { ...w, coord: { q: hrafnsvik.coord.q + 1, r: hrafnsvik.coord.r }, embarked: false };
+          return { ...w, coord: { q: hrafnsvik.coord.q - 1, r: hrafnsvik.coord.r }, embarked: false };
         }
         return w;
       })
@@ -167,6 +167,10 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await page.getByTestId("fight-land-battle-btn").click();
     await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
     await expect(page.getByTestId("refight-battle-btn")).toBeDisabled();
+    // Uncommitted live battle cannot be dismissed via Close or Escape
+    await expect(page.getByTestId("close-battle-btn")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("battle-modal")).toBeVisible();
     await page.getByTestId("commit-battle-outcome-btn").click();
 
     // Sally Out victory closes modal and lifts Astrid's siege of Hrafnsvik

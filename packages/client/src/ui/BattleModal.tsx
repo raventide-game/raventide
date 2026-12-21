@@ -220,6 +220,8 @@ export function BattleModal({
   const currentFrame = activeFrames[Math.min(frameIndex, Math.max(0, activeFrames.length - 1))] ?? null;
   const activeSeedDisplay =
     tab === "land" ? (battleContext.seed >>> 0) : ((seed ^ 0x51a9) >>> 0);
+  const mustCommitLiveResult =
+    battleContext.isLiveSiege && landResult !== null && !committedOutcome;
 
   // Sync modal state whenever initialLandInput or initialTab props change
   useEffect(() => {
@@ -257,12 +259,13 @@ export function BattleModal({
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "Escape") {
+        if (mustCommitLiveResult) return;
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, mustCommitLiveResult]);
 
   useEffect(() => {
     if (!isPlaying || activeFrames.length === 0) return undefined;
@@ -277,7 +280,7 @@ export function BattleModal({
   }, [isPlaying, frameIndex, activeFrames.length]);
 
   const applyLiveSiegeScenario = (): void => {
-    if (!initialLandInput) return;
+    if (!initialLandInput || mustCommitLiveResult) return;
     setPresetId("custom-siege");
     setBattleContext(contextFromLandInput(initialLandInput, seed));
     setTerrain(initialLandInput.terrain);
@@ -295,6 +298,7 @@ export function BattleModal({
   };
 
   const applyPreset = (preset: LandPreset): void => {
+    if (mustCommitLiveResult) return;
     setPresetId(preset.id);
     setBattleContext({
       seed: seed >>> 0,
@@ -407,9 +411,9 @@ export function BattleModal({
               type="button"
               className={`hud-chip ${tab === "naval" ? "active" : ""}`}
               data-testid="battle-tab-naval"
-              disabled={battleContext.isLiveSiege && landResult !== null}
+              disabled={mustCommitLiveResult}
               onClick={() => {
-                if (battleContext.isLiveSiege && landResult !== null) return;
+                if (mustCommitLiveResult) return;
                 setTab("naval");
                 setFrameIndex(0);
                 setIsPlaying(false);
@@ -421,7 +425,16 @@ export function BattleModal({
               type="button"
               className="cam-btn"
               data-testid="close-battle-btn"
-              onClick={onClose}
+              disabled={mustCommitLiveResult}
+              title={
+                mustCommitLiveResult
+                  ? "Commit battle outcome to campaign before closing"
+                  : undefined
+              }
+              onClick={() => {
+                if (mustCommitLiveResult) return;
+                onClose();
+              }}
             >
               Close
             </button>
@@ -445,6 +458,7 @@ export function BattleModal({
                       type="button"
                       className={`hud-chip ${presetId === "custom-siege" ? "active" : ""}`}
                       data-testid="preset-live-siege"
+                      disabled={mustCommitLiveResult}
                       onClick={applyLiveSiegeScenario}
                     >
                       {liveSiegeMeta?.label ?? "Live Siege Battle"}
@@ -456,6 +470,7 @@ export function BattleModal({
                       type="button"
                       className={`hud-chip ${presetId === p.id ? "active" : ""}`}
                       data-testid={`preset-${p.id}`}
+                      disabled={mustCommitLiveResult}
                       onClick={() => applyPreset(p)}
                     >
                       {p.label}

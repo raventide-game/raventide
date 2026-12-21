@@ -263,6 +263,17 @@ export function App() {
     [gameState.settlements]
   );
 
+  const hostileSettlementTileIndices: ReadonlySet<number> = useMemo(() => {
+    const indices = new Set<number>();
+    for (const s of hostileSettlements) {
+      const idx = hexMap.getTileIndex(s.coord.q, s.coord.r);
+      if (idx !== -1) {
+        indices.add(idx);
+      }
+    }
+    return indices;
+  }, [hostileSettlements, hexMap]);
+
   const reachableTiles: readonly ReachableTile[] = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.remainingMp <= 0) {
       return [];
@@ -271,7 +282,8 @@ export function App() {
       hexMap,
       activeWarband.coord,
       activeWarband.remainingMp,
-      getWarbandMovementMode(activeWarband)
+      getWarbandMovementMode(activeWarband),
+      hostileSettlementTileIndices
     );
     return raw.filter(
       (entry) =>
@@ -279,7 +291,7 @@ export function App() {
           (other) => other.id !== activeWarband.id && axialEquals(other.coord, entry.coord)
         ) && !hostileSettlements.some((s) => axialEquals(s.coord, entry.coord))
     );
-  }, [activeWarband, visibleWarbands, hostileSettlements, hexMap, pathfinder]);
+  }, [activeWarband, visibleWarbands, hostileSettlements, hostileSettlementTileIndices, hexMap, pathfinder]);
 
   const effectivePathMode: MovementMode = useMemo(() => {
     if (selectedTile && selectedWarband && axialEquals(selectedWarband.coord, selectedTile)) {
@@ -292,8 +304,16 @@ export function App() {
     if (!selectedTile || !targetTile) {
       return null;
     }
-    return pathfinder.findPath(hexMap, selectedTile, targetTile, effectivePathMode);
-  }, [hexMap, pathfinder, selectedTile, targetTile, effectivePathMode]);
+    const isWarbandRoute =
+      selectedWarband !== null && axialEquals(selectedWarband.coord, selectedTile);
+    return pathfinder.findPath(
+      hexMap,
+      selectedTile,
+      targetTile,
+      effectivePathMode,
+      isWarbandRoute ? hostileSettlementTileIndices : undefined
+    );
+  }, [hexMap, pathfinder, selectedTile, targetTile, effectivePathMode, selectedWarband, hostileSettlementTileIndices]);
 
   const canMarchToTarget = useMemo(() => {
     if (!activeWarband || !pathResult?.found || pathResult.path.length < 2) {
@@ -320,11 +340,16 @@ export function App() {
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
+      if (hostileSettlements.some((s) => axialEquals(s.coord, destTile))) {
+        setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
+        return false;
+      }
       const route = pathfinder.findPath(
         hexMap,
         warband.coord,
         destTile,
-        getWarbandMovementMode(warband)
+        getWarbandMovementMode(warband),
+        hostileSettlementTileIndices
       );
       if (!route.found || route.path.length < 2 || route.totalCost > warband.remainingMp) {
         setMoveFeedback("Target out of remaining movement range");
@@ -379,7 +404,7 @@ export function App() {
         return false;
       }
     },
-    [gameState, hexMap, pathfinder, hostileSettlements]
+    [gameState, hexMap, pathfinder, hostileSettlements, hostileSettlementTileIndices]
   );
 
   // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
@@ -842,6 +867,52 @@ export function App() {
   const handleOpenSiegeAssault = (siege: SiegeState) => {
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
+      if (!hasSiegeDefenders(gameState, siege)) {
+        const besieger = gameState.warbands.find((w) => w.id === siege.besiegerWarbandId);
+        if (!besieger) {
+          throw new Error(`Besieger warband ${siege.besiegerWarbandId} not found`);
+        }
+        const unopposedResult: LandBattleResult = {
+          winner: "ATTACKER",
+          ticks: 0,
+          skippedOpeningVolley: false,
+          attackerCasualties: 0,
+          defenderCasualties: 0,
+          attackers: besieger.regiments
+            .filter((r) => r.count > 0)
+            .slice(0, 12)
+            .map((r) => ({
+              id: r.id,
+              remainingCount: Math.min(r.count, r.maxCount),
+              remainingStaminaBp: 10_000,
+              remainingMoraleBp: 10_000,
+              kills: 0,
+              xpGained: 0,
+              routed: false
+            })),
+          defenders: [],
+          frames: []
+        };
+        const res = applyCommand(
+          gameState,
+          {
+            type: "RESOLVE_SIEGE_ASSAULT",
+            factionId: HUMAN_FACTION_ID,
+            siegeId: siege.id,
+            result: unopposedResult,
+            isSallyOut: false
+          },
+          hexMap
+        );
+        setGameState(res.state);
+        const msg =
+          res.events[res.events.length - 1]?.message ??
+          `Claimed undefended ${target?.name ?? siege.settlementId}`;
+        setMoveFeedback(msg);
+        setSiegeFeedback({ kind: "ok", message: msg });
+        persistAutoSave(res.state);
+        return;
+      }
       const input = buildSiegeAssaultInput(
         gameState,
         siege,
@@ -1277,9 +1348,12 @@ export function App() {
                   sg.towers < towerSpec.maxCount &&
                   canAfford(humanFaction.treasury, towerSpec.cost);
                 const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
+                const assaultedThisTurn =
+                  target !== undefined && target.lastAssaultedTurn === gameState.turn;
+                const targetHasDefenders = hasSiegeDefenders(gameState, sg);
                 const canAssault =
-                  wasmStatus === "ready" &&
-                  !sg.assaultedThisTurn &&
+                  (!targetHasDefenders || wasmStatus === "ready") &&
+                  !assaultedThisTurn &&
                   besiegerWb !== undefined &&
                   besiegerWb.remainingMp > 0;
                 return (
@@ -1319,7 +1393,7 @@ export function App() {
                           data-testid={`assault-siege-${sg.id}`}
                           disabled={!canAssault}
                           title={
-                            sg.assaultedThisTurn
+                            assaultedThisTurn
                               ? "Already assaulted this turn"
                               : !besiegerWb || besiegerWb.remainingMp <= 0
                                 ? "Besieger has no remaining MP"
@@ -1327,7 +1401,7 @@ export function App() {
                           }
                           onClick={() => handleOpenSiegeAssault(sg)}
                         >
-                          Assault
+                          {targetHasDefenders ? "Assault" : "Claim Undefended Hold"}
                         </button>
                         <button
                           type="button"
@@ -1770,6 +1844,7 @@ export function App() {
           settlement={openSettlement}
           treasury={humanFaction.treasury}
           season={gameState.season}
+          currentTurn={gameState.turn}
           activeSiege={openSettlementSiege}
           hasSiegeDefenders={
             openSettlementSiege ? hasSiegeDefenders(gameState, openSettlementSiege) : false
