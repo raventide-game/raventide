@@ -6,7 +6,10 @@ use std::ptr;
 
 use abi::{alloc_bytes, alloc_framed_ok, dealloc_bytes, pack_frame, STATUS_ERR};
 use prng::Xoshiro128StarStar;
-use save_codec::{decrypt_save, encrypt_save, NONCE_LEN, SALT_LEN};
+use save_codec::{
+    decrypt_save, encrypt_save, MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES, MAX_SAVE_BYTES, NONCE_LEN,
+    SALT_LEN,
+};
 
 pub const ABI_VERSION: u32 = 1;
 
@@ -62,6 +65,12 @@ pub unsafe extern "C" fn rw_save_encrypt(
     if header_ptr.is_null() || payload_ptr.is_null() || salt_ptr.is_null() || nonce_ptr.is_null() {
         return pack_frame(STATUS_ERR, b"null pointer passed to rw_save_encrypt");
     }
+    if header_len == 0 || header_len > MAX_HEADER_BYTES {
+        return pack_frame(STATUS_ERR, b"invalid header length passed to rw_save_encrypt");
+    }
+    if payload_len == 0 || payload_len > MAX_PAYLOAD_BYTES {
+        return pack_frame(STATUS_ERR, b"invalid payload length passed to rw_save_encrypt");
+    }
     let header = std::slice::from_raw_parts(header_ptr, header_len);
     let payload = std::slice::from_raw_parts(payload_ptr, payload_len);
     let mut salt = [0u8; SALT_LEN];
@@ -82,15 +91,38 @@ pub unsafe extern "C" fn rw_save_decrypt(save_ptr: *const u8, save_len: usize) -
     if save_ptr.is_null() {
         return pack_frame(STATUS_ERR, b"null pointer passed to rw_save_decrypt");
     }
+    if save_len == 0 || save_len > MAX_SAVE_BYTES {
+        return pack_frame(STATUS_ERR, b"Save file corrupted or tampered: invalid save length");
+    }
     let save_bytes = std::slice::from_raw_parts(save_ptr, save_len);
     match decrypt_save(save_bytes) {
         Ok(opened) => {
-            let total_len = 4 + opened.header.len() + opened.payload.len();
+            let header_len_u32 = match u32::try_from(opened.header.len()) {
+                Ok(v) => v,
+                Err(_) => {
+                    return pack_frame(
+                        STATUS_ERR,
+                        b"Save file corrupted or tampered: header length overflow",
+                    );
+                }
+            };
+            let total_len = match 4usize
+                .checked_add(opened.header.len())
+                .and_then(|v| v.checked_add(opened.payload.len()))
+            {
+                Some(v) => v,
+                None => {
+                    return pack_frame(
+                        STATUS_ERR,
+                        b"Save file corrupted or tampered: decrypted frame length overflow",
+                    );
+                }
+            };
             let (frame_ptr, payload_ptr) = alloc_framed_ok(total_len);
             if frame_ptr.is_null() {
                 return ptr::null_mut();
             }
-            let h_len_bytes = (opened.header.len() as u32).to_le_bytes();
+            let h_len_bytes = header_len_u32.to_le_bytes();
             ptr::copy_nonoverlapping(h_len_bytes.as_ptr(), payload_ptr, 4);
             ptr::copy_nonoverlapping(opened.header.as_ptr(), payload_ptr.add(4), opened.header.len());
             ptr::copy_nonoverlapping(
@@ -182,6 +214,151 @@ mod tests {
             ]) as usize;
             assert_eq!(len, 0);
             rw_dealloc(zero_ptr, FRAME_HEADER_LEN);
+        }
+    }
+
+    #[test]
+    fn save_ffi_roundtrip_and_bounds_validation() {
+        let header = br#"{"formatVersion":1,"turn":3,"mapId":"twin-fjords"}"#;
+        let payload = br#"{"schemaVersion":1,"turn":3,"mapId":"twin-fjords"}"#;
+        let salt = [0x12u8; SALT_LEN];
+        let nonce = [0x34u8; NONCE_LEN];
+
+        unsafe {
+            // Roundtrip encrypt -> decrypt via raw FFI
+            let enc_ptr = rw_save_encrypt(
+                header.as_ptr(),
+                header.len(),
+                payload.as_ptr(),
+                payload.len(),
+                salt.as_ptr(),
+                nonce.as_ptr(),
+            );
+            assert!(!enc_ptr.is_null());
+            assert_eq!(*enc_ptr, STATUS_OK);
+            let sealed_len = u32::from_le_bytes([
+                *enc_ptr.add(1),
+                *enc_ptr.add(2),
+                *enc_ptr.add(3),
+                *enc_ptr.add(4),
+            ]) as usize;
+            let sealed = std::slice::from_raw_parts(enc_ptr.add(FRAME_HEADER_LEN), sealed_len).to_vec();
+            rw_dealloc(enc_ptr, FRAME_HEADER_LEN + sealed_len);
+
+            let dec_ptr = rw_save_decrypt(sealed.as_ptr(), sealed.len());
+            assert!(!dec_ptr.is_null());
+            assert_eq!(*dec_ptr, STATUS_OK);
+            let combined_len = u32::from_le_bytes([
+                *dec_ptr.add(1),
+                *dec_ptr.add(2),
+                *dec_ptr.add(3),
+                *dec_ptr.add(4),
+            ]) as usize;
+            let combined = std::slice::from_raw_parts(dec_ptr.add(FRAME_HEADER_LEN), combined_len);
+            let h_len = u32::from_le_bytes([combined[0], combined[1], combined[2], combined[3]]) as usize;
+            assert_eq!(&combined[4..4 + h_len], header);
+            assert_eq!(&combined[4 + h_len..], payload);
+            rw_dealloc(dec_ptr, FRAME_HEADER_LEN + combined_len);
+
+            // Reject null pointers
+            let err_null_enc = rw_save_encrypt(
+                ptr::null(),
+                header.len(),
+                payload.as_ptr(),
+                payload.len(),
+                salt.as_ptr(),
+                nonce.as_ptr(),
+            );
+            assert_eq!(*err_null_enc, STATUS_ERR);
+            let l1 = u32::from_le_bytes([
+                *err_null_enc.add(1),
+                *err_null_enc.add(2),
+                *err_null_enc.add(3),
+                *err_null_enc.add(4),
+            ]) as usize;
+            rw_dealloc(err_null_enc, FRAME_HEADER_LEN + l1);
+
+            let err_null_dec = rw_save_decrypt(ptr::null(), 64);
+            assert_eq!(*err_null_dec, STATUS_ERR);
+            let l2 = u32::from_le_bytes([
+                *err_null_dec.add(1),
+                *err_null_dec.add(2),
+                *err_null_dec.add(3),
+                *err_null_dec.add(4),
+            ]) as usize;
+            rw_dealloc(err_null_dec, FRAME_HEADER_LEN + l2);
+
+            // Reject zero and oversized lengths BEFORE dereferencing slice length
+            let err_zero_h = rw_save_encrypt(
+                header.as_ptr(),
+                0,
+                payload.as_ptr(),
+                payload.len(),
+                salt.as_ptr(),
+                nonce.as_ptr(),
+            );
+            assert_eq!(*err_zero_h, STATUS_ERR);
+            let l3 = u32::from_le_bytes([
+                *err_zero_h.add(1),
+                *err_zero_h.add(2),
+                *err_zero_h.add(3),
+                *err_zero_h.add(4),
+            ]) as usize;
+            rw_dealloc(err_zero_h, FRAME_HEADER_LEN + l3);
+
+            let err_big_h = rw_save_encrypt(
+                header.as_ptr(),
+                save_codec::MAX_HEADER_BYTES + 1,
+                payload.as_ptr(),
+                payload.len(),
+                salt.as_ptr(),
+                nonce.as_ptr(),
+            );
+            assert_eq!(*err_big_h, STATUS_ERR);
+            let l4 = u32::from_le_bytes([
+                *err_big_h.add(1),
+                *err_big_h.add(2),
+                *err_big_h.add(3),
+                *err_big_h.add(4),
+            ]) as usize;
+            rw_dealloc(err_big_h, FRAME_HEADER_LEN + l4);
+
+            let err_big_p = rw_save_encrypt(
+                header.as_ptr(),
+                header.len(),
+                payload.as_ptr(),
+                save_codec::MAX_PAYLOAD_BYTES + 1,
+                salt.as_ptr(),
+                nonce.as_ptr(),
+            );
+            assert_eq!(*err_big_p, STATUS_ERR);
+            let l5 = u32::from_le_bytes([
+                *err_big_p.add(1),
+                *err_big_p.add(2),
+                *err_big_p.add(3),
+                *err_big_p.add(4),
+            ]) as usize;
+            rw_dealloc(err_big_p, FRAME_HEADER_LEN + l5);
+
+            let err_zero_dec = rw_save_decrypt(sealed.as_ptr(), 0);
+            assert_eq!(*err_zero_dec, STATUS_ERR);
+            let l6 = u32::from_le_bytes([
+                *err_zero_dec.add(1),
+                *err_zero_dec.add(2),
+                *err_zero_dec.add(3),
+                *err_zero_dec.add(4),
+            ]) as usize;
+            rw_dealloc(err_zero_dec, FRAME_HEADER_LEN + l6);
+
+            let err_big_dec = rw_save_decrypt(sealed.as_ptr(), save_codec::MAX_SAVE_BYTES + 1);
+            assert_eq!(*err_big_dec, STATUS_ERR);
+            let l7 = u32::from_le_bytes([
+                *err_big_dec.add(1),
+                *err_big_dec.add(2),
+                *err_big_dec.add(3),
+                *err_big_dec.add(4),
+            ]) as usize;
+            rw_dealloc(err_big_dec, FRAME_HEADER_LEN + l7);
         }
     }
 }

@@ -49,6 +49,7 @@ export interface WorldSceneCallbacks {
 export interface WorldSceneOptions extends WorldSceneCallbacks {
   initialGridMode?: HexGridMode;
   initialVisibility?: FactionVisibility | null;
+  initialSeasonIndex?: number;
 }
 
 export interface WorldSceneHandle {
@@ -260,7 +261,9 @@ export function mountWorldScene(
     // 1. Build continuous sculpted terrain field, repeatable painterly patterns & stylized terrain mesh
     const field = createTerrainField(hexMap, HEX_RADIUS);
     const patterns = track(createTerrainPatternSet());
-    const terrainBundle = track(createTerrainMesh(field, patterns, gridMode));
+    const terrainBundle = track(
+      createTerrainMesh(field, patterns, gridMode, options.initialSeasonIndex ?? 0)
+    );
     scene.add(terrainBundle.mesh);
 
     // 2. Stylized depth-tinted fjord water & organic carved rivers

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   BUILDING_KINDS,
   BUILDING_SPECS,
@@ -17,6 +18,7 @@ export interface SettlementDrawerProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
   readonly season: Season;
+  readonly constructionMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string };
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
@@ -41,12 +43,23 @@ export function SettlementDrawer({
   settlement,
   treasury,
   season,
+  constructionMessage,
   onBuild,
   onUpgradeBuilding,
   onUpgradeHall,
   onCancelConstruction,
   onClose
 }: SettlementDrawerProps) {
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const capacity = computeSettlementCapacity(settlement);
   const yieldInfo = computeSettlementYield(settlement, season);
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
@@ -110,7 +123,8 @@ export function SettlementDrawer({
           <div className="metric-card">
             <div className="metric-label">Population</div>
             <div className="metric-val" data-testid="settlement-pop">
-              {totalPop} / {capacity.popCap} (K:{settlement.karls} T:{settlement.thralls})
+              {totalPop} / {capacity.popCap} (K:{settlement.karls} T:{settlement.thralls} R:
+              {settlement.refugees})
             </div>
           </div>
           <div className="metric-card">
@@ -129,6 +143,15 @@ export function SettlementDrawer({
             </div>
           </div>
         </div>
+
+        {constructionMessage?.message && (
+          <div
+            className={`hud-save-status ${constructionMessage.kind}`}
+            data-testid="construction-status"
+          >
+            {constructionMessage.message}
+          </div>
+        )}
 
         {settlement.activeConstruction && (
           <div className="construction-banner" data-testid="active-construction-banner">

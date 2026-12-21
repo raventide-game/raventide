@@ -1,3 +1,5 @@
+import { MAX_SAVE_BYTES, SEASONS } from "@raventide/engine";
+
 export interface AutoSaveMeta {
   readonly turn: number;
   readonly year: number;
@@ -16,6 +18,24 @@ const DB_VERSION = 1;
 const STORE_NAME = "autosaves";
 const LATEST_KEY = "latest";
 
+function isValidAutoSaveMeta(meta: unknown): meta is AutoSaveMeta {
+  if (!meta || typeof meta !== "object") return false;
+  const m = meta as Record<string, unknown>;
+  return (
+    typeof m.turn === "number" &&
+    Number.isSafeInteger(m.turn) &&
+    m.turn >= 1 &&
+    typeof m.year === "number" &&
+    Number.isSafeInteger(m.year) &&
+    typeof m.season === "string" &&
+    (SEASONS as readonly string[]).includes(m.season) &&
+    typeof m.mapId === "string" &&
+    m.mapId.length > 0 &&
+    typeof m.savedAt === "number" &&
+    Number.isFinite(m.savedAt)
+  );
+}
+
 function openSaveDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") {
     return Promise.resolve(null);
@@ -30,6 +50,7 @@ function openSaveDb(): Promise<IDBDatabase | null> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("Failed to open IndexedDB"));
+    req.onblocked = () => reject(new Error("IndexedDB open blocked"));
   });
 }
 
@@ -67,14 +88,16 @@ export async function readAutoSave(): Promise<StoredAutoSave | null> {
       const tx = db!.transaction(STORE_NAME, "readonly");
       const req = tx.objectStore(STORE_NAME).get(LATEST_KEY);
       req.onsuccess = () => {
-        const val = req.result as { bytes?: Uint8Array; meta?: AutoSaveMeta } | undefined;
-        if (val && val.bytes instanceof Uint8Array && val.meta) {
+        const val = req.result as { bytes?: unknown; meta?: unknown } | undefined;
+        if (val && val.bytes instanceof Uint8Array && isValidAutoSaveMeta(val.meta)) {
           resolve({ bytes: val.bytes, meta: val.meta });
         } else {
           resolve(null);
         }
       };
       req.onerror = () => reject(req.error ?? new Error("IndexedDB auto-save read failed"));
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB auto-save read transaction failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB auto-save read transaction aborted"));
     });
   } catch {
     return null;
@@ -99,6 +122,11 @@ export function downloadSaveBytes(bytes: Uint8Array, filename: string): void {
 }
 
 export async function readUploadedFileBytes(file: File): Promise<Uint8Array> {
+  if (file.size > MAX_SAVE_BYTES) {
+    throw new RangeError(
+      `Save file exceeds maximum allowed size (${file.size} > ${MAX_SAVE_BYTES} bytes)`
+    );
+  }
   const buf = await file.arrayBuffer();
   return new Uint8Array(buf);
 }

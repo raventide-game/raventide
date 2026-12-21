@@ -1,5 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
 
 test("M3 settlements build structures, cycle 4 seasons with winter snow, save/load encrypted .raventide files, and reject tampered saves", async ({
   page
@@ -22,13 +24,21 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("treasury-timber")).toHaveText("140 Timber");
 
-  // Open Hrafnsvik Settlement Drawer and queue a Lumber Camp (1 turn build)
+  // Open Hrafnsvik Settlement Drawer, verify cancel-construction 50% refund flow, then queue Lumber Camp
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("settlement-drawer-title")).toHaveText("Hrafnsvik");
+  await page.getByTestId("build-GRANARY").click();
+  await expect(page.getByTestId("active-construction-banner")).toContainText("Timber Granary");
+  await expect(page.getByTestId("treasury-timber")).toHaveText("90 Timber");
+  await page.getByTestId("cancel-construction-btn").click();
+  await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
+  await expect(page.getByTestId("construction-status")).toContainText(/50% refunded/i);
+  await expect(page.getByTestId("treasury-timber")).toHaveText("115 Timber");
+
   await page.getByTestId("build-LUMBER_CAMP").click();
   await expect(page.getByTestId("active-construction-banner")).toContainText("Lumber Camp");
-  await expect(page.getByTestId("treasury-timber")).toHaveText("105 Timber");
+  await expect(page.getByTestId("treasury-timber")).toHaveText("80 Timber");
   await page.screenshot({ path: "test-results/m3-settlement-drawer.png" });
   await page.getByTestId("close-settlement-btn").click();
 
@@ -36,6 +46,11 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
   await expect(page.getByTestId("load-autosave-btn")).toBeEnabled();
+
+  // Verify seasonal HUD MP parity in Summer (Scout: 7.0/7.0 MP on both left chip and right panel)
+  await page.getByTestId("warband-btn-clan-bjorn-scout").click();
+  await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("7.0/7.0 MP");
+  await expect(page.getByTestId("warband-mp")).toHaveText("7.0 / 7.0 MP");
 
   // Verify Lumber Camp completed inside Hrafnsvik
   await page.getByTestId("open-settlement-btn").click();
@@ -47,6 +62,11 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 3 · Autumn 793");
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Winter 793");
+
+  // Verify seasonal HUD MP parity in Winter (Scout: 5.0/5.0 MP on both left chip and right panel)
+  await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("5.0/5.0 MP");
+  await expect(page.getByTestId("warband-mp")).toHaveText("5.0 / 5.0 MP");
+
   await page.getByTestId("fow-toggle-btn").click(); // briefly view full winter snow terrain
   await page.screenshot({ path: "test-results/m3-winter-snow.png" });
   await page.getByTestId("fow-toggle-btn").click();
@@ -90,6 +110,31 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
     await expect(page.getByTestId("state-hash")).toHaveText(savedHash);
   } finally {
     unlinkSync(tamperedPath);
+  }
+
+  // Negative mismatched-mapId save test -> must reject cleanly without altering active state!
+  const wasmBytes = readFileSync(
+    path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm")
+  );
+  const sim = await loadSimWasm(wasmBytes);
+  const otherMapState = createInitialState({
+    seed: 79301,
+    mapId: "wrong-fjord-map",
+    factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+  });
+  const wrongMapBytes = encodeSaveFile(sim, otherMapState, {
+    mode: "sp",
+    salt: new Uint8Array(16).fill(0x55),
+    nonce: new Uint8Array(12).fill(0x66)
+  });
+  const wrongMapPath = "test-results/m3-wrong-map.raventide";
+  writeFileSync(wrongMapPath, wrongMapBytes);
+  try {
+    await page.getByTestId("load-file-input").setInputFiles(wrongMapPath);
+    await expect(page.getByTestId("save-status")).toContainText(/Incompatible save/i);
+    await expect(page.getByTestId("state-hash")).toHaveText(savedHash);
+  } finally {
+    unlinkSync(wrongMapPath);
   }
 
   // Restore Turn 5 Auto-Save from IndexedDB and verify Turn 5 stateHash matches

@@ -1,8 +1,14 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
-import type { GameState, ISimEngine, Season } from "../state/types.js";
+import { SEASONS, type GameState, type ISimEngine, type Season } from "../state/types.js";
+import { BUILDING_SPECS, type BuildingKind } from "../systems/economy.js";
+import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS } from "../systems/warbands.js";
 
 export const SAVE_FORMAT_VERSION = 1;
 export const GAME_VERSION = "0.3.0";
+
+export const MAX_HEADER_BYTES = 64 * 1024;
+export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 
 export interface SaveFileHeader {
   readonly formatVersion: 1;
@@ -22,7 +28,9 @@ export interface EncodeSaveOptions {
 }
 
 const utf8Encoder = new TextEncoder();
-const utf8Decoder = new TextDecoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const HEX_64_RE = /^[0-9a-f]{64}$/;
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
 
 function getRandomBytes(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
@@ -31,6 +39,226 @@ function getRandomBytes(length: number): Uint8Array {
     return bytes;
   }
   throw new Error("CSPRNG (crypto.getRandomValues) is required to generate save salt/nonce");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function hasForbiddenKeys(value: unknown): boolean {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (hasForbiddenKeys(value[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (const key of FORBIDDEN_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      return true;
+    }
+  }
+  for (const key of Object.keys(value)) {
+    if (hasForbiddenKeys((value as Record<string, unknown>)[key])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isValidCoord(value: unknown): boolean {
+  return isPlainObject(value) && isSafeInt(value.q) && isSafeInt(value.r);
+}
+
+function isValidResourceBundle(value: unknown): boolean {
+  return (
+    isPlainObject(value) &&
+    isSafeInt(value.timber) &&
+    value.timber >= 0 &&
+    isSafeInt(value.iron) &&
+    value.iron >= 0 &&
+    isSafeInt(value.stone) &&
+    value.stone >= 0 &&
+    isSafeInt(value.silver) &&
+    value.silver >= 0
+  );
+}
+
+function isValidSaveHeader(header: unknown): header is SaveFileHeader {
+  if (!isPlainObject(header)) return false;
+  if (header.formatVersion !== SAVE_FORMAT_VERSION) return false;
+  if (!isNonEmptyString(header.gameVersion)) return false;
+  if (!isSafeInt(header.turn) || header.turn < 1) return false;
+  if (!isSafeInt(header.year)) return false;
+  if (typeof header.season !== "string" || !(SEASONS as readonly string[]).includes(header.season)) {
+    return false;
+  }
+  if (!isNonEmptyString(header.mapId)) return false;
+  if (typeof header.stateHash !== "string" || !HEX_64_RE.test(header.stateHash)) return false;
+  if (header.mode !== "sp" && header.mode !== "mp") return false;
+  return true;
+}
+
+function isValidBuildingEntry(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.kind !== "string" || !Object.hasOwn(BUILDING_SPECS, value.kind)) {
+    return false;
+  }
+  const spec = BUILDING_SPECS[value.kind as BuildingKind];
+  return isSafeInt(value.tier) && value.tier >= 1 && value.tier <= spec.tiers.length;
+}
+
+function isValidActiveConstruction(value: unknown): boolean {
+  if (value === null) return true;
+  if (!isPlainObject(value)) return false;
+  if (
+    value.action !== "UPGRADE_HALL" &&
+    value.action !== "BUILD" &&
+    value.action !== "UPGRADE_BUILDING"
+  ) {
+    return false;
+  }
+  if (!isSafeInt(value.turnsRemaining) || value.turnsRemaining < 1) return false;
+  if (!isValidResourceBundle(value.costPaid)) return false;
+
+  if (value.action === "UPGRADE_HALL") {
+    if (value.buildingKind !== undefined) return false;
+    return isSafeInt(value.targetTier) && value.targetTier >= 2 && value.targetTier <= 5;
+  }
+
+  if (typeof value.buildingKind !== "string" || !Object.hasOwn(BUILDING_SPECS, value.buildingKind)) {
+    return false;
+  }
+  const chain = BUILDING_SPECS[value.buildingKind as BuildingKind];
+  return isSafeInt(value.targetTier) && value.targetTier >= 1 && value.targetTier <= chain.tiers.length;
+}
+
+function isValidSettlement(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
+    return false;
+  }
+  if (!isValidCoord(value.coord)) return false;
+  if (typeof value.isCapital !== "boolean" || typeof value.hasHarbor !== "boolean") return false;
+  if (!isSafeInt(value.hallTier) || value.hallTier < 1 || value.hallTier > 5) return false;
+  if (!isSafeInt(value.food) || value.food < 0) return false;
+  if (!isSafeInt(value.karls) || value.karls < 0) return false;
+  if (!isSafeInt(value.thralls) || value.thralls < 0) return false;
+  if (!isSafeInt(value.refugees) || value.refugees < 0) return false;
+  if (!isSafeInt(value.cohesion) || value.cohesion < 0 || value.cohesion > 100) return false;
+  if (!Array.isArray(value.buildings) || !value.buildings.every(isValidBuildingEntry)) return false;
+  if (!isValidActiveConstruction(value.activeConstruction)) return false;
+  return true;
+}
+
+function isValidRegiment(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (!isNonEmptyString(value.id)) return false;
+  if (typeof value.kind !== "string" || !Object.hasOwn(REGIMENT_SPECS, value.kind)) return false;
+  if (!isSafeInt(value.count) || value.count < 0) return false;
+  if (!isSafeInt(value.maxCount) || value.maxCount < 1) return false;
+  if (!isSafeInt(value.xp) || value.xp < 0) return false;
+  return true;
+}
+
+function isValidCommander(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isPlainObject(value)) return false;
+  return (
+    isNonEmptyString(value.id) &&
+    typeof value.name === "string" &&
+    isSafeInt(value.bonusMp) &&
+    isSafeInt(value.bonusVision)
+  );
+}
+
+function isValidWarband(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
+    return false;
+  }
+  if (!isValidCoord(value.coord)) return false;
+  if (
+    !Array.isArray(value.regiments) ||
+    value.regiments.length < 1 ||
+    value.regiments.length > MAX_REGIMENTS_PER_WARBAND ||
+    !value.regiments.every(isValidRegiment)
+  ) {
+    return false;
+  }
+  if (!isValidCommander(value.commander)) return false;
+  if (!isSafeInt(value.maxMp) || value.maxMp < 1) return false;
+  if (!isSafeInt(value.remainingMp) || value.remainingMp < 0) return false;
+  if (typeof value.embarked !== "boolean") return false;
+  if (value.fleetMode !== "naval_shallow" && value.fleetMode !== "naval_ocean") return false;
+  return true;
+}
+
+function isValidGameState(state: unknown): state is GameState {
+  if (!isPlainObject(state)) return false;
+  if (state.schemaVersion !== 1) return false;
+  if (!isSafeInt(state.seed) || state.seed < 0) return false;
+  if (!isNonEmptyString(state.mapId)) return false;
+  if (!isSafeInt(state.turn) || state.turn < 1) return false;
+  if (!isSafeInt(state.year)) return false;
+  if (!isSafeInt(state.seasonIndex) || state.seasonIndex < 0 || state.seasonIndex >= SEASONS.length) {
+    return false;
+  }
+  if (state.season !== SEASONS[state.seasonIndex]) return false;
+
+  if (
+    !Array.isArray(state.prngState) ||
+    state.prngState.length !== 4 ||
+    !state.prngState.every((n) => isSafeInt(n) && n >= 0 && n <= 0xffffffff) ||
+    !state.prngState.some((n) => n !== 0)
+  ) {
+    return false;
+  }
+
+  if (!Array.isArray(state.factions)) return false;
+  for (const faction of state.factions) {
+    if (!isPlainObject(faction)) return false;
+    if (!isNonEmptyString(faction.id) || typeof faction.name !== "string") return false;
+    if (typeof faction.isHuman !== "boolean") return false;
+    if (!isSafeInt(faction.renown)) return false;
+    if (!isValidResourceBundle(faction.treasury)) return false;
+  }
+
+  if (!Array.isArray(state.settlements) || !state.settlements.every(isValidSettlement)) {
+    return false;
+  }
+
+  if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {
+    return false;
+  }
+
+  if (!isPlainObject(state.ownedSettlements)) return false;
+  for (const coords of Object.values(state.ownedSettlements)) {
+    if (!Array.isArray(coords) || !coords.every(isValidCoord)) {
+      return false;
+    }
+  }
+
+  if (!isPlainObject(state.exploredByFaction)) return false;
+  for (const indices of Object.values(state.exploredByFaction)) {
+    if (!Array.isArray(indices) || !indices.every((n) => isSafeInt(n) && n >= 0)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function encodeSaveFile(
@@ -71,32 +299,40 @@ export function decodeSaveFile(
 ): { readonly header: SaveFileHeader; readonly state: GameState } {
   const { headerBytes, payloadBytes } = sim.decryptSave(saveBytes);
 
-  let header: SaveFileHeader;
-  let state: GameState;
+  let parsedHeader: unknown;
+  let parsedState: unknown;
   try {
-    header = JSON.parse(utf8Decoder.decode(headerBytes)) as SaveFileHeader;
-    state = JSON.parse(utf8Decoder.decode(payloadBytes)) as GameState;
+    parsedHeader = JSON.parse(utf8Decoder.decode(headerBytes));
+    parsedState = JSON.parse(utf8Decoder.decode(payloadBytes));
   } catch {
-    throw new Error("Save file corrupted or tampered: invalid JSON structure");
+    throw new Error("Save file corrupted or tampered: invalid UTF-8 or JSON structure");
   }
 
-  if (
-    !header ||
-    typeof header !== "object" ||
-    header.formatVersion !== SAVE_FORMAT_VERSION ||
-    typeof header.stateHash !== "string"
-  ) {
+  if (hasForbiddenKeys(parsedHeader) || hasForbiddenKeys(parsedState)) {
+    throw new Error("Save file corrupted or tampered: forbidden prototype key detected");
+  }
+
+  if (!isValidSaveHeader(parsedHeader)) {
     throw new Error("Save file corrupted or tampered: unsupported save header");
   }
 
-  if (!state || typeof state !== "object" || state.schemaVersion !== 1) {
+  if (!isValidGameState(parsedState)) {
     throw new Error("Save file corrupted or tampered: unsupported game state schema");
   }
 
-  const computedHash = computeStateHash(state);
-  if (computedHash !== header.stateHash) {
+  if (
+    parsedHeader.turn !== parsedState.turn ||
+    parsedHeader.year !== parsedState.year ||
+    parsedHeader.season !== parsedState.season ||
+    parsedHeader.mapId !== parsedState.mapId
+  ) {
+    throw new Error("Save file corrupted or tampered: header metadata mismatch");
+  }
+
+  const computedHash = computeStateHash(parsedState);
+  if (computedHash !== parsedHeader.stateHash) {
     throw new Error("Save file corrupted or tampered: state hash verification mismatch");
   }
 
-  return { header, state };
+  return { header: parsedHeader, state: parsedState };
 }

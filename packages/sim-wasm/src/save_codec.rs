@@ -174,6 +174,9 @@ pub fn decrypt_save(save_bytes: &[u8]) -> Result<DecryptedSave, String> {
     if payload.len() > MAX_PAYLOAD_BYTES {
         return Err("Save file corrupted or tampered: decompressed payload exceeds limit".to_string());
     }
+    if payload.is_empty() {
+        return Err("Save file corrupted or tampered: empty payload".to_string());
+    }
 
     Ok(DecryptedSave {
         header: header.to_vec(),
@@ -240,5 +243,77 @@ mod tests {
         assert!(decrypt_save(b"RVTD\x01\x00short").is_err());
         assert!(encrypt_save(&[], b"{}", &[0; SALT_LEN], &[0; NONCE_LEN]).is_err());
         assert!(encrypt_save(b"{}", &[], &[0; SALT_LEN], &[0; NONCE_LEN]).is_err());
+    }
+
+    fn seal_raw_compressed(
+        header: &[u8],
+        compressed: &[u8],
+        salt: &[u8; SALT_LEN],
+        nonce_bytes: &[u8; NONCE_LEN],
+    ) -> Vec<u8> {
+        let aad_len = PREFIX_FIXED_LEN + header.len();
+        let mut out = Vec::with_capacity(aad_len + compressed.len() + GCM_TAG_LEN);
+        out.extend_from_slice(SAVE_MAGIC);
+        out.extend_from_slice(&SAVE_FORMAT_VERSION.to_le_bytes());
+        out.extend_from_slice(salt);
+        out.extend_from_slice(nonce_bytes);
+        out.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        out.extend_from_slice(header);
+
+        let key = derive_save_key(salt, header).unwrap();
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let nonce = Nonce::from_slice(nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: compressed,
+                    aad: &out[..aad_len],
+                },
+            )
+            .unwrap();
+        out.extend_from_slice(&ciphertext);
+        out
+    }
+
+    #[test]
+    fn rejects_decompression_bomb_exceeding_max_payload_bytes() {
+        let header = br#"{"formatVersion":1,"turn":1}"#;
+        let salt = [0x33u8; SALT_LEN];
+        let nonce = [0x44u8; NONCE_LEN];
+
+        // Compress (MAX_PAYLOAD_BYTES + 1024) zero bytes into a tiny deflate stream (~16 KiB)
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        let chunk = [0u8; 64 * 1024];
+        let mut remaining = MAX_PAYLOAD_BYTES + 1024;
+        while remaining > 0 {
+            let n = remaining.min(chunk.len());
+            encoder.write_all(&chunk[..n]).unwrap();
+            remaining -= n;
+        }
+        let compressed = encoder.finish().unwrap();
+        assert!(compressed.len() < 128 * 1024);
+
+        let sealed = seal_raw_compressed(header, &compressed, &salt, &nonce);
+        let err = decrypt_save(&sealed).err().expect("bomb must be rejected");
+        assert!(
+            err.contains("decompressed payload exceeds limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_decompressed_payload() {
+        let header = br#"{"formatVersion":1,"turn":1}"#;
+        let salt = [0x77u8; SALT_LEN];
+        let nonce = [0x88u8; NONCE_LEN];
+
+        let encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        let compressed_empty = encoder.finish().unwrap();
+        assert!(!compressed_empty.is_empty());
+
+        let sealed = seal_raw_compressed(header, &compressed_empty, &salt, &nonce);
+        let err = decrypt_save(&sealed).err().expect("empty payload must be rejected");
+        assert_eq!(err, "Save file corrupted or tampered: empty payload");
     }
 }

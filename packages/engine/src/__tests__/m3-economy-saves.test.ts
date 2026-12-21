@@ -6,6 +6,8 @@ import {
   applyCommand,
   applyTurnBatch,
   BUILDING_SPECS,
+  canonicalStringify,
+  computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   computeSlaveRevoltRiskPct,
   computeStateHash,
@@ -15,8 +17,12 @@ import {
   HALL_TIER_SPECS,
   HexMap,
   loadSimWasm,
+  MAX_HEADER_BYTES,
+  MAX_PAYLOAD_BYTES,
+  MAX_SAVE_BYTES,
   SEASON_MODIFIERS,
   TWIN_FJORDS_MAP,
+  type BuildingKind,
   type GameState,
   type SaveFileHeader
 } from "../index.js";
@@ -340,5 +346,496 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       tampered[offset] = tampered[offset]! ^ 0x01;
       expect(() => decodeSaveFile(sim, tampered)).toThrow(/corrupted or tampered/i);
     }
+  });
+
+  it("handles UPGRADE_HALL, UPGRADE_BUILDING, harbor/slot/resource/owner guards, and rejects invalid actions or prototype keys", () => {
+    const base = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    // Give clan-bjorn abundant treasury for multi-tier testing
+    let state: GameState = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === "clan-bjorn"
+          ? { ...f, treasury: { timber: 2000, iron: 500, stone: 1000, silver: 2500 } }
+          : f
+      )
+    };
+    const cap = state.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!;
+
+    // Non-owner rejection for START_CONSTRUCTION
+    expect(() =>
+      applyCommand(
+        state,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-astrid",
+          settlementId: cap.id,
+          action: "BUILD",
+          buildingKind: "FARMSTEAD"
+        },
+        twinFjords
+      )
+    ).toThrow(/does not own settlement/i);
+
+    // Prototype key ("toString", "__proto__") and invalid runtime action rejection
+    expect(() =>
+      applyCommand(
+        state,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "BUILD",
+          buildingKind: "toString" as unknown as BuildingKind
+        },
+        twinFjords
+      )
+    ).toThrow(/Unknown buildingKind/i);
+
+    expect(() =>
+      applyCommand(
+        state,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "DEMOLISH" as unknown as "BUILD",
+          buildingKind: "FARMSTEAD"
+        },
+        twinFjords
+      )
+    ).toThrow(/Unknown construction action/i);
+
+    // Spurious buildingKind on UPGRADE_HALL must be rejected
+    expect(() =>
+      applyCommand(
+        state,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "UPGRADE_HALL",
+          buildingKind: "FARMSTEAD"
+        },
+        twinFjords
+      )
+    ).toThrow(/buildingKind/i);
+
+    // requiresHarbor rejection on a landlocked settlement
+    const landlockedState: GameState = {
+      ...state,
+      settlements: state.settlements.map((s) =>
+        s.id === cap.id ? { ...s, hasHarbor: false } : s
+      )
+    };
+    expect(() =>
+      applyCommand(
+        landlockedState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "BUILD",
+          buildingKind: "WHARF"
+        },
+        twinFjords
+      )
+    ).toThrow(/requires a coastal harbor/i);
+
+    // Insufficient resources rejection
+    const brokeState: GameState = {
+      ...state,
+      factions: state.factions.map((f) =>
+        f.id === "clan-bjorn"
+          ? { ...f, treasury: { timber: 0, iron: 0, stone: 0, silver: 0 } }
+          : f
+      )
+    };
+    expect(() =>
+      applyCommand(
+        brokeState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "BUILD",
+          buildingKind: "FARMSTEAD"
+        },
+        twinFjords
+      )
+    ).toThrow(/Insufficient resources/i);
+
+    // UPGRADE_HALL completes after buildTurns and increases hallTier & slot cap without storing buildingKind
+    let hallQueued = applyCommand(
+      state,
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: cap.id,
+        action: "UPGRADE_HALL"
+      },
+      twinFjords
+    ).state;
+    const activeHall = hallQueued.settlements.find((s) => s.id === cap.id)!.activeConstruction!;
+    expect(activeHall.action).toBe("UPGRADE_HALL");
+    expect(activeHall.buildingKind).toBeUndefined();
+
+    // Non-owner cannot cancel active construction
+    expect(() =>
+      applyCommand(
+        hallQueued,
+        {
+          type: "CANCEL_CONSTRUCTION",
+          factionId: "clan-astrid",
+          settlementId: cap.id
+        },
+        twinFjords
+      )
+    ).toThrow(/does not own settlement/i);
+
+    for (let t = 0; t < HALL_TIER_SPECS[2].buildTurns; t++) {
+      hallQueued = applyTurnBatch(hallQueued, { turn: hallQueued.turn, commands: [] }, twinFjords).state;
+    }
+    const upgradedCap = hallQueued.settlements.find((s) => s.id === cap.id)!;
+    expect(upgradedCap.hallTier).toBe(2);
+    expect(computeSettlementCapacity(upgradedCap).maxSlots).toBe(HALL_TIER_SPECS[2].capitalSlots);
+
+    // Build FARMSTEAD Tier 1 then UPGRADE_BUILDING to Tier 2
+    let built = applyCommand(
+      hallQueued,
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: cap.id,
+        action: "BUILD",
+        buildingKind: "FARMSTEAD"
+      },
+      twinFjords
+    ).state;
+    for (let t = 0; t < BUILDING_SPECS.FARMSTEAD.tiers[0]!.buildTurns; t++) {
+      built = applyTurnBatch(built, { turn: built.turn, commands: [] }, twinFjords).state;
+    }
+    let upgradedFarm = applyCommand(
+      built,
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: cap.id,
+        action: "UPGRADE_BUILDING",
+        buildingKind: "FARMSTEAD"
+      },
+      twinFjords
+    ).state;
+    for (let t = 0; t < BUILDING_SPECS.FARMSTEAD.tiers[1]!.buildTurns; t++) {
+      upgradedFarm = applyTurnBatch(upgradedFarm, { turn: upgradedFarm.turn, commands: [] }, twinFjords).state;
+    }
+    const farmEntry = upgradedFarm.settlements
+      .find((s) => s.id === cap.id)!
+      .buildings.find((b) => b.kind === "FARMSTEAD");
+    expect(farmEntry?.tier).toBe(2);
+
+    // Reject upgrading past max tier
+    expect(() =>
+      applyCommand(
+        upgradedFarm,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "UPGRADE_BUILDING",
+          buildingKind: "FARMSTEAD"
+        },
+        twinFjords
+      )
+    ).toThrow(/already at max tier/i);
+
+    // Slot exhaustion rejection
+    const fullSlotState: GameState = {
+      ...state,
+      settlements: state.settlements.map((s) =>
+        s.id === cap.id
+          ? {
+              ...s,
+              hallTier: 1,
+              buildings: [
+                { kind: "FARMSTEAD", tier: 1 },
+                { kind: "GRANARY", tier: 1 },
+                { kind: "LUMBER_CAMP", tier: 1 },
+                { kind: "IRON_MINE", tier: 1 }
+              ]
+            }
+          : s
+      )
+    };
+    expect(() =>
+      applyCommand(
+        fullSlotState,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: cap.id,
+          action: "BUILD",
+          buildingKind: "PALISADE"
+        },
+        twinFjords
+      )
+    ).toThrow(/no free building slots/i);
+  });
+
+  it("handles famine (without increasing karls < 10), refugee assimilation, popCap clamping, and safe-integer treasury overflow", () => {
+    const base = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+    const cap = base.settlements[0]!;
+
+    // 1. Famine in Winter with food=0 and karls=7 must emit generalized famine message and never increase karls above 7
+    const winterFamineState: GameState = {
+      ...base,
+      turn: 4,
+      seasonIndex: 3,
+      season: "Winter",
+      settlements: [
+        {
+          ...cap,
+          hasHarbor: false,
+          food: 0,
+          karls: 7,
+          thralls: 10,
+          refugees: 400, // huge burn -> guaranteed famine
+          cohesion: 55
+        }
+      ]
+    };
+    const famineRes = applyTurnBatch(winterFamineState, { turn: 4, commands: [] }, twinFjords);
+    const famineEvent = famineRes.events.find((e) => e.kind === "FAMINE");
+    expect(famineEvent?.message).toBe(`${cap.name} suffered famine (empty granary)`);
+    const afterFamine = famineRes.state.settlements[0]!;
+    expect(afterFamine.karls).toBeLessThanOrEqual(7);
+    expect(afterFamine.food).toBe(0);
+    expect(afterFamine.karls + afterFamine.thralls + afterFamine.refugees).toBeLessThanOrEqual(
+      computeSettlementCapacity(afterFamine).popCap
+    );
+
+    // 2. Refugee assimilation and strict popCap clamping
+    const popCap = HALL_TIER_SPECS[1].popCap;
+    const refugeeState: GameState = {
+      ...base,
+      settlements: [
+        {
+          ...cap,
+          food: 180,
+          karls: 180,
+          thralls: 30,
+          refugees: 80, // total 290 > 240 popCap
+          cohesion: 75
+        }
+      ]
+    };
+    const refRes = applyTurnBatch(refugeeState, { turn: 1, commands: [] }, twinFjords);
+    const afterRef = refRes.state.settlements[0]!;
+    expect(afterRef.refugees).toBeLessThan(80);
+    expect(afterRef.karls + afterRef.thralls + afterRef.refugees).toBeLessThanOrEqual(popCap);
+
+    // 3. Treasury safe-integer overflow must throw RangeError
+    const overflowState: GameState = {
+      ...base,
+      factions: [
+        {
+          ...base.factions[0]!,
+          treasury: {
+            timber: Number.MAX_SAFE_INTEGER,
+            iron: 10,
+            stone: 10,
+            silver: 10
+          }
+        }
+      ]
+    };
+    expect(() =>
+      applyTurnBatch(overflowState, { turn: 1, commands: [] }, twinFjords)
+    ).toThrow(RangeError);
+  });
+
+  it("deterministically orders simultaneous CANCEL_CONSTRUCTION and START_CONSTRUCTION in a TurnBatch", () => {
+    const initial = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+    const capId = initial.settlements[0]!.id;
+
+    // Queue LUMBER_CAMP first
+    const queued = applyCommand(
+      initial,
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: capId,
+        action: "BUILD",
+        buildingKind: "LUMBER_CAMP"
+      },
+      twinFjords
+    ).state;
+
+    // Submitting START_CONSTRUCTION + CANCEL_CONSTRUCTION in either array order resolves identically:
+    // canonical sort executes CANCEL_CONSTRUCTION before START_CONSTRUCTION
+    const cmdStart = {
+      type: "START_CONSTRUCTION" as const,
+      factionId: "clan-bjorn",
+      settlementId: capId,
+      action: "BUILD" as const,
+      buildingKind: "GRANARY" as const
+    };
+    const cmdCancel = {
+      type: "CANCEL_CONSTRUCTION" as const,
+      factionId: "clan-bjorn",
+      settlementId: capId
+    };
+
+    const resAB = applyTurnBatch(queued, { turn: queued.turn, commands: [cmdStart, cmdCancel] }, twinFjords);
+    const resBA = applyTurnBatch(queued, { turn: queued.turn, commands: [cmdCancel, cmdStart] }, twinFjords);
+
+    expect(resAB.stateHash).toBe(resBA.stateHash);
+    // GRANARY is a 1-turn build so it finishes during the same turn resolution
+    expect(resAB.state.settlements[0]!.buildings.some((b) => b.kind === "GRANARY")).toBe(true);
+    expect(resAB.state.settlements[0]!.buildings.some((b) => b.kind === "LUMBER_CAMP")).toBe(false);
+  });
+
+  it("computes seasonal warband max MP consistently across all seasons", () => {
+    expect(computeSeasonalWarbandMaxMp({ maxMp: 60 }, "Spring")).toBe(60);
+    expect(computeSeasonalWarbandMaxMp({ maxMp: 60 }, "Summer")).toBe(70);
+    expect(computeSeasonalWarbandMaxMp({ maxMp: 60 }, "Autumn")).toBe(60);
+    expect(computeSeasonalWarbandMaxMp({ maxMp: 60 }, "Winter")).toBe(50);
+    expect(computeSeasonalWarbandMaxMp({ maxMp: 20 }, "Winter")).toBe(20);
+  });
+
+  it("rejects malformed, header-mismatched, prototype-polluting, invalid-UTF8, and oversized save payloads", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const enc = new TextEncoder();
+    const salt = new Uint8Array(16).fill(0x21);
+    const nonce = new Uint8Array(12).fill(0x43);
+
+    const validState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+    const validHash = computeStateHash(validState);
+    const validHeader: SaveFileHeader = {
+      formatVersion: 1,
+      gameVersion: "0.3.0",
+      turn: validState.turn,
+      year: validState.year,
+      season: validState.season,
+      mapId: validState.mapId,
+      stateHash: validHash,
+      mode: "sp"
+    };
+
+    // 1. Header-vs-state parity mismatch (header.turn differs from state.turn)
+    const mismatchedHeader = { ...validHeader, turn: 99 };
+    const sealedMismatch = sim.encryptSave(
+      enc.encode(canonicalStringify(mismatchedHeader)),
+      enc.encode(canonicalStringify(validState)),
+      salt,
+      nonce
+    );
+    expect(() => decodeSaveFile(sim, sealedMismatch)).toThrow(/corrupted or tampered/i);
+
+    // 2. Prototype-polluting keys (__proto__, constructor, prototype) in payload or header
+    for (const badKey of ["__proto__", "constructor", "prototype"]) {
+      const poisonedPayload = `{"${badKey}":{"polluted":true},${canonicalStringify(validState).slice(1)}`;
+      const sealedPoison = sim.encryptSave(
+        enc.encode(canonicalStringify(validHeader)),
+        enc.encode(poisonedPayload),
+        salt,
+        nonce
+      );
+      expect(() => decodeSaveFile(sim, sealedPoison)).toThrow(/corrupted or tampered|forbidden/i);
+
+      const poisonedHeader = `{"${badKey}":{"polluted":true},${canonicalStringify(validHeader).slice(1)}`;
+      const sealedPoisonH = sim.encryptSave(
+        enc.encode(poisonedHeader),
+        enc.encode(canonicalStringify(validState)),
+        salt,
+        nonce
+      );
+      expect(() => decodeSaveFile(sim, sealedPoisonH)).toThrow(/corrupted or tampered|forbidden/i);
+    }
+
+    // 3. Invalid UTF-8 bytes in payload
+    const badUtf8 = new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]);
+    const sealedBadUtf8 = sim.encryptSave(
+      enc.encode(canonicalStringify(validHeader)),
+      badUtf8,
+      salt,
+      nonce
+    );
+    expect(() => decodeSaveFile(sim, sealedBadUtf8)).toThrow(/corrupted or tampered|utf-8/i);
+
+    // 4. Malformed GameState fields (e.g., all-zero prngState or invalid hallTier) even with matching hash
+    const badPrngState = {
+      ...validState,
+      prngState: [0, 0, 0, 0] as unknown as GameState["prngState"]
+    };
+    const badPrngHeader: SaveFileHeader = {
+      ...validHeader,
+      stateHash: computeStateHash(badPrngState)
+    };
+    const sealedBadPrng = sim.encryptSave(
+      enc.encode(canonicalStringify(badPrngHeader)),
+      enc.encode(canonicalStringify(badPrngState)),
+      salt,
+      nonce
+    );
+    expect(() => decodeSaveFile(sim, sealedBadPrng)).toThrow(/corrupted or tampered/i);
+
+    const badHallState = {
+      ...validState,
+      settlements: [{ ...validState.settlements[0]!, hallTier: 99 as unknown as 1 }]
+    };
+    const badHallHeader: SaveFileHeader = {
+      ...validHeader,
+      stateHash: computeStateHash(badHallState)
+    };
+    const sealedBadHall = sim.encryptSave(
+      enc.encode(canonicalStringify(badHallHeader)),
+      enc.encode(canonicalStringify(badHallState)),
+      salt,
+      nonce
+    );
+    expect(() => decodeSaveFile(sim, sealedBadHall)).toThrow(/corrupted or tampered/i);
+
+    // 5. Bridge size-limit enforcement before WASM allocation
+    expect(() =>
+      sim.encryptSave(new Uint8Array(MAX_HEADER_BYTES + 1), enc.encode("{}"), salt, nonce)
+    ).toThrow(RangeError);
+    expect(() =>
+      sim.encryptSave(enc.encode("{}"), new Uint8Array(MAX_PAYLOAD_BYTES + 1), salt, nonce)
+    ).toThrow(RangeError);
+    expect(() => sim.decryptSave(new Uint8Array(MAX_SAVE_BYTES + 1))).toThrow(
+      /exceeds maximum|too large|corrupted/i
+    );
   });
 });

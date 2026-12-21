@@ -1,4 +1,5 @@
 import type { ISimEngine } from "../state/types.js";
+import { MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES, MAX_SAVE_BYTES } from "../storage/saveCodec.js";
 
 const FRAME_HEADER_LEN = 5;
 const STATUS_OK = 0;
@@ -66,8 +67,13 @@ function allocAndWrite(exports: RawWasmExports, bytes: Uint8Array): number {
   if (ptr === 0) {
     throw new Error(`sim-wasm allocation failed for ${bytes.byteLength} bytes`);
   }
-  const mem = new Uint8Array(exports.memory.buffer);
-  mem.set(bytes, ptr);
+  try {
+    const mem = new Uint8Array(exports.memory.buffer);
+    mem.set(bytes, ptr);
+  } catch (err) {
+    exports.rw_dealloc(ptr, bytes.byteLength);
+    throw err;
+  }
   return ptr;
 }
 
@@ -137,6 +143,16 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
       if (headerBytes.byteLength === 0 || payloadBytes.byteLength === 0) {
         throw new RangeError("headerBytes and payloadBytes must be non-empty");
       }
+      if (headerBytes.byteLength > MAX_HEADER_BYTES) {
+        throw new RangeError(
+          `headerBytes exceeds maximum allowed size (${headerBytes.byteLength} > ${MAX_HEADER_BYTES})`
+        );
+      }
+      if (payloadBytes.byteLength > MAX_PAYLOAD_BYTES) {
+        throw new RangeError(
+          `payloadBytes exceeds maximum allowed size (${payloadBytes.byteLength} > ${MAX_PAYLOAD_BYTES})`
+        );
+      }
 
       let headerPtr = 0;
       let payloadPtr = 0;
@@ -170,6 +186,11 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
       }
       if (saveBytes.byteLength === 0) {
         throw new Error("Save file corrupted or tampered: empty file");
+      }
+      if (saveBytes.byteLength > MAX_SAVE_BYTES) {
+        throw new RangeError(
+          `Save file exceeds maximum allowed size (${saveBytes.byteLength} > ${MAX_SAVE_BYTES})`
+        );
       }
       let savePtr = 0;
       try {

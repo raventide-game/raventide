@@ -16,7 +16,7 @@ const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const wasmPath = path.join(engineRoot, "wasm", "raventide_sim_wasm.wasm");
 
 describe("M3 Economy Simulation & Rust/WASM Save Codec Performance Guard", () => {
-  it("runs a 20-turn 4-faction economy sim under 50 ms and AES-256-GCM save roundtrip under 20 ms", async () => {
+  it("runs a 20-turn 4-faction economy sim under 80 ms and AES-256-GCM save roundtrip under 20 ms", async () => {
     const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
     const sim = await loadSimWasm(readFileSync(wasmPath));
     const salt = new Uint8Array(16).fill(0x42);

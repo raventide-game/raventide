@@ -21,6 +21,9 @@ export { applyCommand, applyTurnBatch, createInitialState } from "./state/reduce
 export { loadSimWasm } from "./wasm/simWasmBridge.js";
 export {
   GAME_VERSION,
+  MAX_HEADER_BYTES,
+  MAX_PAYLOAD_BYTES,
+  MAX_SAVE_BYTES,
   SAVE_FORMAT_VERSION,
   decodeSaveFile,
   encodeSaveFile,
@@ -113,6 +116,7 @@ export {
   SEASON_MODIFIERS,
   canAfford,
   cancelSettlementConstruction,
+  computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   computeSettlementYield,
   computeSlaveRevoltRiskPct,

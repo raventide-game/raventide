@@ -845,21 +845,35 @@ export function canAfford(treasury: FactionTreasury, cost: ResourceBundle): bool
   );
 }
 
+export function computeSeasonalWarbandMaxMp(
+  warband: Pick<Warband, "maxMp">,
+  season: Season
+): number {
+  return Math.max(20, warband.maxMp + SEASON_MODIFIERS[season].mpDelta);
+}
+
+function assertSafeInt(val: number, label: string): number {
+  if (!Number.isSafeInteger(val)) {
+    throw new RangeError(`${label} overflow: ${val}`);
+  }
+  return val;
+}
+
 function subtractResources(treasury: FactionTreasury, cost: ResourceBundle): FactionTreasury {
   return {
-    timber: treasury.timber - cost.timber,
-    iron: treasury.iron - cost.iron,
-    stone: treasury.stone - cost.stone,
-    silver: treasury.silver - cost.silver
+    timber: assertSafeInt(treasury.timber - cost.timber, "treasury.timber"),
+    iron: assertSafeInt(treasury.iron - cost.iron, "treasury.iron"),
+    stone: assertSafeInt(treasury.stone - cost.stone, "treasury.stone"),
+    silver: assertSafeInt(treasury.silver - cost.silver, "treasury.silver")
   };
 }
 
 function addResources(treasury: FactionTreasury, delta: ResourceBundle): FactionTreasury {
   return {
-    timber: treasury.timber + delta.timber,
-    iron: treasury.iron + delta.iron,
-    stone: treasury.stone + delta.stone,
-    silver: treasury.silver + delta.silver
+    timber: assertSafeInt(treasury.timber + delta.timber, "treasury.timber"),
+    iron: assertSafeInt(treasury.iron + delta.iron, "treasury.iron"),
+    stone: assertSafeInt(treasury.stone + delta.stone, "treasury.stone"),
+    silver: assertSafeInt(treasury.silver + delta.silver, "treasury.silver")
   };
 }
 
@@ -882,6 +896,9 @@ export function startSettlementConstruction(
   let label: string;
 
   if (action === "UPGRADE_HALL") {
+    if (buildingKind !== undefined) {
+      throw new Error("buildingKind must not be provided for UPGRADE_HALL");
+    }
     if (settlement.hallTier >= 5) {
       throw new Error(`${settlement.name} is already at maximum Hall tier`);
     }
@@ -891,14 +908,14 @@ export function startSettlementConstruction(
     targetTier = nextTier;
     buildTurns = spec.buildTurns;
     label = spec.label;
-  } else {
+  } else if (action === "BUILD" || action === "UPGRADE_BUILDING") {
     if (!buildingKind) {
       throw new Error(`buildingKind is required for ${action}`);
     }
-    const chain = BUILDING_SPECS[buildingKind];
-    if (!chain) {
+    if (typeof buildingKind !== "string" || !Object.hasOwn(BUILDING_SPECS, buildingKind)) {
       throw new Error(`Unknown buildingKind: ${String(buildingKind)}`);
     }
+    const chain = BUILDING_SPECS[buildingKind];
     if (chain.requiresHarbor && !settlement.hasHarbor) {
       throw new Error(`${chain.tiers[0]!.label} requires a coastal harbor`);
     }
@@ -917,7 +934,7 @@ export function startSettlementConstruction(
       targetTier = 1;
       buildTurns = spec.buildTurns;
       label = spec.label;
-    } else {
+    } else if (action === "UPGRADE_BUILDING") {
       if (!existing) {
         throw new Error(`${settlement.name} has no ${buildingKind} to upgrade`);
       }
@@ -929,7 +946,11 @@ export function startSettlementConstruction(
       targetTier = nextTierSpec.tier;
       buildTurns = nextTierSpec.buildTurns;
       label = nextTierSpec.label;
+    } else {
+      throw new Error(`Unknown construction action: ${String(action)}`);
     }
+  } else {
+    throw new Error(`Unknown construction action: ${String(action)}`);
   }
 
   if (!canAfford(faction.treasury, cost)) {
@@ -944,7 +965,7 @@ export function startSettlementConstruction(
     ...settlement,
     activeConstruction: {
       action,
-      ...(buildingKind ? { buildingKind } : {}),
+      ...(action !== "UPGRADE_HALL" && buildingKind ? { buildingKind } : {}),
       targetTier,
       turnsRemaining: buildTurns,
       costPaid: cost
@@ -1063,7 +1084,7 @@ export function resolveEconomyAndSeasonTurn(
       events.push({
         turn,
         kind: "FAMINE",
-        message: `${s.name} suffered winter/granary famine`
+        message: `${s.name} suffered famine (empty granary)`
       });
     } else if (nextCohesion < yieldInfo.cohesionTarget) {
       nextCohesion = Math.min(yieldInfo.cohesionTarget, nextCohesion + 3);
@@ -1075,9 +1096,10 @@ export function resolveEconomyAndSeasonTurn(
     let nextKarls = s.karls;
     let nextThralls = s.thralls;
     let nextRefugees = s.refugees;
+    const karlFloor = Math.min(s.karls, 10);
 
     if (famine) {
-      nextKarls = Math.max(10, nextKarls - Math.max(2, Math.floor(nextKarls / 20)));
+      nextKarls = Math.max(karlFloor, nextKarls - Math.max(2, Math.floor(nextKarls / 20)));
       nextThralls = Math.max(0, nextThralls - Math.floor(nextThralls / 15));
     } else if (nextFood > yieldInfo.foodConsumed && nextCohesion >= 45) {
       const freePopSpace = Math.max(0, cap.popCap - (nextKarls + nextThralls + nextRefugees));
@@ -1100,22 +1122,19 @@ export function resolveEconomyAndSeasonTurn(
       const trimThralls = Math.min(nextThralls, rem1);
       nextThralls -= trimThralls;
       const rem2 = rem1 - trimThralls;
-      nextKarls = Math.max(10, nextKarls - rem2);
+      nextKarls = Math.max(karlFloor, nextKarls - rem2);
     }
 
-    const nextRenown = faction.renown + yieldInfo.renown;
-    if (!Number.isSafeInteger(nextRenown)) {
-      throw new RangeError(`renown overflow for faction ${faction.id}`);
-    }
+    const nextRenown = assertSafeInt(faction.renown + yieldInfo.renown, `renown (${faction.id})`);
     factionMap.set(faction.id, {
       ...faction,
       renown: nextRenown,
-      treasury: {
-        timber: faction.treasury.timber + yieldInfo.timber,
-        iron: faction.treasury.iron + yieldInfo.iron,
-        stone: faction.treasury.stone + yieldInfo.stone,
-        silver: faction.treasury.silver + yieldInfo.silver
-      }
+      treasury: addResources(faction.treasury, {
+        timber: yieldInfo.timber,
+        iron: yieldInfo.iron,
+        stone: yieldInfo.stone,
+        silver: yieldInfo.silver
+      })
     });
 
     nextSettlements.push({
@@ -1130,7 +1149,6 @@ export function resolveEconomyAndSeasonTurn(
 
   // Apply winter attrition to warbands stationed outside friendly settlements & replenish seasonal MP
   const resolvingMod = SEASON_MODIFIERS[resolvingSeason];
-  const nextMod = SEASON_MODIFIERS[nextSeason];
   const nextWarbands: Warband[] = [];
 
   for (const wb of warbands) {
@@ -1160,7 +1178,7 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
-    const seasonalMp = Math.max(20, wb.maxMp + nextMod.mpDelta);
+    const seasonalMp = computeSeasonalWarbandMaxMp(wb, nextSeason);
     nextWarbands.push({
       ...wb,
       regiments: nextRegiments,

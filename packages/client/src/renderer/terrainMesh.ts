@@ -372,7 +372,8 @@ void main() {
 export function createTerrainMesh(
   field: TerrainField,
   patterns: TerrainPatternSet,
-  initialGridMode: HexGridMode = "bold"
+  initialGridMode: HexGridMode = "bold",
+  initialSeasonIndex = 0
 ): TerrainMeshBundle {
   const pad = 3.2;
   const minX = field.bounds.minX - pad;
@@ -543,7 +544,7 @@ export function createTerrainMesh(
       uFogColor: { value: new THREE.Color(0x162738) },
       uFogDensity: { value: 0.0085 },
       uWaterLevel: { value: WATER_LEVEL },
-      uSeasonIndex: { value: 0.0 }
+      uSeasonIndex: { value: initialSeasonIndex }
     }
   });
 
