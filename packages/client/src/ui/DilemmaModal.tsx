@@ -220,10 +220,17 @@ export function DilemmaModal({
     }
   }, [activeInstanceId]);
 
-  const settlementById = useMemo(
-    () => new Map<string, Settlement>(settlements.map((s) => [s.id, s])),
-    [settlements]
+  const ownedSettlements = useMemo(
+    () => settlements.filter((s) => s.factionId === faction.id),
+    [settlements, faction.id]
   );
+
+  const settlementById = useMemo(
+    () => new Map<string, Settlement>(ownedSettlements.map((s) => [s.id, s])),
+    [ownedSettlements]
+  );
+
+  const fallbackHoldName = ownedSettlements[0]?.name ?? faction.name;
 
   const factionConsequences = useMemo(() => {
     return delayedConsequences
@@ -232,7 +239,7 @@ export function DilemmaModal({
   }, [delayedConsequences, faction.id]);
 
   const targetHoldName = activePending
-    ? (settlementById.get(activePending.settlementId)?.name ?? faction.name)
+    ? (settlementById.get(activePending.settlementId)?.name ?? fallbackHoldName)
     : faction.name;
   const isChristian = faction.religion.faithPath === "CHRISTIAN";
 
@@ -399,7 +406,7 @@ export function DilemmaModal({
               {factionConsequences.map((consequence) => {
                 const turnsRemaining = Math.max(1, consequence.triggerTurn - currentTurn);
                 const holdName =
-                  settlementById.get(consequence.settlementId)?.name ?? faction.name;
+                  settlementById.get(consequence.settlementId)?.name ?? fallbackHoldName;
                 const chips = formatEffectChips(consequence.effects, isChristian);
                 return (
                   <div

@@ -166,6 +166,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   const roundtripSavePath = "test-results/m6-roundtrip.raventide";
   const christianRefugeeSavePath = "test-results/m6-christian-refugee.raventide";
   const syncreticSavePath = "test-results/m6-syncretic.raventide";
+  const crisisViaReligionSavePath = "test-results/m6-crisis-religion.raventide";
   try {
     const wasmBytes = readFileSync(path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm"));
     const sim = await loadSimWasm(wasmBytes);
@@ -339,12 +340,70 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
       /Freedom of Faith permits Tier 1 Shrines only/
     );
     await page.getByTestId("close-settlement-btn").click();
+
+    // 6. Choosing a faith path in ReligionModal while CHRISTIAN_ARRIVAL is pending resolves the crisis
+    // dilemma (granting immediate + delayed rewards and clearing CHRISTIAN_ARRIVAL from pendingDilemmas)
+    const stagedCrisisViaReligion: GameState = {
+      ...baseState,
+      turn: 12,
+      factions: baseState.factions.map((f) =>
+        f.id === "clan-bjorn"
+          ? {
+              ...f,
+              treasury: { ...f.treasury, silver: 100 },
+              religion: {
+                ...f.religion,
+                christianArrivalTriggered: true,
+                christianArrivalTurn: 12,
+                faithPath: "NORSE_TRADITIONAL"
+              },
+              pendingDilemmas: [
+                {
+                  instanceId: "d-12-clan-bjorn-CHRISTIAN_ARRIVAL",
+                  dilemmaId: "CHRISTIAN_ARRIVAL",
+                  factionId: "clan-bjorn",
+                  settlementId: hrafnsvik.id,
+                  createdTurn: 12
+                }
+              ]
+            }
+          : f
+      )
+    };
+    writeFileSync(
+      crisisViaReligionSavePath,
+      encodeSaveFile(sim, stagedCrisisViaReligion, { mode: "sp" })
+    );
+    await page.getByTestId("load-file-input").setInputFiles(crisisViaReligionSavePath);
+    await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
+    await expect(page.getByTestId("treasury-silver")).toHaveText("100 Silver");
+
+    await page.getByTestId("open-religion-btn").click();
+    await expect(page.getByTestId("religion-modal")).toBeVisible();
+    await page.getByTestId("choose-faith-SYNCRETIC").click();
+    await expect(page.getByTestId("faith-active-SYNCRETIC")).toBeVisible();
+    await expect(page.getByTestId("religion-status")).toContainText(
+      "The Coming of the White Christ"
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("religion-modal")).toHaveCount(0);
+
+    await expect(page.getByTestId("treasury-silver")).toHaveText("115 Silver");
+    await expect(page.getByTestId("faith-crisis-badge")).toHaveCount(0);
+    await page.getByTestId("open-dilemma-btn").click();
+    await expect(page.getByTestId("dilemma-empty")).toBeVisible();
+    await expect(page.getByTestId("delayed-consequences-list")).toContainText(
+      "Twin-Faith Market Draws Merchants"
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("dilemma-modal")).toHaveCount(0);
   } finally {
     for (const p of [
       refugeeSavePath,
       roundtripSavePath,
       christianRefugeeSavePath,
-      syncreticSavePath
+      syncreticSavePath,
+      crisisViaReligionSavePath
     ]) {
       try {
         unlinkSync(p);

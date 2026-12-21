@@ -93,6 +93,12 @@ import { SettlementDrawer } from "./ui/SettlementDrawer";
 
 const HUMAN_FACTION_ID = "clan-bjorn";
 
+const CHRISTIAN_ARRIVAL_OPTION_BY_FAITH: Readonly<Record<ChosenFaithPath, string>> = {
+  CHRISTIAN: "CONVERT",
+  RESIST_NORSE: "RESIST",
+  SYNCRETIC: "SYNCRETIC"
+};
+
 const INITIAL_CONFIG = {
   seed: 79301,
   mapId: "twin-fjords",
@@ -1117,19 +1123,33 @@ export function App() {
 
   const handleChooseFaithPath = (faithPath: ChosenFaithPath) => {
     try {
-      const res = applyCommand(
-        gameState,
-        {
-          type: "CHOOSE_FAITH_PATH",
-          factionId: HUMAN_FACTION_ID,
-          faithPath
-        },
-        hexMap
+      const pendingCrisis = humanFaction?.pendingDilemmas.find(
+        (p) => p.dilemmaId === "CHRISTIAN_ARRIVAL"
       );
+      const res = pendingCrisis
+        ? applyCommand(
+            gameState,
+            {
+              type: "RESOLVE_DILEMMA",
+              factionId: HUMAN_FACTION_ID,
+              instanceId: pendingCrisis.instanceId,
+              optionId: CHRISTIAN_ARRIVAL_OPTION_BY_FAITH[faithPath]
+            },
+            hexMap
+          )
+        : applyCommand(
+            gameState,
+            {
+              type: "CHOOSE_FAITH_PATH",
+              factionId: HUMAN_FACTION_ID,
+              faithPath
+            },
+            hexMap
+          );
       setGameState(res.state);
       setReligionStatus({
         kind: "ok",
-        message: res.events[0]?.message ?? "Faith path chosen"
+        message: res.events[res.events.length - 1]?.message ?? "Faith path chosen"
       });
       persistAutoSave(res.state);
     } catch (err) {
