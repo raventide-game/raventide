@@ -219,6 +219,16 @@ export function ProgressionModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  useEffect(() => {
+    const onDocumentKeyDown = (ev: KeyboardEvent): void => {
+      if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && CAMERA_BLOCKED_KEYS.has(ev.key.toLowerCase())) {
+        ev.stopPropagation();
+      }
+    };
+    document.addEventListener("keydown", onDocumentKeyDown);
+    return () => document.removeEventListener("keydown", onDocumentKeyDown);
+  }, []);
+
   const scholars = computeFactionScholars(faction, settlements);
   const researchPerTurn = computeFactionResearchPerTurn(faction, settlements);
 
@@ -246,6 +256,12 @@ export function ProgressionModal({
 
   const totalUnlocked = traditionSummary.unlockedTotal + scienceSummary.unlockedTotal;
   const totalNodes = TRADITION_IDS.length + SCIENCE_IDS.length;
+
+  useEffect(() => {
+    if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+      dialogRef.current.focus({ preventScroll: true });
+    }
+  }, [totalUnlocked]);
 
   const activeTreeSpec =
     activeTab === "tradition"
@@ -389,6 +405,7 @@ export function ProgressionModal({
   };
 
   const handleCategoryTabKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const currentIdx = CATEGORY_TABS.indexOf(activeTab);
     let nextIdx: number | null = null;
     if (ev.key === "ArrowRight") {
@@ -411,6 +428,7 @@ export function ProgressionModal({
   };
 
   const handleTreeTabKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const currentIdx = Math.max(
       0,
       treeTabs.findIndex((t) => t.isSelected)
@@ -437,13 +455,6 @@ export function ProgressionModal({
     }
   };
 
-  const handleDialogKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (CAMERA_BLOCKED_KEYS.has(ev.key.toLowerCase())) {
-      ev.stopPropagation();
-      ev.nativeEvent.stopPropagation();
-    }
-  };
-
   return (
     <div className="settlement-overlay" data-testid="progression-modal">
       <div
@@ -453,7 +464,6 @@ export function ProgressionModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="progression-modal-title"
-        onKeyDown={handleDialogKeyDown}
       >
         <div className="settlement-header progression-header">
           <div>
@@ -485,7 +495,7 @@ export function ProgressionModal({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "tradition"}
-                aria-controls="prog-cat-panel-tradition"
+                aria-controls={activeTab === "tradition" ? "prog-cat-panel-tradition" : undefined}
                 tabIndex={activeTab === "tradition" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "tradition" ? "active" : ""}`}
                 data-testid="prog-tab-tradition"
@@ -513,7 +523,7 @@ export function ProgressionModal({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "science"}
-                aria-controls="prog-cat-panel-science"
+                aria-controls={activeTab === "science" ? "prog-cat-panel-science" : undefined}
                 tabIndex={activeTab === "science" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "science" ? "active" : ""}`}
                 data-testid="prog-tab-science"
@@ -576,7 +586,7 @@ export function ProgressionModal({
                 type="button"
                 role="tab"
                 aria-selected={tab.isSelected}
-                aria-controls={`tree-panel-${tab.id}`}
+                aria-controls={tab.isSelected ? `tree-panel-${tab.id}` : undefined}
                 tabIndex={tab.isSelected ? 0 : -1}
                 className={`tree-selector-btn ${tab.isSelected ? "active" : ""}`}
                 data-testid={`tree-select-${tab.id}`}

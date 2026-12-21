@@ -101,6 +101,11 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     "aria-controls",
     "prog-cat-panel-tradition"
   );
+  await expect(page.getByTestId("prog-tab-science")).not.toHaveAttribute("aria-controls");
+  await expect(page.getByTestId("tree-select-SEA")).toHaveAttribute("aria-controls", "tree-panel-SEA");
+  await expect(
+    page.getByTestId("progression-modal").locator('[role="tab"][aria-selected="false"][aria-controls]')
+  ).toHaveCount(0);
   await expect(page.getByTestId("prog-tab-tradition-ready")).toHaveText("4");
   await expect(page.getByTestId("prog-tab-science-ready")).toHaveText("4");
   await expect(page.getByTestId("tree-ready-SEA")).toHaveText("1 Ready");
@@ -123,9 +128,13 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("prog-tab-tradition")).toBeFocused();
 
   // Keyboard navigation on Tree Selector tablist: ArrowRight switches SEA -> AXE and moves focus
+  const cameraStateBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
+  const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   await page.getByTestId("tree-select-SEA").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-controls", "tree-panel-AXE");
+  await expect(page.getByTestId("tree-select-SEA")).not.toHaveAttribute("aria-controls");
   await expect(page.getByTestId("tree-select-AXE")).toBeFocused();
   await expect(page.getByTestId("tradition-tree-grid")).toHaveAttribute(
     "aria-labelledby",
@@ -142,6 +151,17 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("unlock-tradition-AXE_1")).toBeEnabled();
   await page.getByTestId("unlock-tradition-AXE_1").click();
   await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
+  const focusInsideModalAfterUnlock = await page
+    .getByTestId("progression-modal")
+    .evaluate((el) => el.contains(document.activeElement));
+  expect(focusInsideModalAfterUnlock).toBe(true);
+  await page.keyboard.press("g");
+  await page.keyboard.press("+");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(150);
+  await page.keyboard.up("ArrowRight");
+  await expect(page.getByTestId("camera-state")).toHaveText(cameraStateBefore);
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
   await expect(page.getByTestId("progression-status")).toContainText("Shield-Brother Drill");
   await expect(page.getByTestId("progression-subtitle")).toContainText("10 Renown");
   await expect(page.getByTestId("tree-ready-AXE")).toHaveText("2 Ready");
