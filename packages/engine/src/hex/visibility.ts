@@ -172,12 +172,27 @@ export function computeFactionVisibility(
     }
   }
 
+  const mapMaxSpan = Math.max(0, map.maxQ - map.minQ + (map.maxR - map.minR));
+
   for (let o = 0; o < observers.length; o++) {
     const obs = observers[o]!;
     const originIdx = map.getTileIndex(obs.coord.q, obs.coord.r);
     if (originIdx === -1) continue;
 
-    const maxRange = Math.max(obs.clearRange, obs.fogRange);
+    const clearRange = Number.isFinite(obs.clearRange)
+      ? obs.clearRange
+      : obs.clearRange === Number.POSITIVE_INFINITY
+        ? mapMaxSpan
+        : -1;
+    const fogRange = Number.isFinite(obs.fogRange)
+      ? obs.fogRange
+      : obs.fogRange === Number.POSITIVE_INFINITY
+        ? mapMaxSpan
+        : -1;
+    const rawMaxRange = Math.max(clearRange, fogRange);
+    if (rawMaxRange < 0) continue;
+
+    const maxRange = Math.max(0, Math.min(mapMaxSpan, Math.floor(rawMaxRange)));
     const oq = obs.coord.q;
     const or = obs.coord.r;
 
@@ -195,12 +210,12 @@ export function computeFactionVisibility(
           continue;
         }
 
-        if (dist <= obs.clearRange) {
+        if (dist <= clearRange) {
           tiers[targetIdx] = VISIBILITY_VISIBLE;
           if (obs.detectsStealth || dist <= 1) {
             stealthDetected[targetIdx] = 1;
           }
-        } else if (dist <= obs.fogRange && tiers[targetIdx] === VISIBILITY_UNEXPLORED) {
+        } else if (dist <= fogRange && tiers[targetIdx] === VISIBILITY_UNEXPLORED) {
           tiers[targetIdx] = VISIBILITY_FOG;
         }
       }

@@ -336,7 +336,9 @@ function executeCommandInPlace(
         }
       }
       if (stepObservers.length > 0) {
-        const explored = exploredMap[cmd.factionId] ?? [];
+        const explored = Object.hasOwn(exploredMap, cmd.factionId)
+          ? exploredMap[cmd.factionId]!
+          : [];
         exploredMap[cmd.factionId] = computeFactionVisibility(
           map,
           explored,
@@ -491,7 +493,9 @@ export function applyTurnBatch(
     const refreshedExplored: Record<FactionId, readonly number[]> = {};
     for (const faction of nextFactions) {
       const observers = getFactionObservers(draftNext, map, faction.id);
-      const prev = exploredMap[faction.id] ?? [];
+      const prev = Object.hasOwn(exploredMap, faction.id)
+        ? exploredMap[faction.id]!
+        : [];
       refreshedExplored[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
     }
     const nextState: GameState = {

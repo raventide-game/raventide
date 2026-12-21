@@ -1,6 +1,12 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { SEASONS, type GameState, type ISimEngine, type Season } from "../state/types.js";
-import { BUILDING_SPECS, type BuildingKind } from "../systems/economy.js";
+import {
+  BUILDING_SPECS,
+  computeSettlementCapacity,
+  type BuildingKind,
+  type Settlement,
+  type SettlementBuilding
+} from "../systems/economy.js";
 import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS } from "../systems/warbands.js";
 
 export const SAVE_FORMAT_VERSION = 1;
@@ -31,6 +37,10 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
+const MIN_COMMANDER_BONUS_MP = -100;
+const MAX_COMMANDER_BONUS_MP = 200;
+const MIN_COMMANDER_BONUS_VISION = 0;
+const MAX_COMMANDER_BONUS_VISION = 8;
 
 function getRandomBytes(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
@@ -111,7 +121,7 @@ function isValidSaveHeader(header: unknown): header is SaveFileHeader {
   return true;
 }
 
-function isValidBuildingEntry(value: unknown): boolean {
+function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
   if (!isPlainObject(value)) return false;
   if (typeof value.kind !== "string" || !Object.hasOwn(BUILDING_SPECS, value.kind)) {
     return false;
@@ -120,7 +130,12 @@ function isValidBuildingEntry(value: unknown): boolean {
   return isSafeInt(value.tier) && value.tier >= 1 && value.tier <= spec.tiers.length;
 }
 
-function isValidActiveConstruction(value: unknown): boolean {
+function isValidActiveConstruction(
+  value: unknown,
+  hallTier: number,
+  buildingTiers: ReadonlyMap<BuildingKind, number>,
+  maxSlots: number
+): boolean {
   if (value === null) return true;
   if (!isPlainObject(value)) return false;
   if (
@@ -135,14 +150,24 @@ function isValidActiveConstruction(value: unknown): boolean {
 
   if (value.action === "UPGRADE_HALL") {
     if (value.buildingKind !== undefined) return false;
-    return isSafeInt(value.targetTier) && value.targetTier >= 2 && value.targetTier <= 5;
+    return isSafeInt(value.targetTier) && value.targetTier === hallTier + 1 && value.targetTier <= 5;
   }
 
   if (typeof value.buildingKind !== "string" || !Object.hasOwn(BUILDING_SPECS, value.buildingKind)) {
     return false;
   }
-  const chain = BUILDING_SPECS[value.buildingKind as BuildingKind];
-  return isSafeInt(value.targetTier) && value.targetTier >= 1 && value.targetTier <= chain.tiers.length;
+  const kind = value.buildingKind as BuildingKind;
+  const chain = BUILDING_SPECS[kind];
+  if (!isSafeInt(value.targetTier) || value.targetTier < 1 || value.targetTier > chain.tiers.length) {
+    return false;
+  }
+
+  if (value.action === "BUILD") {
+    return value.targetTier === 1 && !buildingTiers.has(kind) && buildingTiers.size < maxSlots;
+  }
+
+  const existingTier = buildingTiers.get(kind);
+  return existingTier !== undefined && value.targetTier === existingTier + 1;
 }
 
 function isValidSettlement(value: unknown): boolean {
@@ -158,8 +183,21 @@ function isValidSettlement(value: unknown): boolean {
   if (!isSafeInt(value.thralls) || value.thralls < 0) return false;
   if (!isSafeInt(value.refugees) || value.refugees < 0) return false;
   if (!isSafeInt(value.cohesion) || value.cohesion < 0 || value.cohesion > 100) return false;
-  if (!Array.isArray(value.buildings) || !value.buildings.every(isValidBuildingEntry)) return false;
-  if (!isValidActiveConstruction(value.activeConstruction)) return false;
+  if (!Array.isArray(value.buildings)) return false;
+
+  const buildingTiers = new Map<BuildingKind, number>();
+  for (const entry of value.buildings) {
+    if (!isValidBuildingEntry(entry)) return false;
+    if (buildingTiers.has(entry.kind)) return false;
+    buildingTiers.set(entry.kind, entry.tier);
+  }
+
+  const { maxSlots } = computeSettlementCapacity(value as unknown as Settlement);
+  if (value.buildings.length > maxSlots) return false;
+
+  if (!isValidActiveConstruction(value.activeConstruction, value.hallTier, buildingTiers, maxSlots)) {
+    return false;
+  }
   return true;
 }
 
@@ -180,7 +218,11 @@ function isValidCommander(value: unknown): boolean {
     isNonEmptyString(value.id) &&
     typeof value.name === "string" &&
     isSafeInt(value.bonusMp) &&
-    isSafeInt(value.bonusVision)
+    value.bonusMp >= MIN_COMMANDER_BONUS_MP &&
+    value.bonusMp <= MAX_COMMANDER_BONUS_MP &&
+    isSafeInt(value.bonusVision) &&
+    value.bonusVision >= MIN_COMMANDER_BONUS_VISION &&
+    value.bonusVision <= MAX_COMMANDER_BONUS_VISION
   );
 }
 

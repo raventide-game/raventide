@@ -186,7 +186,9 @@ export function getFactionObservers(
     if (obs) observers.push(obs);
   }
 
-  const settlements = state.ownedSettlements[factionId] ?? [];
+  const settlements = Object.hasOwn(state.ownedSettlements, factionId)
+    ? state.ownedSettlements[factionId]!
+    : [];
   for (const coord of settlements) {
     const tile = map.getTile(coord);
     if (!tile) continue;

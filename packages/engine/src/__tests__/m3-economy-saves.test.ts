@@ -7,6 +7,7 @@ import {
   applyTurnBatch,
   BUILDING_SPECS,
   canonicalStringify,
+  computeFactionVisibility,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   computeSlaveRevoltRiskPct,
@@ -14,6 +15,7 @@ import {
   createInitialState,
   decodeSaveFile,
   encodeSaveFile,
+  getFactionObservers,
   HALL_TIER_SPECS,
   HexMap,
   loadSimWasm,
@@ -837,5 +839,227 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     expect(() => sim.decryptSave(new Uint8Array(MAX_SAVE_BYTES + 1))).toThrow(
       /exceeds maximum|too large|corrupted/i
     );
+  });
+
+  it("rejects saves with excessive commander bonusVision/bonusMp, duplicate or over-slot buildings, and contradictory activeConstruction", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const enc = new TextEncoder();
+    const salt = new Uint8Array(16).fill(0x55);
+    const nonce = new Uint8Array(12).fill(0x77);
+
+    const validState = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+    const sealState = (mutated: GameState): Uint8Array => {
+      const header: SaveFileHeader = {
+        formatVersion: 1,
+        gameVersion: "0.3.0",
+        turn: mutated.turn,
+        year: mutated.year,
+        season: mutated.season,
+        mapId: mutated.mapId,
+        stateHash: computeStateHash(mutated),
+        mode: "sp"
+      };
+      return sim.encryptSave(
+        enc.encode(canonicalStringify(header)),
+        enc.encode(canonicalStringify(mutated)),
+        salt,
+        nonce
+      );
+    };
+
+    const hird = validState.warbands.find((w) => w.commander !== undefined)!;
+    const cap = validState.settlements[0]!;
+    const zeroCost = { timber: 0, iron: 0, stone: 0, silver: 0 };
+
+    // 1. Excessive commander.bonusVision (CPU DoS vector) & out-of-range bonusMp
+    const hugeVisionState: GameState = {
+      ...validState,
+      warbands: validState.warbands.map((w) =>
+        w.id === hird.id
+          ? { ...w, commander: { ...w.commander!, bonusVision: 1_000_000 } }
+          : w
+      )
+    };
+    expect(() => decodeSaveFile(sim, sealState(hugeVisionState))).toThrow(/corrupted or tampered/i);
+
+    const negativeVisionState: GameState = {
+      ...validState,
+      warbands: validState.warbands.map((w) =>
+        w.id === hird.id ? { ...w, commander: { ...w.commander!, bonusVision: -1 } } : w
+      )
+    };
+    expect(() => decodeSaveFile(sim, sealState(negativeVisionState))).toThrow(/corrupted or tampered/i);
+
+    const hugeMpState: GameState = {
+      ...validState,
+      warbands: validState.warbands.map((w) =>
+        w.id === hird.id ? { ...w, commander: { ...w.commander!, bonusMp: 201 } } : w
+      )
+    };
+    expect(() => decodeSaveFile(sim, sealState(hugeMpState))).toThrow(/corrupted or tampered/i);
+
+    // 2. Duplicate settlement buildings
+    const dupBuildingsState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          buildings: [
+            { kind: "FARMSTEAD", tier: 1 },
+            { kind: "FARMSTEAD", tier: 1 }
+          ]
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(dupBuildingsState))).toThrow(/corrupted or tampered/i);
+
+    // 3. Buildings exceeding maxSlots (Tier 1 capital has 4 slots)
+    const overSlotsState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          hallTier: 1,
+          buildings: [
+            { kind: "FARMSTEAD", tier: 1 },
+            { kind: "GRANARY", tier: 1 },
+            { kind: "LUMBER_CAMP", tier: 1 },
+            { kind: "IRON_MINE", tier: 1 },
+            { kind: "PALISADE", tier: 1 }
+          ]
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(overSlotsState))).toThrow(/corrupted or tampered/i);
+
+    // 4. Contradictory activeConstruction: UPGRADE_HALL with targetTier <= hallTier
+    const badHallUpgradeState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          hallTier: 2,
+          activeConstruction: {
+            action: "UPGRADE_HALL",
+            targetTier: 2,
+            turnsRemaining: 1,
+            costPaid: zeroCost
+          }
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(badHallUpgradeState))).toThrow(/corrupted or tampered/i);
+
+    // 5. Contradictory activeConstruction: BUILD for already-built kind or when slots full or targetTier !== 1
+    const dupBuildState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          buildings: [{ kind: "FARMSTEAD", tier: 1 }],
+          activeConstruction: {
+            action: "BUILD",
+            buildingKind: "FARMSTEAD",
+            targetTier: 1,
+            turnsRemaining: 1,
+            costPaid: zeroCost
+          }
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(dupBuildState))).toThrow(/corrupted or tampered/i);
+
+    const fullSlotBuildState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          hallTier: 1,
+          buildings: [
+            { kind: "FARMSTEAD", tier: 1 },
+            { kind: "GRANARY", tier: 1 },
+            { kind: "LUMBER_CAMP", tier: 1 },
+            { kind: "IRON_MINE", tier: 1 }
+          ],
+          activeConstruction: {
+            action: "BUILD",
+            buildingKind: "PALISADE",
+            targetTier: 1,
+            turnsRemaining: 1,
+            costPaid: zeroCost
+          }
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(fullSlotBuildState))).toThrow(/corrupted or tampered/i);
+
+    // 6. Contradictory activeConstruction: UPGRADE_BUILDING missing existing building or wrong targetTier
+    const missingUpgradeState: GameState = {
+      ...validState,
+      settlements: [
+        {
+          ...cap,
+          buildings: [],
+          activeConstruction: {
+            action: "UPGRADE_BUILDING",
+            buildingKind: "FARMSTEAD",
+            targetTier: 2,
+            turnsRemaining: 1,
+            costPaid: zeroCost
+          }
+        }
+      ]
+    };
+    expect(() => decodeSaveFile(sim, sealState(missingUpgradeState))).toThrow(/corrupted or tampered/i);
+  });
+
+  it("safely bounds extreme observer clearRange without freezing in computeFactionVisibility", () => {
+    const origin = twinFjords.starts[0]!;
+    const startMs = Date.now();
+    const vis = computeFactionVisibility(twinFjords, [], [
+      {
+        coord: { q: origin.q, r: origin.r },
+        clearRange: 1_000_000,
+        fogRange: 1_000_001,
+        detectsStealth: true,
+        elevation: 2
+      }
+    ]);
+    const elapsedMs = Date.now() - startMs;
+
+    expect(elapsedMs).toBeLessThan(2000);
+    expect(vis.exploredIndices.length).toBeGreaterThan(0);
+    expect(vis.exploredIndices.length).toBeLessThanOrEqual(twinFjords.tiles.length);
+  });
+
+  it("handles a faction with id 'toString' cleanly in createInitialState, applyTurnBatch, and getFactionObservers", () => {
+    const initial = createInitialState(
+      {
+        seed: 79301,
+        mapId: "twin-fjords",
+        factions: [{ id: "toString", name: "Clan Prototype", isHuman: true }]
+      },
+      twinFjords
+    );
+
+    expect(getFactionObservers(initial, twinFjords, "toString").length).toBeGreaterThan(0);
+
+    // Also verify resilience when dictionary entries are absent (must not fall back to Object.prototype.toString)
+    const strippedState: GameState = {
+      ...initial,
+      ownedSettlements: {},
+      exploredByFaction: {}
+    };
+    expect(() => getFactionObservers(strippedState, twinFjords, "toString")).not.toThrow();
+    const afterTurn = applyTurnBatch(strippedState, { turn: 1, commands: [] }, twinFjords);
+    expect(afterTurn.state.turn).toBe(2);
+    expect(Array.isArray(afterTurn.state.exploredByFaction["toString"])).toBe(true);
   });
 });

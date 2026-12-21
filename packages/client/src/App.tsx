@@ -183,7 +183,9 @@ export function App() {
   // Live 3-Tier Fog of War visibility for the human faction
   const playerVisibility = useMemo(() => {
     const observers = getFactionObservers(gameState, hexMap, HUMAN_FACTION_ID);
-    const prevExplored = gameState.exploredByFaction[HUMAN_FACTION_ID] ?? [];
+    const prevExplored = Object.hasOwn(gameState.exploredByFaction, HUMAN_FACTION_ID)
+      ? gameState.exploredByFaction[HUMAN_FACTION_ID]!
+      : [];
     return computeFactionVisibility(hexMap, prevExplored, observers);
   }, [gameState, hexMap]);
 
@@ -394,7 +396,12 @@ export function App() {
           setWasmStatus("ready");
           setWasmDetails(`ABI v${sim.abiVersion} · Rust/TS PRNG Parity OK`);
           void readAutoSave().then((stored) => {
-            if (!cancelled && stored && stored.meta.mapId === hexMap.id) {
+            if (
+              !cancelled &&
+              autoSaveSeqRef.current === 0 &&
+              stored &&
+              stored.meta.mapId === hexMap.id
+            ) {
               setAutoSaveMeta(stored.meta);
             }
           });
@@ -754,6 +761,7 @@ export function App() {
       return;
     }
     try {
+      await autoSaveChainRef.current;
       const stored = await readAutoSave();
       if (!stored) {
         setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
