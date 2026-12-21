@@ -18,6 +18,8 @@ import type {
   RegimentOutcome
 } from "../combat/types.js";
 import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
+import { GATE_SABOTAGE_FORT_PENALTY_PCT } from "./covert.js";
+import { isHostileActionBlockedByTreaty } from "./diplomacy.js";
 import {
   canAfford,
   computeSeasonalWarbandMaxMp,
@@ -267,6 +269,15 @@ export function startSiege(
   if (settlement.factionId === factionId) {
     throw new Error("Cannot besiege your own settlement");
   }
+  const treatyBlock = isHostileActionBlockedByTreaty(
+    state.diplomaticRelations,
+    factionId,
+    settlement.factionId,
+    state.turn
+  );
+  if (treatyBlock.blocked) {
+    throw new Error(treatyBlock.reason ?? "Cannot lay siege due to active treaty");
+  }
   if (settlement.lastPillagedTurn === state.turn) {
     throw new Error(`Cannot lay siege to ${settlement.name} on the same turn it was pillaged`);
   }
@@ -514,7 +525,12 @@ export function buildSiegeAssaultInput(
   const equipmentReduction =
     siege.rams * (SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct + siegeCraftBonus) +
     siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
-  const effectiveFortPct = Math.max(0, cap.defenseBonusPct - equipmentReduction);
+  const gateSabotagePenalty =
+    settlement.gateSabotagedUntilTurn >= state.turn ? GATE_SABOTAGE_FORT_PENALTY_PCT : 0;
+  const effectiveFortPct = Math.max(
+    0,
+    cap.defenseBonusPct - equipmentReduction - gateSabotagePenalty
+  );
 
   const rationSpec = RATIONING_SPECS[siege.rationing];
   const starvationExtra = settlement.food <= 0 ? 15 : 0;

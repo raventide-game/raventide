@@ -33,6 +33,10 @@ import {
   getFactionWinterFoodReliefPct,
   hasTradition
 } from "./progression.js";
+import {
+  computeFactionDiplomacyTradeBonusPct,
+  type DiplomaticRelation
+} from "./diplomacy.js";
 import { canBuildFaithBuilding, computeReligionThrallOutputBonusPct } from "./religion.js";
 import { computeWarbandMaxMp, type Warband } from "./warbands.js";
 import type { SiegeState } from "./siege.js";
@@ -735,6 +739,7 @@ export interface Settlement {
   readonly lastAssaultedTurn: number;
   readonly lastSalliedTurn: number;
   readonly lastPillagedTurn: number;
+  readonly gateSabotagedUntilTurn: number;
 }
 
 export interface SeasonModifier {
@@ -866,7 +871,8 @@ export function computeSettlementYield(
   settlement: Settlement,
   season: Season,
   siegeModifier: SiegeYieldModifier | null = null,
-  faction?: FactionState
+  faction?: FactionState,
+  diplomaticRelations?: readonly DiplomaticRelation[]
 ): SettlementYieldPreview {
   const mod = SEASON_MODIFIERS[season];
   let cropBase = 24 + Math.floor(settlement.karls / 8);
@@ -931,7 +937,11 @@ export function computeSettlementYield(
       stone = Math.floor((stone * (100 + stonePct)) / 100);
     }
     const silverPct =
-      allYieldPct + computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor);
+      allYieldPct +
+      computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor) +
+      (diplomaticRelations
+        ? computeFactionDiplomacyTradeBonusPct(diplomaticRelations, faction.id)
+        : 0);
     if (silverPct > 0 && silver > 0) {
       silver = Math.floor((silver * (100 + silverPct)) / 100);
     }
@@ -1018,7 +1028,8 @@ export function createStartingSettlement(
     garrisonCasualties: 0,
     lastAssaultedTurn: 0,
     lastSalliedTurn: 0,
-    lastPillagedTurn: 0
+    lastPillagedTurn: 0,
+    gateSabotagedUntilTurn: 0
   };
 }
 
@@ -1347,7 +1358,8 @@ export function resolveEconomyAndSeasonTurn(
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
   events: TurnEvent[],
-  siegesBySettlement?: ReadonlyMap<string, SiegeYieldModifier>
+  siegesBySettlement?: ReadonlyMap<string, SiegeYieldModifier>,
+  diplomaticRelations?: readonly DiplomaticRelation[]
 ): { settlements: Settlement[]; warbands: Warband[] } {
   const nextSettlements: Settlement[] = [];
 
@@ -1360,7 +1372,13 @@ export function resolveEconomyAndSeasonTurn(
 
     const siegeMod = siegesBySettlement?.get(s.id) ?? null;
     const isBesieged = siegeMod !== null;
-    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod, currentFaction);
+    const yieldInfo = computeSettlementYield(
+      s,
+      resolvingSeason,
+      siegeMod,
+      currentFaction,
+      diplomaticRelations
+    );
     let hallTier = s.hallTier;
     const masteryGainPct = getFactionMasteryGainPct(currentFaction);
     const activeProduction = !isBesieged && s.karls + s.thralls > 0;

@@ -1,13 +1,24 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
 import {
+  BOT_PERSONALITIES,
   SEASONS,
+  type BotPersonality,
   type FactionState,
   type GameState,
   type ISimEngine,
   type Season,
   type UnlockedShipClass
 } from "../state/types.js";
+import {
+  isValidCovertCooldown,
+  isValidCovertReport,
+  MAX_COVERT_LOG_ENTRIES
+} from "../systems/covert.js";
+import {
+  isValidDiplomaticProposal,
+  isValidDiplomaticRelation
+} from "../systems/diplomacy.js";
 import {
   DILEMMA_BY_ID
 } from "../systems/dilemmaCatalog.js";
@@ -264,6 +275,7 @@ function isValidSettlement(value: unknown): boolean {
   if (!isSafeInt(value.lastAssaultedTurn) || value.lastAssaultedTurn < 0) return false;
   if (!isSafeInt(value.lastSalliedTurn) || value.lastSalliedTurn < 0) return false;
   if (!isSafeInt(value.lastPillagedTurn) || value.lastPillagedTurn < 0) return false;
+  if (!isSafeInt(value.gateSabotagedUntilTurn) || value.gateSabotagedUntilTurn < 0) return false;
   return true;
 }
 
@@ -381,6 +393,14 @@ function isValidGameState(state: unknown): state is GameState {
     if (!isPlainObject(faction)) return false;
     if (!isNonEmptyString(faction.id) || typeof faction.name !== "string") return false;
     if (typeof faction.isHuman !== "boolean") return false;
+    if (faction.isHuman) {
+      if (faction.botPersonality !== null) return false;
+    } else if (
+      typeof faction.botPersonality !== "string" ||
+      !BOT_PERSONALITIES.includes(faction.botPersonality as BotPersonality)
+    ) {
+      return false;
+    }
     if (!isSafeInt(faction.renown)) return false;
     if (!isSafeInt(faction.research) || faction.research < 0) return false;
     if (!isValidResourceBundle(faction.treasury)) return false;
@@ -539,6 +559,44 @@ function isValidGameState(state: unknown): state is GameState {
     if (!isNonEmptyString(dc.headline)) return false;
     if (!isValidDilemmaEffectBundle(dc.effects, { allowSetFaithPath: false })) return false;
     seenDelayedIds.add(dc.id);
+  }
+
+  if (!Array.isArray(state.diplomaticRelations)) return false;
+  const seenPairKeys = new Set<string>();
+  for (const rel of state.diplomaticRelations) {
+    if (!isValidDiplomaticRelation(rel, factionIds, state.turn)) return false;
+    if (seenPairKeys.has(rel.pairKey)) return false;
+    seenPairKeys.add(rel.pairKey);
+  }
+  const expectedPairCount = (factionIds.size * (factionIds.size - 1)) / 2;
+  if (seenPairKeys.size !== expectedPairCount) return false;
+
+  if (!Array.isArray(state.diplomaticProposals)) return false;
+  const seenProposalIds = new Set<string>();
+  for (const prop of state.diplomaticProposals) {
+    if (!isValidDiplomaticProposal(prop, factionIds, state.turn)) return false;
+    if (seenProposalIds.has(prop.id)) return false;
+    seenProposalIds.add(prop.id);
+  }
+
+  if (!Array.isArray(state.covertCooldowns)) return false;
+  const seenCooldownPairs = new Set<string>();
+  for (const cd of state.covertCooldowns) {
+    if (!isValidCovertCooldown(cd, factionIds)) return false;
+    const key = `${cd.actorFactionId}::${cd.targetFactionId}`;
+    if (seenCooldownPairs.has(key)) return false;
+    seenCooldownPairs.add(key);
+  }
+
+  if (!Array.isArray(state.covertLog) || state.covertLog.length > MAX_COVERT_LOG_ENTRIES) {
+    return false;
+  }
+  const settlementIdSet = new Set(settlementById.keys());
+  const seenReportIds = new Set<string>();
+  for (const rep of state.covertLog) {
+    if (!isValidCovertReport(rep, factionIds, settlementIdSet, state.turn)) return false;
+    if (seenReportIds.has(rep.id)) return false;
+    seenReportIds.add(rep.id);
   }
 
   if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {

@@ -6,6 +6,33 @@ import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import {
+  appendCovertReport,
+  computeCovertSuccessPct,
+  computeInciteUnrestCohesionLoss,
+  computeSabotageFoodBurn,
+  COVERT_COOLDOWN_TURNS,
+  COVERT_MISSION_SPECS,
+  GATE_SABOTAGE_DURATION_TURNS,
+  getCovertCooldownReadyTurn,
+  pruneExpiredCovertCooldowns,
+  rollCovertOutcome,
+  upsertCovertCooldown,
+  type CovertCooldownEntry,
+  type CovertOpReport
+} from "../systems/covert.js";
+import {
+  adjustDiplomaticTrust,
+  breakTreaty,
+  createInitialDiplomaticRelations,
+  declareWar,
+  isHostileActionBlockedByTreaty,
+  proposeTreaty,
+  resolveDiplomacyTurn,
+  respondToTreatyProposal,
+  type DiplomaticProposal,
+  type DiplomaticRelation
+} from "../systems/diplomacy.js";
+import {
   resolveDelayedConsequencesForTurn,
   resolveDilemmaChoice,
   resolveReligionAndDilemmasForTurn,
@@ -26,6 +53,7 @@ import {
 import { resolveWarbandExperienceTurn } from "../systems/experience.js";
 import {
   computeFactionWarbandMpBonus,
+  hasTradition,
   SCIENCE_SPECS,
   TRADITION_SPECS,
   unlockScienceNode,
@@ -60,6 +88,7 @@ import {
   type Warband
 } from "../systems/warbands.js";
 import {
+  BOT_PERSONALITIES,
   SEASONS,
   type FactionId,
   type FactionState,
@@ -128,10 +157,13 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   const rng = Xoshiro128StarStar.fromSeed(seed);
   const factions: FactionState[] = [...config.factions]
     .sort((a, b) => compareCodeUnits(a.id, b.id))
-    .map((f) => ({
+    .map((f, idx) => ({
       id: f.id,
       name: f.name,
       isHuman: f.isHuman,
+      botPersonality: f.isHuman
+        ? null
+        : (f.botPersonality ?? BOT_PERSONALITIES[idx % BOT_PERSONALITIES.length]!),
       renown: 0,
       research: 0,
       treasury: { ...INITIAL_FACTION_TREASURY },
@@ -244,6 +276,10 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     warbands,
     sieges: [],
     delayedConsequences: [],
+    diplomaticRelations: createInitialDiplomaticRelations(factions.map((f) => f.id)),
+    diplomaticProposals: [],
+    covertCooldowns: [],
+    covertLog: [],
     ownedSettlements,
     exploredByFaction
   };
@@ -274,7 +310,12 @@ function commandPhase(cmd: GameCommand): number {
     cmd.type === "UNLOCK_SCIENCE" ||
     cmd.type === "SET_CULT_FOCUS" ||
     cmd.type === "CHOOSE_FAITH_PATH" ||
-    cmd.type === "RESOLVE_DILEMMA"
+    cmd.type === "RESOLVE_DILEMMA" ||
+    cmd.type === "DECLARE_WAR" ||
+    cmd.type === "BREAK_TREATY" ||
+    cmd.type === "PROPOSE_TREATY" ||
+    cmd.type === "RESPOND_TREATY" ||
+    cmd.type === "EXECUTE_COVERT_OP"
   ) {
     return 1;
   }
@@ -331,6 +372,14 @@ function rebuildOwnedSettlements(
   return owned;
 }
 
+interface M7MutableContext {
+  relations: DiplomaticRelation[];
+  proposals: DiplomaticProposal[];
+  covertCooldowns: CovertCooldownEntry[];
+  covertLog: CovertOpReport[];
+  rng: Xoshiro128StarStar;
+}
+
 function executeCommandInPlace(
   state: GameState,
   factionMap: Map<string, FactionState>,
@@ -338,6 +387,7 @@ function executeCommandInPlace(
   warbandList: Warband[],
   siegeList: SiegeState[],
   delayedList: ScheduledConsequence[],
+  m7: M7MutableContext,
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
   map: HexMap | null,
@@ -416,7 +466,8 @@ function executeCommandInPlace(
       ...state,
       settlements: settlementList,
       warbands: warbandList,
-      sieges: siegeList
+      sieges: siegeList,
+      diplomaticRelations: m7.relations
     };
     const siege = startSiege(viewState, map, cmd.factionId, cmd.warbandId, cmd.settlementId);
     const settlement = settlementList.find((s) => s.id === cmd.settlementId);
@@ -734,6 +785,15 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in PILLAGE_SETTLEMENT: ${cmd.settlementId}`);
     }
     const targetSettlement = settlementList[sIdx]!;
+    const treatyBlock = isHostileActionBlockedByTreaty(
+      m7.relations,
+      cmd.factionId,
+      targetSettlement.factionId,
+      state.turn
+    );
+    if (treatyBlock.blocked) {
+      throw new Error(treatyBlock.reason ?? "Cannot pillage due to active treaty");
+    }
     const victimFaction = factionMap.get(targetSettlement.factionId);
     const res = pillageSettlement(
       state.turn,
@@ -890,6 +950,286 @@ function executeCommandInPlace(
     return false;
   }
 
+  if (cmd.type === "PROPOSE_TREATY") {
+    const res = proposeTreaty(
+      m7.relations,
+      m7.proposals,
+      cmd.factionId,
+      cmd.targetFactionId,
+      cmd.treaty,
+      state.turn,
+      events
+    );
+    m7.proposals = res.proposals;
+    return false;
+  }
+
+  if (cmd.type === "RESPOND_TREATY") {
+    const res = respondToTreatyProposal(
+      m7.relations,
+      m7.proposals,
+      cmd.factionId,
+      cmd.proposalId,
+      cmd.accept,
+      state.turn,
+      events
+    );
+    m7.relations = res.relations;
+    m7.proposals = res.proposals;
+    if (res.peaceSignedPair) {
+      const [pa, pb] = res.peaceSignedPair;
+      for (let i = siegeList.length - 1; i >= 0; i--) {
+        const sg = siegeList[i]!;
+        const target = settlementList.find((s) => s.id === sg.settlementId);
+        if (!target) continue;
+        const involvesPair =
+          (sg.besiegerFactionId === pa && target.factionId === pb) ||
+          (sg.besiegerFactionId === pb && target.factionId === pa);
+        if (involvesPair) {
+          siegeList.splice(i, 1);
+          events.push({
+            turn: state.turn,
+            kind: "SIEGE_LIFTED",
+            message: `Siege of ${target.name} lifted by peace treaty`
+          });
+        }
+      }
+    }
+    return false;
+  }
+
+  if (cmd.type === "DECLARE_WAR") {
+    const res = declareWar(
+      m7.relations,
+      m7.proposals,
+      cmd.factionId,
+      cmd.targetFactionId,
+      state.turn,
+      events
+    );
+    m7.relations = res.relations;
+    m7.proposals = res.proposals;
+    if (res.treacheryRenownPenalty > 0) {
+      factionMap.set(cmd.factionId, {
+        ...faction,
+        renown: faction.renown - res.treacheryRenownPenalty
+      });
+    }
+    return false;
+  }
+
+  if (cmd.type === "BREAK_TREATY") {
+    const res = breakTreaty(
+      m7.relations,
+      cmd.factionId,
+      cmd.targetFactionId,
+      cmd.treaty,
+      state.turn,
+      events
+    );
+    m7.relations = res.relations;
+    if (res.renownPenalty > 0) {
+      factionMap.set(cmd.factionId, {
+        ...faction,
+        renown: faction.renown - res.renownPenalty
+      });
+    }
+    return false;
+  }
+
+  if (cmd.type === "EXECUTE_COVERT_OP") {
+    if (cmd.factionId === cmd.targetFactionId) {
+      throw new Error("Cannot target your own faction with a covert operation");
+    }
+    if (!Object.hasOwn(COVERT_MISSION_SPECS, cmd.mission)) {
+      throw new Error(`Unknown covert mission: ${String(cmd.mission)}`);
+    }
+    const targetFaction = factionMap.get(cmd.targetFactionId);
+    if (!targetFaction) {
+      throw new Error(`Unknown target faction: ${cmd.targetFactionId}`);
+    }
+    const sIdx = settlementList.findIndex(
+      (s) => s.id === cmd.targetSettlementId && s.factionId === cmd.targetFactionId
+    );
+    if (sIdx === -1) {
+      throw new Error(
+        `Settlement ${cmd.targetSettlementId} is not owned by target faction ${cmd.targetFactionId}`
+      );
+    }
+    const readyTurn = getCovertCooldownReadyTurn(
+      m7.covertCooldowns,
+      cmd.factionId,
+      cmd.targetFactionId
+    );
+    if (readyTurn > state.turn) {
+      throw new Error(
+        `Covert agents against ${targetFaction.name} are on cooldown until Turn ${readyTurn}`
+      );
+    }
+    const spec = COVERT_MISSION_SPECS[cmd.mission];
+    if (faction.treasury.silver < spec.silverCost) {
+      throw new Error(
+        `Insufficient silver for ${spec.label}: need ${spec.silverCost}, have ${faction.treasury.silver}`
+      );
+    }
+
+    const targetSettlement = settlementList[sIdx]!;
+    const successPct = computeCovertSuccessPct(
+      cmd.mission,
+      faction.religion,
+      hasTradition(faction, "THING_2"),
+      targetSettlement.cohesion
+    );
+    const outcome = rollCovertOutcome(m7.rng, spec, successPct);
+
+    let nextActor: FactionState = {
+      ...faction,
+      treasury: {
+        ...faction.treasury,
+        silver: faction.treasury.silver - spec.silverCost
+      }
+    };
+
+    let summary = "";
+    let intel: CovertOpReport["intel"] = undefined;
+
+    if (outcome.succeeded) {
+      if (cmd.mission === "GATHER_INTEL") {
+        intel = {
+          food: targetSettlement.food,
+          cohesion: targetSettlement.cohesion,
+          karls: targetSettlement.karls,
+          thralls: targetSettlement.thralls,
+          buildingCount: targetSettlement.buildings.length,
+          treasurySilver: targetFaction.treasury.silver
+        };
+        if (map) {
+          const tileIdx = map.getTileIndex(targetSettlement.coord.q, targetSettlement.coord.r);
+          if (tileIdx >= 0) {
+            const prev = exploredMap[cmd.factionId] ?? [];
+            if (!prev.includes(tileIdx)) {
+              exploredMap[cmd.factionId] = [...prev, tileIdx].sort((a, b) => a - b);
+            }
+          }
+        }
+        summary = `Agents gathered intel on ${targetSettlement.name} (${targetSettlement.food} Food, ${targetSettlement.cohesion} Cohesion, ${targetFaction.treasury.silver} Silver)`;
+      } else if (cmd.mission === "SABOTAGE_STORES") {
+        const burned = computeSabotageFoodBurn(targetSettlement.food);
+        settlementList[sIdx] = {
+          ...targetSettlement,
+          food: Math.max(0, targetSettlement.food - burned)
+        };
+        summary = `Saboteurs burned ${burned} Food in ${targetSettlement.name}'s granaries`;
+      } else if (cmd.mission === "SOW_DISCORD") {
+        let discordTarget = cmd.thirdFactionId;
+        if (
+          !discordTarget ||
+          discordTarget === cmd.targetFactionId ||
+          discordTarget === cmd.factionId ||
+          !factionMap.has(discordTarget)
+        ) {
+          // Pick target's highest-trust third party (excluding actor)
+          let bestPartner: FactionId | null = null;
+          let bestTrust = -Infinity;
+          for (const rel of m7.relations) {
+            if (rel.factionA !== cmd.targetFactionId && rel.factionB !== cmd.targetFactionId) {
+              continue;
+            }
+            const other = rel.factionA === cmd.targetFactionId ? rel.factionB : rel.factionA;
+            if (other === cmd.factionId) continue;
+            if (
+              rel.trust > bestTrust ||
+              (rel.trust === bestTrust && (bestPartner === null || other < bestPartner))
+            ) {
+              bestTrust = rel.trust;
+              bestPartner = other;
+            }
+          }
+          discordTarget = bestPartner ?? cmd.factionId;
+        }
+        m7.relations = adjustDiplomaticTrust(
+          m7.relations,
+          cmd.targetFactionId,
+          discordTarget,
+          -20,
+          state.turn
+        );
+        const thirdName = factionMap.get(discordTarget)?.name ?? discordTarget;
+        summary = `Forged letters lowered trust (-20) between ${targetFaction.name} and ${thirdName}`;
+      } else if (cmd.mission === "INCITE_UNREST") {
+        const loss = computeInciteUnrestCohesionLoss(
+          targetSettlement.karls,
+          targetSettlement.thralls,
+          targetFaction.religion.religiousUnrestTurns
+        );
+        settlementList[sIdx] = {
+          ...targetSettlement,
+          cohesion: Math.max(0, targetSettlement.cohesion - loss)
+        };
+        summary = `Agitators stirred unrest in ${targetSettlement.name} (-${loss} Cohesion)`;
+      } else if (cmd.mission === "BRIBE_GATEKEEPER") {
+        settlementList[sIdx] = {
+          ...targetSettlement,
+          gateSabotagedUntilTurn: state.turn + GATE_SABOTAGE_DURATION_TURNS
+        };
+        summary = `Bribed gate watchmen in ${targetSettlement.name} (-20% fortification defense for ${GATE_SABOTAGE_DURATION_TURNS} turns)`;
+      }
+      events.push({
+        turn: state.turn,
+        kind: "COVERT_OP_SUCCEEDED",
+        message: `${faction.name}: ${summary}`
+      });
+    } else {
+      summary = `${spec.label} against ${targetSettlement.name} failed`;
+      events.push({
+        turn: state.turn,
+        kind: "COVERT_OP_FAILED",
+        message: `${faction.name}: ${summary}`
+      });
+    }
+
+    if (outcome.detected) {
+      m7.relations = adjustDiplomaticTrust(
+        m7.relations,
+        cmd.factionId,
+        cmd.targetFactionId,
+        -18,
+        state.turn
+      );
+      nextActor = {
+        ...nextActor,
+        renown: nextActor.renown - 4
+      };
+      events.push({
+        turn: state.turn,
+        kind: "COVERT_OP_DETECTED",
+        message: `${targetFaction.name} uncovered ${faction.name}'s agents (-18 Trust, -4 Renown)`
+      });
+    }
+
+    factionMap.set(cmd.factionId, nextActor);
+    m7.covertCooldowns = upsertCovertCooldown(
+      m7.covertCooldowns,
+      cmd.factionId,
+      cmd.targetFactionId,
+      state.turn + COVERT_COOLDOWN_TURNS
+    );
+    const report: CovertOpReport = {
+      id: `cov-${state.turn}-${cmd.factionId}-${cmd.targetFactionId}-${cmd.mission}-${m7.covertLog.length}`,
+      turn: state.turn,
+      actorFactionId: cmd.factionId,
+      targetFactionId: cmd.targetFactionId,
+      targetSettlementId: targetSettlement.id,
+      mission: cmd.mission,
+      succeeded: outcome.succeeded,
+      detected: outcome.detected,
+      summary,
+      ...(intel ? { intel } : {})
+    };
+    m7.covertLog = appendCovertReport(m7.covertLog, report);
+    return false;
+  }
+
   return false;
 }
 
@@ -911,6 +1251,13 @@ export function applyCommand(
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
+  const m7: M7MutableContext = {
+    relations: [...state.diplomaticRelations],
+    proposals: [...state.diplomaticProposals],
+    covertCooldowns: [...state.covertCooldowns],
+    covertLog: [...state.covertLog],
+    rng: Xoshiro128StarStar.fromState(state.prngState)
+  };
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const ownershipChanged = executeCommandInPlace(
@@ -920,6 +1267,7 @@ export function applyCommand(
     warbandList,
     siegeList,
     delayedList,
+    m7,
     exploredMap,
     command,
     map,
@@ -939,11 +1287,16 @@ export function applyCommand(
 
   const draftNext: GameState = {
     ...state,
+    prngState: m7.rng.state(),
     factions: nextFactions,
     settlements: settlementList,
     warbands: warbandList,
     sieges: siegeList,
     delayedConsequences: delayedList,
+    diplomaticRelations: m7.relations,
+    diplomaticProposals: m7.proposals,
+    covertCooldowns: m7.covertCooldowns,
+    covertLog: m7.covertLog,
     ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };
@@ -991,6 +1344,13 @@ export function applyTurnBatch(
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
+  const m7: M7MutableContext = {
+    relations: [...state.diplomaticRelations],
+    proposals: [...state.diplomaticProposals],
+    covertCooldowns: [...state.covertCooldowns],
+    covertLog: [...state.covertLog],
+    rng: Xoshiro128StarStar.fromState(state.prngState)
+  };
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
@@ -1004,6 +1364,7 @@ export function applyTurnBatch(
         warbandList,
         siegeList,
         delayedList,
+        m7,
         exploredMap,
         cmd,
         map,
@@ -1015,7 +1376,7 @@ export function applyTurnBatch(
     }
   }
 
-  const rng = Xoshiro128StarStar.fromState(state.prngState);
+  const rng = m7.rng;
   // Advance deterministic turn entropy once per resolved turn.
   rng.nextU32();
 
@@ -1062,7 +1423,8 @@ export function applyTurnBatch(
     settlementList,
     warbandList,
     events,
-    siegesBySettlement
+    siegesBySettlement,
+    m7.relations
   );
 
   const siegeResult = resolveSiegesForTurn(
@@ -1106,6 +1468,37 @@ export function applyTurnBatch(
     events
   );
 
+  // Resolve diplomatic turn updates: proposal expiration, truce expiration, trust drift, vassal tribute
+  const silverByFaction = new Map<FactionId, number>();
+  for (const [fId, f] of factionMap.entries()) {
+    silverByFaction.set(fId, f.treasury.silver);
+  }
+  const dipTurn = resolveDiplomacyTurn(
+    nextTurn,
+    m7.relations,
+    m7.proposals,
+    silverByFaction,
+    events
+  );
+  m7.relations = dipTurn.relations;
+  m7.proposals = dipTurn.proposals;
+  for (const transfer of dipTurn.tributeTransfers) {
+    const vassal = factionMap.get(transfer.fromId);
+    const overlord = factionMap.get(transfer.toId);
+    if (!vassal || !overlord || transfer.amount <= 0) continue;
+    const paid = Math.min(vassal.treasury.silver, transfer.amount);
+    if (paid <= 0) continue;
+    factionMap.set(vassal.id, {
+      ...vassal,
+      treasury: { ...vassal.treasury, silver: vassal.treasury.silver - paid }
+    });
+    factionMap.set(overlord.id, {
+      ...overlord,
+      treasury: { ...overlord.treasury, silver: overlord.treasury.silver + paid }
+    });
+  }
+  const nextCovertCooldowns = pruneExpiredCovertCooldowns(m7.covertCooldowns, nextTurn);
+
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = mutableSettlements.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextWarbands = experiencedWarbands.sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -1126,6 +1519,10 @@ export function applyTurnBatch(
     warbands: nextWarbands,
     sieges: nextSieges,
     delayedConsequences: remainingDelayed,
+    diplomaticRelations: m7.relations,
+    diplomaticProposals: m7.proposals,
+    covertCooldowns: nextCovertCooldowns,
+    covertLog: m7.covertLog,
     ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };

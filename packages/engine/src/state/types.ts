@@ -6,7 +6,19 @@ import type {
   ShipClass
 } from "../combat/types.js";
 import type { AxialCoord } from "../hex/coords.js";
+import type { HexMap } from "../maps/grid.js";
 import type { PrngState } from "../prng.js";
+import type {
+  CovertCooldownEntry,
+  CovertMissionKind,
+  CovertOpReport
+} from "../systems/covert.js";
+import type {
+  BreakableTreatyKind,
+  DiplomaticProposal,
+  DiplomaticRelation,
+  ProposalTreatyKind
+} from "../systems/diplomacy.js";
 import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
 import type {
   DilemmaHistoryEntry,
@@ -31,10 +43,20 @@ export type FactionId = string;
 
 export type UnlockedShipClass = "COASTAL" | ShipClass;
 
+export const BOT_PERSONALITIES = [
+  "BERSERKER_RAIDER",
+  "CUNNING_OPPORTUNIST",
+  "MERCHANT_JARL",
+  "STEADFAST_BUILDER",
+  "FAITH_ZEALOT"
+] as const;
+export type BotPersonality = (typeof BOT_PERSONALITIES)[number];
+
 export interface FactionState {
   readonly id: FactionId;
   readonly name: string;
   readonly isHuman: boolean;
+  readonly botPersonality: BotPersonality | null;
   readonly renown: number;
   readonly research: number;
   readonly treasury: FactionTreasury;
@@ -61,6 +83,10 @@ export interface GameState {
   readonly warbands: readonly Warband[];
   readonly sieges: readonly SiegeState[];
   readonly delayedConsequences: readonly ScheduledConsequence[];
+  readonly diplomaticRelations: readonly DiplomaticRelation[];
+  readonly diplomaticProposals: readonly DiplomaticProposal[];
+  readonly covertCooldowns: readonly CovertCooldownEntry[];
+  readonly covertLog: readonly CovertOpReport[];
   readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
 }
@@ -73,6 +99,7 @@ export interface NewGameConfig {
     readonly id: FactionId;
     readonly name: string;
     readonly isHuman: boolean;
+    readonly botPersonality?: BotPersonality;
   }[];
 }
 
@@ -178,6 +205,37 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly instanceId: string;
       readonly optionId: string;
+    }
+  | {
+      readonly type: "PROPOSE_TREATY";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+      readonly treaty: ProposalTreatyKind;
+    }
+  | {
+      readonly type: "RESPOND_TREATY";
+      readonly factionId: FactionId;
+      readonly proposalId: string;
+      readonly accept: boolean;
+    }
+  | {
+      readonly type: "DECLARE_WAR";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+    }
+  | {
+      readonly type: "BREAK_TREATY";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+      readonly treaty: BreakableTreatyKind;
+    }
+  | {
+      readonly type: "EXECUTE_COVERT_OP";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+      readonly targetSettlementId: string;
+      readonly mission: CovertMissionKind;
+      readonly thirdFactionId?: FactionId;
     };
 
 export interface TurnBatch {
@@ -217,7 +275,18 @@ export interface TurnEvent {
     | "DILEMMA_TRIGGERED"
     | "DILEMMA_RESOLVED"
     | "DELAYED_CONSEQUENCE"
-    | "THRALLS_EMANCIPATED";
+    | "THRALLS_EMANCIPATED"
+    | "TREATY_PROPOSED"
+    | "TREATY_ACCEPTED"
+    | "TREATY_REJECTED"
+    | "TREATY_BROKEN"
+    | "WAR_DECLARED"
+    | "PEACE_SIGNED"
+    | "TRIBUTE_PAID"
+    | "TREATY_TRIGGERED"
+    | "COVERT_OP_SUCCEEDED"
+    | "COVERT_OP_FAILED"
+    | "COVERT_OP_DETECTED";
   readonly message: string;
 }
 
@@ -248,6 +317,8 @@ export interface ISimEngine {
 /** Swappable hot-path interface for Bot AI turn planning (M7). */
 export interface IBotPlanner {
   readonly backend: "ts" | "wasm";
+  planFactionTurn(state: GameState, map: HexMap, factionId: FactionId): readonly GameCommand[];
+  planAllBotsTurn(state: GameState, map: HexMap): readonly GameCommand[];
 }
 
 /** Swappable hot-path interface for procedural map generation (M8). */
