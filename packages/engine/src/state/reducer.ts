@@ -1,5 +1,5 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
-import type { AxialCoord } from "../hex/coords.js";
+import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
 import { HexMap } from "../maps/grid.js";
@@ -11,10 +11,15 @@ import {
   INITIAL_FACTION_TREASURY,
   resolveEconomyAndSeasonTurn,
   startSettlementConstruction,
-  type Settlement
+  type Settlement,
+  type SiegeYieldModifier
 } from "../systems/economy.js";
 import {
+  applySiegeAssaultOutcome,
+  applyWarbandBattleOutcome,
   buildSiegeEquipment,
+  getSiegeYieldModifier,
+  isSettlementCoastalBlockaded,
   resolveSiegesForTurn,
   setSiegeRations,
   startSiege,
@@ -234,6 +239,26 @@ function compareCommands(a: GameCommand, b: GameCommand): number {
   return compareCodeUnits(canonicalStringify(a), canonicalStringify(b));
 }
 
+function rebuildOwnedSettlements(
+  factions: readonly FactionState[],
+  settlements: readonly Settlement[]
+): Record<FactionId, readonly AxialCoord[]> {
+  const owned: Record<FactionId, AxialCoord[]> = {};
+  for (const f of factions) {
+    owned[f.id] = [];
+  }
+  for (const s of settlements) {
+    if (!Object.hasOwn(owned, s.factionId)) {
+      owned[s.factionId] = [];
+    }
+    owned[s.factionId]!.push({ q: s.coord.q, r: s.coord.r });
+  }
+  for (const coords of Object.values(owned)) {
+    coords.sort(compareAxial);
+  }
+  return owned;
+}
+
 function executeCommandInPlace(
   state: GameState,
   factionMap: Map<string, FactionState>,
@@ -245,7 +270,7 @@ function executeCommandInPlace(
   map: HexMap | null,
   events: TurnEvent[],
   allowOccupancyHalt: boolean
-): void {
+): boolean {
   const faction = factionMap.get(cmd.factionId);
   if (!faction) {
     throw new Error(`Unknown factionId in command: ${cmd.factionId}`);
@@ -270,7 +295,7 @@ function executeCommandInPlace(
       kind: "DEED_RECORDED",
       message: `${faction.name} gained ${cmd.renownDelta} renown`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "START_CONSTRUCTION") {
@@ -291,7 +316,7 @@ function executeCommandInPlace(
       kind: "CONSTRUCTION_STARTED",
       message: `${result.settlement.name} began building ${result.label}`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "CANCEL_CONSTRUCTION") {
@@ -307,7 +332,7 @@ function executeCommandInPlace(
       kind: "CONSTRUCTION_CANCELLED",
       message: `${result.settlement.name} cancelled construction (50% refunded)`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "START_SIEGE") {
@@ -327,7 +352,7 @@ function executeCommandInPlace(
       kind: "SIEGE_STARTED",
       message: `${faction.name} laid siege to ${cmd.settlementId}`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "SET_SIEGE_RATIONS") {
@@ -345,7 +370,7 @@ function executeCommandInPlace(
       kind: "SIEGE_RATIONS_CHANGED",
       message: `${faction.name} set siege rations to ${cmd.policy}`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "BUILD_SIEGE_EQUIPMENT") {
@@ -361,7 +386,7 @@ function executeCommandInPlace(
       kind: "SIEGE_EQUIPMENT_BUILT",
       message: `${faction.name} built siege ${cmd.equipment}`
     });
-    return;
+    return false;
   }
 
   if (cmd.type === "LIFT_SIEGE") {
@@ -378,7 +403,39 @@ function executeCommandInPlace(
       kind: "SIEGE_LIFTED",
       message: `${faction.name} lifted siege ${cmd.siegeId}`
     });
-    return;
+    return false;
+  }
+
+  if (cmd.type === "RESOLVE_SIEGE_ASSAULT") {
+    const outcome = applySiegeAssaultOutcome(
+      state.turn,
+      settlementList,
+      warbandList,
+      siegeList,
+      map,
+      cmd.factionId,
+      cmd.siegeId,
+      cmd.result,
+      cmd.isSallyOut === true,
+      events
+    );
+    return outcome.ownershipChanged;
+  }
+
+  if (cmd.type === "APPLY_WARBAND_BATTLE") {
+    applyWarbandBattleOutcome(
+      state.turn,
+      settlementList,
+      warbandList,
+      siegeList,
+      map,
+      cmd.factionId,
+      cmd.attackerWarbandId,
+      cmd.defenderWarbandId,
+      cmd.result,
+      events
+    );
+    return false;
   }
 
   if (cmd.type === "MOVE_WARBAND") {
@@ -435,6 +492,36 @@ function executeCommandInPlace(
     };
     warbandList[wbIdx] = movedWarband;
 
+    // Lift any siege whose besieger moved out of land adjacency or embarked, and refresh live blockades
+    for (let si = siegeList.length - 1; si >= 0; si--) {
+      const sg = siegeList[si]!;
+      const target = settlementList.find((s) => s.id === sg.settlementId);
+      if (!target) {
+        siegeList.splice(si, 1);
+        continue;
+      }
+      if (sg.besiegerWarbandId === movedWarband.id) {
+        if (movedWarband.embarked || hexDistance(movedWarband.coord, target.coord) !== 1) {
+          siegeList.splice(si, 1);
+          events.push({
+            turn: state.turn,
+            kind: "SIEGE_LIFTED",
+            message: `Siege of ${target.name} lifted as ${movedWarband.name} withdrew`
+          });
+          continue;
+        }
+      }
+      siegeList[si] = {
+        ...sg,
+        coastalBlockaded: isSettlementCoastalBlockaded(
+          map,
+          target,
+          sg.besiegerFactionId,
+          warbandList
+        )
+      };
+    }
+
     if (resolved.blocked) {
       events.push({
         turn: state.turn,
@@ -448,7 +535,10 @@ function executeCommandInPlace(
         message: `${warband.name} marched to (${resolved.destination.q}, ${resolved.destination.r})`
       });
     }
+    return false;
   }
+
+  return false;
 }
 
 /**
@@ -470,7 +560,7 @@ export function applyCommand(
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
-  executeCommandInPlace(
+  const ownershipChanged = executeCommandInPlace(
     state,
     factionMap,
     settlementList,
@@ -488,19 +578,42 @@ export function applyCommand(
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
   siegeList.sort((a, b) => compareCodeUnits(a.id, b.id));
 
-  const nextState: GameState = {
+  const nextOwned = ownershipChanged
+    ? rebuildOwnedSettlements(nextFactions, settlementList)
+    : state.ownedSettlements;
+
+  const draftNext: GameState = {
     ...state,
     factions: nextFactions,
     settlements: settlementList,
     warbands: warbandList,
     sieges: siegeList,
+    ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };
 
+  if (ownershipChanged && map) {
+    const refreshedExplored: Record<FactionId, readonly number[]> = {};
+    for (const faction of nextFactions) {
+      const observers = getFactionObservers(draftNext, map, faction.id);
+      const prev = Object.hasOwn(exploredMap, faction.id) ? exploredMap[faction.id]! : [];
+      refreshedExplored[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
+    }
+    const nextState: GameState = {
+      ...draftNext,
+      exploredByFaction: refreshedExplored
+    };
+    return {
+      state: nextState,
+      events,
+      stateHash: computeStateHash(nextState)
+    };
+  }
+
   return {
-    state: nextState,
+    state: draftNext,
     events,
-    stateHash: computeStateHash(nextState)
+    stateHash: computeStateHash(draftNext)
   };
 }
 
@@ -524,19 +637,24 @@ export function applyTurnBatch(
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
+  let ownershipChanged = false;
   for (const cmd of sortedCommands) {
-    executeCommandInPlace(
-      state,
-      factionMap,
-      settlementList,
-      warbandList,
-      siegeList,
-      exploredMap,
-      cmd,
-      map,
-      events,
-      true
-    );
+    if (
+      executeCommandInPlace(
+        state,
+        factionMap,
+        settlementList,
+        warbandList,
+        siegeList,
+        exploredMap,
+        cmd,
+        map,
+        events,
+        true
+      )
+    ) {
+      ownershipChanged = true;
+    }
   }
 
   const rng = Xoshiro128StarStar.fromState(state.prngState);
@@ -547,6 +665,29 @@ export function applyTurnBatch(
   const nextYear = nextSeasonIndex === 0 ? state.year + 1 : state.year;
   const nextSeason = SEASONS[nextSeasonIndex]!;
 
+  // Compute active siege modifiers so besieged settlements have no harvest, worker output penalty, and no pop growth
+  const siegesBySettlement = new Map<string, SiegeYieldModifier>();
+  for (const sg of siegeList) {
+    const settlement = settlementList.find((s) => s.id === sg.settlementId);
+    const besieger = warbandList.find((w) => w.id === sg.besiegerWarbandId);
+    if (
+      !settlement ||
+      !besieger ||
+      settlement.factionId === sg.besiegerFactionId ||
+      besieger.embarked ||
+      hexDistance(besieger.coord, settlement.coord) !== 1
+    ) {
+      continue;
+    }
+    const coastalBlockaded = map
+      ? isSettlementCoastalBlockaded(map, settlement, sg.besiegerFactionId, warbandList)
+      : sg.coastalBlockaded;
+    siegesBySettlement.set(
+      settlement.id,
+      getSiegeYieldModifier(settlement, { ...sg, coastalBlockaded }, state.season)
+    );
+  }
+
   // Resolve settlements, harvests, construction completions, winter attrition & seasonal MP
   const econResult = resolveEconomyAndSeasonTurn(
     state.turn,
@@ -555,7 +696,8 @@ export function applyTurnBatch(
     factionMap,
     settlementList,
     warbandList,
-    events
+    events,
+    siegesBySettlement
   );
 
   const siegeResult = resolveSiegesForTurn(
@@ -567,11 +709,17 @@ export function applyTurnBatch(
     siegeList,
     events
   );
+  if (siegeResult.ownershipChanged) {
+    ownershipChanged = true;
+  }
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = siegeResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextWarbands = siegeResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextOwned = ownershipChanged
+    ? rebuildOwnedSettlements(nextFactions, nextSettlements)
+    : state.ownedSettlements;
 
   const draftNext: GameState = {
     ...state,
@@ -584,6 +732,7 @@ export function applyTurnBatch(
     settlements: nextSettlements,
     warbands: nextWarbands,
     sieges: nextSieges,
+    ownedSettlements: nextOwned,
     exploredByFaction: exploredMap
   };
 

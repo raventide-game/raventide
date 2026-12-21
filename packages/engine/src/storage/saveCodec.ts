@@ -1,4 +1,5 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
+import { hexDistance } from "../hex/coords.js";
 import { SEASONS, type GameState, type ISimEngine, type Season } from "../state/types.js";
 import {
   BUILDING_SPECS,
@@ -9,9 +10,10 @@ import {
 } from "../systems/economy.js";
 import {
   RATIONING_SPECS,
-  SIEGE_EQUIPMENT_SPECS
+  SIEGE_EQUIPMENT_SPECS,
+  type SiegeState
 } from "../systems/siege.js";
-import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS } from "../systems/warbands.js";
+import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS, type Warband } from "../systems/warbands.js";
 
 export const SAVE_FORMAT_VERSION = 1;
 export const GAME_VERSION = "0.3.0";
@@ -205,12 +207,16 @@ function isValidSettlement(value: unknown): boolean {
   return true;
 }
 
+const MAX_REGIMENT_COUNT = 10_000;
+
 function isValidRegiment(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id)) return false;
   if (typeof value.kind !== "string" || !Object.hasOwn(REGIMENT_SPECS, value.kind)) return false;
-  if (!isSafeInt(value.count) || value.count < 0) return false;
-  if (!isSafeInt(value.maxCount) || value.maxCount < 1) return false;
+  if (!isSafeInt(value.maxCount) || value.maxCount < 1 || value.maxCount > MAX_REGIMENT_COUNT) {
+    return false;
+  }
+  if (!isSafeInt(value.count) || value.count < 0 || value.count > value.maxCount) return false;
   if (!isSafeInt(value.xp) || value.xp < 0) return false;
   return true;
 }
@@ -302,24 +308,59 @@ function isValidGameState(state: unknown): state is GameState {
   }
 
   if (!Array.isArray(state.factions)) return false;
+  const factionIds = new Set<string>();
   for (const faction of state.factions) {
     if (!isPlainObject(faction)) return false;
     if (!isNonEmptyString(faction.id) || typeof faction.name !== "string") return false;
     if (typeof faction.isHuman !== "boolean") return false;
     if (!isSafeInt(faction.renown)) return false;
     if (!isValidResourceBundle(faction.treasury)) return false;
+    if (factionIds.has(faction.id)) return false;
+    factionIds.add(faction.id);
   }
 
   if (!Array.isArray(state.settlements) || !state.settlements.every(isValidSettlement)) {
     return false;
   }
+  const settlementById = new Map<string, Settlement>();
+  for (const s of state.settlements as Settlement[]) {
+    if (settlementById.has(s.id)) return false;
+    settlementById.set(s.id, s);
+  }
 
   if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {
     return false;
   }
+  const warbandById = new Map<string, Warband>();
+  for (const w of state.warbands as Warband[]) {
+    if (warbandById.has(w.id)) return false;
+    warbandById.set(w.id, w);
+  }
 
   if (!Array.isArray(state.sieges) || !state.sieges.every(isValidSiege)) {
     return false;
+  }
+  const siegeIds = new Set<string>();
+  const besiegedSettlementIds = new Set<string>();
+  const besiegingWarbandIds = new Set<string>();
+  for (const siege of state.sieges as SiegeState[]) {
+    if (siegeIds.has(siege.id)) return false;
+    siegeIds.add(siege.id);
+    if (besiegedSettlementIds.has(siege.settlementId)) return false;
+    besiegedSettlementIds.add(siege.settlementId);
+    if (besiegingWarbandIds.has(siege.besiegerWarbandId)) return false;
+    besiegingWarbandIds.add(siege.besiegerWarbandId);
+
+    const targetSettlement = settlementById.get(siege.settlementId);
+    if (!targetSettlement) return false;
+    if (!factionIds.has(siege.besiegerFactionId)) return false;
+    if (siege.besiegerFactionId === targetSettlement.factionId) return false;
+
+    const besiegerWarband = warbandById.get(siege.besiegerWarbandId);
+    if (!besiegerWarband) return false;
+    if (besiegerWarband.factionId !== siege.besiegerFactionId) return false;
+    if (besiegerWarband.embarked) return false;
+    if (hexDistance(besiegerWarband.coord, targetSettlement.coord) !== 1) return false;
   }
 
   if (!isPlainObject(state.ownedSettlements)) return false;

@@ -731,6 +731,11 @@ export function computeSlaveRevoltRiskPct(settlement: Settlement): number {
   return Math.max(0, Math.min(100, baseRisk + lowCohesionPenalty + buildingDelta));
 }
 
+export interface SiegeYieldModifier {
+  readonly foodDrain: number;
+  readonly workerOutputPenaltyPct: number;
+}
+
 export interface SettlementYieldPreview {
   readonly foodProduced: number;
   readonly foodConsumed: number;
@@ -746,7 +751,8 @@ export interface SettlementYieldPreview {
 
 export function computeSettlementYield(
   settlement: Settlement,
-  season: Season
+  season: Season,
+  siegeModifier: SiegeYieldModifier | null = null
 ): SettlementYieldPreview {
   const mod = SEASON_MODIFIERS[season];
   let cropBase = 24 + Math.floor(settlement.karls / 8);
@@ -777,18 +783,31 @@ export function computeSettlementYield(
   const thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
   const thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
 
-  const foodProduced =
+  let foodProduced =
     Math.floor(((cropBase + thrallCrop) * mod.cropYieldPct) / 100) + fishBase;
   const baseBurn =
     Math.ceil(settlement.karls / 10) +
     Math.ceil(settlement.thralls / 20) +
     Math.ceil(settlement.refugees / 10) +
     4;
-  const foodConsumed = Math.ceil((baseBurn * mod.foodBurnPct) / 100);
-  const netFood = foodProduced - foodConsumed;
+  let foodConsumed = Math.ceil((baseBurn * mod.foodBurnPct) / 100);
+  let netFood = foodProduced - foodConsumed;
 
-  const adjustedSilver = Math.max(0, Math.floor((silver * mod.tradeSilverPct) / 100));
-  const adjustedTimber = Math.max(0, timber + thrallTimber);
+  let adjustedSilver = Math.max(0, Math.floor((silver * mod.tradeSilverPct) / 100));
+  let adjustedTimber = Math.max(0, timber + thrallTimber);
+  let adjustedIron = Math.max(0, iron);
+  let adjustedStone = Math.max(0, stone);
+
+  if (siegeModifier) {
+    foodProduced = 0;
+    foodConsumed = Math.max(0, siegeModifier.foodDrain);
+    netFood = -foodConsumed;
+    const workerMult = Math.max(0, 100 - Math.min(100, siegeModifier.workerOutputPenaltyPct));
+    adjustedTimber = Math.floor((adjustedTimber * workerMult) / 100);
+    adjustedIron = Math.floor((adjustedIron * workerMult) / 100);
+    adjustedStone = Math.floor((adjustedStone * workerMult) / 100);
+    adjustedSilver = Math.floor((adjustedSilver * workerMult) / 100);
+  }
 
   const totalPop = Math.max(1, settlement.karls + settlement.thralls + settlement.refugees);
   const culturalTension = Math.floor((settlement.refugees * 30) / totalPop);
@@ -803,8 +822,8 @@ export function computeSettlementYield(
     foodConsumed,
     netFood,
     timber: adjustedTimber,
-    iron: Math.max(0, iron),
-    stone: Math.max(0, stone),
+    iron: adjustedIron,
+    stone: adjustedStone,
     silver: adjustedSilver,
     renown: Math.max(0, renown),
     cohesionTarget,
@@ -1013,7 +1032,8 @@ export function resolveEconomyAndSeasonTurn(
   factionMap: Map<string, FactionState>,
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
-  events: TurnEvent[]
+  events: TurnEvent[],
+  siegesBySettlement?: ReadonlyMap<string, SiegeYieldModifier>
 ): { settlements: Settlement[]; warbands: Warband[] } {
   const nextSettlements: Settlement[] = [];
 
@@ -1024,7 +1044,9 @@ export function resolveEconomyAndSeasonTurn(
       continue;
     }
 
-    const yieldInfo = computeSettlementYield(s, resolvingSeason);
+    const siegeMod = siegesBySettlement?.get(s.id) ?? null;
+    const isBesieged = siegeMod !== null;
+    const yieldInfo = computeSettlementYield(s, resolvingSeason, siegeMod);
     let hallTier = s.hallTier;
     let buildings = [...s.buildings];
     let activeConstruction = s.activeConstruction;
@@ -1073,44 +1095,48 @@ export function resolveEconomyAndSeasonTurn(
     };
     const cap = computeSettlementCapacity(draftAfterBuild);
 
-    const rawFood = s.food + yieldInfo.netFood;
-    const famine = rawFood < 0;
-    const nextFood = Math.max(0, Math.min(cap.granaryCap, rawFood));
-
-    // Cohesion moves smoothly toward target (+3/-3 per turn, sharper drop on famine)
+    // Besieged settlements have food & cohesion handled authoritatively by resolveSiegesForTurn
+    let nextFood = s.food;
     let nextCohesion = s.cohesion;
-    if (famine) {
-      nextCohesion = Math.max(0, nextCohesion - 10);
-      events.push({
-        turn,
-        kind: "FAMINE",
-        message: `${s.name} suffered famine (empty granary)`
-      });
-    } else if (nextCohesion < yieldInfo.cohesionTarget) {
-      nextCohesion = Math.min(yieldInfo.cohesionTarget, nextCohesion + 3);
-    } else if (nextCohesion > yieldInfo.cohesionTarget) {
-      nextCohesion = Math.max(yieldInfo.cohesionTarget, nextCohesion - 3);
-    }
-
-    // Population growth/decline + refugee assimilation (always safe integers within popCap)
     let nextKarls = s.karls;
     let nextThralls = s.thralls;
     let nextRefugees = s.refugees;
     const karlFloor = Math.min(s.karls, 10);
 
-    if (famine) {
-      nextKarls = Math.max(karlFloor, nextKarls - Math.max(2, Math.floor(nextKarls / 20)));
-      nextThralls = Math.max(0, nextThralls - Math.floor(nextThralls / 15));
-    } else if (nextFood > yieldInfo.foodConsumed && nextCohesion >= 45) {
-      const freePopSpace = Math.max(0, cap.popCap - (nextKarls + nextThralls + nextRefugees));
-      const growth = Math.min(freePopSpace, Math.max(1, Math.floor(nextKarls / 30)));
-      nextKarls += growth;
-    }
+    if (!isBesieged) {
+      const rawFood = s.food + yieldInfo.netFood;
+      const famine = rawFood < 0;
+      nextFood = Math.max(0, Math.min(cap.granaryCap, rawFood));
 
-    if (nextRefugees > 0 && nextCohesion >= 50) {
-      const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / 4)));
-      nextRefugees -= assimilated;
-      nextKarls += assimilated;
+      if (famine) {
+        nextCohesion = Math.max(0, nextCohesion - 10);
+        events.push({
+          turn,
+          kind: "FAMINE",
+          message: `${s.name} suffered famine (empty granary)`
+        });
+      } else if (nextCohesion < yieldInfo.cohesionTarget) {
+        nextCohesion = Math.min(yieldInfo.cohesionTarget, nextCohesion + 3);
+      } else if (nextCohesion > yieldInfo.cohesionTarget) {
+        nextCohesion = Math.max(yieldInfo.cohesionTarget, nextCohesion - 3);
+      }
+
+      if (famine) {
+        nextKarls = Math.max(karlFloor, nextKarls - Math.max(2, Math.floor(nextKarls / 20)));
+        nextThralls = Math.max(0, nextThralls - Math.floor(nextThralls / 15));
+      } else if (nextFood > yieldInfo.foodConsumed && nextCohesion >= 45) {
+        const freePopSpace = Math.max(0, cap.popCap - (nextKarls + nextThralls + nextRefugees));
+        const growth = Math.min(freePopSpace, Math.max(1, Math.floor(nextKarls / 30)));
+        nextKarls += growth;
+      }
+
+      if (nextRefugees > 0 && nextCohesion >= 50) {
+        const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / 4)));
+        nextRefugees -= assimilated;
+        nextKarls += assimilated;
+      }
+    } else {
+      nextFood = Math.max(0, Math.min(cap.granaryCap, s.food));
     }
 
     // Clamp total population to popCap strictly

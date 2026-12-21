@@ -103,6 +103,20 @@ export type GameCommand =
       readonly type: "LIFT_SIEGE";
       readonly factionId: FactionId;
       readonly siegeId: string;
+    }
+  | {
+      readonly type: "RESOLVE_SIEGE_ASSAULT";
+      readonly factionId: FactionId;
+      readonly siegeId: string;
+      readonly result: LandBattleResult;
+      readonly isSallyOut?: boolean;
+    }
+  | {
+      readonly type: "APPLY_WARBAND_BATTLE";
+      readonly factionId: FactionId;
+      readonly attackerWarbandId: string;
+      readonly defenderWarbandId: string;
+      readonly result: LandBattleResult;
     };
 
 export interface TurnBatch {
@@ -126,7 +140,10 @@ export interface TurnEvent {
     | "SIEGE_RATIONS_CHANGED"
     | "SIEGE_EQUIPMENT_BUILT"
     | "SIEGE_TICK"
-    | "SIEGE_LIFTED";
+    | "SIEGE_LIFTED"
+    | "SIEGE_SURRENDER"
+    | "SETTLEMENT_CAPTURED"
+    | "BATTLE_RESOLVED";
   readonly message: string;
 }
 

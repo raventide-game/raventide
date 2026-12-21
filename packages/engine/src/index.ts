@@ -135,7 +135,8 @@ export {
   type Settlement,
   type SettlementBuilding,
   type SettlementCapacity,
-  type SettlementYieldPreview
+  type SettlementYieldPreview,
+  type SiegeYieldModifier
 } from "./systems/economy.js";
 export {
   BATTLE_DOCTRINES,
@@ -164,10 +165,14 @@ export {
   RATIONING_POLICIES,
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
+  applySiegeAssaultOutcome,
+  applyWarbandBattleOutcome,
   buildSiegeAssaultInput,
   buildSiegeEquipment,
+  buildSiegeSallyOutInput,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
+  getSiegeYieldModifier,
   isSettlementCoastalBlockaded,
   resolveSiegesForTurn,
   setSiegeRations,
