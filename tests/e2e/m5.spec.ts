@@ -151,10 +151,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("unlock-tradition-AXE_1")).toBeEnabled();
   await page.getByTestId("unlock-tradition-AXE_1").click();
   await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
-  const focusInsideModalAfterUnlock = await page
-    .getByTestId("progression-modal")
-    .evaluate((el) => el.contains(document.activeElement));
-  expect(focusInsideModalAfterUnlock).toBe(true);
+  await expect(page.getByTestId("progression-modal").getByRole("dialog")).toBeFocused();
   await page.keyboard.press("g");
   await page.keyboard.press("+");
   await page.keyboard.down("ArrowRight");
