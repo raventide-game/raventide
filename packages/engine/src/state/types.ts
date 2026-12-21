@@ -1,4 +1,5 @@
 import type { PrngState } from "../prng.js";
+export type { IPathfinder } from "../hex/pathfinder.js";
 
 export const SEASONS = ["Spring", "Summer", "Autumn", "Winter"] as const;
 export type Season = (typeof SEASONS)[number];
@@ -67,11 +68,6 @@ export interface TurnResult {
 export interface ISimEngine {
   readonly abiVersion: number;
   samplePrng(seed: number | bigint, count: number): Uint32Array;
-}
-
-/** Swappable hot-path interface for hex pathfinding & 3-tier LoS (M1/M2). */
-export interface IPathfinder {
-  readonly backend: "ts" | "wasm";
 }
 
 /** Swappable hot-path interface for Bot AI turn planning (M7). */
