@@ -83,6 +83,16 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   // Capture zoomed & rotated close-up screenshot for visual inspection
   await page.screenshot({ path: "test-results/m1-zoomed-rotated.png" });
 
+  // Verify hex grid toggle cycles Bold -> Subtle -> Off -> Bold (via button & hotkey G)
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Bold");
+  await page.getByTestId("grid-mode-btn").click();
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Subtle");
+  await page.getByTestId("grid-mode-btn").click();
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Off");
+  await page.screenshot({ path: "test-results/m15-grid-off.png" });
+  await page.keyboard.press("g");
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Bold");
+
   // Verify camera reset restores initial state
   await page.getByTestId("cam-reset").click();
   await expect(page.getByTestId("camera-state")).toHaveText(initialCam);

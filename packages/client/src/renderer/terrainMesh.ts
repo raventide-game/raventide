@@ -1,0 +1,449 @@
+import * as THREE from "three";
+import {
+  WATER_LEVEL,
+  type HexGridMode,
+  type TerrainField
+} from "./terrainMath";
+import type { TerrainPatternSet } from "./terrainPatterns";
+
+export interface TerrainMeshBundle {
+  readonly mesh: THREE.Mesh;
+  readonly tileDataTex: THREE.DataTexture;
+  setHexGridMode(mode: HexGridMode): void;
+  dispose(): void;
+}
+
+export function hexGridModeToUniform(mode: HexGridMode): number {
+  switch (mode) {
+    case "bold":
+      return 2.0;
+    case "subtle":
+      return 1.0;
+    case "off":
+      return 0.0;
+  }
+}
+
+/**
+ * Shared GLSL snippet that computes exact pointy-top hex border ink factor
+ * aligned with axialToWorld / worldToAxial (HEX_RADIUS = uHexRadius) and masked
+ * strictly to valid map cells inside uTileDataTex.
+ */
+export const HEX_GRID_GLSL = /* glsl */ `
+uniform sampler2D uTileDataTex;
+uniform vec2 uAxialMin;
+uniform vec2 uAxialSize;
+uniform float uHexRadius;
+uniform float uGridMode;
+
+vec2 worldToAxialRounded(vec2 p, float radius) {
+  float sqrt3 = 1.7320508075688772;
+  float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / radius;
+  float rf = ((2.0 / 3.0) * p.y) / radius;
+  float sf = -qf - rf;
+
+  float rq = floor(qf + 0.5);
+  float rr = floor(rf + 0.5);
+  float rs = floor(sf + 0.5);
+
+  float qDiff = abs(rq - qf);
+  float rDiff = abs(rr - rf);
+  float sDiff = abs(rs - sf);
+
+  if (qDiff > rDiff && qDiff > sDiff) {
+    rq = -rr - rs;
+  } else if (rDiff > sDiff) {
+    rr = -rq - rs;
+  }
+  return vec2(rq, rr);
+}
+
+vec4 computeHexGridMask(vec2 worldXZ) {
+  if (uGridMode < 0.5) {
+    return vec4(0.0);
+  }
+  float sqrt3 = 1.7320508075688772;
+  float halfSqrt3 = 0.8660254037844386;
+
+  vec2 qr = worldToAxialRounded(worldXZ, uHexRadius);
+  vec2 cell = qr - uAxialMin;
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= uAxialSize.x || cell.y >= uAxialSize.y) {
+    return vec4(0.0);
+  }
+  vec2 uv = (cell + 0.5) / uAxialSize;
+  float inMap = texture2D(uTileDataTex, uv).r;
+  if (inMap < 0.5) {
+    return vec4(0.0);
+  }
+
+  vec2 center = vec2(
+    uHexRadius * sqrt3 * (qr.x + qr.y * 0.5),
+    uHexRadius * 1.5 * qr.y
+  );
+  vec2 local = worldXZ - center;
+  float apothem = uHexRadius * halfSqrt3;
+
+  float d0 = abs(local.x);
+  float d1 = abs(0.5 * local.x + halfSqrt3 * local.y);
+  float d2 = abs(-0.5 * local.x + halfSqrt3 * local.y);
+  float edgeNorm = max(d0, max(d1, d2)) / apothem;
+  float distToEdge = max(0.0, 1.0 - edgeNorm);
+
+  float fw = max(fwidth(distToEdge), 0.0025);
+  float isBold = step(1.5, uGridMode);
+
+  // Bold mode gives a clear, thicker dark charcoal-black hex outline; subtle gives a light ink line
+  float lineWidth = mix(0.022, 0.044, isBold);
+  float pixelFloor = mix(1.25, 2.35, isBold) * fw;
+  float width = max(lineWidth, pixelFloor);
+
+  float lineAlpha = 1.0 - smoothstep(width - fw * 1.15, width + fw * 1.15, distToEdge);
+  float innerHighlight = (1.0 - smoothstep(width, width * 2.1 + fw, distToEdge)) * (1.0 - lineAlpha);
+  float opacity = mix(0.42, 0.84, isBold);
+
+  return vec4(lineAlpha * opacity, innerHighlight * mix(0.06, 0.14, isBold), edgeNorm, inMap);
+}
+`;
+
+const TERRAIN_VERTEX_SHADER = /* glsl */ `
+attribute vec4 aBiome0;
+attribute vec4 aBiome1;
+attribute vec2 aExtra;
+attribute float aShadowAO;
+
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec4 vBiome0;
+varying vec4 vBiome1;
+varying vec2 vExtra;
+varying float vShadowAO;
+varying float vFogDepth;
+
+void main() {
+  vBiome0 = aBiome0;
+  vBiome1 = aBiome1;
+  vExtra = aExtra;
+  vShadowAO = aShadowAO;
+
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPosition.xyz;
+  vNormal = normalize(mat3(modelMatrix) * normal);
+
+  vec4 mvPosition = viewMatrix * worldPosition;
+  vFogDepth = -mvPosition.z;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
+precision highp float;
+
+uniform sampler2D uMeadowTex;
+uniform sampler2D uWoodlandTex;
+uniform sampler2D uHighlandTex;
+uniform sampler2D uCliffTex;
+uniform sampler2D uEarthTex;
+uniform sampler2D uMacroTex;
+
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyColor;
+uniform vec3 uGroundColor;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uWaterLevel;
+
+${HEX_GRID_GLSL}
+
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec4 vBiome0;
+varying vec4 vBiome1;
+varying vec2 vExtra;
+varying float vShadowAO;
+varying float vFogDepth;
+
+void main() {
+  vec3 N = normalize(vNormal);
+  vec2 wp = vWorldPos.xz;
+
+  // Combinable repeatable painterly tile patterns at distinct scales + gentle rotation
+  vec2 uvMeadow = wp * 0.28;
+  vec2 uvWood = mat2(0.866, -0.5, 0.5, 0.866) * wp * 0.31;
+  vec2 uvHigh = mat2(0.94, 0.34, -0.34, 0.94) * wp * 0.27;
+  vec2 uvEarth = wp * 0.35;
+  vec2 uvMacro = wp * 0.055;
+
+  // Triplanar-style cliff UV prevents vertical stretching on steep terraced cliff walls
+  vec2 uvCliff = vec2((wp.x + wp.y) * 0.34, vWorldPos.y * 0.62);
+
+  vec3 texMeadow = texture2D(uMeadowTex, uvMeadow).rgb;
+  vec3 texWood = texture2D(uWoodlandTex, uvWood).rgb;
+  vec3 texHigh = texture2D(uHighlandTex, uvHigh).rgb;
+  vec3 texCliff = texture2D(uCliffTex, uvCliff).rgb;
+  vec3 texEarth = texture2D(uEarthTex, uvEarth).rgb;
+  vec3 texMacro = texture2D(uMacroTex, uvMacro).rgb;
+
+  // Biome-tinted repeatable patterns
+  vec3 colFarm = texMeadow * vec3(1.12, 1.08, 0.94);
+  vec3 colLightForest = mix(texWood, texMeadow, 0.28) * vec3(1.02, 1.1, 0.96);
+  vec3 colDenseForest = texWood * vec3(0.84, 0.94, 0.86);
+  vec3 colHills = mix(texHigh, texCliff, 0.22) * vec3(1.1, 1.05, 0.96);
+  vec3 colMountains = mix(texCliff, texHigh, 0.2) * vec3(0.98, 1.02, 1.08);
+  vec3 colTundra = mix(texHigh, texEarth, 0.26) * vec3(1.02, 1.08, 1.1);
+  vec3 colSettlement = mix(texEarth, texMeadow, 0.18) * vec3(1.14, 1.02, 0.88);
+  vec3 colSeabed = mix(texEarth, texCliff, 0.45) * vec3(0.48, 0.65, 0.75);
+
+  vec3 albedo =
+    colFarm * vBiome0.x +
+    colLightForest * vBiome0.y +
+    colDenseForest * vBiome0.z +
+    colHills * vBiome0.w +
+    colMountains * vBiome1.x +
+    colTundra * vBiome1.y +
+    colSettlement * vBiome1.z +
+    colSeabed * vBiome1.w;
+
+  // Mountain pass packed-stone trail tint
+  if (vExtra.x > 0.02) {
+    vec3 passCol = mix(texEarth, texCliff, 0.35) * vec3(1.04, 0.98, 0.88);
+    albedo = mix(albedo, passCol, smoothstep(0.08, 0.65, vExtra.x));
+  }
+
+  // Humankind-style terraced cliff faces: steep slopes automatically expose stratified basalt rock
+  float slope = clamp(1.0 - N.y, 0.0, 1.0);
+  float cliffMask = smoothstep(0.14, 0.42, slope);
+  vec3 cliffRock = texCliff * vec3(0.86, 0.9, 0.96);
+  albedo = mix(albedo, cliffRock, cliffMask * 0.88);
+
+  // Coastal shoreline sand/pebble & damp waterline band
+  float aboveWater = vWorldPos.y - uWaterLevel;
+  float beachBand = (1.0 - smoothstep(0.02, 0.26, abs(aboveWater - 0.06))) * (1.0 - cliffMask * 0.75);
+  vec3 beachCol = texEarth * vec3(1.12, 1.04, 0.86);
+  albedo = mix(albedo, beachCol, beachBand * 0.62);
+
+  // Wet darkened shoreline rim right at water contact
+  float wetRim = 1.0 - smoothstep(0.0, 0.11, abs(aboveWater));
+  albedo *= mix(1.0, 0.76, wetRim * 0.75);
+
+  // Alpine snow caps on high ridges & cold peaks (avoiding sheer vertical cliff walls)
+  float snowHeight = smoothstep(1.62, 2.08, vWorldPos.y + (texMacro.r - 0.5) * 0.32);
+  float snowMask = snowHeight * (1.0 - smoothstep(0.28, 0.56, slope)) * clamp(vExtra.y * 1.4 + 0.25, 0.0, 1.0);
+  vec3 snowCol = vec3(0.89, 0.93, 0.97) * (0.94 + texMacro.g * 0.12);
+  albedo = mix(albedo, snowCol, snowMask * 0.88);
+
+  // Subtle large-scale watercolor/parchment wash to unify repeated tile patterns
+  albedo *= mix(vec3(0.88, 0.9, 0.93), vec3(1.12, 1.09, 1.03), texMacro);
+
+  // Stylized warm-sun + cool-shadow lighting with subtle 3-band comic cel ramp
+  vec3 L = normalize(uSunDir);
+  float ndl = max(dot(N, L), 0.0);
+  float celSoft =
+    smoothstep(0.08, 0.24, ndl) * 0.34 +
+    smoothstep(0.42, 0.62, ndl) * 0.38 +
+    smoothstep(0.76, 0.92, ndl) * 0.28;
+  float litDiff = mix(ndl, celSoft, 0.42) * vShadowAO;
+
+  float hemiFactor = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 ambient = mix(uGroundColor, uSkyColor, hemiFactor) * (0.68 + 0.32 * vShadowAO);
+
+  // Subtle cool rim highlight along ridges & cliff lips
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * smoothstep(0.25, 0.85, N.y + 0.35);
+
+  vec3 color = albedo * (ambient + uSunColor * litDiff * 1.18) + vec3(0.32, 0.44, 0.56) * rim * 0.14;
+
+  // Restrained comic ink accent at cliff terrace edges / crevices (never overdone)
+  float creaseEdge = smoothstep(0.18, 0.32, slope) * (1.0 - smoothstep(0.36, 0.58, slope));
+  float inkCrease = clamp(creaseEdge * 0.18 + (1.0 - vShadowAO) * 0.1, 0.0, 0.24);
+  color = mix(color, vec3(0.08, 0.1, 0.13), inkCrease);
+
+  // Always-available crisp analytical dark hex-grid border
+  vec4 hexGrid = computeHexGridMask(wp);
+  if (hexGrid.w > 0.5) {
+    color = mix(color, color * 1.14 + vec3(0.03), hexGrid.y);
+    color = mix(color, vec3(0.055, 0.068, 0.086), hexGrid.x);
+  }
+
+  // Atmospheric Nordic fjord fog
+  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+  color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+export function createTerrainMesh(
+  field: TerrainField,
+  patterns: TerrainPatternSet,
+  initialGridMode: HexGridMode = "bold"
+): TerrainMeshBundle {
+  const pad = 3.2;
+  const minX = field.bounds.minX - pad;
+  const maxX = field.bounds.maxX + pad;
+  const minZ = field.bounds.minZ - pad;
+  const maxZ = field.bounds.maxZ + pad;
+
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  const cellSize = 0.26;
+  const segX = Math.max(32, Math.round(spanX / cellSize));
+  const segZ = Math.max(24, Math.round(spanZ / cellSize));
+
+  const cols = segX + 1;
+  const rows = segZ + 1;
+  const vertCount = cols * rows;
+
+  const positions = new Float32Array(vertCount * 3);
+  const heights = new Float32Array(vertCount);
+  const normals = new Float32Array(vertCount * 3);
+  const biome0 = new Float32Array(vertCount * 4);
+  const biome1 = new Float32Array(vertCount * 4);
+  const extra = new Float32Array(vertCount * 2);
+  const shadowAO = new Float32Array(vertCount);
+
+  const stepX = spanX / segX;
+  const stepZ = spanZ / segZ;
+
+  // 1. Sample heights & biome weights in one zero-allocation combined pass
+  for (let iz = 0; iz < rows; iz++) {
+    const z = minZ + iz * stepZ;
+    for (let ix = 0; ix < cols; ix++) {
+      const x = minX + ix * stepX;
+      const idx = iz * cols + ix;
+      const h = field.sampleVertexInto(x, z, heights, biome0, biome1, extra, idx);
+
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = h;
+      positions[idx * 3 + 2] = z;
+    }
+  }
+
+  // 2. Smooth central-difference normals + fast heightfield sun-shadowing & valley AO
+  const sunDir = new THREE.Vector3(0.55, 0.72, 0.42).normalize();
+  const sunStepX = sunDir.x / stepX;
+  const sunStepZ = sunDir.z / stepZ;
+
+  for (let iz = 0; iz < rows; iz++) {
+    const izPrev = Math.max(0, iz - 1);
+    const izNext = Math.min(rows - 1, iz + 1);
+    for (let ix = 0; ix < cols; ix++) {
+      const ixPrev = Math.max(0, ix - 1);
+      const ixNext = Math.min(cols - 1, ix + 1);
+      const idx = iz * cols + ix;
+
+      const hL = heights[iz * cols + ixPrev]!;
+      const hR = heights[iz * cols + ixNext]!;
+      const hD = heights[izPrev * cols + ix]!;
+      const hU = heights[izNext * cols + ix]!;
+      const hC = heights[idx]!;
+
+      const dx = (hR - hL) / ((ixNext - ixPrev) * stepX || stepX);
+      const dz = (hU - hD) / ((izNext - izPrev) * stepZ || stepZ);
+      const invLen = 1 / Math.hypot(dx, 1, dz);
+      normals[idx * 3] = -dx * invLen;
+      normals[idx * 3 + 1] = invLen;
+      normals[idx * 3 + 2] = -dz * invLen;
+
+      // Valley ambient occlusion from local 4-neighbor concavity
+      const avgNeighbor = (hL + hR + hD + hU) * 0.25;
+      const concavity = Math.max(0, avgNeighbor - hC);
+      const ao = Math.max(0.68, 1.0 - concavity * 1.65);
+
+      // Soft directional hill/mountain shadow (4 short steps along terrain grid toward sun)
+      let occ = 0;
+      for (let s = 1; s <= 5; s++) {
+        const dist = s * 0.65;
+        const sx = Math.round(ix + sunStepX * dist);
+        const sz = Math.round(iz + sunStepZ * dist);
+        if (sx < 0 || sx >= cols || sz < 0 || sz >= rows) break;
+        const sampleH = heights[sz * cols + sx]!;
+        const rayH = hC + sunDir.y * dist * 0.92;
+        if (sampleH > rayH) {
+          occ = Math.max(occ, Math.min(1, (sampleH - rayH) * 1.45));
+        }
+      }
+
+      shadowAO[idx] = ao * (1.0 - occ * 0.38);
+    }
+  }
+
+  // 3. Build indexed triangle grid
+  const indices = new Uint32Array(segX * segZ * 6);
+  let ptr = 0;
+  for (let iz = 0; iz < segZ; iz++) {
+    for (let ix = 0; ix < segX; ix++) {
+      const a = iz * cols + ix;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      indices[ptr++] = a;
+      indices[ptr++] = c;
+      indices[ptr++] = b;
+      indices[ptr++] = b;
+      indices[ptr++] = c;
+      indices[ptr++] = d;
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("aBiome0", new THREE.BufferAttribute(biome0, 4));
+  geometry.setAttribute("aBiome1", new THREE.BufferAttribute(biome1, 4));
+  geometry.setAttribute("aExtra", new THREE.BufferAttribute(extra, 2));
+  geometry.setAttribute("aShadowAO", new THREE.BufferAttribute(shadowAO, 1));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.computeBoundingSphere();
+
+  const tileDataTex = new THREE.DataTexture(
+    field.tileData,
+    field.axialBounds.widthQ,
+    field.axialBounds.heightR,
+    THREE.RGBAFormat
+  );
+  tileDataTex.minFilter = THREE.NearestFilter;
+  tileDataTex.magFilter = THREE.NearestFilter;
+  tileDataTex.generateMipmaps = false;
+  tileDataTex.needsUpdate = true;
+
+  const material = new THREE.ShaderMaterial({
+    vertexShader: TERRAIN_VERTEX_SHADER,
+    fragmentShader: TERRAIN_FRAGMENT_SHADER,
+    uniforms: {
+      uMeadowTex: { value: patterns.meadow },
+      uWoodlandTex: { value: patterns.woodland },
+      uHighlandTex: { value: patterns.highland },
+      uCliffTex: { value: patterns.cliffStrata },
+      uEarthTex: { value: patterns.earthCoast },
+      uMacroTex: { value: patterns.macroWash },
+      uTileDataTex: { value: tileDataTex },
+      uAxialMin: { value: new THREE.Vector2(field.axialBounds.minQ, field.axialBounds.minR) },
+      uAxialSize: { value: new THREE.Vector2(field.axialBounds.widthQ, field.axialBounds.heightR) },
+      uHexRadius: { value: field.hexRadius },
+      uGridMode: { value: hexGridModeToUniform(initialGridMode) },
+      uSunDir: { value: sunDir },
+      uSunColor: { value: new THREE.Color(0xfff0d2) },
+      uSkyColor: { value: new THREE.Color(0x9fc2e4) },
+      uGroundColor: { value: new THREE.Color(0x2a3542) },
+      uFogColor: { value: new THREE.Color(0x162738) },
+      uFogDensity: { value: 0.0085 },
+      uWaterLevel: { value: WATER_LEVEL }
+    }
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+
+  return {
+    mesh,
+    tileDataTex,
+    setHexGridMode(mode: HexGridMode): void {
+      material.uniforms.uGridMode!.value = hexGridModeToUniform(mode);
+    },
+    dispose(): void {
+      geometry.dispose();
+      material.dispose();
+      tileDataTex.dispose();
+    }
+  };
+}

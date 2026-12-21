@@ -18,8 +18,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   mountWorldScene,
   type CameraViewState,
+  type HexGridMode,
   type WorldSceneHandle
 } from "./renderer/worldScene";
+import { cycleHexGridMode } from "./renderer/terrainMath";
 
 const INITIAL_CONFIG = {
   seed: 79301,
@@ -86,6 +88,7 @@ export function App() {
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
+  const [hexGridMode, setHexGridMode] = useState<HexGridMode>("bold");
   const [cameraState, setCameraState] = useState<CameraViewState>({
     targetX: 0,
     targetZ: 0,
@@ -165,6 +168,9 @@ export function App() {
         },
         onCameraChange: (next) => {
           setCameraState(next);
+        },
+        onGridModeChange: (mode) => {
+          setHexGridMode(mode);
         }
       });
       sceneRef.current = handle;
@@ -242,7 +248,7 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M1</span>
+          <span className="hud-badge">M1.5</span>
         </div>
 
         <div className="hud-row">
@@ -510,6 +516,20 @@ export function App() {
             title="Reset Camera"
           >
             Reset
+          </button>
+          <span className="cam-sep" />
+          <button
+            type="button"
+            className="cam-btn"
+            data-testid="grid-mode-btn"
+            onClick={() => {
+              const next = cycleHexGridMode(hexGridMode);
+              setHexGridMode(next);
+              sceneRef.current?.setHexGridMode(next);
+            }}
+            title="Cycle Hex Grid Border (G)"
+          >
+            Grid: {hexGridMode === "bold" ? "Bold" : hexGridMode === "subtle" ? "Subtle" : "Off"}
           </button>
         </div>
         <div className="camera-readout" data-testid="camera-state">

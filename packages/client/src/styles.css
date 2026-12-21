@@ -261,12 +261,13 @@ body,
 .cam-btn {
   min-width: 28px;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 9px;
   border-radius: 5px;
   border: 1px solid rgba(185, 149, 92, 0.4);
   background: rgba(24, 36, 48, 0.9);
   color: #e9d3a8;
   font-size: 0.78rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 
