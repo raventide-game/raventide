@@ -57,6 +57,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("proc-preview-status")).toContainText(/Valid/i);
   await page.getByTestId("proc-launch-btn").click();
   await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await expect(page.getByTestId("save-status")).toContainText("Seed 88123");
   await expect(page.getByTestId("map-label")).toContainText("352 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 

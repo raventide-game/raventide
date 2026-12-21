@@ -172,7 +172,7 @@ export class BotWorkerClient {
     if (data.error !== undefined) {
       this.lastSentMapDefRef = null;
       this.lastSentMapId = null;
-      this.lastSentMapVersion = 0;
+      this.lastSentMapVersion = null;
       this.resolveWithFallback(entry);
       return;
     }

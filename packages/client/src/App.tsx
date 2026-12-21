@@ -252,6 +252,7 @@ export function App() {
   const advancingTurnRef = useRef<boolean>(false);
 
   const [activeMapDef, setActiveMapDef] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
+  const [matchNonce, setMatchNonce] = useState<number>(0);
   const activeMapFingerprint = useMemo(
     () => sha256Hex(serializeMapJson(activeMapDef)),
     [activeMapDef]
@@ -636,11 +637,12 @@ export function App() {
   useEffect(() => {
     if (wasmStatus !== "ready") return;
     let cancelled = false;
+    const seq = autoSaveSeqRef.current;
     void (async () => {
       await autoSaveChainRef.current;
-      if (cancelled) return;
+      if (cancelled || autoSaveSeqRef.current !== seq) return;
       const stored = await readAutoSave();
-      if (cancelled) return;
+      if (cancelled || autoSaveSeqRef.current !== seq) return;
       const builtin = getBuiltinMap(hexMap.id);
       const fingerprintMatches =
         stored !== null &&
@@ -657,7 +659,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [hexMap.id, activeMapFingerprint, activeMapDef, wasmStatus]);
+  }, [hexMap.id, activeMapFingerprint, activeMapDef, wasmStatus, matchNonce]);
 
   const initialGridModeRef = useRef<HexGridMode>(hexGridMode);
   initialGridModeRef.current = hexGridMode;
@@ -968,6 +970,7 @@ export function App() {
     stateGenRef.current += 1;
     autoSaveSeqRef.current += 1;
     setAutoSaveMeta(null);
+    setMatchNonce((n) => n + 1);
     setHoveredTile(null);
     closeAllOverlays();
     setActiveMapDef(definition);

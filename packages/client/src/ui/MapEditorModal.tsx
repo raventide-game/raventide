@@ -65,6 +65,11 @@ const HEX_SIZE = 22;
 const MAX_STARTS = 8;
 const MIN_STARTS = 2;
 const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
+const MAX_MAP_ID_LENGTH = 128;
+const MAX_MAP_NAME_LENGTH = 128;
+const MAX_MAP_DESCRIPTION_LENGTH = 1024;
+const FORBIDDEN_PROTOTYPE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 const HEX_CORNERS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 6 }, (_, i) => {
   const angle = (i * Math.PI) / 3 - Math.PI / 6;
@@ -783,6 +788,8 @@ export function MapEditorModal({
       lastDragCoordRef.current = null;
       const cloned = cloneMapDefinition(initialMap);
       commitDraftMap(cloned);
+      setMinPlayersInput(String(cloned.minPlayers));
+      setMaxPlayersInput(String(cloned.maxPlayers));
       setSelectedCoord(
         cloned.starts[0] ? { q: cloned.starts[0].q, r: cloned.starts[0].r } : null
       );
@@ -864,29 +871,30 @@ export function MapEditorModal({
     return () => document.removeEventListener("keydown", onDocumentKeyDown);
   }, [open]);
 
+  const endPointerDrag = useCallback((): void => {
+    if (isDraggingRef.current && dragDirtyRef.current) {
+      dragDirtyRef.current = false;
+      setCommittedStructure({
+        tiles: draftMapRef.current.tiles,
+        starts: draftMapRef.current.starts
+      });
+    }
+    isDraggingRef.current = false;
+    lastDragCoordRef.current = null;
+  }, []);
+
   // End pointer drag globally on pointerup / pointercancel.
   useEffect(() => {
     if (!open) return;
-    const endDrag = (): void => {
-      if (isDraggingRef.current && dragDirtyRef.current) {
-        dragDirtyRef.current = false;
-        setCommittedStructure({
-          tiles: draftMapRef.current.tiles,
-          starts: draftMapRef.current.starts
-        });
-      }
-      isDraggingRef.current = false;
-      lastDragCoordRef.current = null;
-    };
-    window.addEventListener("pointerup", endDrag);
-    window.addEventListener("pointercancel", endDrag);
-    window.addEventListener("blur", endDrag);
+    window.addEventListener("pointerup", endPointerDrag);
+    window.addEventListener("pointercancel", endPointerDrag);
+    window.addEventListener("blur", endPointerDrag);
     return () => {
-      window.removeEventListener("pointerup", endDrag);
-      window.removeEventListener("pointercancel", endDrag);
-      window.removeEventListener("blur", endDrag);
+      window.removeEventListener("pointerup", endPointerDrag);
+      window.removeEventListener("pointercancel", endPointerDrag);
+      window.removeEventListener("blur", endPointerDrag);
     };
-  }, [open]);
+  }, [open, endPointerDrag]);
 
   const structuralValidation = useMemo(() => {
     if (!open) {
@@ -911,9 +919,34 @@ export function MapEditorModal({
     }
     if (typeof draftMap.id !== "string" || draftMap.id.trim().length === 0) {
       errors.push("Map id must be a non-empty string");
+    } else {
+      const trimmedId = draftMap.id.trim();
+      if (draftMap.id.length > MAX_MAP_ID_LENGTH) {
+        errors.push(`Map id exceeds maximum length of ${MAX_MAP_ID_LENGTH} characters`);
+      }
+      if (CONTROL_CHAR_RE.test(draftMap.id)) {
+        errors.push("Map id cannot contain control characters");
+      }
+      if (FORBIDDEN_PROTOTYPE_KEYS.has(trimmedId)) {
+        errors.push(`Map id "${trimmedId}" is forbidden`);
+      }
     }
     if (typeof draftMap.name !== "string" || draftMap.name.trim().length === 0) {
       errors.push("Map name must be a non-empty string");
+    } else {
+      if (draftMap.name.length > MAX_MAP_NAME_LENGTH) {
+        errors.push(`Map name exceeds maximum length of ${MAX_MAP_NAME_LENGTH} characters`);
+      }
+      if (CONTROL_CHAR_RE.test(draftMap.name)) {
+        errors.push("Map name cannot contain control characters");
+      }
+    }
+    if (typeof draftMap.description !== "string") {
+      errors.push("Map description must be a string");
+    } else if (draftMap.description.length > MAX_MAP_DESCRIPTION_LENGTH) {
+      errors.push(
+        `Map description exceeds maximum length of ${MAX_MAP_DESCRIPTION_LENGTH} characters`
+      );
     }
     const validMinPlayers =
       Number.isSafeInteger(draftMap.minPlayers) && draftMap.minPlayers >= MIN_STARTS;
@@ -939,6 +972,7 @@ export function MapEditorModal({
     draftMap.schemaVersion,
     draftMap.id,
     draftMap.name,
+    draftMap.description,
     draftMap.minPlayers,
     draftMap.maxPlayers,
     draftMap.starts.length
@@ -1189,8 +1223,12 @@ export function MapEditorModal({
   );
 
   const handleHexPointerEnter = useCallback(
-    (tile: MapTile): void => {
+    (ev: ReactPointerEvent<SVGPolygonElement>, tile: MapTile): void => {
       if (!isDraggingRef.current) return;
+      if ((ev.buttons & 1) === 0) {
+        endPointerDrag();
+        return;
+      }
       const coord: AxialCoord = { q: tile.q, r: tile.r };
       const prevCoord = lastDragCoordRef.current;
       if (prevCoord && prevCoord.q === coord.q && prevCoord.r === coord.r) {
@@ -1215,7 +1253,7 @@ export function MapEditorModal({
         setSelectedCoord(coord);
       }
     },
-    [activeTool, commitDraftMap, paintTileWithActiveBrush]
+    [activeTool, commitDraftMap, endPointerDrag, paintTileWithActiveBrush]
   );
 
   const handleToggleRiverDir = (dir: HexDirection): void => {
@@ -1403,6 +1441,32 @@ export function MapEditorModal({
       return;
     }
 
+    const removedStart = currentMap.starts.find((s) => s.slot === slot);
+    let nextTiles = currentMap.tiles;
+    if (removedStart) {
+      const idx = buildTileIndexMap(currentMap.tiles).get(axialKey(removedStart));
+      if (idx !== undefined) {
+        const tile = currentMap.tiles[idx];
+        if (
+          tile &&
+          tile.terrain === "SETTLEMENT" &&
+          tile.settlementName !== undefined &&
+          tile.settlementName.trim().length === 0
+        ) {
+          const updatedTiles = [...currentMap.tiles];
+          updatedTiles[idx] = makeCleanTile({
+            q: tile.q,
+            r: tile.r,
+            terrain: tile.terrain,
+            elevation: tile.elevation,
+            riverEdges: tile.riverEdges,
+            ...(tile.hasHarbor === true ? { hasHarbor: true } : {})
+          });
+          nextTiles = updatedTiles;
+        }
+      }
+    }
+
     const nextStarts = compactStartSlots(currentMap.starts.filter((s) => s.slot !== slot));
     const bounds = syncPlayerBoundsAfterStartCount(
       currentMap.minPlayers,
@@ -1414,6 +1478,7 @@ export function MapEditorModal({
       ...currentMap,
       minPlayers: bounds.minPlayers,
       maxPlayers: bounds.maxPlayers,
+      tiles: nextTiles,
       starts: nextStarts
     });
     setActiveStartSlot((prev) => Math.max(0, Math.min(prev, nextStarts.length - 1)));
@@ -1500,7 +1565,13 @@ export function MapEditorModal({
   const handlePlayThisMap = (): void => {
     const currentMap = draftMapRef.current;
     const check = validateMap(currentMap);
-    if (!check.valid) return;
+    if (!check.valid) {
+      setStatusMessage({
+        kind: "err",
+        message: `Cannot play invalid map (${check.errors.length} ${check.errors.length === 1 ? "error" : "errors"}): ${check.errors[0] ?? "Validation failed"}`
+      });
+      return;
+    }
     onPlayMap(cloneMapDefinition(currentMap), effectiveFactionCount);
   };
 
@@ -1811,6 +1882,7 @@ export function MapEditorModal({
                 <button
                   type="button"
                   className="cam-btn"
+                  aria-label="Zoom out"
                   data-testid="editor-zoom-out-btn"
                   onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(2))))}
                 >
@@ -1820,6 +1892,7 @@ export function MapEditorModal({
                 <button
                   type="button"
                   className="cam-btn"
+                  aria-label="Zoom in"
                   data-testid="editor-zoom-in-btn"
                   onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.2).toFixed(2))))}
                 >
@@ -1864,7 +1937,7 @@ export function MapEditorModal({
                         stroke="rgba(8, 14, 22, 0.58)"
                         strokeWidth={0.9}
                         onPointerDown={(ev) => handleHexPointerDown(ev, item.tile)}
-                        onPointerEnter={() => handleHexPointerEnter(item.tile)}
+                        onPointerEnter={(ev) => handleHexPointerEnter(ev, item.tile)}
                       />
                     );
                   })}
@@ -2084,6 +2157,7 @@ export function MapEditorModal({
                           <button
                             key={el}
                             type="button"
+                            aria-pressed={selectedTile.elevation === el}
                             className={`hud-chip ${selectedTile.elevation === el ? "active" : ""}`}
                             onClick={() => handleSetSelectedElevation(el)}
                           >
@@ -2101,6 +2175,7 @@ export function MapEditorModal({
                       <span>Mountain Pass</span>
                       <button
                         type="button"
+                        aria-pressed={selectedTile.isPass === true}
                         className={`hud-chip ${selectedTile.isPass ? "active" : ""}`}
                         data-testid="editor-toggle-pass-btn"
                         onClick={handleToggleSelectedPass}
@@ -2126,6 +2201,7 @@ export function MapEditorModal({
                         <span>Harbor</span>
                         <button
                           type="button"
+                          aria-pressed={selectedTile.hasHarbor === true}
                           className={`hud-chip ${selectedTile.hasHarbor ? "active" : ""}`}
                           data-testid="editor-toggle-harbor-btn"
                           disabled={!selectedTile.hasHarbor && !selectedTileHasCoast}
@@ -2170,6 +2246,7 @@ export function MapEditorModal({
                             <button
                               key={dir}
                               type="button"
+                              aria-pressed={isRiver}
                               className={`hud-chip map-editor-river-btn ${isRiver ? "active" : ""}`}
                               data-testid={`editor-river-dir-${dir}`}
                               disabled={!canToggle}
@@ -2358,6 +2435,7 @@ export function MapEditorModal({
                     <button
                       type="button"
                       className="cam-btn map-editor-start-remove-btn"
+                      aria-label={`Remove Start #${start.slot + 1}`}
                       data-testid={`editor-remove-start-${start.slot}`}
                       disabled={draftMap.starts.length <= MIN_STARTS}
                       title={
