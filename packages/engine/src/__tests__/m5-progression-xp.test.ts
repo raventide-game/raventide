@@ -7,21 +7,30 @@ import {
   applyTurnBatch,
   buildSiegeAssaultInput,
   canonicalStringify,
+  computeFactionNavalMpBonus,
   computeFactionResearchPerTurn,
+  computeFactionWarbandMpBonus,
   computeRegimentCombatRating,
+  computeSeasonalWarbandMaxMp,
+  computeSettlementCapacity,
   computeSettlementYield,
+  computeSiegeFoodDrain,
+  computeSlaveRevoltRiskPct,
   computeStateHash,
   computeWorkshopMasteryRank,
   createInitialState,
   decodeSaveFile,
+  degradeBuildingMasteryOnPillage,
   encodeSaveFile,
   FIELD_DRILL_SILVER_UPKEEP,
   GAME_VERSION,
   getRegimentRank,
+  getWarbandTrainingStatus,
   HexMap,
   hexNeighbors,
   INACTIVITY_GRACE_TURNS,
   isLandPassable,
+  isWorkshopBuilding,
   loadSimWasm,
   MAX_WORKSHOP_MASTERY_XP,
   SAVE_FORMAT_VERSION,
@@ -33,6 +42,7 @@ import {
   TRAINING_CAP_YARD,
   TWIN_FJORDS_MAP,
   WORKSHOP_BASE_MASTERY_GAIN,
+  WORKSHOP_BUILDING_KINDS,
   WORKSHOP_IDLE_DECAY,
   WORKSHOP_IDLE_GRACE_TURNS,
   type FactionState,
@@ -349,8 +359,18 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(steelRes.winner).toBe("ATTACKER");
     expect(steelRes.attackerCasualties).toBeLessThan(primitiveRes.attackerCasualties);
 
-    // Unlock Shipbuilding: Karve -> Knarr -> Drakkar -> enables naval_ocean & increases maxMp
+    // Unlock Shipbuilding: Karve -> Knarr -> Drakkar -> enables naval_ocean and boosts embarked naval MP without inflating land MP
     const mpBeforeDrakkar = hirdSteel.maxMp;
+    const coastTile = twinFjords.tiles.find((t) => t.terrain === "COAST")!;
+    state = {
+      ...state,
+      warbands: state.warbands.map((w) =>
+        w.id === "clan-bjorn-scout"
+          ? { ...w, coord: { q: coastTile.q, r: coastTile.r }, embarked: true }
+          : w
+      )
+    };
+    const scoutMpBeforeShips = state.warbands.find((w) => w.id === "clan-bjorn-scout")!.maxMp;
     state = applyCommand(
       state,
       { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KARVE" },
@@ -368,9 +388,11 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     ).state;
 
     const hirdDrakkar = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const scoutDrakkar = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     expect(state.factions[0]!.unlockedShipClass).toBe("DRAKKAR");
     expect(hirdDrakkar.fleetMode).toBe("naval_ocean");
-    expect(hirdDrakkar.maxMp).toBeGreaterThan(mpBeforeDrakkar);
+    expect(hirdDrakkar.maxMp).toBe(mpBeforeDrakkar);
+    expect(scoutDrakkar.maxMp).toBe(scoutMpBeforeShips + 10);
     expect(SCIENCE_SPECS.SHIP_DRAKKAR.researchCost).toBeGreaterThan(0);
 
     // Save/load roundtrip preserves all M5 progression & XP fields bit-identically
@@ -587,7 +609,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
           type: "MOVE_WARBAND",
           factionId: "clan-bjorn",
           warbandId: "clan-bjorn-scout",
-          path: [neighbor!]
+          path: [scout.coord, neighbor!]
         },
         twinFjords
       )
@@ -1095,5 +1117,1012 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     const runB = runScenario();
     expect(runA).toHaveLength(15);
     expect(runB).toEqual(runA);
+  });
+
+  it("MAJOR #1 & #2: awards capture renown (+10 / +25 with SEA_3) and combat/pillage renown (+8/+10 win, +4/+5 draw, +5/+6 pillage with AXE_3)", () => {
+    const base = createInitialState(
+      {
+        seed: 50511,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const astridHold = base.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const adjLand = hexNeighbors(astridHold.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+
+    // 1. Storm capture: base (+8 combat + 10 capture = +18), SEA_3 (+8 + 25 = +33), AXE_3 + SEA_3 (+10 + 25 = +35)
+    const setupStorm = (traditions: FactionState["unlockedTraditions"]) => {
+      const seeded: GameState = {
+        ...base,
+        factions: base.factions.map((f) =>
+          f.id === "clan-bjorn" ? { ...f, renown: 100, unlockedTraditions: traditions } : { ...f, renown: 50 }
+        ),
+        warbands: base.warbands
+          .filter((w) => w.id !== "clan-astrid-hird")
+          .map((w) => (w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w))
+      };
+      const sieging = applyCommand(
+        seeded,
+        {
+          type: "START_SIEGE",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      ).state;
+      const siege = sieging.sieges[0]!;
+      const assaultIn = buildSiegeAssaultInput(sieging, siege, twinFjords, "WEDGE_CHARGE", "SHIELD_WALL");
+      const result = {
+        winner: "ATTACKER" as const,
+        ticks: 3,
+        attackerCasualties: 10,
+        defenderCasualties: assaultIn.defenders.reduce((s, d) => s + d.count, 0),
+        skippedOpeningVolley: false,
+        attackers: assaultIn.attackers.map((a) => ({
+          id: a.id,
+          remainingCount: a.count - 3,
+          kills: 10,
+          xpGained: 20,
+          routed: false,
+          remainingStaminaBp: 7000,
+          remainingMoraleBp: 8000
+        })),
+        defenders: assaultIn.defenders.map((d) => ({
+          id: d.id,
+          remainingCount: 0,
+          kills: 3,
+          xpGained: 5,
+          routed: true,
+          remainingStaminaBp: 0,
+          remainingMoraleBp: 0
+        })),
+        frames: []
+      };
+      return applyCommand(
+        sieging,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: "clan-bjorn",
+          siegeId: siege.id,
+          result
+        },
+        twinFjords
+      ).state;
+    };
+
+    expect(setupStorm([]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(118);
+    expect(setupStorm(["SEA_1", "SEA_2", "SEA_3"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(133);
+    expect(
+      setupStorm(["SEA_1", "SEA_2", "SEA_3", "AXE_1", "AXE_2", "AXE_3"]).factions.find(
+        (f) => f.id === "clan-bjorn"
+      )!.renown
+    ).toBe(135);
+
+    // 2. Starvation surrender in resolveSiegesForTurn awards +10 base vs +25 with SEA_3
+    const setupStarve = (traditions: FactionState["unlockedTraditions"]) => {
+      const seeded: GameState = {
+        ...base,
+        factions: base.factions.map((f) =>
+          f.id === "clan-bjorn" ? { ...f, renown: 100, unlockedTraditions: traditions } : f
+        ),
+        settlements: base.settlements.map((s) =>
+          s.id === astridHold.id ? { ...s, food: 0, cohesion: 0 } : s
+        ),
+        warbands: base.warbands.map((w) => (w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w))
+      };
+      const sieging = applyCommand(
+        seeded,
+        {
+          type: "START_SIEGE",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      ).state;
+      return applyTurnBatch(sieging, { turn: sieging.turn, commands: [] }, twinFjords).state;
+    };
+
+    expect(setupStarve([]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(110);
+    expect(setupStarve(["SEA_1", "SEA_2", "SEA_3"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(125);
+
+    // 3. Field battle renown: winner +8 (+10 with AXE_3), draw +4 (+5 with AXE_3) to both
+    const bjornHird = base.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const adjBattleTile = hexNeighbors(bjornHird.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const fieldSetup = (bjornTrad: FactionState["unlockedTraditions"], astridTrad: FactionState["unlockedTraditions"]): GameState => ({
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === "clan-bjorn"
+          ? { ...f, renown: 100, unlockedTraditions: bjornTrad }
+          : { ...f, renown: 100, unlockedTraditions: astridTrad }
+      ),
+      warbands: base.warbands.map((w) => (w.id === "clan-astrid-hird" ? { ...w, coord: adjBattleTile } : w))
+    });
+
+    const runField = (stateIn: GameState, winner: "ATTACKER" | "DEFENDER" | "DRAW") => {
+      const atk = stateIn.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+      const def = stateIn.warbands.find((w) => w.id === "clan-astrid-hird")!;
+      return applyCommand(
+        stateIn,
+        {
+          type: "APPLY_WARBAND_BATTLE",
+          factionId: "clan-bjorn",
+          attackerWarbandId: atk.id,
+          defenderWarbandId: def.id,
+          result: {
+            winner,
+            ticks: 2,
+            attackerCasualties: 5,
+            defenderCasualties: 5,
+            skippedOpeningVolley: false,
+            attackers: atk.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count - 1,
+              kills: 1,
+              xpGained: 15,
+              routed: false,
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 8000
+            })),
+            defenders: def.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count - 1,
+              kills: 1,
+              xpGained: 15,
+              routed: false,
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 8000
+            })),
+            frames: []
+          }
+        },
+        twinFjords
+      ).state;
+    };
+
+    const atkWinBase = runField(fieldSetup([], []), "ATTACKER");
+    expect(atkWinBase.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(108);
+    expect(atkWinBase.factions.find((f) => f.id === "clan-astrid")!.renown).toBe(100);
+
+    const atkWinAxe3 = runField(fieldSetup(["AXE_1", "AXE_2", "AXE_3"], []), "ATTACKER");
+    expect(atkWinAxe3.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(110);
+
+    const drawMixed = runField(fieldSetup(["AXE_1", "AXE_2", "AXE_3"], []), "DRAW");
+    expect(drawMixed.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(105);
+    expect(drawMixed.factions.find((f) => f.id === "clan-astrid")!.renown).toBe(104);
+
+    // 4. Pillage renown: +5 base, +6 with AXE_3
+    const pillageBase = applyCommand(
+      {
+        ...base,
+        factions: base.factions.map((f) =>
+          f.id === "clan-bjorn" ? { ...f, renown: 100 } : f
+        ),
+        warbands: base.warbands.map((w) => (w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w))
+      },
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(pillageBase.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(105);
+
+    const pillageAxe3 = applyCommand(
+      {
+        ...base,
+        factions: base.factions.map((f) =>
+          f.id === "clan-bjorn" ? { ...f, renown: 100, unlockedTraditions: ["AXE_1", "AXE_2", "AXE_3"] } : f
+        ),
+        warbands: base.warbands.map((w) => (w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w))
+      },
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(pillageAxe3.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(106);
+  });
+
+  it("MAJOR #3: applies naval MP bonuses strictly to embarked warbands and clamps MP on coastal embark/disembark", () => {
+    const base = createInitialState(
+      {
+        seed: 50512,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+
+    const navalFaction: FactionState = {
+      ...base.factions[0]!,
+      unlockedTraditions: ["SEA_1", "SEA_2", "SEA_3"],
+      unlockedSciences: ["SHIP_KARVE", "SHIP_KNARR", "SHIP_DRAKKAR", "AGRI_IRON_PLOW", "AGRI_SUNSTONE"],
+      unlockedShipClass: "DRAKKAR"
+    };
+
+    expect(computeFactionNavalMpBonus(navalFaction)).toBe(40); // SEA 5+5+10 + DRAKKAR 10 + SUNSTONE 10
+    expect(computeFactionWarbandMpBonus(navalFaction, false)).toBe(0);
+    expect(computeFactionWarbandMpBonus(navalFaction, true)).toBe(40);
+
+    // Find an adjacent land <-> coast pair
+    let landTile = twinFjords.tiles[0]!;
+    let coastTile = twinFjords.tiles[0]!;
+    for (const tile of twinFjords.tiles) {
+      if (!isLandPassable(tile)) continue;
+      const adjCoast = hexNeighbors(tile).find((c) => twinFjords.getTile(c)?.terrain === "COAST");
+      if (adjCoast) {
+        landTile = tile;
+        coastTile = twinFjords.getTile(adjCoast)!;
+        break;
+      }
+    }
+
+    // Embarking from land to coast raises maxMp by +40 but does NOT grant free remainingMp
+    const onLand: GameState = {
+      ...base,
+      factions: [navalFaction],
+      warbands: base.warbands.map((w) =>
+        w.id === "clan-bjorn-scout"
+          ? { ...w, coord: { q: landTile.q, r: landTile.r }, embarked: false, maxMp: 60, remainingMp: 60, fleetMode: "naval_ocean" }
+          : w
+      )
+    };
+    const embarkedState = applyCommand(
+      onLand,
+      {
+        type: "MOVE_WARBAND",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-scout",
+        path: [
+          { q: landTile.q, r: landTile.r },
+          { q: coastTile.q, r: coastTile.r }
+        ]
+      },
+      twinFjords
+    ).state;
+    const embarkedScout = embarkedState.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    expect(embarkedScout.embarked).toBe(true);
+    expect(embarkedScout.maxMp).toBe(100); // 60 base + 40 naval bonus
+    expect(embarkedScout.remainingMp).toBeLessThan(60); // no free MP on embark
+
+    // After turn end while embarked, scout replenishes full naval maxMp (100 + seasonal)
+    const nextTurnEmbarked = applyTurnBatch(
+      embarkedState,
+      { turn: embarkedState.turn, commands: [] },
+      twinFjords
+    ).state;
+    const embarkedNextScout = nextTurnEmbarked.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    const landHirdNext = nextTurnEmbarked.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    expect(embarkedNextScout.maxMp).toBe(100);
+    expect(embarkedNextScout.remainingMp).toBe(
+      computeSeasonalWarbandMaxMp(embarkedNextScout, nextTurnEmbarked.season)
+    );
+    expect(landHirdNext.maxMp).toBe(40); // land unit never inflated
+
+    // Disembarking back to land drops maxMp back to 60 and clamps remainingMp <= 60
+    const disembarked = applyCommand(
+      nextTurnEmbarked,
+      {
+        type: "MOVE_WARBAND",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-scout",
+        path: [
+          { q: coastTile.q, r: coastTile.r },
+          { q: landTile.q, r: landTile.r }
+        ]
+      },
+      twinFjords
+    ).state;
+    const disembarkedScout = disembarked.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    expect(disembarkedScout.embarked).toBe(false);
+    expect(disembarkedScout.maxMp).toBe(60);
+    expect(disembarkedScout.remainingMp).toBeLessThanOrEqual(60);
+  });
+
+  it("MAJOR #4: excludes TRAINING_YARD from workshops and never scales negative building upkeep by mastery", () => {
+    expect(isWorkshopBuilding("TRAINING_YARD")).toBe(false);
+    expect(WORKSHOP_BUILDING_KINDS).not.toContain("TRAINING_YARD");
+
+    const base = createInitialState(
+      {
+        seed: 50513,
+        mapId: "twin-fjords",
+        factions: [{ id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }]
+      },
+      twinFjords
+    );
+    const hold = base.settlements[0]!;
+    const withYard: GameState = {
+      ...base,
+      settlements: [
+        {
+          ...hold,
+          buildings: [{ kind: "TRAINING_YARD", tier: 2, masteryXp: 0, idleTurns: 0 }]
+        }
+      ]
+    };
+
+    const after5 = advanceTurns(withYard, 5, twinFjords);
+    const yard = after5.settlements[0]!.buildings.find((b) => b.kind === "TRAINING_YARD")!;
+    expect(yard.masteryXp).toBe(0);
+    expect(yard.idleTurns).toBe(0);
+
+    // Negative silver upkeep (-12) must remain exact and never become -15 even if masteryXp were forced
+    const y0 = computeSettlementYield(
+      { ...hold, buildings: [{ kind: "TRAINING_YARD", tier: 2, masteryXp: 0, idleTurns: 0 }] },
+      "Spring"
+    );
+    const yMax = computeSettlementYield(
+      { ...hold, buildings: [{ kind: "TRAINING_YARD", tier: 2, masteryXp: 400, idleTurns: 0 }] },
+      "Spring"
+    );
+    expect(yMax.silver).toBe(y0.silver);
+  });
+
+  it("MAJOR #5 & #6: enforces 1-for-1 Field Drill MP, toggle restoration, embarked/siege/action guards", () => {
+    const base = createInitialState(
+      {
+        seed: 50514,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const scout = base.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    const seasonalFull = computeSeasonalWarbandMaxMp(scout, base.season);
+
+    // 1. Enabling drill consumes MP immediately (remainingMp -> 0) and rejects duplicate enable
+    const drilling = applyCommand(
+      base,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: true },
+      twinFjords
+    ).state;
+    expect(drilling.warbands.find((w) => w.id === scout.id)!.remainingMp).toBe(0);
+    expect(() =>
+      applyCommand(
+        drilling,
+        { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: true },
+        twinFjords
+      )
+    ).toThrow(/already/i);
+
+    // 2. Disabling drill on same turn restores full seasonal MP; disabling when not drilling does NOT refill spent MP
+    const disabledSameTurn = applyCommand(
+      drilling,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: false },
+      twinFjords
+    ).state;
+    expect(disabledSameTurn.warbands.find((w) => w.id === scout.id)!.remainingMp).toBe(seasonalFull);
+
+    const spentState: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) => (w.id === scout.id ? { ...w, remainingMp: 10 } : w))
+    };
+    expect(() =>
+      applyCommand(
+        spentState,
+        { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: true },
+        twinFjords
+      )
+    ).toThrow(/full movement points/i);
+
+    const noopDisable = applyCommand(
+      spentState,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: false },
+      twinFjords
+    ).state;
+    expect(noopDisable.warbands.find((w) => w.id === scout.id)!.remainingMp).toBe(10);
+
+    // 3. 1-for-1 across turn end: Turn 1 drill -> Turn 2 starts with fieldDrill=true, remainingMp=0 -> disable restores full Turn 2 MP!
+    const turn2Drilling = applyTurnBatch(drilling, { turn: drilling.turn, commands: [] }, twinFjords).state;
+    const t2Scout = turn2Drilling.warbands.find((w) => w.id === scout.id)!;
+    expect(t2Scout.fieldDrill).toBe(true);
+    expect(t2Scout.remainingMp).toBe(0);
+    expect(t2Scout.regiments[0]!.xp).toBeGreaterThan(0);
+
+    const turn2Released = applyCommand(
+      turn2Drilling,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: false },
+      twinFjords
+    ).state;
+    const t2ReleasedScout = turn2Released.warbands.find((w) => w.id === scout.id)!;
+    expect(t2ReleasedScout.fieldDrill).toBe(false);
+    expect(t2ReleasedScout.remainingMp).toBe(
+      computeSeasonalWarbandMaxMp(t2ReleasedScout, turn2Released.season)
+    );
+
+    // 4. Reject embarked warbands from Field Drill
+    const coastTile = twinFjords.tiles.find((t) => t.terrain === "COAST")!;
+    const embarkedState: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === scout.id ? { ...w, coord: { q: coastTile.q, r: coastTile.r }, embarked: true } : w
+      )
+    };
+    expect(() =>
+      applyCommand(
+        embarkedState,
+        { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: true },
+        twinFjords
+      )
+    ).toThrow(/Embarked warbands cannot perform Field Drill/i);
+
+    // 5. Reject besieging warbands from Field Drill AND reject PILLAGE/BATTLE/START_SIEGE/RESOLVE_SIEGE_ASSAULT while drilling
+    const astridHold = base.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const adjLand = hexNeighbors(astridHold.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const nearAstrid: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w
+      )
+    };
+    const besieging = applyCommand(
+      nearAstrid,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(() =>
+      applyCommand(
+        besieging,
+        { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", enabled: true },
+        twinFjords
+      )
+    ).toThrow(/Besieging warbands cannot perform Field Drill/i);
+
+    const drillingNearAstrid = applyCommand(
+      nearAstrid,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", enabled: true },
+      twinFjords
+    ).state;
+    // Give artificial remainingMp > 0 to confirm explicit fieldDrill guard triggers before MP guard
+    const drillingWithMp: GameState = {
+      ...drillingNearAstrid,
+      warbands: drillingNearAstrid.warbands.map((w) =>
+        w.id === "clan-bjorn-hird" ? { ...w, remainingMp: 40 } : w
+      )
+    };
+    expect(() =>
+      applyCommand(
+        drillingWithMp,
+        {
+          type: "PILLAGE_SETTLEMENT",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      )
+    ).toThrow(/Field Drill/i);
+    expect(() =>
+      applyCommand(
+        drillingWithMp,
+        {
+          type: "START_SIEGE",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      )
+    ).toThrow(/Field Drill/i);
+
+    const astridHird = drillingWithMp.warbands.find((w) => w.id === "clan-astrid-hird")!;
+    const bjornDrillingHird = drillingWithMp.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    expect(() =>
+      applyCommand(
+        drillingWithMp,
+        {
+          type: "APPLY_WARBAND_BATTLE",
+          factionId: "clan-bjorn",
+          attackerWarbandId: bjornDrillingHird.id,
+          defenderWarbandId: astridHird.id,
+          result: {
+            winner: "ATTACKER",
+            ticks: 1,
+            attackerCasualties: 0,
+            defenderCasualties: 0,
+            skippedOpeningVolley: false,
+            attackers: bjornDrillingHird.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count,
+              kills: 0,
+              xpGained: 0,
+              routed: false,
+              remainingStaminaBp: 10000,
+              remainingMoraleBp: 10000
+            })),
+            defenders: astridHird.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count,
+              kills: 0,
+              xpGained: 0,
+              routed: false,
+              remainingStaminaBp: 10000,
+              remainingMoraleBp: 10000
+            })),
+            frames: []
+          }
+        },
+        twinFjords
+      )
+    ).toThrow(/Field Drill/i);
+
+    const forgedBesiegingDrill: GameState = {
+      ...besieging,
+      warbands: besieging.warbands.map((w) =>
+        w.id === "clan-bjorn-hird" ? { ...w, fieldDrill: true, remainingMp: 40 } : w
+      )
+    };
+    expect(() =>
+      applyCommand(
+        forgedBesiegingDrill,
+        {
+          type: "RESOLVE_SIEGE_ASSAULT",
+          factionId: "clan-bjorn",
+          siegeId: forgedBesiegingDrill.sieges[0]!.id,
+          result: {
+            winner: "ATTACKER",
+            ticks: 1,
+            attackerCasualties: 0,
+            defenderCasualties: 0,
+            skippedOpeningVolley: false,
+            attackers: [],
+            defenders: [],
+            frames: []
+          }
+        },
+        twinFjords
+      )
+    ).toThrow(/Field Drill/i);
+
+    // 6. Embarked/besieging warbands with forced fieldDrill=true have fieldDrill cleared and gain 0 XP on turn end
+    const forcedTurnEnd = applyTurnBatch(
+      forgedBesiegingDrill,
+      { turn: forgedBesiegingDrill.turn, commands: [] },
+      twinFjords
+    ).state;
+    const hirdAfterForced = forcedTurnEnd.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    expect(hirdAfterForced.fieldDrill).toBe(false);
+    expect(hirdAfterForced.regiments[0]!.xp).toBe(0);
+  });
+
+  it("MAJOR #7: enforces PILLAGE_SETTLEMENT 2-turn cooldown, active-siege exclusion, victim treasury deduction, and 0 loot on broke holds", () => {
+    const base = createInitialState(
+      {
+        seed: 50515,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const astridHold = base.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const adjLand = hexNeighbors(astridHold.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const positioned: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w
+      )
+    };
+
+    // 1. Reject pillaging a settlement under active siege
+    const underSiege = applyCommand(
+      positioned,
+      {
+        type: "START_SIEGE",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(() =>
+      applyCommand(
+        underSiege,
+        {
+          type: "PILLAGE_SETTLEMENT",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      )
+    ).toThrow(/under siege/i);
+
+    // 2. Normal pillage steals from victim treasury + local food plunder and records lastPillagedTurn
+    const bjornSilver0 = positioned.factions.find((f) => f.id === "clan-bjorn")!.treasury.silver;
+    const astridSilver0 = positioned.factions.find((f) => f.id === "clan-astrid")!.treasury.silver;
+    const afterPillage = applyCommand(
+      positioned,
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    const baseLoot = 20 + astridHold.hallTier * 10 + astridHold.buildings.length * 6;
+    const stolen = Math.min(astridSilver0, baseLoot);
+    const localPlunder = Math.min(10, astridHold.food);
+    expect(afterPillage.factions.find((f) => f.id === "clan-astrid")!.treasury.silver).toBe(astridSilver0 - stolen);
+    expect(afterPillage.factions.find((f) => f.id === "clan-bjorn")!.treasury.silver).toBe(
+      bjornSilver0 + stolen + localPlunder
+    );
+    expect(afterPillage.settlements.find((s) => s.id === astridHold.id)!.lastPillagedTurn).toBe(1);
+
+    // 3. Cooldown: blocked on turn 2 (turn - lastPillagedTurn === 1 < 2), allowed on turn 3 (3 - 1 === 2)
+    const turn2 = applyTurnBatch(afterPillage, { turn: afterPillage.turn, commands: [] }, twinFjords).state;
+    expect(() =>
+      applyCommand(
+        turn2,
+        {
+          type: "PILLAGE_SETTLEMENT",
+          factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
+          settlementId: astridHold.id
+        },
+        twinFjords
+      )
+    ).toThrow(/recently pillaged/i);
+
+    const turn3 = applyTurnBatch(turn2, { turn: turn2.turn, commands: [] }, twinFjords).state;
+    const pillagedTurn3 = applyCommand(
+      turn3,
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(pillagedTurn3.settlements.find((s) => s.id === astridHold.id)!.lastPillagedTurn).toBe(3);
+
+    // 4. Broke settlement (0 victim silver, 0 food) yields 0 silver
+    const brokeState: GameState = {
+      ...positioned,
+      factions: positioned.factions.map((f) =>
+        f.id === "clan-astrid" ? { ...f, treasury: { ...f.treasury, silver: 0 } } : f
+      ),
+      settlements: positioned.settlements.map((s) =>
+        s.id === astridHold.id ? { ...s, food: 0 } : s
+      )
+    };
+    const afterBrokePillage = applyCommand(
+      brokeState,
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      twinFjords
+    ).state;
+    expect(afterBrokePillage.factions.find((f) => f.id === "clan-bjorn")!.treasury.silver).toBe(bjornSilver0);
+    expect(afterBrokePillage.factions.find((f) => f.id === "clan-astrid")!.treasury.silver).toBe(0);
+  });
+
+  it("NECESSARY #1, #4, #5, #6 & MINOR #2-#5: capacity ENG_* bonuses, HEARTH_3 all yields, TurnBatch ordering, besieged training yard, winter siege food relief, THING_3 revolt risk, pillage idleTurns, METAL_STEEL copy", () => {
+    const base = createInitialState(
+      {
+        seed: 50516,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+
+    const hold = base.settlements.find((s) => s.factionId === "clan-bjorn")!;
+
+    // NECESSARY #1: computeSettlementCapacity incorporates ENG_PALISADES and ENG_STONE_KEEPS
+    const baseCap = computeSettlementCapacity(hold);
+    const engFaction: FactionState = {
+      ...base.factions[0]!,
+      unlockedSciences: ["ENG_PALISADES", "ENG_SIEGE_CRAFT", "ENG_STONE_KEEPS"]
+    };
+    const engCap = computeSettlementCapacity(hold, engFaction);
+    expect(engCap.granaryCap).toBe(baseCap.granaryCap + 60);
+    expect(engCap.defenseBonusPct).toBe(baseCap.defenseBonusPct + 15);
+
+    // NECESSARY #4: HEARTH_3 boosts fishBase, thrallCrop, thrallTimber, and renown (+10%)
+    const richHold = {
+      ...hold,
+      hasHarbor: true,
+      thralls: 100,
+      buildings: [
+        { kind: "WHARF" as const, tier: 2, masteryXp: 0, idleTurns: 0 },
+        { kind: "RUNESTONE" as const, tier: 2, masteryXp: 0, idleTurns: 0 }
+      ]
+    };
+    const plainFaction = base.factions[0]!;
+    const hearth3Faction: FactionState = {
+      ...plainFaction,
+      unlockedTraditions: ["HEARTH_1", "HEARTH_2", "HEARTH_3"]
+    };
+    const yPlain = computeSettlementYield(richHold, "Spring", null, plainFaction);
+    const yHearth3 = computeSettlementYield(richHold, "Spring", null, hearth3Faction);
+    expect(yHearth3.renown).toBe(Math.floor((yPlain.renown * 110) / 100));
+    expect(yHearth3.renown).toBeGreaterThan(yPlain.renown);
+    expect(yHearth3.timber).toBeGreaterThan(Math.floor((yPlain.timber * 105) / 100));
+    expect(yHearth3.foodProduced).toBeGreaterThan(yPlain.foodProduced);
+
+    // NECESSARY #5: applyTurnBatch orders SET_WARBAND_DRILL(false) before MOVE_WARBAND and chained unlocks by tier
+    const scout = base.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+    const stepNeighbor = hexNeighbors(scout.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const chainedBase: GameState = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === "clan-bjorn" ? { ...f, renown: 500, research: 500 } : f
+      ),
+      warbands: base.warbands.map((w) =>
+        w.id === scout.id ? { ...w, fieldDrill: true, remainingMp: 0 } : w
+      )
+    };
+    const batchRes = applyTurnBatch(
+      chainedBase,
+      {
+        turn: chainedBase.turn,
+        commands: [
+          // Intentionally scrambled reverse order
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_DRAKKAR" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KNARR" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KARVE" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_MAIL_DANE_AXE" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_STEEL" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_3" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_2" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+          {
+            type: "MOVE_WARBAND",
+            factionId: "clan-bjorn",
+            warbandId: scout.id,
+            path: [scout.coord, stepNeighbor]
+          },
+          { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: scout.id, enabled: false }
+        ]
+      },
+      twinFjords
+    ).state;
+    const bjornAfterBatch = batchRes.factions.find((f) => f.id === "clan-bjorn")!;
+    expect(bjornAfterBatch.unlockedShipClass).toBe("DRAKKAR");
+    expect(bjornAfterBatch.unlockedGearTier).toBe(3);
+    expect(bjornAfterBatch.unlockedTraditions).toEqual(["AXE_1", "AXE_2", "AXE_3"]);
+    const movedScout = batchRes.warbands.find((w) => w.id === scout.id)!;
+    expect(movedScout.coord).toEqual(stepNeighbor);
+    expect(movedScout.fieldDrill).toBe(false);
+
+    // NECESSARY #6: Besieged settlement Training Yard provides no training
+    const holdWithYard = {
+      ...hold,
+      buildings: [{ kind: "TRAINING_YARD" as const, tier: 2, masteryXp: 0, idleTurns: 0 }]
+    };
+    const hird = base.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const activeSiege = {
+      id: "siege-test",
+      settlementId: hold.id,
+      besiegerFactionId: "clan-astrid",
+      besiegerWarbandId: "clan-astrid-hird",
+      turnsUnderSiege: 1,
+      rationing: "FULL" as const,
+      coastalBlockaded: false,
+      rams: 0,
+      towers: 0
+    };
+    expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], []).source).toBe("MEAD_HALL");
+    expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], [activeSiege]).source).toBe("NONE");
+
+    // MINOR #2: computeSiegeFoodDrain applies HEARTH_1 -15% winter food relief
+    const drainNormal = computeSiegeFoodDrain(hold, "FULL", true, "Winter", plainFaction);
+    const drainHearth1 = computeSiegeFoodDrain(hold, "FULL", true, "Winter", {
+      ...plainFaction,
+      unlockedTraditions: ["HEARTH_1"]
+    });
+    expect(drainHearth1).toBeLessThan(drainNormal);
+
+    // MINOR #3: computeSlaveRevoltRiskPct applies THING_3 -8% directly
+    const highThrallHold = { ...hold, karls: 60, thralls: 120, cohesion: 50 };
+    const riskPlain = computeSlaveRevoltRiskPct(highThrallHold, plainFaction);
+    const riskThing3 = computeSlaveRevoltRiskPct(highThrallHold, {
+      ...plainFaction,
+      unlockedTraditions: ["THING_1", "THING_2", "THING_3"]
+    });
+    expect(riskThing3).toBe(Math.max(0, riskPlain - 8));
+
+    // MINOR #4: degradeBuildingMasteryOnPillage preserves idleTurns unless resetAll === true
+    const degraded = degradeBuildingMasteryOnPillage(
+      [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 150, idleTurns: 3 }],
+      false
+    );
+    expect(degraded[0]!.masteryXp).toBe(50);
+    expect(degraded[0]!.idleTurns).toBe(3);
+    const reset = degradeBuildingMasteryOnPillage(
+      [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 150, idleTurns: 3 }],
+      true
+    );
+    expect(reset[0]!.masteryXp).toBe(0);
+    expect(reset[0]!.idleTurns).toBe(0);
+
+    // MINOR #5: METAL_STEEL description matches implemented behavior
+    expect(SCIENCE_SPECS.METAL_STEEL.description).toBe(
+      "Upgrades regiments to Gear Tier 2 (Tempered Steel weapons & shields)"
+    );
+  });
+
+  it("NECESSARY #2, #3 & MINOR #1: saveCodec rejects non-workshop mastery, peakRank < rank(xp), invalid lastPillagedTurn, mismatched gearTier/fleetMode, and embarked/besieging fieldDrill", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const base = createInitialState(
+      {
+        seed: 50517,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+          { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+        ]
+      },
+      twinFjords
+    );
+    const astridHold = base.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const adjLand = hexNeighbors(astridHold.coord).find((c) => {
+      const t = twinFjords.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const coastTile = twinFjords.tiles.find((t) => t.terrain === "COAST")!;
+
+    const cases: Array<{ label: string; mutate: (s: GameState) => GameState }> = [
+      {
+        label: "non-workshop TRAINING_YARD with masteryXp > 0",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) =>
+            i === 0
+              ? { ...st, buildings: [{ kind: "TRAINING_YARD", tier: 1, masteryXp: 10, idleTurns: 0 }] }
+              : st
+          )
+        })
+      },
+      {
+        label: "non-workshop PALISADE with idleTurns > 0",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) =>
+            i === 0
+              ? { ...st, buildings: [{ kind: "PALISADE", tier: 1, masteryXp: 0, idleTurns: 1 }] }
+              : st
+          )
+        })
+      },
+      {
+        label: "regiment peakRank < getRegimentRank(xp)",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? {
+                  ...w,
+                  regiments: w.regiments.map((r, j) =>
+                    j === 0 ? { ...r, xp: 300, peakRank: 2 as const } : r
+                  )
+                }
+              : w
+          )
+        })
+      },
+      {
+        label: "settlement lastPillagedTurn < 0",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) => (i === 0 ? { ...st, lastPillagedTurn: -1 } : st))
+        })
+      },
+      {
+        label: "settlement lastPillagedTurn > state.turn",
+        mutate: (s) => ({
+          ...s,
+          settlements: s.settlements.map((st, i) =>
+            i === 0 ? { ...st, lastPillagedTurn: s.turn + 1 } : st
+          )
+        })
+      },
+      {
+        label: "warband naval_ocean without DRAKKAR unlocked",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) => (i === 0 ? { ...w, fleetMode: "naval_ocean" } : w))
+        })
+      },
+      {
+        label: "regiment gearTier > owner.unlockedGearTier",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? { ...w, regiments: w.regiments.map((r, j) => (j === 0 ? { ...r, gearTier: 1 } : r)) }
+              : w
+          )
+        })
+      },
+      {
+        label: "warband fieldDrill && embarked",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w, i) =>
+            i === 0
+              ? { ...w, coord: { q: coastTile.q, r: coastTile.r }, embarked: true, fieldDrill: true }
+              : w
+          )
+        })
+      },
+      {
+        label: "warband fieldDrill && besieging",
+        mutate: (s) => ({
+          ...s,
+          warbands: s.warbands.map((w) =>
+            w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand, fieldDrill: true } : w
+          ),
+          sieges: [
+            {
+              id: "siege-1",
+              settlementId: astridHold.id,
+              besiegerFactionId: "clan-bjorn",
+              besiegerWarbandId: "clan-bjorn-hird",
+              turnsUnderSiege: 0,
+              rationing: "FULL",
+              coastalBlockaded: false,
+              rams: 0,
+              towers: 0
+            }
+          ]
+        })
+      }
+    ];
+
+    for (const tc of cases) {
+      const sealed = sealCustomState(sim, tc.mutate(base));
+      expect(() => decodeSaveFile(sim, sealed), tc.label).toThrow(/unsupported game state schema/i);
+    }
   });
 });

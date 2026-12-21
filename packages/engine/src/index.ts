@@ -194,6 +194,7 @@ export {
   SCIENCE_SPECS,
   TRADITION_IDS,
   TRADITION_SPECS,
+  computeFactionNavalMpBonus,
   computeFactionResearchPerTurn,
   computeFactionScholars,
   computeFactionWarbandMpBonus,

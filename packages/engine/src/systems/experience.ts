@@ -1,6 +1,7 @@
 import type { FactionState, TurnEvent } from "../state/types.js";
 import type { BuildingKind, Settlement, SettlementBuilding } from "./economy.js";
 import { hasTradition } from "./progression.js";
+import type { SiegeState } from "./siege.js";
 import { MAX_REGIMENT_XP, REGIMENT_SPECS, type Regiment, type Warband } from "./warbands.js";
 
 export type RegimentRank = 1 | 2 | 3 | 4 | 5;
@@ -123,11 +124,12 @@ export interface WarbandTrainingStatus {
 export function getWarbandTrainingStatus(
   warband: Warband,
   faction: FactionState,
-  settlements: readonly Settlement[]
+  settlements: readonly Settlement[],
+  sieges: readonly SiegeState[] = []
 ): WarbandTrainingStatus {
   const drillBonus = hasTradition(faction, "AXE_1") ? 5 : 0;
 
-  // Check if stationed inside a friendly settlement with a Training Yard / Mead Hall
+  // Check if stationed inside an unbesieged friendly settlement with a Training Yard / Mead Hall
   if (!warband.embarked) {
     const home = settlements.find(
       (s) =>
@@ -135,7 +137,8 @@ export function getWarbandTrainingStatus(
         s.coord.q === warband.coord.q &&
         s.coord.r === warband.coord.r
     );
-    if (home) {
+    const homeBesieged = home !== undefined && sieges.some((s) => s.settlementId === home.id);
+    if (home && !homeBesieged) {
       const yard = home.buildings.find((b) => b.kind === "TRAINING_YARD");
       if (yard) {
         if (yard.tier >= 2) {
@@ -161,7 +164,8 @@ export function getWarbandTrainingStatus(
     }
   }
 
-  if (warband.fieldDrill) {
+  const isBesieging = sieges.some((s) => s.besiegerWarbandId === warband.id);
+  if (warband.fieldDrill && !warband.embarked && !isBesieging) {
     return {
       isTraining: true,
       source: "FIELD_DRILL",
@@ -185,7 +189,8 @@ export function resolveWarbandExperienceTurn(
   factionMap: Map<string, FactionState>,
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
-  events: TurnEvent[]
+  events: TurnEvent[],
+  sieges: readonly SiegeState[] = []
 ): Warband[] {
   const nextWarbands: Warband[] = [];
 
@@ -196,9 +201,17 @@ export function resolveWarbandExperienceTurn(
       continue;
     }
 
-    const training = getWarbandTrainingStatus(wb, faction, settlements);
+    const isBesieging = sieges.some((s) => s.besiegerWarbandId === wb.id);
+    const training = getWarbandTrainingStatus(wb, faction, settlements, sieges);
     let canTrain = training.isTraining;
     let nextFieldDrill = wb.fieldDrill;
+
+    if (wb.embarked || isBesieging) {
+      nextFieldDrill = false;
+      if (training.source === "FIELD_DRILL") {
+        canTrain = false;
+      }
+    }
 
     if (canTrain && training.source === "FIELD_DRILL") {
       if (faction.treasury.silver >= training.silverUpkeep) {
@@ -272,9 +285,8 @@ export function resolveWarbandExperienceTurn(
       });
     }
 
-    // Field Drill consumes 100% of remaining MP for the upcoming turn while active
-    const nextRemainingMp =
-      canTrain && training.source === "FIELD_DRILL" ? 0 : wb.remainingMp;
+    // Keep remainingMp at 0 while Field Drill remains active across turn end (1-for-1 MP restored on toggle off)
+    const nextRemainingMp = nextFieldDrill ? 0 : wb.remainingMp;
 
     nextWarbands.push({
       ...wb,
@@ -294,8 +306,7 @@ export const WORKSHOP_BUILDING_KINDS: readonly BuildingKind[] = [
   "WHARF",
   "LUMBER_CAMP",
   "IRON_MINE",
-  "TRADING_POST",
-  "TRAINING_YARD"
+  "TRADING_POST"
 ];
 
 export const MAX_WORKSHOP_MASTERY_XP = 400;
@@ -368,7 +379,7 @@ export function degradeBuildingMasteryOnPillage(
     return {
       ...b,
       masteryXp: resetAll ? 0 : Math.floor(b.masteryXp / 3),
-      idleTurns: 0
+      idleTurns: resetAll ? 0 : b.idleTurns
     };
   });
 }

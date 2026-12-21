@@ -32,7 +32,12 @@ import {
   getRegimentRank,
   type RegimentRank
 } from "./experience.js";
-import { computeFactionWarbandMpBonus, hasScience } from "./progression.js";
+import {
+  computeFactionWarbandMpBonus,
+  getFactionWinterFoodReliefPct,
+  hasScience,
+  hasTradition
+} from "./progression.js";
 import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 const MAX_COMBAT_REGIMENTS_PER_SIDE = 12;
@@ -157,7 +162,8 @@ export function computeSiegeFoodDrain(
   settlement: Settlement,
   policy: RationingPolicy,
   coastalBlockaded: boolean,
-  season: Season
+  season: Season,
+  defenderFaction?: FactionState
 ): number {
   const ration = RATIONING_SPECS[policy];
   const seasonMod = SEASON_MODIFIERS[season];
@@ -166,9 +172,15 @@ export function computeSiegeFoodDrain(
     Math.ceil(settlement.thralls / 20) +
     Math.ceil(settlement.refugees / 10) +
     10;
+  const winterReliefPct =
+    season === "Winter" && defenderFaction ? getFactionWinterFoodReliefPct(defenderFaction) : 0;
+  const effectiveBurnPct = Math.max(
+    50,
+    Math.floor((seasonMod.foodBurnPct * (100 - winterReliefPct)) / 100)
+  );
   const grossDrain = Math.max(
     1,
-    Math.ceil((baseBurn * seasonMod.foodBurnPct * ration.foodBurnPct) / 10_000)
+    Math.ceil((baseBurn * effectiveBurnPct * ration.foodBurnPct) / 10_000)
   );
   // Unblockaded coastal harbors smuggle partial fish/provisions proportionally each turn
   const smugglingRelief =
@@ -179,10 +191,17 @@ export function computeSiegeFoodDrain(
 export function getSiegeYieldModifier(
   settlement: Settlement,
   siege: SiegeState,
-  season: Season
+  season: Season,
+  defenderFaction?: FactionState
 ): SiegeYieldModifier {
   return {
-    foodDrain: computeSiegeFoodDrain(settlement, siege.rationing, siege.coastalBlockaded, season),
+    foodDrain: computeSiegeFoodDrain(
+      settlement,
+      siege.rationing,
+      siege.coastalBlockaded,
+      season,
+      defenderFaction
+    ),
     workerOutputPenaltyPct: RATIONING_SPECS[siege.rationing].workerOutputPenaltyPct
   };
 }
@@ -191,12 +210,19 @@ export function computeSiegeSurvivalTurns(
   settlement: Settlement,
   policy: RationingPolicy,
   coastalBlockaded: boolean,
-  season: Season
+  season: Season,
+  defenderFaction?: FactionState
 ): number {
   if (settlement.food <= 0) {
     return 0;
   }
-  const drainPerTurn = computeSiegeFoodDrain(settlement, policy, coastalBlockaded, season);
+  const drainPerTurn = computeSiegeFoodDrain(
+    settlement,
+    policy,
+    coastalBlockaded,
+    season,
+    defenderFaction
+  );
   return Math.ceil(settlement.food / drainPerTurn);
 }
 
@@ -210,6 +236,9 @@ export function startSiege(
   const warband = state.warbands.find((w) => w.id === warbandId);
   if (!warband || warband.factionId !== factionId) {
     throw new Error(`Warband ${warbandId} not owned by faction ${factionId}`);
+  }
+  if (warband.fieldDrill) {
+    throw new Error(`Cannot lay siege with ${warband.name} while Field Drill is active`);
   }
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot initiate a land siege");
@@ -455,22 +484,22 @@ export function buildSiegeAssaultInput(
   if (settlement.lastAssaultedTurn === state.turn) {
     throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
   }
+  if (besieger.fieldDrill) {
+    throw new Error(`Cannot assault with ${besieger.name} while Field Drill is active`);
+  }
   if (besieger.remainingMp <= 0) {
     throw new Error(`Besieger warband ${besieger.name} has no remaining MP to launch an assault`);
   }
 
-  const cap = computeSettlementCapacity(settlement);
   const defenderFaction = state.factions.find((f) => f.id === settlement.factionId);
   const besiegerFaction = state.factions.find((f) => f.id === siege.besiegerFactionId);
-  const scienceFortBonus =
-    (defenderFaction && hasScience(defenderFaction, "ENG_PALISADES") ? 5 : 0) +
-    (defenderFaction && hasScience(defenderFaction, "ENG_STONE_KEEPS") ? 10 : 0);
+  const cap = computeSettlementCapacity(settlement, defenderFaction);
   const siegeCraftBonus =
     besiegerFaction && hasScience(besiegerFaction, "ENG_SIEGE_CRAFT") ? 5 : 0;
   const equipmentReduction =
     siege.rams * (SIEGE_EQUIPMENT_SPECS.RAM.fortReductionPct + siegeCraftBonus) +
     siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
-  const effectiveFortPct = Math.max(0, cap.defenseBonusPct + scienceFortBonus - equipmentReduction);
+  const effectiveFortPct = Math.max(0, cap.defenseBonusPct - equipmentReduction);
 
   const rationSpec = RATIONING_SPECS[siege.rationing];
   const starvationExtra = settlement.food <= 0 ? 15 : 0;
@@ -539,6 +568,17 @@ export function buildSiegeSallyOutInput(
   }
   if (settlement.lastSalliedTurn === state.turn) {
     throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
+  }
+  const drillingGarrison = state.warbands.find(
+    (w) =>
+      w.factionId === settlement.factionId &&
+      !w.embarked &&
+      w.coord.q === settlement.coord.q &&
+      w.coord.r === settlement.coord.r &&
+      w.fieldDrill
+  );
+  if (drillingGarrison) {
+    throw new Error(`Cannot sally out with ${drillingGarrison.name} while Field Drill is active`);
   }
 
   const usedIds = new Set<string>();
@@ -725,7 +765,7 @@ function applyOutcomesToWarband(
   if (updatedRegs.length === 0) {
     return null;
   }
-  const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction) : 0;
+  const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
   const maxMp = computeWarbandMaxMp(updatedRegs, wb.commander, factionBonusMp);
   return {
     ...wb,
@@ -764,8 +804,59 @@ function transferSettlementOwnership(
     cohesion: mode === "starve" ? 25 : Math.max(25, Math.floor(settlement.cohesion / 2)),
     garrisonCasualties: 0,
     lastAssaultedTurn: 0,
-    lastSalliedTurn: 0
+    lastSalliedTurn: 0,
+    lastPillagedTurn: 0
   };
+}
+
+function addFactionRenown(
+  factions: Map<FactionId, FactionState> | undefined,
+  factionId: FactionId,
+  delta: number
+): void {
+  if (!factions || delta === 0) return;
+  const faction = factions.get(factionId);
+  if (!faction) return;
+  const nextRenown = faction.renown + delta;
+  if (!Number.isSafeInteger(nextRenown)) {
+    throw new RangeError(`renown overflow for faction ${factionId}: ${faction.renown} + ${delta}`);
+  }
+  factions.set(factionId, {
+    ...faction,
+    renown: nextRenown
+  });
+}
+
+function awardCaptureRenown(
+  factions: Map<FactionId, FactionState> | undefined,
+  victorFactionId: FactionId
+): void {
+  if (!factions) return;
+  const victor = factions.get(victorFactionId);
+  if (!victor) return;
+  const delta = 10 + (hasTradition(victor, "SEA_3") ? 15 : 0);
+  addFactionRenown(factions, victorFactionId, delta);
+}
+
+function awardCombatRenown(
+  factions: Map<FactionId, FactionState> | undefined,
+  attackerFactionId: FactionId,
+  defenderFactionId: FactionId,
+  winner: LandBattleResult["winner"]
+): void {
+  if (!factions) return;
+  const scale = (factionId: FactionId, base: number): number => {
+    const f = factions.get(factionId);
+    return f && hasTradition(f, "AXE_3") ? Math.floor((base * 125) / 100) : base;
+  };
+  if (winner === "ATTACKER") {
+    addFactionRenown(factions, attackerFactionId, scale(attackerFactionId, 8));
+  } else if (winner === "DEFENDER") {
+    addFactionRenown(factions, defenderFactionId, scale(defenderFactionId, 8));
+  } else {
+    addFactionRenown(factions, attackerFactionId, scale(attackerFactionId, 4));
+    addFactionRenown(factions, defenderFactionId, scale(defenderFactionId, 4));
+  }
 }
 
 function findRetreatTile(
@@ -806,7 +897,7 @@ export function applySiegeAssaultOutcome(
   result: LandBattleResult,
   isSallyOut: boolean,
   events: TurnEvent[],
-  factions?: ReadonlyMap<FactionId, FactionState>
+  factions?: Map<FactionId, FactionState>
 ): { ownershipChanged: boolean } {
   const siegeIdx = sieges.findIndex((s) => s.id === siegeId);
   if (siegeIdx === -1) {
@@ -818,6 +909,7 @@ export function applySiegeAssaultOutcome(
     throw new Error(`Unknown settlement ${siege.settlementId} for siege ${siegeId}`);
   }
   const settlement = settlements[sIdx]!;
+  const originalOwnerFactionId = settlement.factionId;
   const besieger = warbands.find((w) => w.id === siege.besiegerWarbandId);
   if (!besieger) {
     throw new Error(`Besieger warband ${siege.besiegerWarbandId} not found for siege ${siegeId}`);
@@ -829,9 +921,23 @@ export function applySiegeAssaultOutcome(
     if (settlement.lastSalliedTurn === turn) {
       throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
     }
+    const drillingGarrison = warbands.find(
+      (w) =>
+        w.factionId === settlement.factionId &&
+        !w.embarked &&
+        w.coord.q === settlement.coord.q &&
+        w.coord.r === settlement.coord.r &&
+        w.fieldDrill
+    );
+    if (drillingGarrison) {
+      throw new Error(`Cannot sally out with ${drillingGarrison.name} while Field Drill is active`);
+    }
   } else {
     if (siege.besiegerFactionId !== factionId) {
       throw new Error(`Faction ${factionId} does not control siege ${siegeId}`);
+    }
+    if (besieger.fieldDrill) {
+      throw new Error(`Cannot assault with ${besieger.name} while Field Drill is active`);
     }
     if (settlement.lastAssaultedTurn === turn) {
       throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
@@ -932,6 +1038,12 @@ export function applySiegeAssaultOutcome(
     lastSalliedTurn: isSallyOut ? turn : settlement.lastSalliedTurn
   };
 
+  if (garrisonExpected.length > 0) {
+    const attackerFactionId = isSallyOut ? originalOwnerFactionId : siege.besiegerFactionId;
+    const defenderFactionId = isSallyOut ? siege.besiegerFactionId : originalOwnerFactionId;
+    awardCombatRenown(factions, attackerFactionId, defenderFactionId, result.winner);
+  }
+
   if (besiegerAlive && ((!isSallyOut && result.winner === "ATTACKER") || !garrisonAliveAfter)) {
     settlements[sIdx] = transferSettlementOwnership(
       settlement,
@@ -939,6 +1051,7 @@ export function applySiegeAssaultOutcome(
       settlements,
       "storm"
     );
+    awardCaptureRenown(factions, siege.besiegerFactionId);
     ownershipChanged = true;
 
     // Displace or eliminate any surviving defeated defender warbands still on the captured hex
@@ -1038,7 +1151,7 @@ export function applyWarbandBattleOutcome(
   defenderWarbandId: string,
   result: LandBattleResult,
   events: TurnEvent[],
-  factionMap?: ReadonlyMap<string, FactionState>
+  factionMap?: Map<FactionId, FactionState>
 ): void {
   const atk = warbands.find((w) => w.id === attackerWarbandId);
   const def = warbands.find((w) => w.id === defenderWarbandId);
@@ -1047,6 +1160,9 @@ export function applyWarbandBattleOutcome(
   }
   if (atk.factionId !== factionId) {
     throw new Error(`Faction ${factionId} does not own attacking warband ${attackerWarbandId}`);
+  }
+  if (atk.fieldDrill) {
+    throw new Error(`Cannot attack with ${atk.name} while Field Drill is active`);
   }
   if (atk.factionId === def.factionId) {
     throw new Error("Cannot resolve battle between friendly warbands");
@@ -1111,6 +1227,8 @@ export function applyWarbandBattleOutcome(
   warbands.length = 0;
   warbands.push(...nextWarbands);
 
+  awardCombatRenown(factionMap, atk.factionId, def.factionId, result.winner);
+
   for (let i = sieges.length - 1; i >= 0; i--) {
     const sg = sieges[i]!;
     const besieger = warbands.find((w) => w.id === sg.besiegerWarbandId);
@@ -1155,7 +1273,7 @@ export function resolveSiegesForTurn(
   warbands: Warband[],
   sieges: readonly SiegeState[],
   events: TurnEvent[],
-  factions?: ReadonlyMap<FactionId, FactionState>
+  factions?: Map<FactionId, FactionState>
 ): {
   settlements: Settlement[];
   warbands: Warband[];
@@ -1213,6 +1331,7 @@ export function resolveSiegesForTurn(
         nextSettlements,
         "storm"
       );
+      awardCaptureRenown(factions, siege.besiegerFactionId);
       ownershipChanged = true;
       events.push({
         turn,
@@ -1226,7 +1345,13 @@ export function resolveSiegesForTurn(
       ? isSettlementCoastalBlockaded(map, settlement, siege.besiegerFactionId, nextWarbands)
       : siege.coastalBlockaded;
 
-    const drain = computeSiegeFoodDrain(settlement, siege.rationing, coastalBlockaded, season);
+    const drain = computeSiegeFoodDrain(
+      settlement,
+      siege.rationing,
+      coastalBlockaded,
+      season,
+      factions?.get(settlement.factionId)
+    );
     const rationSpec = RATIONING_SPECS[siege.rationing];
     const nextFood = Math.max(0, settlement.food - drain);
     const nextCohesion = Math.max(
@@ -1242,6 +1367,7 @@ export function resolveSiegesForTurn(
         nextSettlements,
         "starve"
       );
+      awardCaptureRenown(factions, siege.besiegerFactionId);
       nextWarbands = nextWarbands.filter(
         (wb) =>
           !(

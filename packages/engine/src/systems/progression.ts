@@ -218,7 +218,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     branch: "METALLURGY",
     tier: 2,
     label: "Steel Forging",
-    description: "Upgrades regiments to Gear Tier 2 (Tempered Steel) & unlocks elite Huskarls",
+    description: "Upgrades regiments to Gear Tier 2 (Tempered Steel weapons & shields)",
     researchCost: 45,
     prereq: "METAL_BOG_IRON",
     unlocksGearTier: 2
@@ -323,7 +323,7 @@ export function computeFactionResearchPerTurn(
   return scholars * RESEARCH_PER_SCHOLAR;
 }
 
-export function computeFactionWarbandMpBonus(faction: FactionState): number {
+export function computeFactionNavalMpBonus(faction: FactionState): number {
   let bonus = 0;
   if (hasScience(faction, "SHIP_DRAKKAR")) {
     bonus += 10;
@@ -337,6 +337,10 @@ export function computeFactionWarbandMpBonus(faction: FactionState): number {
   if (hasTradition(faction, "SEA_2")) bonus += 5;
   if (hasTradition(faction, "SEA_3")) bonus += 10;
   return bonus;
+}
+
+export function computeFactionWarbandMpBonus(faction: FactionState, embarked: boolean): number {
+  return embarked ? computeFactionNavalMpBonus(faction) : 0;
 }
 
 export function getFactionMasteryGainPct(faction: FactionState): number {

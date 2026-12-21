@@ -21,6 +21,7 @@ import {
   hasTradition
 } from "./progression.js";
 import { computeWarbandMaxMp, type Warband } from "./warbands.js";
+import type { SiegeState } from "./siege.js";
 
 export interface ResourceBundle {
   readonly timber: number;
@@ -657,6 +658,7 @@ export interface Settlement {
   readonly garrisonCasualties: number;
   readonly lastAssaultedTurn: number;
   readonly lastSalliedTurn: number;
+  readonly lastPillagedTurn: number;
 }
 
 export interface SeasonModifier {
@@ -716,10 +718,17 @@ export interface SettlementCapacity {
   readonly defenseBonusPct: number;
 }
 
-export function computeSettlementCapacity(settlement: Settlement): SettlementCapacity {
+export function computeSettlementCapacity(
+  settlement: Settlement,
+  faction?: FactionState
+): SettlementCapacity {
   const hall = HALL_TIER_SPECS[settlement.hallTier];
-  let granaryCap = hall.granaryCap;
-  let defenseBonusPct = hall.defenseBonusPct;
+  let granaryCap =
+    hall.granaryCap + (faction && hasScience(faction, "ENG_STONE_KEEPS") ? 60 : 0);
+  let defenseBonusPct =
+    hall.defenseBonusPct +
+    (faction && hasScience(faction, "ENG_PALISADES") ? 5 : 0) +
+    (faction && hasScience(faction, "ENG_STONE_KEEPS") ? 10 : 0);
 
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
@@ -737,7 +746,10 @@ export function computeSettlementCapacity(settlement: Settlement): SettlementCap
   };
 }
 
-export function computeSlaveRevoltRiskPct(settlement: Settlement): number {
+export function computeSlaveRevoltRiskPct(
+  settlement: Settlement,
+  faction?: FactionState
+): number {
   const totalBase = Math.max(1, settlement.karls + settlement.thralls);
   const thrallSharePct = Math.floor((settlement.thralls * 100) / totalBase);
   let buildingDelta = 0;
@@ -752,7 +764,9 @@ export function computeSlaveRevoltRiskPct(settlement: Settlement): number {
   if (settlement.thralls === 0) {
     return 0;
   }
-  return Math.max(0, Math.min(100, baseRisk + lowCohesionPenalty + buildingDelta));
+  const rawRisk = Math.max(0, Math.min(100, baseRisk + lowCohesionPenalty + buildingDelta));
+  const traditionDelta = faction && hasTradition(faction, "THING_3") ? -8 : 0;
+  return Math.max(0, rawRisk + traditionDelta);
 }
 
 export interface SiegeYieldModifier {
@@ -790,22 +804,29 @@ export function computeSettlementYield(
   let cohesionBonus = faction ? getFactionCohesionBonus(faction) : 0;
   let thrallBonusPct = 100;
 
+  const scalePositive = (val: number, pct: number): number =>
+    val > 0 ? Math.floor((val * pct) / 100) : val;
+
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
     if (!spec) continue;
     const masteryPct = isWorkshopBuilding(b.kind)
       ? 100 + computeWorkshopMasteryBonusPct(b.masteryXp)
       : 100;
-    cropBase += Math.floor((spec.cropFood * masteryPct) / 100);
-    fishBase += Math.floor((spec.fishingFood * masteryPct) / 100);
-    timber += Math.floor((spec.timber * masteryPct) / 100);
-    iron += Math.floor((spec.iron * masteryPct) / 100);
-    stone += Math.floor((spec.stone * masteryPct) / 100);
-    silver += Math.floor((spec.silver * masteryPct) / 100);
+    cropBase += scalePositive(spec.cropFood, masteryPct);
+    fishBase += scalePositive(spec.fishingFood, masteryPct);
+    timber += scalePositive(spec.timber, masteryPct);
+    iron += scalePositive(spec.iron, masteryPct);
+    stone += scalePositive(spec.stone, masteryPct);
+    silver += scalePositive(spec.silver, masteryPct);
     renown += spec.renown;
     cohesionBonus += spec.cohesionBonus;
     thrallBonusPct += spec.thrallOutputBonusPct;
   }
+
+  // Thralls contribute strong raw food/timber output at low food upkeep
+  let thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
+  let thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
 
   if (faction) {
     if (hasTradition(faction, "THING_2")) {
@@ -816,22 +837,24 @@ export function computeSettlementYield(
       cropBase = Math.floor((cropBase * (100 + cropBonusPct)) / 100);
     }
     if (hasTradition(faction, "HEARTH_3")) {
+      fishBase = Math.floor((fishBase * 110) / 100);
+      thrallCrop = Math.floor((thrallCrop * 110) / 100);
+      thrallTimber = Math.floor((thrallTimber * 110) / 100);
       timber = Math.floor((timber * 110) / 100);
       iron = Math.floor((iron * 110) / 100);
       stone = Math.floor((stone * 110) / 100);
-      silver = Math.floor((silver * 110) / 100);
+      if (silver > 0) {
+        silver = Math.floor((silver * 110) / 100);
+      }
+      renown = Math.floor((renown * 110) / 100);
     }
     let tradeBonusPct = 0;
     if (hasScience(faction, "SHIP_KNARR")) tradeBonusPct += 10;
     if (settlement.hasHarbor && hasTradition(faction, "SEA_2")) tradeBonusPct += 5;
-    if (tradeBonusPct > 0) {
+    if (tradeBonusPct > 0 && silver > 0) {
       silver = Math.floor((silver * (100 + tradeBonusPct)) / 100);
     }
   }
-
-  // Thralls contribute strong raw food/timber output at low food upkeep
-  const thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
-  const thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
 
   let foodProduced =
     Math.floor(((cropBase + thrallCrop) * mod.cropYieldPct) / 100) + fishBase;
@@ -867,9 +890,7 @@ export function computeSettlementYield(
 
   const totalPop = Math.max(1, settlement.karls + settlement.thralls + settlement.refugees);
   const culturalTension = Math.floor((settlement.refugees * 30) / totalPop);
-  const rawSlaveRisk = computeSlaveRevoltRiskPct(settlement);
-  const slaveRisk =
-    faction && hasTradition(faction, "THING_3") ? Math.max(0, rawSlaveRisk - 8) : rawSlaveRisk;
+  const slaveRisk = computeSlaveRevoltRiskPct(settlement, faction);
   const cohesionTarget = Math.max(
     0,
     Math.min(100, 68 + cohesionBonus - culturalTension - Math.floor(slaveRisk / 3))
@@ -912,7 +933,8 @@ export function createStartingSettlement(
     activeConstruction: null,
     garrisonCasualties: 0,
     lastAssaultedTurn: 0,
-    lastSalliedTurn: 0
+    lastSalliedTurn: 0,
+    lastPillagedTurn: 0
   };
 }
 
@@ -1087,13 +1109,25 @@ export function cancelSettlementConstruction(
 }
 
 export function pillageSettlement(
+  turn: number,
   faction: FactionState,
   warband: Warband,
   settlement: Settlement,
-  map: HexMap | null
-): { faction: FactionState; warband: Warband; settlement: Settlement; silverLooted: number } {
+  map: HexMap | null,
+  victimFaction?: FactionState,
+  sieges: readonly SiegeState[] = []
+): {
+  faction: FactionState;
+  victimFaction?: FactionState;
+  warband: Warband;
+  settlement: Settlement;
+  silverLooted: number;
+} {
   if (warband.factionId !== faction.id) {
     throw new Error(`Warband ${warband.id} not owned by faction ${faction.id}`);
+  }
+  if (warband.fieldDrill) {
+    throw new Error(`Cannot pillage with ${warband.name} while Field Drill is active`);
   }
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot pillage a settlement directly");
@@ -1103,6 +1137,12 @@ export function pillageSettlement(
   }
   if (settlement.factionId === faction.id) {
     throw new Error("Cannot pillage your own settlement");
+  }
+  if (sieges.some((s) => s.settlementId === settlement.id)) {
+    throw new Error("Cannot pillage a settlement currently under siege");
+  }
+  if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < 2) {
+    throw new Error("Settlement was recently pillaged");
   }
   if (hexDistance(warband.coord, settlement.coord) !== 1) {
     throw new Error(
@@ -1116,19 +1156,38 @@ export function pillageSettlement(
     }
   }
   const baseLoot = 20 + settlement.hallTier * 10 + settlement.buildings.length * 6;
+  const stolenFromTreasury = victimFaction
+    ? Math.min(victimFaction.treasury.silver, baseLoot)
+    : 0;
+  const localPlunder = Math.min(10, settlement.food);
   const lootBonusPct = hasTradition(faction, "AXE_3") ? 110 : 100;
-  const silverLooted = Math.floor((baseLoot * lootBonusPct) / 100);
+  const silverLooted = Math.floor(((stolenFromTreasury + localPlunder) * lootBonusPct) / 100);
+  const renownGain = Math.floor((5 * (hasTradition(faction, "AXE_3") ? 125 : 100)) / 100);
   const nextBuildings = degradeBuildingMasteryOnPillage(settlement.buildings, false);
+
+  const nextVictimFaction: FactionState | undefined = victimFaction
+    ? {
+        ...victimFaction,
+        treasury: {
+          ...victimFaction.treasury,
+          silver: assertSafeInt(
+            victimFaction.treasury.silver - stolenFromTreasury,
+            "treasury.silver"
+          )
+        }
+      }
+    : undefined;
 
   return {
     faction: {
       ...faction,
-      renown: assertSafeInt(faction.renown + 5, `renown (${faction.id})`),
+      renown: assertSafeInt(faction.renown + renownGain, `renown (${faction.id})`),
       treasury: {
         ...faction.treasury,
         silver: assertSafeInt(faction.treasury.silver + silverLooted, "treasury.silver")
       }
     },
+    ...(nextVictimFaction ? { victimFaction: nextVictimFaction } : {}),
     warband: {
       ...warband,
       remainingMp: 0
@@ -1137,7 +1196,8 @@ export function pillageSettlement(
       ...settlement,
       cohesion: Math.max(0, settlement.cohesion - 12),
       food: Math.max(0, settlement.food - 15),
-      buildings: nextBuildings
+      buildings: nextBuildings,
+      lastPillagedTurn: turn
     },
     silverLooted
   };
@@ -1226,9 +1286,8 @@ export function resolveEconomyAndSeasonTurn(
       buildings,
       activeConstruction
     };
-    const cap = computeSettlementCapacity(draftAfterBuild);
-    const stoneKeepGranaryBonus = hasScience(faction, "ENG_STONE_KEEPS") ? 60 : 0;
-    const effectiveGranaryCap = cap.granaryCap + stoneKeepGranaryBonus;
+    const cap = computeSettlementCapacity(draftAfterBuild, faction);
+    const effectiveGranaryCap = cap.granaryCap;
 
     // Besieged settlements have food & cohesion handled authoritatively by resolveSiegesForTurn
     let nextFood = s.food;
@@ -1363,7 +1422,7 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
-    const factionMpBonus = wbFaction ? computeFactionWarbandMpBonus(wbFaction) : 0;
+    const factionMpBonus = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
     const recomputedMaxMp = computeWarbandMaxMp(nextRegiments, wb.commander, factionMpBonus);
     const seasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
     nextWarbands.push({

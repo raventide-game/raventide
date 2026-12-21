@@ -1,6 +1,6 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
-import { SEASONS, type GameState, type ISimEngine, type Season } from "../state/types.js";
+import { SEASONS, type FactionState, type GameState, type ISimEngine, type Season } from "../state/types.js";
 import {
   BUILDING_SPECS,
   computeSettlementCapacity,
@@ -8,7 +8,11 @@ import {
   type Settlement,
   type SettlementBuilding
 } from "../systems/economy.js";
-import { MAX_WORKSHOP_MASTERY_XP } from "../systems/experience.js";
+import {
+  getRegimentRank,
+  isWorkshopBuilding,
+  MAX_WORKSHOP_MASTERY_XP
+} from "../systems/experience.js";
 import {
   SCIENCE_SPECS,
   TRADITION_SPECS,
@@ -159,6 +163,9 @@ function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
   if (!isSafeInt(value.idleTurns) || value.idleTurns < 0) {
     return false;
   }
+  if (!isWorkshopBuilding(value.kind as BuildingKind) && (value.masteryXp !== 0 || value.idleTurns !== 0)) {
+    return false;
+  }
   return true;
 }
 
@@ -241,6 +248,7 @@ function isValidSettlement(value: unknown): boolean {
   }
   if (!isSafeInt(value.lastAssaultedTurn) || value.lastAssaultedTurn < 0) return false;
   if (!isSafeInt(value.lastSalliedTurn) || value.lastSalliedTurn < 0) return false;
+  if (!isSafeInt(value.lastPillagedTurn) || value.lastPillagedTurn < 0) return false;
   return true;
 }
 
@@ -258,6 +266,7 @@ function isValidRegiment(value: unknown): boolean {
   if (!isSafeInt(value.gearTier) || value.gearTier < 0 || value.gearTier > 3) return false;
   if (!isSafeInt(value.turnsSinceCombat) || value.turnsSinceCombat < 0) return false;
   if (!isSafeInt(value.peakRank) || value.peakRank < 1 || value.peakRank > 5) return false;
+  if (value.peakRank < getRegimentRank(value.xp)) return false;
   return true;
 }
 
@@ -351,6 +360,7 @@ function isValidGameState(state: unknown): state is GameState {
 
   if (!Array.isArray(state.factions)) return false;
   const factionIds = new Set<string>();
+  const factionById = new Map<string, FactionState>();
   for (const faction of state.factions) {
     if (!isPlainObject(faction)) return false;
     if (!isNonEmptyString(faction.id) || typeof faction.name !== "string") return false;
@@ -403,6 +413,7 @@ function isValidGameState(state: unknown): state is GameState {
     if (faction.unlockedShipClass !== expectedShip) return false;
     if (factionIds.has(faction.id)) return false;
     factionIds.add(faction.id);
+    factionById.set(faction.id, faction as unknown as FactionState);
   }
 
   if (!Array.isArray(state.settlements) || !state.settlements.every(isValidSettlement)) {
@@ -416,7 +427,13 @@ function isValidGameState(state: unknown): state is GameState {
   }
   for (const s of state.settlements as Settlement[]) {
     if (!factionIds.has(s.factionId)) return false;
-    if (s.lastAssaultedTurn > state.turn || s.lastSalliedTurn > state.turn) return false;
+    if (
+      s.lastAssaultedTurn > state.turn ||
+      s.lastSalliedTurn > state.turn ||
+      s.lastPillagedTurn > state.turn
+    ) {
+      return false;
+    }
     if (settlementById.has(s.id)) return false;
     settlementById.set(s.id, s);
     const coordKey = `${s.coord.q},${s.coord.r}`;
@@ -431,10 +448,14 @@ function isValidGameState(state: unknown): state is GameState {
   const warbandById = new Map<string, Warband>();
   const seenRegimentIds = new Set<string>();
   for (const w of state.warbands as Warband[]) {
-    if (!factionIds.has(w.factionId)) return false;
+    const owner = factionById.get(w.factionId);
+    if (!owner) return false;
+    if (w.fleetMode === "naval_ocean" && owner.unlockedShipClass !== "DRAKKAR") return false;
+    if (w.fieldDrill && w.embarked) return false;
     if (warbandById.has(w.id)) return false;
     warbandById.set(w.id, w);
     for (const r of w.regiments) {
+      if (r.gearTier > owner.unlockedGearTier) return false;
       if (seenRegimentIds.has(r.id)) return false;
       seenRegimentIds.add(r.id);
     }
@@ -463,6 +484,7 @@ function isValidGameState(state: unknown): state is GameState {
     if (!besiegerWarband) return false;
     if (besiegerWarband.factionId !== siege.besiegerFactionId) return false;
     if (besiegerWarband.embarked) return false;
+    if (besiegerWarband.fieldDrill) return false;
     if (hexDistance(besiegerWarband.coord, targetSettlement.coord) !== 1) return false;
   }
 

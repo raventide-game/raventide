@@ -7,6 +7,7 @@ import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import {
   cancelSettlementConstruction,
+  computeSeasonalWarbandMaxMp,
   createStartingSettlement,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
@@ -246,14 +247,42 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   };
 }
 
+function commandPhase(cmd: GameCommand): number {
+  if (cmd.type === "SET_WARBAND_DRILL") {
+    return cmd.enabled ? 3 : 0;
+  }
+  if (cmd.type === "UNLOCK_TRADITION" || cmd.type === "UNLOCK_SCIENCE") {
+    return 1;
+  }
+  return 2;
+}
+
+function commandUnlockTier(cmd: GameCommand): number {
+  if (cmd.type === "UNLOCK_TRADITION") {
+    return Object.hasOwn(TRADITION_SPECS, cmd.nodeId) ? TRADITION_SPECS[cmd.nodeId].tier : 99;
+  }
+  if (cmd.type === "UNLOCK_SCIENCE") {
+    return Object.hasOwn(SCIENCE_SPECS, cmd.nodeId) ? SCIENCE_SPECS[cmd.nodeId].tier : 99;
+  }
+  return 0;
+}
+
 function compareCommands(a: GameCommand, b: GameCommand): number {
   const byFaction = compareCodeUnits(a.factionId, b.factionId);
   if (byFaction !== 0) {
     return byFaction;
   }
+  const byPhase = commandPhase(a) - commandPhase(b);
+  if (byPhase !== 0) {
+    return byPhase;
+  }
   const byType = compareCodeUnits(a.type, b.type);
   if (byType !== 0) {
     return byType;
+  }
+  const byTier = commandUnlockTier(a) - commandUnlockTier(b);
+  if (byTier !== 0) {
+    return byTier;
   }
   return compareCodeUnits(canonicalStringify(a), canonicalStringify(b));
 }
@@ -465,10 +494,10 @@ function executeCommandInPlace(
   if (cmd.type === "UNLOCK_TRADITION") {
     const nextFaction = unlockTraditionNode(faction, cmd.nodeId);
     factionMap.set(cmd.factionId, nextFaction);
-    const mpBonus = computeFactionWarbandMpBonus(nextFaction);
     for (let wi = 0; wi < warbandList.length; wi++) {
       const wb = warbandList[wi]!;
       if (wb.factionId !== cmd.factionId) continue;
+      const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
       const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
       warbandList[wi] = {
@@ -488,7 +517,6 @@ function executeCommandInPlace(
   if (cmd.type === "UNLOCK_SCIENCE") {
     const nextFaction = unlockScienceNode(faction, cmd.nodeId);
     factionMap.set(cmd.factionId, nextFaction);
-    const mpBonus = computeFactionWarbandMpBonus(nextFaction);
     const enableOcean = nextFaction.unlockedShipClass === "DRAKKAR";
     for (let wi = 0; wi < warbandList.length; wi++) {
       const wb = warbandList[wi]!;
@@ -498,6 +526,7 @@ function executeCommandInPlace(
           ? { ...r, gearTier: nextFaction.unlockedGearTier }
           : r
       );
+      const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(upgradedRegs, wb.commander, mpBonus);
       const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
       warbandList[wi] = {
@@ -528,10 +557,32 @@ function executeCommandInPlace(
     if (typeof cmd.enabled !== "boolean") {
       throw new Error("enabled must be a boolean");
     }
-    warbandList[wbIdx] = {
-      ...wb,
-      fieldDrill: cmd.enabled
-    };
+    const seasonalMaxMp = computeSeasonalWarbandMaxMp(wb, state.season);
+    if (cmd.enabled) {
+      if (wb.fieldDrill) {
+        throw new Error(`Warband ${wb.name} is already performing Field Drill`);
+      }
+      if (wb.embarked) {
+        throw new Error("Embarked warbands cannot perform Field Drill");
+      }
+      if (siegeList.some((s) => s.besiegerWarbandId === wb.id)) {
+        throw new Error("Besieging warbands cannot perform Field Drill");
+      }
+      if (wb.remainingMp < seasonalMaxMp) {
+        throw new Error("Warband must have full movement points to begin Field Drill");
+      }
+      warbandList[wbIdx] = {
+        ...wb,
+        fieldDrill: true,
+        remainingMp: 0
+      };
+    } else {
+      warbandList[wbIdx] = {
+        ...wb,
+        fieldDrill: false,
+        remainingMp: wb.fieldDrill ? seasonalMaxMp : wb.remainingMp
+      };
+    }
     events.push({
       turn: state.turn,
       kind: "WARBAND_DRILL_CHANGED",
@@ -549,8 +600,21 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in PILLAGE_SETTLEMENT: ${cmd.settlementId}`);
     }
-    const res = pillageSettlement(faction, warbandList[wbIdx]!, settlementList[sIdx]!, map);
+    const targetSettlement = settlementList[sIdx]!;
+    const victimFaction = factionMap.get(targetSettlement.factionId);
+    const res = pillageSettlement(
+      state.turn,
+      faction,
+      warbandList[wbIdx]!,
+      targetSettlement,
+      map,
+      victimFaction,
+      siegeList
+    );
     factionMap.set(cmd.factionId, res.faction);
+    if (res.victimFaction) {
+      factionMap.set(res.victimFaction.id, res.victimFaction);
+    }
     warbandList[wbIdx] = res.warband;
     settlementList[sIdx] = res.settlement;
     events.push({
@@ -617,10 +681,25 @@ function executeCommandInPlace(
       }
     }
 
+    const embarkChanged = resolved.embarked !== warband.embarked;
+    const nextMaxMp = embarkChanged
+      ? computeWarbandMaxMp(
+          warband.regiments,
+          warband.commander,
+          computeFactionWarbandMpBonus(faction, resolved.embarked)
+        )
+      : warband.maxMp;
+    const rawRemainingMp = Math.max(0, warband.remainingMp - resolved.totalCost);
+    const nextRemainingMp =
+      warband.embarked && !resolved.embarked
+        ? Math.min(nextMaxMp, rawRemainingMp)
+        : rawRemainingMp;
+
     const movedWarband: Warband = {
       ...warband,
       coord: { q: resolved.destination.q, r: resolved.destination.r },
-      remainingMp: warband.remainingMp - resolved.totalCost,
+      maxMp: nextMaxMp,
+      remainingMp: nextRemainingMp,
       embarked: resolved.embarked
     };
     warbandList[wbIdx] = movedWarband;
@@ -825,7 +904,12 @@ export function applyTurnBatch(
       : sg.coastalBlockaded;
     siegesBySettlement.set(
       settlement.id,
-      getSiegeYieldModifier(settlement, { ...sg, coastalBlockaded }, state.season)
+      getSiegeYieldModifier(
+        settlement,
+        { ...sg, coastalBlockaded },
+        state.season,
+        factionMap.get(settlement.factionId)
+      )
     );
   }
 
@@ -860,7 +944,8 @@ export function applyTurnBatch(
     factionMap,
     siegeResult.settlements,
     siegeResult.warbands,
-    events
+    events,
+    siegeResult.sieges
   );
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
