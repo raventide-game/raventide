@@ -478,6 +478,7 @@ function isValidGameState(state: unknown): state is GameState {
 
     const targetSettlement = settlementById.get(siege.settlementId);
     if (!targetSettlement) return false;
+    if (targetSettlement.lastPillagedTurn === state.turn) return false;
     if (!factionIds.has(siege.besiegerFactionId)) return false;
     if (siege.besiegerFactionId === targetSettlement.factionId) return false;
 

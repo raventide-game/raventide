@@ -697,8 +697,8 @@ function executeCommandInPlace(
     );
     const rawRemainingMp = Math.max(0, warband.remainingMp - resolved.totalCost);
     const nextRemainingMp =
-      !resolved.embarked && warband.embarked
-        ? Math.min(rawRemainingMp, Math.max(0, seasonalLandMaxMp - Math.max(1, resolved.landStepsCost)))
+      warband.embarked && resolved.landStepsCost > 0
+        ? Math.min(rawRemainingMp, Math.max(0, seasonalLandMaxMp - resolved.landStepsCost))
         : rawRemainingMp;
 
     const movedWarband: Warband = {
