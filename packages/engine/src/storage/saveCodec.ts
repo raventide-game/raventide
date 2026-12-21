@@ -7,6 +7,10 @@ import {
   type Settlement,
   type SettlementBuilding
 } from "../systems/economy.js";
+import {
+  RATIONING_SPECS,
+  SIEGE_EQUIPMENT_SPECS
+} from "../systems/siege.js";
 import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS } from "../systems/warbands.js";
 
 export const SAVE_FORMAT_VERSION = 1;
@@ -248,6 +252,34 @@ function isValidWarband(value: unknown): boolean {
   return true;
 }
 
+function isValidSiege(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.settlementId) ||
+    !isNonEmptyString(value.besiegerFactionId) ||
+    !isNonEmptyString(value.besiegerWarbandId)
+  ) {
+    return false;
+  }
+  if (!isSafeInt(value.turnsUnderSiege) || value.turnsUnderSiege < 0) return false;
+  if (typeof value.rationing !== "string" || !Object.hasOwn(RATIONING_SPECS, value.rationing)) {
+    return false;
+  }
+  if (typeof value.coastalBlockaded !== "boolean") return false;
+  if (!isSafeInt(value.rams) || value.rams < 0 || value.rams > SIEGE_EQUIPMENT_SPECS.RAM.maxCount) {
+    return false;
+  }
+  if (
+    !isSafeInt(value.towers) ||
+    value.towers < 0 ||
+    value.towers > SIEGE_EQUIPMENT_SPECS.TOWER.maxCount
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
   if (state.schemaVersion !== 1) return false;
@@ -283,6 +315,10 @@ function isValidGameState(state: unknown): state is GameState {
   }
 
   if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {
+    return false;
+  }
+
+  if (!Array.isArray(state.sieges) || !state.sieges.every(isValidSiege)) {
     return false;
   }
 

@@ -138,6 +138,46 @@ export {
   type SettlementYieldPreview
 } from "./systems/economy.js";
 export {
+  BATTLE_DOCTRINES,
+  GROUP_ORDERS,
+  NAVAL_TACTICS,
+  SHIP_CLASSES,
+  type BattleDoctrine,
+  type BattleWinner,
+  type CombatRegimentInput,
+  type CombatTerrainKind,
+  type DistanceBand,
+  type GroupOrder,
+  type LandBattleInput,
+  type LandBattleResult,
+  type NavalBattleInput,
+  type NavalBattleResult,
+  type NavalEnvironment,
+  type NavalShipInput,
+  type NavalShipOutcome,
+  type NavalTactic,
+  type RegimentOutcome,
+  type ReplayFrame,
+  type ShipClass
+} from "./combat/types.js";
+export {
+  RATIONING_POLICIES,
+  RATIONING_SPECS,
+  SIEGE_EQUIPMENT_SPECS,
+  buildSiegeAssaultInput,
+  buildSiegeEquipment,
+  computeSiegeFoodDrain,
+  computeSiegeSurvivalTurns,
+  isSettlementCoastalBlockaded,
+  resolveSiegesForTurn,
+  setSiegeRations,
+  startSiege,
+  type RationingPolicy,
+  type RationingSpec,
+  type SiegeEquipmentKind,
+  type SiegeState
+} from "./systems/siege.js";
+export {
   MAP_SCHEMA_VERSION,
   type ElevationTier,
   type MapDefinition,

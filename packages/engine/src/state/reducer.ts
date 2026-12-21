@@ -14,6 +14,13 @@ import {
   type Settlement
 } from "../systems/economy.js";
 import {
+  buildSiegeEquipment,
+  resolveSiegesForTurn,
+  setSiegeRations,
+  startSiege,
+  type SiegeState
+} from "../systems/siege.js";
+import {
   computeWarbandMaxMp,
   computeWarbandObserver,
   findAdjacentSpawnTile,
@@ -193,6 +200,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     factions,
     settlements,
     warbands,
+    sieges: [],
     ownedSettlements,
     exploredByFaction
   };
@@ -231,6 +239,7 @@ function executeCommandInPlace(
   factionMap: Map<string, FactionState>,
   settlementList: Settlement[],
   warbandList: Warband[],
+  siegeList: SiegeState[],
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
   map: HexMap | null,
@@ -297,6 +306,77 @@ function executeCommandInPlace(
       turn: state.turn,
       kind: "CONSTRUCTION_CANCELLED",
       message: `${result.settlement.name} cancelled construction (50% refunded)`
+    });
+    return;
+  }
+
+  if (cmd.type === "START_SIEGE") {
+    if (!map) {
+      throw new Error(`Map '${state.mapId}' is required to execute START_SIEGE`);
+    }
+    const viewState: GameState = {
+      ...state,
+      settlements: settlementList,
+      warbands: warbandList,
+      sieges: siegeList
+    };
+    const siege = startSiege(viewState, map, cmd.factionId, cmd.warbandId, cmd.settlementId);
+    siegeList.push(siege);
+    events.push({
+      turn: state.turn,
+      kind: "SIEGE_STARTED",
+      message: `${faction.name} laid siege to ${cmd.settlementId}`
+    });
+    return;
+  }
+
+  if (cmd.type === "SET_SIEGE_RATIONS") {
+    const updated = setSiegeRations(
+      settlementList,
+      siegeList,
+      cmd.factionId,
+      cmd.settlementId,
+      cmd.policy
+    );
+    siegeList.length = 0;
+    siegeList.push(...updated);
+    events.push({
+      turn: state.turn,
+      kind: "SIEGE_RATIONS_CHANGED",
+      message: `${faction.name} set siege rations to ${cmd.policy}`
+    });
+    return;
+  }
+
+  if (cmd.type === "BUILD_SIEGE_EQUIPMENT") {
+    const idx = siegeList.findIndex((s) => s.id === cmd.siegeId);
+    if (idx === -1) {
+      throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
+    }
+    const built = buildSiegeEquipment(faction, siegeList[idx]!, cmd.equipment);
+    factionMap.set(cmd.factionId, built.faction);
+    siegeList[idx] = built.siege;
+    events.push({
+      turn: state.turn,
+      kind: "SIEGE_EQUIPMENT_BUILT",
+      message: `${faction.name} built siege ${cmd.equipment}`
+    });
+    return;
+  }
+
+  if (cmd.type === "LIFT_SIEGE") {
+    const idx = siegeList.findIndex((s) => s.id === cmd.siegeId);
+    if (idx === -1) {
+      throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
+    }
+    if (siegeList[idx]!.besiegerFactionId !== cmd.factionId) {
+      throw new Error(`Faction ${cmd.factionId} does not control siege ${cmd.siegeId}`);
+    }
+    siegeList.splice(idx, 1);
+    events.push({
+      turn: state.turn,
+      kind: "SIEGE_LIFTED",
+      message: `${faction.name} lifted siege ${cmd.siegeId}`
     });
     return;
   }
@@ -387,6 +467,7 @@ export function applyCommand(
   );
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   executeCommandInPlace(
@@ -394,6 +475,7 @@ export function applyCommand(
     factionMap,
     settlementList,
     warbandList,
+    siegeList,
     exploredMap,
     command,
     map,
@@ -404,12 +486,14 @@ export function applyCommand(
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   settlementList.sort((a, b) => compareCodeUnits(a.id, b.id));
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
+  siegeList.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const nextState: GameState = {
     ...state,
     factions: nextFactions,
     settlements: settlementList,
     warbands: warbandList,
+    sieges: siegeList,
     exploredByFaction: exploredMap
   };
 
@@ -436,6 +520,7 @@ export function applyTurnBatch(
   );
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
@@ -445,6 +530,7 @@ export function applyTurnBatch(
       factionMap,
       settlementList,
       warbandList,
+      siegeList,
       exploredMap,
       cmd,
       map,
@@ -472,9 +558,20 @@ export function applyTurnBatch(
     events
   );
 
+  const siegeResult = resolveSiegesForTurn(
+    state.turn,
+    state.season,
+    map,
+    econResult.settlements,
+    econResult.warbands,
+    siegeList,
+    events
+  );
+
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextSettlements = econResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextWarbands = econResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextSettlements = siegeResult.settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = siegeResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftNext: GameState = {
     ...state,
@@ -486,6 +583,7 @@ export function applyTurnBatch(
     factions: nextFactions,
     settlements: nextSettlements,
     warbands: nextWarbands,
+    sieges: nextSieges,
     exploredByFaction: exploredMap
   };
 

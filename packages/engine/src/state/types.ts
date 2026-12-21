@@ -1,6 +1,13 @@
+import type {
+  LandBattleInput,
+  LandBattleResult,
+  NavalBattleInput,
+  NavalBattleResult
+} from "../combat/types.js";
 import type { AxialCoord } from "../hex/coords.js";
 import type { PrngState } from "../prng.js";
 import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
+import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
 import type { Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
 export type { IVisibilityEngine } from "../hex/visibility.js";
@@ -30,6 +37,7 @@ export interface GameState {
   readonly factions: readonly FactionState[];
   readonly settlements: readonly Settlement[];
   readonly warbands: readonly Warband[];
+  readonly sieges: readonly SiegeState[];
   readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
 }
@@ -72,6 +80,29 @@ export type GameCommand =
       readonly type: "CANCEL_CONSTRUCTION";
       readonly factionId: FactionId;
       readonly settlementId: string;
+    }
+  | {
+      readonly type: "START_SIEGE";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly settlementId: string;
+    }
+  | {
+      readonly type: "SET_SIEGE_RATIONS";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly policy: RationingPolicy;
+    }
+  | {
+      readonly type: "BUILD_SIEGE_EQUIPMENT";
+      readonly factionId: FactionId;
+      readonly siegeId: string;
+      readonly equipment: SiegeEquipmentKind;
+    }
+  | {
+      readonly type: "LIFT_SIEGE";
+      readonly factionId: FactionId;
+      readonly siegeId: string;
     };
 
 export interface TurnBatch {
@@ -90,7 +121,12 @@ export interface TurnEvent {
     | "CONSTRUCTION_CANCELLED"
     | "CONSTRUCTION_COMPLETED"
     | "FAMINE"
-    | "WINTER_ATTRITION";
+    | "WINTER_ATTRITION"
+    | "SIEGE_STARTED"
+    | "SIEGE_RATIONS_CHANGED"
+    | "SIEGE_EQUIPMENT_BUILT"
+    | "SIEGE_TICK"
+    | "SIEGE_LIFTED";
   readonly message: string;
 }
 
@@ -114,6 +150,8 @@ export interface ISimEngine {
     readonly headerBytes: Uint8Array;
     readonly payloadBytes: Uint8Array;
   };
+  simulateLandBattle(input: LandBattleInput): LandBattleResult;
+  simulateNavalBattle(input: NavalBattleInput): NavalBattleResult;
 }
 
 /** Swappable hot-path interface for Bot AI turn planning (M7). */

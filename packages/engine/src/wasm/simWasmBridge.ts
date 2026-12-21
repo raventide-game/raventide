@@ -1,13 +1,21 @@
+import type {
+  LandBattleInput,
+  LandBattleResult,
+  NavalBattleInput,
+  NavalBattleResult
+} from "../combat/types.js";
 import type { ISimEngine } from "../state/types.js";
 import { MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES, MAX_SAVE_BYTES } from "../storage/saveCodec.js";
 
 const FRAME_HEADER_LEN = 5;
 const STATUS_OK = 0;
 const MAX_PRNG_SAMPLE_COUNT = 65_536;
+const MAX_COMBAT_REQ_BYTES = 256 * 1024;
 const SALT_LEN = 16;
 const NONCE_LEN = 12;
 const MASK_64 = (1n << 64n) - 1n;
-const utf8Decoder = new TextDecoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const utf8Encoder = new TextEncoder();
 
 export interface RawWasmExports {
   readonly memory: WebAssembly.Memory;
@@ -24,6 +32,8 @@ export interface RawWasmExports {
     noncePtr: number
   ) => number;
   rw_save_decrypt?: (savePtr: number, saveLen: number) => number;
+  rw_combat_simulate_land?: (reqPtr: number, reqLen: number) => number;
+  rw_combat_simulate_naval?: (reqPtr: number, reqLen: number) => number;
 }
 
 export function readFramedBytes(exports: RawWasmExports, ptr: number): Uint8Array {
@@ -211,6 +221,48 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
         };
       } finally {
         if (savePtr !== 0) exports.rw_dealloc(savePtr, saveBytes.byteLength);
+      }
+    },
+
+    simulateLandBattle(input: LandBattleInput): LandBattleResult {
+      if (!exports.rw_combat_simulate_land) {
+        throw new Error("sim-wasm export rw_combat_simulate_land is unavailable");
+      }
+      const reqBytes = utf8Encoder.encode(JSON.stringify(input));
+      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
+        throw new RangeError(
+          `Land battle payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
+        );
+      }
+      let reqPtr = 0;
+      try {
+        reqPtr = allocAndWrite(exports, reqBytes);
+        const outPtr = exports.rw_combat_simulate_land(reqPtr, reqBytes.byteLength);
+        const resBytes = readFramedBytes(exports, outPtr);
+        return JSON.parse(utf8Decoder.decode(resBytes)) as LandBattleResult;
+      } finally {
+        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
+      }
+    },
+
+    simulateNavalBattle(input: NavalBattleInput): NavalBattleResult {
+      if (!exports.rw_combat_simulate_naval) {
+        throw new Error("sim-wasm export rw_combat_simulate_naval is unavailable");
+      }
+      const reqBytes = utf8Encoder.encode(JSON.stringify(input));
+      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
+        throw new RangeError(
+          `Naval battle payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
+        );
+      }
+      let reqPtr = 0;
+      try {
+        reqPtr = allocAndWrite(exports, reqBytes);
+        const outPtr = exports.rw_combat_simulate_naval(reqPtr, reqBytes.byteLength);
+        const resBytes = readFramedBytes(exports, outPtr);
+        return JSON.parse(utf8Decoder.decode(resBytes)) as NavalBattleResult;
+      } finally {
+        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
       }
     }
   };
