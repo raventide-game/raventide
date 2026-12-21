@@ -188,7 +188,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await expect(page.getByTestId("warband-status")).toHaveText("Field Drilling (Locked)");
     await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("T1");
     await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText(
-      /1[01]0\/850 XP/
+      "110/850 XP"
     );
 
     await page.getByTestId("open-settlement-btn").click();

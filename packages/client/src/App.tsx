@@ -685,6 +685,7 @@ export function App() {
   }, []);
 
   const handleAdvanceSeason = () => {
+    if (battleModalOpen && battleModalLocked) return;
     const res = applyTurnBatch(
       gameState,
       {
@@ -997,6 +998,7 @@ export function App() {
   };
 
   const handleBuildSiegeEquipment = (siegeId: string, equipment: SiegeEquipmentKind) => {
+    if (battleModalOpen && battleModalLocked) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1020,6 +1022,7 @@ export function App() {
   };
 
   const handleLiftSiege = (siegeId: string) => {
+    if (battleModalOpen && battleModalLocked) return;
     try {
       const res = applyCommand(
         gameState,
@@ -1249,6 +1252,7 @@ export function App() {
   const handleUploadSaveFile = async (ev: ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = "";
+    if (battleModalOpen && battleModalLocked) return;
     if (!file) return;
     const sim = simRef.current;
     if (!sim) {
@@ -1268,6 +1272,7 @@ export function App() {
   };
 
   const handleLoadAutoSave = async () => {
+    if (battleModalOpen && battleModalLocked) return;
     const sim = simRef.current;
     if (!sim) {
       setSaveStatus({ kind: "err", message: "WASM save codec not ready yet" });
@@ -1637,7 +1642,7 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`build-ram-${sg.id}`}
-                          disabled={!canBuildRam}
+                          disabled={!canBuildRam || (battleModalOpen && battleModalLocked)}
                           title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                         >
@@ -1647,7 +1652,7 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`build-tower-${sg.id}`}
-                          disabled={!canBuildTower}
+                          disabled={!canBuildTower || (battleModalOpen && battleModalLocked)}
                           title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                         >
@@ -1657,7 +1662,7 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`assault-siege-${sg.id}`}
-                          disabled={!canAssault}
+                          disabled={!canAssault || (battleModalOpen && battleModalLocked)}
                           title={
                             assaultedThisTurn
                               ? "Already assaulted this turn"
@@ -1673,6 +1678,7 @@ export function App() {
                           type="button"
                           className="hud-chip"
                           data-testid={`lift-siege-${sg.id}`}
+                          disabled={battleModalOpen && battleModalLocked}
                           onClick={() => handleLiftSiege(sg.id)}
                         >
                           Lift
@@ -1698,6 +1704,7 @@ export function App() {
           type="button"
           className="hud-btn"
           data-testid="advance-season-btn"
+          disabled={battleModalOpen && battleModalLocked}
           onClick={handleAdvanceSeason}
         >
           Advance Season
@@ -1718,7 +1725,7 @@ export function App() {
             type="button"
             className="hud-chip"
             data-testid="load-file-trigger-btn"
-            disabled={wasmStatus !== "ready"}
+            disabled={wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
             onClick={() => fileInputRef.current?.click()}
           >
             Load .raventide
@@ -1727,7 +1734,7 @@ export function App() {
             type="button"
             className="hud-chip"
             data-testid="load-autosave-btn"
-            disabled={wasmStatus !== "ready" || !autoSaveMeta}
+            disabled={wasmStatus !== "ready" || !autoSaveMeta || (battleModalOpen && battleModalLocked)}
             onClick={() => void handleLoadAutoSave()}
             title={
               autoSaveMeta

@@ -312,9 +312,9 @@ export function SettlementDrawer({
                       <div className="mastery-badge" data-testid={`mastery-${b.kind}`}>
                         M{masteryRank} · +{masteryBonusPct}% Output · {b.masteryXp}/
                         {MAX_WORKSHOP_MASTERY_XP} XP
-                        {b.idleTurns > WORKSHOP_IDLE_GRACE_TURNS
+                        {b.idleTurns > WORKSHOP_IDLE_GRACE_TURNS && b.masteryXp > 0
                           ? " · (Decaying)"
-                          : b.idleTurns > 0
+                          : b.idleTurns > 0 && b.idleTurns <= WORKSHOP_IDLE_GRACE_TURNS
                             ? ` · (Idle ${b.idleTurns}/${WORKSHOP_IDLE_GRACE_TURNS}t)`
                             : ""}
                       </div>

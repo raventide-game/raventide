@@ -550,8 +550,11 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.hud-btn:disabled,
 .hud-btn-secondary:disabled,
-.hud-chip:disabled {
+.hud-warband-btn:disabled,
+.hud-chip:disabled,
+.cam-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

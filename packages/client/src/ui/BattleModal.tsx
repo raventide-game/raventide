@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -175,7 +175,7 @@ function buildSandboxNavalAttackers(
       crewCount: 60,
       crewMax: 60,
       crewXp: 80,
-      gearTier: Math.max(1, playerGearTier)
+      gearTier: playerGearTier
     };
   } else if (playerShipClass === "KNARR") {
     upgradedEscort = {
@@ -288,9 +288,12 @@ export function BattleModal({
     tab === "land" ? (battleContext.seed >>> 0) : ((seed ^ 0x51a9) >>> 0);
   const mustCommitLiveResult =
     battleContext.isLiveSiege && landResult !== null && !committedOutcome;
+  const uncommittedLiveResultRef = useRef<boolean>(false);
+  uncommittedLiveResultRef.current = mustCommitLiveResult;
 
   // Sync modal state whenever initialLandInput or initialTab props change
   useEffect(() => {
+    if (uncommittedLiveResultRef.current) return;
     setTab(initialTab);
     setLandResult(null);
     setNavalResult(null);
@@ -395,7 +398,14 @@ export function BattleModal({
   };
 
   const applyPlayerWarbandPreset = (): void => {
-    if (!playerWarband || playerWarband.regiments.length === 0 || mustCommitLiveResult) return;
+    if (
+      !playerWarband ||
+      !playerWarband.regiments.some((r) => r.count > 0) ||
+      mustCommitLiveResult
+    ) {
+      return;
+    }
+    const activeRegiments = playerWarband.regiments.filter((r) => r.count > 0).slice(0, 12);
     setPresetId("player-warband");
     setBattleContext({
       seed: seed >>> 0,
@@ -410,17 +420,15 @@ export function BattleModal({
     setAttackerDoctrine("WEDGE_CHARGE");
     setDefenderDoctrine("SHIELD_WALL");
     setAttackers(
-      playerWarband.regiments
-        .filter((r) => r.count > 0)
-        .map((r) => ({
-          id: r.id,
-          kind: r.kind,
-          count: r.count,
-          maxCount: r.maxCount,
-          xp: r.xp,
-          gearTier: Math.max(r.gearTier, playerGearTier),
-          order: r.kind === "ARCHERS" ? "SKIRMISH" : "FLANK"
-        }))
+      activeRegiments.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        count: r.count,
+        maxCount: r.maxCount,
+        xp: r.xp,
+        gearTier: Math.max(r.gearTier, playerGearTier),
+        order: r.kind === "ARCHERS" ? "SKIRMISH" : "FLANK"
+      }))
     );
     setDefenders(LAND_PRESETS[1]!.defenders);
     setLandResult(null);
@@ -585,17 +593,19 @@ export function BattleModal({
                       {p.label}
                     </button>
                   ))}
-                  {!initialLandInput && playerWarband && playerWarband.regiments.length > 0 && (
-                    <button
-                      type="button"
-                      className={`hud-chip ${presetId === "player-warband" ? "active" : ""}`}
-                      data-testid="preset-player-warband"
-                      disabled={mustCommitLiveResult}
-                      onClick={applyPlayerWarbandPreset}
-                    >
-                      Your Warband: {playerWarband.name}
-                    </button>
-                  )}
+                  {!initialLandInput &&
+                    playerWarband &&
+                    playerWarband.regiments.some((r) => r.count > 0) && (
+                      <button
+                        type="button"
+                        className={`hud-chip ${presetId === "player-warband" ? "active" : ""}`}
+                        data-testid="preset-player-warband"
+                        disabled={mustCommitLiveResult}
+                        onClick={applyPlayerWarbandPreset}
+                      >
+                        Your Warband: {playerWarband.name}
+                      </button>
+                    )}
                 </div>
                 <div className="battle-env-strip">
                   <span>Terrain: <strong>{terrain}</strong></span>
@@ -758,7 +768,8 @@ export function BattleModal({
                     ))}
                   </div>
                   <div className="hud-section-label" data-testid="battle-naval-ship-class">
-                    Clan Bjorn Longships (Unlocked: {playerShipClass} · Gear T{playerGearTier})
+                    Simulated Raid Fleet (Player Gear T{playerGearTier} · Unlocked Ship:{" "}
+                    {playerShipClass})
                   </div>
                   <div className="regiment-order-list">
                     {navalAttackers.map((ship) => (
