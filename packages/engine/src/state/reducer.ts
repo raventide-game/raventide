@@ -1,6 +1,7 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import type { AxialCoord } from "../hex/coords.js";
-import { computeFactionVisibility } from "../hex/visibility.js";
+import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
+import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
 import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
@@ -10,7 +11,7 @@ import {
   findAdjacentSpawnTile,
   getFactionObservers,
   REGIMENT_SPECS,
-  validateWarbandMove,
+  resolveWarbandMove,
   type Regiment,
   type Warband
 } from "../systems/warbands.js";
@@ -134,8 +135,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
         fleetMode: "naval_shallow"
       });
 
-      const scoutCoord = findAdjacentSpawnTile(map, holdCoord, occupied);
-      occupied.push(scoutCoord);
+      const scoutSpawn = findAdjacentSpawnTile(map, holdCoord, occupied);
+      occupied.push(scoutSpawn.coord);
       const scoutRegs: Regiment[] = [
         makeStartingRegiment(`${faction.id}-scout-r1`, "SCOUTS")
       ];
@@ -144,11 +145,11 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
         id: `${faction.id}-scout`,
         factionId: faction.id,
         name: `${faction.name} Scouts`,
-        coord: scoutCoord,
+        coord: scoutSpawn.coord,
         regiments: scoutRegs,
         maxMp: scoutMaxMp,
         remainingMp: scoutMaxMp,
-        embarked: false,
+        embarked: scoutSpawn.embarked,
         fleetMode: "naval_shallow"
       });
     } else {
@@ -210,7 +211,8 @@ function executeCommandInPlace(
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
   map: HexMap | null,
-  events: TurnEvent[]
+  events: TurnEvent[],
+  allowOccupancyHalt: boolean
 ): void {
   const faction = factionMap.get(cmd.factionId);
   if (!faction) {
@@ -254,36 +256,56 @@ function executeCommandInPlace(
       );
     }
 
-    const validated = validateWarbandMove(warbandList, map, warband, cmd.path);
+    const resolved = resolveWarbandMove(warbandList, map, warband, cmd.path, allowOccupancyHalt);
 
-    // Reveal fog of war progressively along every tile traversed on the march
-    let explored = exploredMap[cmd.factionId] ?? [];
-    for (let step = 1; step < cmd.path.length; step++) {
-      const stepCoord = cmd.path[step]!;
-      const stepWarband: Warband = {
-        ...warband,
-        coord: { q: stepCoord.q, r: stepCoord.r }
-      };
-      const stepObserver = computeWarbandObserver(map, stepWarband);
-      if (stepObserver) {
-        explored = computeFactionVisibility(map, explored, [stepObserver]).exploredIndices;
+    // Collect all step observers along tiles actually traversed and compute visibility ONCE
+    if (resolved.stepsTaken > 0) {
+      const stepObservers: ObserverSpec[] = [];
+      for (let step = 1; step <= resolved.stepsTaken; step++) {
+        const stepCoord = cmd.path[step]!;
+        const stepTile = map.getTile(stepCoord);
+        const stepWarband: Warband = {
+          ...warband,
+          coord: { q: stepCoord.q, r: stepCoord.r },
+          embarked:
+            stepTile !== undefined && !isLandPassable(stepTile) && isWaterTerrain(stepTile.terrain)
+        };
+        const stepObserver = computeWarbandObserver(map, stepWarband);
+        if (stepObserver) {
+          stepObservers.push(stepObserver);
+        }
+      }
+      if (stepObservers.length > 0) {
+        const explored = exploredMap[cmd.factionId] ?? [];
+        exploredMap[cmd.factionId] = computeFactionVisibility(
+          map,
+          explored,
+          stepObservers
+        ).exploredIndices;
       }
     }
-    exploredMap[cmd.factionId] = explored;
 
     const movedWarband: Warband = {
       ...warband,
-      coord: { q: validated.destination.q, r: validated.destination.r },
-      remainingMp: warband.remainingMp - validated.totalCost,
-      embarked: validated.embarked
+      coord: { q: resolved.destination.q, r: resolved.destination.r },
+      remainingMp: warband.remainingMp - resolved.totalCost,
+      embarked: resolved.embarked
     };
     warbandList[wbIdx] = movedWarband;
 
-    events.push({
-      turn: state.turn,
-      kind: "WARBAND_MOVED",
-      message: `${warband.name} marched to (${validated.destination.q}, ${validated.destination.r})`
-    });
+    if (resolved.blocked) {
+      events.push({
+        turn: state.turn,
+        kind: "WARBAND_MOVE_BLOCKED",
+        message: `${warband.name} halted at (${resolved.destination.q}, ${resolved.destination.r}) — route blocked`
+      });
+    } else {
+      events.push({
+        turn: state.turn,
+        kind: "WARBAND_MOVED",
+        message: `${warband.name} marched to (${resolved.destination.q}, ${resolved.destination.r})`
+      });
+    }
   }
 }
 
@@ -302,7 +324,7 @@ export function applyCommand(
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
-  executeCommandInPlace(state, factionMap, warbandList, exploredMap, command, map, events);
+  executeCommandInPlace(state, factionMap, warbandList, exploredMap, command, map, events, false);
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -340,7 +362,7 @@ export function applyTurnBatch(
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
   for (const cmd of sortedCommands) {
-    executeCommandInPlace(state, factionMap, warbandList, exploredMap, cmd, map, events);
+    executeCommandInPlace(state, factionMap, warbandList, exploredMap, cmd, map, events, true);
   }
 
   const rng = Xoshiro128StarStar.fromState(state.prngState);

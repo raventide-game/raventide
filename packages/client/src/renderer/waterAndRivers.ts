@@ -90,8 +90,8 @@ void main() {
   float shoreInk = (1.0 - smoothstep(0.0, 0.032, depth)) * 0.36;
   waterCol = mix(waterCol, vec3(0.004, 0.008, 0.014), shoreInk);
 
-  // 3-Tier GPU Fog of War on fjord & sea water
-  float fogVis = sampleFogVisibility(wp, vec2(0.0));
+  // 3-Tier GPU Fog of War on fjord & sea water (shared warp & isotropic 3-hex sampling)
+  float fogVis = sampleFogVisibility(wp);
   waterCol = applyThreeTierFog(waterCol, fogVis, waveA);
 
   // Consistent analytical hex grid across map water tiles
@@ -108,8 +108,9 @@ void main() {
   // Translucent right at the shoreline, richly opaque in deeper fjord water and shroud
   float alpha = mix(0.76, 0.96, smoothstep(0.0, 0.24, depth));
   alpha = max(alpha, foam * 0.92);
-  if (uFogEnabled > 0.5 && fogVis < 0.25) {
-    alpha = max(alpha, 0.96);
+  if (uFogEnabled > 0.5) {
+    float shroudAlpha = (1.0 - smoothstep(0.08, 0.44, fogVis)) * 0.96;
+    alpha = max(alpha, shroudAlpha);
   }
   if (hexGrid.w > 0.5) {
     alpha = max(alpha, hexGrid.x * mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)));
@@ -172,7 +173,7 @@ void main() {
   float inkBand = smoothstep(0.84, 0.96, across);
   col = mix(col, bankInk, inkBand * 0.78);
 
-  float fogVis = sampleFogVisibility(vWorldPos.xz, vec2(0.0));
+  float fogVis = sampleFogVisibility(vWorldPos.xz);
   col = applyThreeTierFog(col, fogVis, 0.5);
 
   float alpha = (1.0 - smoothstep(0.92, 1.0, across)) * smoothstep(0.06, 0.35, fogVis);

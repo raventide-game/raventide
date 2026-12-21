@@ -23,7 +23,12 @@ export type VisibilityEffect =
   | "blocks_los"
   | "clear_watchtower";
 
-export type MovementMode = "land" | "naval_shallow" | "naval_ocean" | "amphibious";
+export type MovementMode =
+  | "land"
+  | "naval_shallow"
+  | "naval_ocean"
+  | "amphibious"
+  | "amphibious_ocean";
 
 /** Fixed-point movement cost scale: 1.0 MP = 10 integer units. */
 export const MOVE_COST_SCALE = 10;
@@ -215,6 +220,8 @@ export function isTileValidForMode(tile: MapTile, mode: MovementMode): boolean {
       );
     case "amphibious":
       return isLandPassable(tile) || tile.terrain === "COAST";
+    case "amphibious_ocean":
+      return isLandPassable(tile) || tile.terrain === "COAST" || tile.terrain === "DEEP_SEA";
   }
 }
 
@@ -272,6 +279,25 @@ export function computeStepCost(
       }
       if (from.terrain === "COAST" && to.terrain === "COAST") {
         return TERRAIN_SPECS.COAST.navalMoveCost!;
+      }
+      if (fromLand && to.terrain === "COAST") {
+        return EMBARK_COST;
+      }
+      if (from.terrain === "COAST" && toLand) {
+        const toSpec = TERRAIN_SPECS[to.terrain];
+        return toSpec.landMoveCost! + Math.max(0, to.elevation - 1) * ELEVATION_CLIMB_COST;
+      }
+      return null;
+    }
+
+    case "amphibious_ocean": {
+      const fromLand = isLandPassable(from);
+      const toLand = isLandPassable(to);
+      if (fromLand && toLand) {
+        return computeStepCost(from, to, dir, "land");
+      }
+      if (isWaterTerrain(from.terrain) && isWaterTerrain(to.terrain)) {
+        return TERRAIN_SPECS[to.terrain].navalMoveCost!;
       }
       if (fromLand && to.terrain === "COAST") {
         return EMBARK_COST;

@@ -1,6 +1,7 @@
 import {
   axialEquals,
   HEX_DIRECTIONS,
+  hexRing,
   type AxialCoord,
   type HexDirection
 } from "../hex/coords.js";
@@ -131,7 +132,7 @@ export function isScoutWarband(warband: Warband): boolean {
 }
 
 export function getWarbandMovementMode(warband: Warband): MovementMode {
-  return warband.fleetMode === "naval_ocean" ? "amphibious" : "amphibious";
+  return warband.fleetMode === "naval_ocean" ? "amphibious_ocean" : "amphibious";
 }
 
 export function isWarbandStealthed(map: HexMap, warband: Warband): boolean {
@@ -220,12 +221,19 @@ export interface ValidatedMove {
   readonly embarked: boolean;
 }
 
-export function validateWarbandMove(
+export interface ResolvedBatchMove extends ValidatedMove {
+  readonly stepsTaken: number;
+  readonly blocked: boolean;
+  readonly blockedAt?: AxialCoord;
+}
+
+export function resolveWarbandMove(
   warbands: readonly Warband[],
   map: HexMap,
   warband: Warband,
-  path: readonly AxialCoord[]
-): ValidatedMove {
+  path: readonly AxialCoord[],
+  allowOccupancyHalt: boolean
+): ResolvedBatchMove {
   if (path.length < 2) {
     throw new Error("MOVE_WARBAND path must contain at least start and destination tiles");
   }
@@ -235,21 +243,16 @@ export function validateWarbandMove(
     );
   }
 
-  const destCoord = path[path.length - 1]!;
-  for (const other of warbands) {
-    if (other.id !== warband.id && axialEquals(other.coord, destCoord)) {
-      throw new Error(
-        `Destination (${destCoord.q}, ${destCoord.r}) is occupied by warband ${other.id}`
-      );
-    }
-  }
-
   const mode = getWarbandMovementMode(warband);
   let totalCost = 0;
   let currentTile = map.getTile(path[0]!);
   if (!currentTile) {
     throw new Error(`Invalid starting tile (${path[0]!.q}, ${path[0]!.r})`);
   }
+
+  const prefixTiles: MapTile[] = [currentTile];
+  const prefixCosts: number[] = [0];
+  let firstConflictIdx = -1;
 
   for (let i = 1; i < path.length; i++) {
     const nextCoord = path[i]!;
@@ -264,17 +267,7 @@ export function validateWarbandMove(
       throw new Error(`Out-of-map tile (${nextCoord.q}, ${nextCoord.r}) in MOVE_WARBAND path`);
     }
 
-    let stepCost = computeStepCost(currentTile, nextTile, dir, mode);
-    // Allow ocean-capable fleets to traverse Deep Sea
-    if (
-      stepCost === null &&
-      warband.fleetMode === "naval_ocean" &&
-      isWaterTerrain(currentTile.terrain) &&
-      isWaterTerrain(nextTile.terrain)
-    ) {
-      stepCost = TERRAIN_SPECS[nextTile.terrain].navalMoveCost;
-    }
-
+    const stepCost = computeStepCost(currentTile, nextTile, dir, mode);
     if (stepCost === null) {
       throw new Error(
         `Impassable step from (${currentTile.q}, ${currentTile.r}) to (${nextTile.q}, ${nextTile.r})`
@@ -282,44 +275,150 @@ export function validateWarbandMove(
     }
 
     totalCost += stepCost;
+    if (totalCost > warband.remainingMp) {
+      throw new Error(
+        `Insufficient MP for warband ${warband.id}: need ${totalCost}, have ${warband.remainingMp}`
+      );
+    }
+
+    const isDestination = i === path.length - 1;
+    let blockingWarband: Warband | undefined;
+    for (const other of warbands) {
+      if (other.id === warband.id || !axialEquals(other.coord, nextCoord)) {
+        continue;
+      }
+      if (other.factionId !== warband.factionId || isDestination) {
+        blockingWarband = other;
+        break;
+      }
+    }
+
+    if (blockingWarband) {
+      if (!allowOccupancyHalt) {
+        if (blockingWarband.factionId !== warband.factionId && !isDestination) {
+          throw new Error(
+            `Route blocked at (${nextCoord.q}, ${nextCoord.r}) by enemy warband ${blockingWarband.id}`
+          );
+        }
+        throw new Error(
+          `Destination (${nextCoord.q}, ${nextCoord.r}) is occupied by warband ${blockingWarband.id}`
+        );
+      }
+      if (firstConflictIdx === -1) {
+        firstConflictIdx = i;
+      }
+    }
+
+    prefixTiles.push(nextTile);
+    prefixCosts.push(totalCost);
     currentTile = nextTile;
   }
 
-  if (totalCost > warband.remainingMp) {
-    throw new Error(
-      `Insufficient MP for warband ${warband.id}: need ${totalCost}, have ${warband.remainingMp}`
-    );
+  if (firstConflictIdx !== -1) {
+    let haltIdx = firstConflictIdx - 1;
+    while (haltIdx > 0) {
+      const candidate = prefixTiles[haltIdx]!;
+      const occupied = warbands.some(
+        (other) => other.id !== warband.id && axialEquals(other.coord, candidate)
+      );
+      if (!occupied) {
+        break;
+      }
+      haltIdx -= 1;
+    }
+
+    const haltTile = prefixTiles[haltIdx]!;
+    return {
+      totalCost: prefixCosts[haltIdx]!,
+      destination: haltTile,
+      embarked:
+        haltIdx === 0
+          ? warband.embarked
+          : !isLandPassable(haltTile) && isWaterTerrain(haltTile.terrain),
+      stepsTaken: haltIdx,
+      blocked: true,
+      blockedAt: path[firstConflictIdx]!
+    };
   }
 
   return {
     totalCost,
     destination: currentTile,
-    embarked: !isLandPassable(currentTile) && isWaterTerrain(currentTile.terrain)
+    embarked: !isLandPassable(currentTile) && isWaterTerrain(currentTile.terrain),
+    stepsTaken: path.length - 1,
+    blocked: false
   };
+}
+
+export function validateWarbandMove(
+  warbands: readonly Warband[],
+  map: HexMap,
+  warband: Warband,
+  path: readonly AxialCoord[]
+): ValidatedMove {
+  const resolved = resolveWarbandMove(warbands, map, warband, path, false);
+  return {
+    totalCost: resolved.totalCost,
+    destination: resolved.destination,
+    embarked: resolved.embarked
+  };
+}
+
+export interface SpawnLocation {
+  readonly coord: AxialCoord;
+  readonly embarked: boolean;
 }
 
 export function findAdjacentSpawnTile(
   map: HexMap,
   origin: AxialCoord,
   occupied: readonly AxialCoord[]
-): AxialCoord {
+): SpawnLocation {
   const isOccupied = (c: AxialCoord): boolean => occupied.some((o) => axialEquals(o, c));
+  const maxRadius = Math.max(1, map.spanQ + map.spanR);
+  let coastalFallback: AxialCoord | null = null;
 
-  // Prefer clear lowland terrain first, then any passable land tile
-  const originIdx = map.getTileIndex(origin.q, origin.r);
-  if (originIdx !== -1) {
-    for (let pass = 0; pass < 2; pass++) {
-      for (let d = 0; d < 6; d++) {
-        const nIdx = map.getNeighborIndex(originIdx, d as HexDirection);
-        if (nIdx === -1) continue;
-        const tile = map.tiles[nIdx]!;
-        if (!isLandPassable(tile) || isOccupied(tile)) continue;
-        if (pass === 0 && tile.terrain !== "FARMLAND" && tile.terrain !== "LIGHT_FOREST") {
-          continue;
+  for (let radius = 1; radius <= maxRadius; radius++) {
+    const ring = hexRing(origin, radius);
+    let preferredLand: AxialCoord | null = null;
+    let fallbackLand: AxialCoord | null = null;
+
+    for (let i = 0; i < ring.length; i++) {
+      const coord = ring[i]!;
+      const tile = map.getTile(coord);
+      if (!tile || isOccupied(tile)) continue;
+
+      if (isLandPassable(tile)) {
+        if (
+          preferredLand === null &&
+          (tile.terrain === "FARMLAND" || tile.terrain === "LIGHT_FOREST")
+        ) {
+          preferredLand = { q: tile.q, r: tile.r };
         }
-        return { q: tile.q, r: tile.r };
+        if (fallbackLand === null) {
+          fallbackLand = { q: tile.q, r: tile.r };
+        }
+      } else if (coastalFallback === null && tile.terrain === "COAST") {
+        coastalFallback = { q: tile.q, r: tile.r };
       }
     }
+
+    if (preferredLand !== null) {
+      return { coord: preferredLand, embarked: false };
+    }
+    if (fallbackLand !== null) {
+      return { coord: fallbackLand, embarked: false };
+    }
+    if (radius === 1 && coastalFallback !== null) {
+      return { coord: coastalFallback, embarked: true };
+    }
   }
-  return { q: origin.q, r: origin.r };
+
+  if (coastalFallback !== null) {
+    return { coord: coastalFallback, embarked: true };
+  }
+
+  throw new Error(
+    `No unoccupied spawn tile available on map '${map.id}' from origin (${origin.q}, ${origin.r})`
+  );
 }

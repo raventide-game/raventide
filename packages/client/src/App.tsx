@@ -22,6 +22,8 @@ import {
   VISIBILITY_VISIBLE,
   visibilityTierLabel,
   Xoshiro128StarStar,
+  type AxialCoord,
+  type FactionVisibility,
   type GameState,
   type MapTile,
   type MovementMode,
@@ -86,16 +88,23 @@ function countRiverEdges(mask: number): number {
   return count;
 }
 
+declare global {
+  interface Window {
+    __RAVENTIDE_DEBUG__?: {
+      getTileScreenPosition: (coord: AxialCoord) => { x: number; y: number } | null;
+    };
+  }
+}
+
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
 
   const hexMap = useMemo(() => HexMap.fromDefinition(TWIN_FJORDS_MAP), []);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
+  const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, hexMap), [hexMap]);
 
-  const [gameState, setGameState] = useState<GameState>(() =>
-    createInitialState(INITIAL_CONFIG, hexMap)
-  );
+  const [gameState, setGameState] = useState<GameState>(initialState);
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
   const [wasmDetails, setWasmDetails] = useState<string>("Initializing sim-wasm...");
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -105,7 +114,14 @@ export function App() {
     const start0 = TWIN_FJORDS_MAP.starts[0];
     return start0 ? (hexMap.getTile(start0) ?? null) : null;
   });
-  const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
+  const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(() => {
+    const start0 = TWIN_FJORDS_MAP.starts[0];
+    if (!start0) return null;
+    const wb = initialState.warbands.find(
+      (w) => w.factionId === HUMAN_FACTION_ID && axialEquals(w.coord, start0)
+    );
+    return wb ? wb.id : null;
+  });
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
@@ -167,6 +183,16 @@ export function App() {
   const activeWarband =
     selectedWarband ?? (warbandOnSelectedTile?.factionId === HUMAN_FACTION_ID ? warbandOnSelectedTile : null);
 
+  const visibleWarbands = useMemo(
+    () =>
+      fogEnabled
+        ? gameState.warbands.filter((wb) =>
+            isWarbandVisibleToFaction(hexMap, wb, HUMAN_FACTION_ID, playerVisibility)
+          )
+        : gameState.warbands,
+    [fogEnabled, gameState.warbands, hexMap, playerVisibility]
+  );
+
   const reachableTiles: readonly ReachableTile[] = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== HUMAN_FACTION_ID || activeWarband.remainingMp <= 0) {
       return [];
@@ -179,11 +205,11 @@ export function App() {
     );
     return raw.filter(
       (entry) =>
-        !gameState.warbands.some(
+        !visibleWarbands.some(
           (other) => other.id !== activeWarband.id && axialEquals(other.coord, entry.coord)
         )
     );
-  }, [activeWarband, gameState.warbands, hexMap, pathfinder]);
+  }, [activeWarband, visibleWarbands, hexMap, pathfinder]);
 
   const pathResult: PathResult | null = useMemo(() => {
     if (!selectedTile || !targetTile) {
@@ -207,10 +233,10 @@ export function App() {
       return false;
     }
     const dest = pathResult.path[pathResult.path.length - 1]!;
-    return !gameState.warbands.some(
+    return !visibleWarbands.some(
       (other) => other.id !== activeWarband.id && axialEquals(other.coord, dest)
     );
-  }, [activeWarband, pathResult, gameState.warbands]);
+  }, [activeWarband, pathResult, visibleWarbands]);
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
@@ -244,7 +270,12 @@ export function App() {
         );
         return true;
       } catch (err) {
-        setMoveFeedback(err instanceof Error ? err.message : String(err));
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        if (/occupied by warband|blocked at .* by enemy warband/i.test(rawMessage)) {
+          setMoveFeedback("Blocked: enemy forces detected along the route");
+        } else {
+          setMoveFeedback(rawMessage);
+        }
         return false;
       }
     },
@@ -256,8 +287,8 @@ export function App() {
     () => {}
   );
   selectHandlerRef.current = (tile, isPathClick, isRightClick = false) => {
-    if (isRightClick && tile && selectedWarband && selectedWarband.factionId === HUMAN_FACTION_ID) {
-      const moved = executeWarbandMove(selectedWarband, tile);
+    if (isRightClick && tile && activeWarband && activeWarband.factionId === HUMAN_FACTION_ID) {
+      const moved = executeWarbandMove(activeWarband, tile);
       if (moved) return;
     }
     if (isPathClick) {
@@ -321,6 +352,8 @@ export function App() {
 
   const initialGridModeRef = useRef<HexGridMode>(hexGridMode);
   initialGridModeRef.current = hexGridMode;
+  const initialVisibilityRef = useRef<FactionVisibility | null>(fogEnabled ? playerVisibility : null);
+  initialVisibilityRef.current = fogEnabled ? playerVisibility : null;
 
   useEffect(() => {
     const el = canvasHostRef.current;
@@ -332,6 +365,7 @@ export function App() {
     try {
       const handle = mountWorldScene(el, hexMap, {
         initialGridMode: initialGridModeRef.current,
+        initialVisibility: initialVisibilityRef.current,
         onSelectHex: (tile, isPathClick, isRightClick) => {
           selectHandlerRef.current(tile, isPathClick, isRightClick);
         },
@@ -346,6 +380,9 @@ export function App() {
         }
       });
       sceneRef.current = handle;
+      window.__RAVENTIDE_DEBUG__ = {
+        getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord)
+      };
       const start0 = TWIN_FJORDS_MAP.starts[0];
       if (start0) {
         handle.selectHex(start0);
@@ -353,6 +390,7 @@ export function App() {
       setWebglStatus("ready");
       setWebglDetails("");
       return () => {
+        delete window.__RAVENTIDE_DEBUG__;
         sceneRef.current = null;
         handle.dispose();
       };
@@ -377,6 +415,10 @@ export function App() {
   useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;
     sceneRef.current?.setVisibility(activeVis);
+  }, [playerVisibility, fogEnabled]);
+
+  useEffect(() => {
+    const activeVis = fogEnabled ? playerVisibility : null;
     sceneRef.current?.syncWarbands(
       gameState.warbands,
       HUMAN_FACTION_ID,
@@ -386,8 +428,9 @@ export function App() {
   }, [gameState.warbands, playerVisibility, fogEnabled, selectedWarbandId]);
 
   useEffect(() => {
-    sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : []);
-  }, [selectedWarbandId, reachableTiles]);
+    const activeVis = fogEnabled ? playerVisibility : null;
+    sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : [], activeVis);
+  }, [selectedWarbandId, reachableTiles, playerVisibility, fogEnabled]);
 
   const handleAdvanceSeason = () => {
     setGameState(
@@ -452,6 +495,14 @@ export function App() {
     if (idx === -1) return "UNEXPLORED";
     return visibilityTierLabel(playerVisibility.tiers[idx] ?? 0);
   }, [selectedTile, hexMap, playerVisibility]);
+
+  const isSelectedUnexplored = fogEnabled && selectedVisibilityLabel === "UNEXPLORED";
+
+  const isHoveredUnexplored = useMemo(() => {
+    if (!fogEnabled || !hoveredTile) return false;
+    const idx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
+    return idx === -1 || (playerVisibility.tiers[idx] ?? 0) === 0;
+  }, [fogEnabled, hoveredTile, hexMap, playerVisibility]);
 
   const activeWarbandObserver = useMemo(() => {
     if (!activeWarband) return null;
@@ -585,7 +636,31 @@ export function App() {
 
       <aside className="hud-panel hud-right" data-testid="hex-inspector">
         <div className="hud-section-title">Hex Inspector</div>
-        {selectedTile && selectedSpec ? (
+        {selectedTile && isSelectedUnexplored ? (
+          <>
+            <div className="hud-row">
+              <span>Location</span>
+              <span className="hud-value" data-testid="selected-hex-name">
+                Unexplored
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Axial (q, r)</span>
+              <span className="hud-value" data-testid="selected-hex-coords">
+                ({selectedTile.q}, {selectedTile.r})
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Visibility</span>
+              <span className="hud-value" data-testid="selected-hex-visibility">
+                UNEXPLORED
+              </span>
+            </div>
+            <div className="hud-muted">
+              Shrouded territory — send a warband or scout to explore.
+            </div>
+          </>
+        ) : selectedTile && selectedSpec ? (
           <>
             <div className="hud-row">
               <span>Location</span>
@@ -768,7 +843,9 @@ export function App() {
         {hoveredTile && (
           <div className="hud-hover-line" data-testid="hover-hex">
             Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
-            {hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}
+            {isHoveredUnexplored
+              ? "Unexplored"
+              : (hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label)}
           </div>
         )}
       </aside>

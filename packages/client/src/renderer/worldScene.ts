@@ -48,6 +48,7 @@ export interface WorldSceneCallbacks {
 
 export interface WorldSceneOptions extends WorldSceneCallbacks {
   initialGridMode?: HexGridMode;
+  initialVisibility?: FactionVisibility | null;
 }
 
 export interface WorldSceneHandle {
@@ -60,7 +61,7 @@ export interface WorldSceneHandle {
     visibility: FactionVisibility | null,
     selectedWarbandId: string | null
   ): void;
-  setReachableTiles(tiles: readonly ReachableTile[]): void;
+  setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
   setHexGridMode(mode: HexGridMode): void;
   getHexGridMode(): HexGridMode;
   panBy(dx: number, dz: number): void;
@@ -82,7 +83,7 @@ function createConformingHexRing(color: number, opacity: number, renderOrder: nu
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   material: THREE.MeshBasicMaterial;
-  updateForCoord: (coord: AxialCoord | null, field: TerrainField) => void;
+  updateForCoord: (coord: AxialCoord | null, field: TerrainField, flattenUnexplored?: boolean) => void;
 } {
   const segsPerSide = 2;
   const ringPoints = 6 * segsPerSide;
@@ -119,7 +120,11 @@ function createConformingHexRing(color: number, opacity: number, renderOrder: nu
   mesh.visible = false;
   mesh.renderOrder = renderOrder;
 
-  const updateForCoord = (coord: AxialCoord | null, field: TerrainField): void => {
+  const updateForCoord = (
+    coord: AxialCoord | null,
+    field: TerrainField,
+    flattenUnexplored = false
+  ): void => {
     if (!coord) {
       mesh.visible = false;
       return;
@@ -149,11 +154,15 @@ function createConformingHexRing(color: number, opacity: number, renderOrder: nu
 
         const ix = center.x + dx * innerR;
         const iz = center.z + dz * innerR;
-        const iy = Math.max(WATER_LEVEL + 0.035, field.sampleHeight(ix, iz) + 0.055);
+        const iy = flattenUnexplored
+          ? 0.5
+          : Math.max(WATER_LEVEL + 0.035, field.sampleHeight(ix, iz) + 0.055);
 
         const ox = center.x + dx * outerR;
         const oz = center.z + dz * outerR;
-        const oy = Math.max(WATER_LEVEL + 0.035, field.sampleHeight(ox, oz) + 0.055);
+        const oy = flattenUnexplored
+          ? 0.5
+          : Math.max(WATER_LEVEL + 0.035, field.sampleHeight(ox, oz) + 0.055);
 
         posAttr.setXYZ(ptIdx * 2, ix, iy, iz);
         posAttr.setXYZ(ptIdx * 2 + 1, ox, oy, oz);
@@ -266,7 +275,23 @@ export function mountWorldScene(
     const warbandBundle = track(createWarbandRenderer(field, patterns));
     scene.add(warbandBundle.group);
 
-    let currentVisibilityTiers: Uint8Array | null = null;
+    let currentVisibilityTiers: Uint8Array | null = options.initialVisibility
+      ? options.initialVisibility.tiers
+      : null;
+    if (currentVisibilityTiers !== null) {
+      terrainBundle.updateVisibility(currentVisibilityTiers);
+      waterBundle.setFogEnabled(true);
+      propsBundle.updateVisibility(currentVisibilityTiers);
+    }
+
+    let currentSelectedCoord: AxialCoord | null = null;
+    let currentHoveredCoord: AxialCoord | null = null;
+
+    const isCoordUnexplored = (coord: AxialCoord | null): boolean => {
+      if (!coord || currentVisibilityTiers === null) return false;
+      const idx = hexMap.getTileIndex(coord.q, coord.r);
+      return idx === -1 || (currentVisibilityTiers[idx] ?? 0) === 0;
+    };
 
     // 4. Terrain-conforming Selection & Hover Hex Rings
     const selectedRing = createConformingHexRing(0xf7c966, 0.94, 4);
@@ -506,6 +531,7 @@ export function mountWorldScene(
       if (!pointerDown && ev.target !== dom) {
         if (lastHoveredKey !== "") {
           lastHoveredKey = "";
+          currentHoveredCoord = null;
           hoverRing.updateForCoord(null, field);
           options.onHoverHex?.(null);
         }
@@ -539,7 +565,8 @@ export function mountWorldScene(
       const key = tile ? `${tile.q},${tile.r}` : "";
       if (key !== lastHoveredKey) {
         lastHoveredKey = key;
-        hoverRing.updateForCoord(tile, field);
+        currentHoveredCoord = tile ? { q: tile.q, r: tile.r } : null;
+        hoverRing.updateForCoord(currentHoveredCoord, field, isCoordUnexplored(currentHoveredCoord));
         options.onHoverHex?.(tile);
       }
     };
@@ -558,10 +585,16 @@ export function mountWorldScene(
         const isPathClick = isRightClick || ev.shiftKey;
         if (tile) {
           if (!isPathClick) {
-            selectedRing.updateForCoord(tile, field);
+            currentSelectedCoord = { q: tile.q, r: tile.r };
+            selectedRing.updateForCoord(
+              currentSelectedCoord,
+              field,
+              isCoordUnexplored(currentSelectedCoord)
+            );
           }
           options.onSelectHex?.(tile, isPathClick, isRightClick);
         } else if (!isPathClick) {
+          currentSelectedCoord = null;
           selectedRing.updateForCoord(null, field);
           options.onSelectHex?.(null, false, false);
         }
@@ -724,7 +757,12 @@ export function mountWorldScene(
 
     return {
       selectHex(coord: AxialCoord | null): void {
-        selectedRing.updateForCoord(coord, field);
+        currentSelectedCoord = coord ? { q: coord.q, r: coord.r } : null;
+        selectedRing.updateForCoord(
+          currentSelectedCoord,
+          field,
+          isCoordUnexplored(currentSelectedCoord)
+        );
       },
       setPathPreview(path: readonly AxialCoord[]): void {
         if (disposed) return;
@@ -775,6 +813,16 @@ export function mountWorldScene(
         terrainBundle.updateVisibility(tiers);
         waterBundle.setFogEnabled(tiers !== null);
         propsBundle.updateVisibility(tiers);
+        selectedRing.updateForCoord(
+          currentSelectedCoord,
+          field,
+          isCoordUnexplored(currentSelectedCoord)
+        );
+        hoverRing.updateForCoord(
+          currentHoveredCoord,
+          field,
+          isCoordUnexplored(currentHoveredCoord)
+        );
       },
       syncWarbands(
         warbands: readonly Warband[],
@@ -785,9 +833,9 @@ export function mountWorldScene(
         if (disposed) return;
         warbandBundle.syncWarbands(warbands, viewerFactionId, visibility, selectedWarbandId);
       },
-      setReachableTiles(tiles: readonly ReachableTile[]): void {
+      setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void {
         if (disposed) return;
-        warbandBundle.setReachableTiles(tiles);
+        warbandBundle.setReachableTiles(tiles, visibility);
       },
       setHexGridMode(mode: HexGridMode): void {
         applyGridMode(mode);

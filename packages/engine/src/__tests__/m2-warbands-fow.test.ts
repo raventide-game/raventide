@@ -4,10 +4,14 @@ import {
   applyTurnBatch,
   computeFactionVisibility,
   computeStateHash,
+  computeStepCost,
   computeWarbandMaxMp,
   createInitialState,
+  findAdjacentSpawnTile,
+  getWarbandMovementMode,
   hasLineOfSight,
   HexMap,
+  isTileValidForMode,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   MAP_SCHEMA_VERSION,
@@ -17,6 +21,7 @@ import {
   RIVER_CROSSING_COST,
   TsPathfinder,
   TWIN_FJORDS_MAP,
+  validateWarbandMove,
   VISIBILITY_FOG,
   VISIBILITY_UNEXPLORED,
   VISIBILITY_VISIBLE,
@@ -387,5 +392,510 @@ describe("M2 Warbands, Movement, Embarkation & 3-Tier Fog of War", () => {
     expect(r1.stateHash).toBe(r2.stateHash);
     expect(computeStateHash(r1.state)).toBe(r1.stateHash);
     expect(r1.state.warbands.find((w) => w.id === scout.id)!.coord).toEqual(target);
+  });
+
+  it("rejects invalid MOVE_WARBAND commands: wrong owner, non-adjacent, impassable mountain, MP short-circuit, and enemy-occupied intermediate tile", () => {
+    const corridor = makeLineMap([
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: 0, terrain: "FARMLAND" },
+      { q: 2, r: 0, terrain: "FARMLAND" },
+      { q: 3, r: 0, terrain: "FARMLAND" },
+      { q: 0, r: 1, terrain: "MOUNTAINS" }
+    ]);
+
+    const bjornWb: Warband = {
+      id: "bjorn-1",
+      factionId: "clan-bjorn",
+      name: "Bjorn Hird",
+      coord: { q: 0, r: 0 },
+      regiments: [makeRegiment("r1", "HIRD_WARRIORS")],
+      maxMp: 20,
+      remainingMp: 20,
+      embarked: false,
+      fleetMode: "naval_shallow"
+    };
+    const friendlyWb: Warband = {
+      id: "bjorn-2",
+      factionId: "clan-bjorn",
+      name: "Bjorn Scouts",
+      coord: { q: 1, r: 0 },
+      regiments: [makeRegiment("r2", "SCOUTS")],
+      maxMp: 60,
+      remainingMp: 60,
+      embarked: false,
+      fleetMode: "naval_shallow"
+    };
+    const enemyWb: Warband = {
+      id: "astrid-1",
+      factionId: "clan-astrid",
+      name: "Astrid Hird",
+      coord: { q: 1, r: 0 },
+      regiments: [makeRegiment("e1", "HIRD_WARRIORS")],
+      maxMp: 40,
+      remainingMp: 40,
+      embarked: false,
+      fleetMode: "naval_shallow"
+    };
+
+    const baseState = createInitialState({
+      seed: 42,
+      mapId: "test-m2-map",
+      factions: [
+        { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+        { id: "clan-astrid", name: "Clan Astrid", isHuman: false }
+      ]
+    });
+    const state = {
+      ...baseState,
+      warbands: [bjornWb, enemyWb],
+      exploredByFaction: { "clan-bjorn": [0], "clan-astrid": [1] }
+    };
+
+    // Wrong owner
+    expect(() =>
+      applyCommand(
+        state,
+        {
+          type: "MOVE_WARBAND",
+          factionId: "clan-astrid",
+          warbandId: "bjorn-1",
+          path: [
+            { q: 0, r: 0 },
+            { q: 1, r: 0 }
+          ]
+        },
+        corridor
+      )
+    ).toThrow(/does not own/);
+
+    // Non-adjacent step
+    expect(() =>
+      validateWarbandMove([bjornWb], corridor, bjornWb, [
+        { q: 0, r: 0 },
+        { q: 2, r: 0 }
+      ])
+    ).toThrow(/Non-adjacent/);
+
+    // Impassable mountain (no isPass)
+    expect(() =>
+      validateWarbandMove([bjornWb], corridor, bjornWb, [
+        { q: 0, r: 0 },
+        { q: 0, r: 1 }
+      ])
+    ).toThrow(/Impassable/);
+
+    // Short-circuits MP inside the per-step loop (even with a huge path whose later tiles are out-of-map)
+    const hugePath: AxialCoord[] = [
+      { q: 0, r: 0 },
+      { q: 1, r: 0 },
+      { q: 2, r: 0 },
+      { q: 3, r: 0 },
+      // Step 4 is out-of-map, but step 3 already costs 30 > 20 MP so loop must short-circuit first!
+      { q: 4, r: 0 }
+    ];
+    expect(() => validateWarbandMove([bjornWb], corridor, bjornWb, hugePath)).toThrow(
+      /Insufficient MP/
+    );
+
+    // Cannot march through enemy-occupied intermediate tile (1, 0) to (2, 0)
+    expect(() =>
+      validateWarbandMove([bjornWb, enemyWb], corridor, bjornWb, [
+        { q: 0, r: 0 },
+        { q: 1, r: 0 },
+        { q: 2, r: 0 }
+      ])
+    ).toThrow(/occupied|blocked/i);
+
+    // CAN march through a friendly-occupied intermediate tile (1, 0) to unoccupied (2, 0)
+    const passThroughFriendly = validateWarbandMove([bjornWb, friendlyWb], corridor, bjornWb, [
+      { q: 0, r: 0 },
+      { q: 1, r: 0 },
+      { q: 2, r: 0 }
+    ]);
+    expect(passThroughFriendly.destination.q).toBe(2);
+    expect(passThroughFriendly.totalCost).toBe(20);
+  });
+
+  it("resolves simultaneous applyTurnBatch occupancy conflicts deterministically without aborting the turn", () => {
+    const line = makeLineMap([
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: 0, terrain: "FARMLAND" },
+      { q: 2, r: 0, terrain: "FARMLAND" },
+      { q: 3, r: 0, terrain: "FARMLAND" },
+      { q: 4, r: 0, terrain: "FARMLAND" }
+    ]);
+
+    const astridWb: Warband = {
+      id: "astrid-hird",
+      factionId: "clan-astrid",
+      name: "Astrid Hird",
+      coord: { q: 4, r: 0 },
+      regiments: [makeRegiment("a1", "HIRD_WARRIORS")],
+      maxMp: 40,
+      remainingMp: 40,
+      embarked: false,
+      fleetMode: "naval_shallow"
+    };
+    const bjornWb: Warband = {
+      id: "bjorn-hird",
+      factionId: "clan-bjorn",
+      name: "Bjorn Hird",
+      coord: { q: 0, r: 0 },
+      regiments: [makeRegiment("b1", "HIRD_WARRIORS")],
+      maxMp: 40,
+      remainingMp: 40,
+      embarked: false,
+      fleetMode: "naval_shallow"
+    };
+
+    const baseState = createInitialState({
+      seed: 99,
+      mapId: "test-m2-map",
+      factions: [
+        { id: "clan-astrid", name: "Clan Astrid", isHuman: false },
+        { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true }
+      ]
+    });
+    const startState = {
+      ...baseState,
+      warbands: [astridWb, bjornWb],
+      exploredByFaction: {
+        "clan-astrid": [4],
+        "clan-bjorn": [0]
+      }
+    };
+
+    // Both factions march onto (2, 0) in the same turn batch!
+    const cmdAstrid = {
+      type: "MOVE_WARBAND" as const,
+      factionId: "clan-astrid",
+      warbandId: "astrid-hird",
+      path: [
+        { q: 4, r: 0 },
+        { q: 3, r: 0 },
+        { q: 2, r: 0 }
+      ]
+    };
+    const cmdBjorn = {
+      type: "MOVE_WARBAND" as const,
+      factionId: "clan-bjorn",
+      warbandId: "bjorn-hird",
+      path: [
+        { q: 0, r: 0 },
+        { q: 1, r: 0 },
+        { q: 2, r: 0 }
+      ]
+    };
+
+    // Order A vs Order B must yield bit-identical stateHash and outcomes
+    const resA = applyTurnBatch(startState, { turn: 1, commands: [cmdAstrid, cmdBjorn] }, line);
+    const resB = applyTurnBatch(startState, { turn: 1, commands: [cmdBjorn, cmdAstrid] }, line);
+
+    expect(resA.stateHash).toBe(resB.stateHash);
+    // clan-astrid resolves first deterministically and reaches (2, 0)
+    expect(resA.state.warbands.find((w) => w.id === "astrid-hird")!.coord).toEqual({ q: 2, r: 0 });
+    // clan-bjorn halts at furthest valid unoccupied prefix (1, 0)
+    expect(resA.state.warbands.find((w) => w.id === "bjorn-hird")!.coord).toEqual({ q: 1, r: 0 });
+    expect(resA.events.some((e) => e.kind === "WARBAND_MOVED")).toBe(true);
+    expect(resA.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED")).toBe(true);
+
+    // Step 1 immediately blocked: warband stays at start tile and emits WARBAND_MOVE_BLOCKED
+    const adjacentBlockedState = {
+      ...startState,
+      warbands: [
+        { ...astridWb, coord: { q: 1, r: 0 } },
+        { ...bjornWb, coord: { q: 0, r: 0 } }
+      ]
+    };
+    const resStep1Blocked = applyTurnBatch(
+      adjacentBlockedState,
+      {
+        turn: 1,
+        commands: [
+          {
+            type: "MOVE_WARBAND",
+            factionId: "clan-bjorn",
+            warbandId: "bjorn-hird",
+            path: [
+              { q: 0, r: 0 },
+              { q: 1, r: 0 },
+              { q: 2, r: 0 }
+            ]
+          }
+        ]
+      },
+      line
+    );
+    expect(resStep1Blocked.state.warbands.find((w) => w.id === "bjorn-hird")!.coord).toEqual({
+      q: 0,
+      r: 0
+    });
+    expect(resStep1Blocked.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED")).toBe(true);
+
+    // Malformed/cheated commands in applyTurnBatch MUST still throw
+    expect(() =>
+      applyTurnBatch(
+        startState,
+        {
+          turn: 1,
+          commands: [
+            {
+              type: "MOVE_WARBAND",
+              factionId: "clan-bjorn",
+              warbandId: "astrid-hird",
+              path: [
+                { q: 4, r: 0 },
+                { q: 3, r: 0 }
+              ]
+            }
+          ]
+        },
+        line
+      )
+    ).toThrow(/does not own/);
+  });
+
+  it("handles 3-axis LoS diagonal ties and negative (q, r) coordinates symmetrically", () => {
+    // Build a small patch spanning negative & positive coords around (0, 0) covering all 3 diagonal tie axes:
+    // Axis 1 (q-axis tie): (-2, 1) <-> (0, 0), tie hexes (-1, 0) and (-1, 1)
+    // Axis 2 (r-axis tie): (1, -2) <-> (0, 0), tie hexes (0, -1) and (1, -1)
+    // Axis 3 (s-axis tie): (0, 0) <-> (1, 1), tie hexes (1, 0) and (0, 1)
+    // Also negative-quadrant axis 3: (-1, -1) <-> (0, 0), tie hexes (-1, 0) and (0, -1)
+    const patchOneClear = makeLineMap([
+      { q: -2, r: 1, terrain: "FARMLAND" },
+      { q: -1, r: 0, terrain: "DENSE_FOREST" }, // blocks one side of tie 1
+      { q: -1, r: 1, terrain: "FARMLAND" }, // other side clear
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: -2, terrain: "FARMLAND" },
+      { q: 0, r: -1, terrain: "MOUNTAINS" }, // blocks one side of tie 2
+      { q: 1, r: -1, terrain: "FARMLAND" }, // other side clear
+      { q: 1, r: 0, terrain: "DENSE_FOREST" }, // blocks one side of tie 3
+      { q: 0, r: 1, terrain: "FARMLAND" }, // other side clear
+      { q: 1, r: 1, terrain: "FARMLAND" },
+      { q: -1, r: -1, terrain: "FARMLAND" }
+    ]);
+
+    const patchBothBlocked = makeLineMap([
+      { q: -2, r: 1, terrain: "FARMLAND" },
+      { q: -1, r: 0, terrain: "DENSE_FOREST" },
+      { q: -1, r: 1, terrain: "DENSE_FOREST" },
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: -2, terrain: "FARMLAND" },
+      { q: 0, r: -1, terrain: "MOUNTAINS" },
+      { q: 1, r: -1, terrain: "MOUNTAINS" },
+      { q: 1, r: 0, terrain: "DENSE_FOREST" },
+      { q: 0, r: 1, terrain: "DENSE_FOREST" },
+      { q: 1, r: 1, terrain: "FARMLAND" },
+      { q: -1, r: -1, terrain: "FARMLAND" }
+    ]);
+
+    // When ONE of the two tie-break hexes is clear, symmetric nudge allows LoS in both directions
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(-2, 1),
+        patchOneClear.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(true);
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(0, 0),
+        patchOneClear.getTileIndex(-2, 1),
+        1
+      )
+    ).toBe(true);
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(1, -2),
+        patchOneClear.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(true);
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(0, 0),
+        patchOneClear.getTileIndex(1, -2),
+        1
+      )
+    ).toBe(true);
+    // 3rd axis tie: (0,0) <-> (1,1), midpoint between (1,0)[DENSE_FOREST] and (0,1)[FARMLAND]
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(0, 0),
+        patchOneClear.getTileIndex(1, 1),
+        1
+      )
+    ).toBe(true);
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(1, 1),
+        patchOneClear.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(true);
+    // Negative-quadrant 3rd axis tie where BOTH (-1,0)[DENSE_FOREST] and (0,-1)[MOUNTAINS] block
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(-1, -1),
+        patchOneClear.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchOneClear,
+        patchOneClear.getTileIndex(0, 0),
+        patchOneClear.getTileIndex(-1, -1),
+        1
+      )
+    ).toBe(false);
+
+    // When BOTH tie-break hexes block LoS, LoS is blocked in both directions on all 3 axes
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(-2, 1),
+        patchBothBlocked.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(0, 0),
+        patchBothBlocked.getTileIndex(-2, 1),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(1, -2),
+        patchBothBlocked.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(0, 0),
+        patchBothBlocked.getTileIndex(1, -2),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(0, 0),
+        patchBothBlocked.getTileIndex(1, 1),
+        1
+      )
+    ).toBe(false);
+    expect(
+      hasLineOfSight(
+        patchBothBlocked,
+        patchBothBlocked.getTileIndex(1, 1),
+        patchBothBlocked.getTileIndex(0, 0),
+        1
+      )
+    ).toBe(false);
+  });
+
+  it("supports amphibious_ocean movement mode for naval_ocean warbands across DEEP_SEA", () => {
+    const seaMap = makeLineMap([
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: 0, terrain: "COAST" },
+      { q: 2, r: 0, terrain: "DEEP_SEA" },
+      { q: 3, r: 0, terrain: "DEEP_SEA" },
+      { q: 4, r: 0, terrain: "COAST" },
+      { q: 5, r: 0, terrain: "FARMLAND" }
+    ]);
+
+    const oceanWb: Warband = {
+      id: "ocean-raiders",
+      factionId: "clan-bjorn",
+      name: "Ocean Raiders",
+      coord: { q: 0, r: 0 },
+      regiments: [makeRegiment("r1", "SCOUTS")],
+      maxMp: 60,
+      remainingMp: 60,
+      embarked: false,
+      fleetMode: "naval_ocean"
+    };
+    const shallowWb: Warband = { ...oceanWb, id: "fjord-raiders", fleetMode: "naval_shallow" };
+
+    expect(getWarbandMovementMode(oceanWb)).toBe("amphibious_ocean");
+    expect(getWarbandMovementMode(shallowWb)).toBe("amphibious");
+
+    expect(isTileValidForMode(seaMap.getTileAt(2, 0)!, "amphibious_ocean")).toBe(true);
+    expect(isTileValidForMode(seaMap.getTileAt(2, 0)!, "amphibious")).toBe(false);
+
+    // Direct land -> DEEP_SEA step is NOT allowed (must embark via COAST)
+    const cliffSeaMap = makeLineMap([
+      { q: 0, r: 0, terrain: "FARMLAND" },
+      { q: 1, r: 0, terrain: "DEEP_SEA" }
+    ]);
+    expect(
+      computeStepCost(cliffSeaMap.getTileAt(0, 0)!, cliffSeaMap.getTileAt(1, 0)!, 0, "amphibious_ocean")
+    ).toBeNull();
+
+    // Pathfinder routes ocean warband across DEEP_SEA, while shallow warband cannot cross
+    const oceanRoute = pathfinder.findPath(seaMap, { q: 0, r: 0 }, { q: 5, r: 0 }, "amphibious_ocean");
+    expect(oceanRoute.found).toBe(true);
+    expect(oceanRoute.totalCost).toBe(50);
+
+    const shallowRoute = pathfinder.findPath(seaMap, { q: 0, r: 0 }, { q: 5, r: 0 }, "amphibious");
+    expect(shallowRoute.found).toBe(false);
+
+    const reachableOcean = pathfinder.findReachable(seaMap, { q: 0, r: 0 }, 50, "amphibious_ocean");
+    expect(reachableOcean.some((r) => r.coord.q === 3 && r.coord.r === 0)).toBe(true);
+    expect(reachableOcean.some((r) => r.coord.q === 5 && r.coord.r === 0)).toBe(true);
+
+    // validateWarbandMove succeeds along full ocean crossing
+    const validated = validateWarbandMove([oceanWb], seaMap, oceanWb, oceanRoute.path);
+    expect(validated.totalCost).toBe(50);
+    expect(validated.embarked).toBe(false);
+  });
+
+  it("expands findAdjacentSpawnTile beyond ring 1, embarks on 1-tile island coast, and throws when full", () => {
+    // Ring 1 blocked by mountains, Ring 2 has passable land at (2, 0)
+    const ring2Map = makeLineMap([
+      { q: 0, r: 0, terrain: "SETTLEMENT" },
+      { q: 1, r: 0, terrain: "MOUNTAINS" },
+      { q: 0, r: 1, terrain: "MOUNTAINS" },
+      { q: -1, r: 1, terrain: "MOUNTAINS" },
+      { q: -1, r: 0, terrain: "MOUNTAINS" },
+      { q: 0, r: -1, terrain: "MOUNTAINS" },
+      { q: 1, r: -1, terrain: "MOUNTAINS" },
+      { q: 2, r: 0, terrain: "FARMLAND" }
+    ]);
+    const ring2Spawn = findAdjacentSpawnTile(ring2Map, { q: 0, r: 0 }, [{ q: 0, r: 0 }]);
+    expect(ring2Spawn).toEqual({ coord: { q: 2, r: 0 }, embarked: false });
+
+    // 1-tile island surrounded only by COAST -> spawns embarked on adjacent COAST
+    const islandMap = makeLineMap([
+      { q: 0, r: 0, terrain: "SETTLEMENT" },
+      { q: 1, r: 0, terrain: "COAST" },
+      { q: 0, r: 1, terrain: "COAST" }
+    ]);
+    const islandSpawn = findAdjacentSpawnTile(islandMap, { q: 0, r: 0 }, [{ q: 0, r: 0 }]);
+    expect(islandSpawn.embarked).toBe(true);
+    expect(islandMap.getTile(islandSpawn.coord)!.terrain).toBe("COAST");
+
+    // Completely occupied / impassable map -> throws explicit Error (never stacks on origin)
+    const fullMap = makeLineMap([
+      { q: 0, r: 0, terrain: "SETTLEMENT" },
+      { q: 1, r: 0, terrain: "MOUNTAINS" }
+    ]);
+    expect(() => findAdjacentSpawnTile(fullMap, { q: 0, r: 0 }, [{ q: 0, r: 0 }])).toThrow(
+      /No unoccupied spawn tile/i
+    );
   });
 });

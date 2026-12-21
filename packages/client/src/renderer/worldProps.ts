@@ -11,10 +11,17 @@ export interface WorldPropsBundle {
   dispose(): void;
 }
 
+interface DimmablePropMesh {
+  readonly mesh: THREE.InstancedMesh;
+  readonly baseColors: Float32Array;
+}
+
 interface TrackedPropSet {
   readonly tileIndices: Int32Array;
   readonly meshes: readonly THREE.InstancedMesh[];
   readonly baseMatrices: readonly Float32Array[];
+  readonly dimmableMeshes: readonly DimmablePropMesh[];
+  readonly minTier: number;
 }
 
 function minDistanceToTileRivers(
@@ -311,17 +318,33 @@ export function createWorldProps(
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
   const trackedSets: TrackedPropSet[] = [];
+  const initWhite = new THREE.Color(1, 1, 1);
   const registerTrackedSet = (
     tileIndices: Int32Array,
     count: number,
-    meshes: readonly THREE.InstancedMesh[]
+    meshes: readonly THREE.InstancedMesh[],
+    dimmableTargets: readonly THREE.InstancedMesh[] = [],
+    minTier = 1
   ): void => {
     if (count <= 0) return;
     const trimmed = tileIndices.subarray(0, count);
     const baseMatrices = meshes.map((m) =>
       new Float32Array((m.instanceMatrix.array as Float32Array).subarray(0, count * 16))
     );
-    trackedSets.push({ tileIndices: trimmed, meshes, baseMatrices });
+    const dimmableMeshes: DimmablePropMesh[] = dimmableTargets.map((m) => {
+      if (m.instanceColor === null) {
+        for (let i = 0; i < count; i++) {
+          m.setColorAt(i, initWhite);
+        }
+      }
+      const instColor = m.instanceColor!;
+      instColor.needsUpdate = true;
+      const baseColors = new Float32Array(
+        (instColor.array as Float32Array).subarray(0, count * 3)
+      );
+      return { mesh: m, baseColors };
+    });
+    trackedSets.push({ tileIndices: trimmed, meshes, baseMatrices, dimmableMeshes, minTier });
   };
   const track = <T extends { dispose(): void }>(obj: T): T => {
     disposables.push(obj);
@@ -472,12 +495,12 @@ export function createWorldProps(
     treeShadows.instanceMatrix.needsUpdate = true;
     if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
     if (tIdx > 0) {
-      registerTrackedSet(treeTileIndices, tIdx, [
-        treeShadows,
-        trunkMesh,
-        foliageMesh,
-        foliageOutline
-      ]);
+      registerTrackedSet(
+        treeTileIndices,
+        tIdx,
+        [treeShadows, trunkMesh, foliageMesh, foliageOutline],
+        [trunkMesh, foliageMesh]
+      );
       group.add(treeShadows, trunkMesh, foliageMesh, foliageOutline);
     }
   }
@@ -538,7 +561,12 @@ export function createWorldProps(
     rockOutline.instanceMatrix.needsUpdate = true;
     snowMesh.instanceMatrix.needsUpdate = true;
     pickablePeakMesh = rockMesh;
-    registerTrackedSet(peakTileIndices, pIdx, [rockMesh, rockOutline, snowMesh]);
+    registerTrackedSet(
+      peakTileIndices,
+      pIdx,
+      [rockMesh, rockOutline, snowMesh],
+      [rockMesh, snowMesh]
+    );
     group.add(rockMesh, rockOutline, snowMesh);
   }
 
@@ -579,7 +607,7 @@ export function createWorldProps(
     }
     cragMesh.instanceMatrix.needsUpdate = true;
     cragOutline.instanceMatrix.needsUpdate = true;
-    registerTrackedSet(cragTileIndices, cIdx, [cragMesh, cragOutline]);
+    registerTrackedSet(cragTileIndices, cIdx, [cragMesh, cragOutline], [cragMesh]);
     group.add(cragMesh, cragOutline);
   }
 
@@ -636,7 +664,7 @@ export function createWorldProps(
     boulderMesh.instanceMatrix.needsUpdate = true;
     if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
     if (bIdx > 0) {
-      registerTrackedSet(boulderTileIndices, bIdx, [boulderMesh]);
+      registerTrackedSet(boulderTileIndices, bIdx, [boulderMesh], [boulderMesh]);
       group.add(boulderMesh);
     }
   }
@@ -702,7 +730,12 @@ export function createWorldProps(
     barnRoofMesh.instanceMatrix.needsUpdate = true;
     barnOutlineMesh.instanceMatrix.needsUpdate = true;
     if (fIdx > 0) {
-      registerTrackedSet(barnTileIndices, fIdx, [barnWallMesh, barnRoofMesh, barnOutlineMesh]);
+      registerTrackedSet(
+        barnTileIndices,
+        fIdx,
+        [barnWallMesh, barnRoofMesh, barnOutlineMesh],
+        [barnWallMesh, barnRoofMesh]
+      );
       group.add(barnWallMesh, barnRoofMesh, barnOutlineMesh);
     }
   }
@@ -874,15 +907,15 @@ export function createWorldProps(
     palisadeMesh.instanceMatrix.needsUpdate = true;
     beaconMesh.instanceMatrix.needsUpdate = true;
     flameMesh.instanceMatrix.needsUpdate = true;
-    registerTrackedSet(settlementTileIndices, sIdx, [
-      palisadeMesh,
-      wallsMesh,
-      wallsOutline,
-      roofsMesh,
-      roofsOutline,
-      beaconMesh,
-      flameMesh
-    ]);
+    registerTrackedSet(
+      settlementTileIndices,
+      sIdx,
+      [palisadeMesh, wallsMesh, wallsOutline, roofsMesh, roofsOutline, beaconMesh],
+      [palisadeMesh, wallsMesh, roofsMesh, beaconMesh],
+      1
+    );
+    // Live watchfire flames glow only in VISIBLE (tier >= 2) tiles, not in FOG or UNEXPLORED
+    registerTrackedSet(settlementTileIndices, sIdx, [flameMesh], [], 2);
     group.add(
       palisadeMesh,
       wallsMesh,
@@ -898,7 +931,13 @@ export function createWorldProps(
       shipMesh.instanceMatrix.needsUpdate = true;
       shipOutline.instanceMatrix.needsUpdate = true;
       sailMesh.instanceMatrix.needsUpdate = true;
-      registerTrackedSet(harborTileIndices, hIdx, [pierMesh, shipMesh, shipOutline, sailMesh]);
+      registerTrackedSet(
+        harborTileIndices,
+        hIdx,
+        [pierMesh, shipMesh, shipOutline, sailMesh],
+        [pierMesh, shipMesh, sailMesh],
+        1
+      );
       group.add(pierMesh, shipMesh, shipOutline, sailMesh);
     }
   }
@@ -906,15 +945,17 @@ export function createWorldProps(
   const updateVisibility = (tiers: Uint8Array | null): void => {
     for (let s = 0; s < trackedSets.length; s++) {
       const set = trackedSets[s]!;
-      const { tileIndices, meshes, baseMatrices } = set;
+      const { tileIndices, meshes, baseMatrices, dimmableMeshes, minTier } = set;
       const count = tileIndices.length;
+
       for (let m = 0; m < meshes.length; m++) {
         const mesh = meshes[m]!;
         const dst = mesh.instanceMatrix.array as Float32Array;
         const src = baseMatrices[m]!;
         for (let i = 0; i < count; i++) {
           const tileIdx = tileIndices[i]!;
-          const visible = tiers === null || (tiers[tileIdx] ?? 0) > 0;
+          const tier = tiers === null ? 2 : (tiers[tileIdx] ?? 0);
+          const visible = tier >= minTier;
           const off = i * 16;
           if (visible) {
             for (let k = 0; k < 16; k++) {
@@ -927,6 +968,27 @@ export function createWorldProps(
           }
         }
         mesh.instanceMatrix.needsUpdate = true;
+      }
+
+      for (let d = 0; d < dimmableMeshes.length; d++) {
+        const { mesh, baseColors } = dimmableMeshes[d]!;
+        if (!mesh.instanceColor) continue;
+        const dstCol = mesh.instanceColor.array as Float32Array;
+        for (let i = 0; i < count; i++) {
+          const tileIdx = tileIndices[i]!;
+          const tier = tiers === null ? 2 : (tiers[tileIdx] ?? 0);
+          const off3 = i * 3;
+          if (tier >= 2) {
+            dstCol[off3] = baseColors[off3]!;
+            dstCol[off3 + 1] = baseColors[off3 + 1]!;
+            dstCol[off3 + 2] = baseColors[off3 + 2]!;
+          } else {
+            dstCol[off3] = baseColors[off3]! * 0.42;
+            dstCol[off3 + 1] = baseColors[off3 + 1]! * 0.48;
+            dstCol[off3 + 2] = baseColors[off3 + 2]! * 0.58;
+          }
+        }
+        mesh.instanceColor.needsUpdate = true;
       }
     }
   };

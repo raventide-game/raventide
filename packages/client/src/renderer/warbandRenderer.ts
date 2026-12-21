@@ -10,7 +10,7 @@ import {
   type ReachableTile,
   type Warband
 } from "@raventide/engine";
-import { HEX_RADIUS, WATER_LEVEL, type TerrainField } from "./terrainMath";
+import { WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
 
 export interface WarbandRendererBundle {
@@ -21,7 +21,7 @@ export interface WarbandRendererBundle {
     visibility: FactionVisibility | null,
     selectedWarbandId: string | null
   ): void;
-  setReachableTiles(tiles: readonly ReachableTile[]): void;
+  setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
   update(elapsedSeconds: number): void;
   dispose(): void;
 }
@@ -48,6 +48,39 @@ function factionPalette(factionId: FactionId): FactionPalette {
   return FACTION_PALETTES[Math.abs(hash) % FACTION_PALETTES.length]!;
 }
 
+function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = geoms.map((g) => {
+    const out = g.index ? g.toNonIndexed() : g.clone();
+    if (!out.getAttribute("normal")) {
+      out.computeVertexNormals();
+    }
+    return out;
+  });
+
+  let totalVerts = 0;
+  for (const g of nonIndexed) {
+    totalVerts += g.getAttribute("position").count;
+  }
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  let offset = 0;
+  for (const g of nonIndexed) {
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const norm = g.getAttribute("normal") as THREE.BufferAttribute;
+    posArr.set(pos.array as Float32Array, offset * 3);
+    normArr.set(norm.array as Float32Array, offset * 3);
+    offset += pos.count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 interface WarbandVisual {
   readonly root: THREE.Group;
   readonly landGroup: THREE.Group;
@@ -55,7 +88,6 @@ interface WarbandVisual {
   readonly bannerPivot: THREE.Object3D;
   readonly baseRingMat: THREE.MeshBasicMaterial;
   readonly stealthRing: THREE.Mesh;
-  readonly ownedMaterials: THREE.Material[];
   baseY: number;
   embarked: boolean;
   isSelected: boolean;
@@ -72,52 +104,112 @@ export function createWarbandRenderer(
     return obj;
   };
 
-  // Shared unit geometries (low-poly stylized Norse silhouettes + subtle comic outlines)
-  const plinthGeom = track(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 8));
-  plinthGeom.translate(0, 0.04, 0);
-  const plinthOutlineGeom = track(new THREE.CylinderGeometry(0.35, 0.39, 0.1, 8));
-  plinthOutlineGeom.translate(0, 0.04, 0);
+  // Pre-merged static per-material geometries for standard & scout warbands (~4-5 draw calls each)
+  const buildMergedLandGeoms = (
+    offsets: ReadonlyArray<[number, number]>,
+    polePos: [number, number, number],
+    includeShields: boolean
+  ) => {
+    const plinth = new THREE.CylinderGeometry(0.32, 0.36, 0.08, 8);
+    plinth.translate(0, 0.04, 0);
+    const pole = new THREE.CylinderGeometry(0.015, 0.018, 0.88, 5);
+    pole.translate(polePos[0], polePos[1] + 0.44, polePos[2]);
+    const timberGeom = track(mergeWarbandGeometries([plinth, pole]));
+    plinth.dispose();
+    pole.dispose();
 
-  const warriorBodyGeom = track(new THREE.CylinderGeometry(0.065, 0.085, 0.24, 6));
-  warriorBodyGeom.translate(0, 0.19, 0);
-  const warriorHeadGeom = track(new THREE.SphereGeometry(0.058, 6, 6));
-  warriorHeadGeom.translate(0, 0.34, 0);
-  const shieldGeom = track(new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8));
-  shieldGeom.rotateX(Math.PI / 2);
+    const bodyParts: THREE.BufferGeometry[] = [];
+    const headParts: THREE.BufferGeometry[] = [];
+    const shieldParts: THREE.BufferGeometry[] = [];
+    for (const [ox, oz] of offsets) {
+      const body = new THREE.CylinderGeometry(0.065, 0.085, 0.24, 6);
+      body.translate(ox, 0.19, oz);
+      bodyParts.push(body);
 
-  const poleGeom = track(new THREE.CylinderGeometry(0.015, 0.018, 0.88, 5));
-  poleGeom.translate(0, 0.44, 0);
+      const head = new THREE.SphereGeometry(0.058, 6, 6);
+      head.translate(ox, 0.34, oz);
+      headParts.push(head);
+
+      if (includeShields) {
+        const shield = new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8);
+        shield.rotateX(Math.PI / 2);
+        shield.translate(ox, 0.2, oz + 0.09);
+        shieldParts.push(shield);
+      }
+    }
+
+    const bodiesGeom = track(mergeWarbandGeometries(bodyParts));
+    const headsGeom = track(mergeWarbandGeometries(headParts));
+    const shieldsGeom = includeShields ? track(mergeWarbandGeometries(shieldParts)) : null;
+    for (const g of bodyParts) g.dispose();
+    for (const g of headParts) g.dispose();
+    for (const g of shieldParts) g.dispose();
+
+    return { timberGeom, bodiesGeom, headsGeom, shieldsGeom };
+  };
+
+  const standardGeoms = buildMergedLandGeoms(
+    [
+      [0, 0.08],
+      [-0.14, -0.08],
+      [0.14, -0.08]
+    ],
+    [-0.18, 0.04, 0.14],
+    true
+  );
+  const scoutGeoms = buildMergedLandGeoms(
+    [
+      [-0.09, 0.04],
+      [0.09, -0.05]
+    ],
+    [0.02, 0.04, -0.02],
+    false
+  );
+
   const bannerGeom = track(new THREE.BoxGeometry(0.32, 0.22, 0.022));
   bannerGeom.translate(0.16, 0, 0);
   const scoutPennantGeom = track(new THREE.ConeGeometry(0.12, 0.34, 4));
   scoutPennantGeom.rotateZ(-Math.PI / 2);
   scoutPennantGeom.translate(0.17, 0, 0);
 
-  // Embarked longship geometries
-  const shipHullGeom = track(new THREE.BoxGeometry(0.62, 0.13, 0.22));
-  shipHullGeom.translate(0, 0.07, 0);
-  const shipProwGeom = track(new THREE.ConeGeometry(0.08, 0.26, 4));
-  shipProwGeom.rotateZ(-0.55);
-  shipProwGeom.translate(0.34, 0.16, 0);
-  const shipSternGeom = track(new THREE.ConeGeometry(0.07, 0.22, 4));
-  shipSternGeom.rotateZ(0.55);
-  shipSternGeom.translate(-0.33, 0.14, 0);
-  const shipMastGeom = track(new THREE.CylinderGeometry(0.018, 0.022, 0.56, 5));
-  shipMastGeom.translate(0, 0.34, 0);
+  // Pre-merged embarked longship geometries (wood hull+prow+stern+mast, sail, merged shields)
+  const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
+  shipHull.translate(0, 0.07, 0);
+  const shipProw = new THREE.ConeGeometry(0.08, 0.26, 4);
+  shipProw.rotateZ(-0.55);
+  shipProw.translate(0.34, 0.16, 0);
+  const shipStern = new THREE.ConeGeometry(0.07, 0.22, 4);
+  shipStern.rotateZ(0.55);
+  shipStern.translate(-0.33, 0.14, 0);
+  const shipMast = new THREE.CylinderGeometry(0.018, 0.022, 0.56, 5);
+  shipMast.translate(0, 0.34, 0);
+  const shipWoodGeom = track(mergeWarbandGeometries([shipHull, shipProw, shipStern, shipMast]));
+  shipHull.dispose();
+  shipProw.dispose();
+  shipStern.dispose();
+  shipMast.dispose();
+
   const shipSailGeom = track(new THREE.BoxGeometry(0.025, 0.34, 0.36));
   shipSailGeom.translate(0.02, 0.36, 0);
+
+  const prowShield = new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8);
+  prowShield.rotateX(Math.PI / 2);
+  prowShield.translate(0.1, 0.12, 0.12);
+  const portShield = new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8);
+  portShield.rotateX(Math.PI / 2);
+  portShield.translate(-0.08, 0.12, 0.12);
+  const shipAccentsGeom = track(mergeWarbandGeometries([prowShield, portShield]));
+  prowShield.dispose();
+  portShield.dispose();
 
   const baseRingGeom = track(new THREE.RingGeometry(0.38, 0.48, 16));
   baseRingGeom.rotateX(-Math.PI / 2);
   const stealthRingGeom = track(new THREE.RingGeometry(0.49, 0.61, 18));
   stealthRingGeom.rotateX(-Math.PI / 2);
 
-  // Shared materials
+  // Shared materials + per-faction material cache (disposed on dispose())
   const outlineMat = track(
     new THREE.MeshBasicMaterial({ color: 0x141920, side: THREE.BackSide })
-  );
-  const plinthMat = track(
-    new THREE.MeshToonMaterial({ color: 0x4d3a27, gradientMap: patterns.toonGradient })
   );
   const ironMat = track(
     new THREE.MeshToonMaterial({ color: 0x8e99a6, gradientMap: patterns.toonGradient })
@@ -134,6 +226,33 @@ export function createWarbandRenderer(
       depthWrite: false
     })
   );
+
+  const factionMaterialCache = new Map<
+    FactionId,
+    { readonly primaryMat: THREE.MeshToonMaterial; readonly accentMat: THREE.MeshToonMaterial }
+  >();
+  const getFactionMaterials = (factionId: FactionId) => {
+    let cached = factionMaterialCache.get(factionId);
+    if (!cached) {
+      const palette = factionPalette(factionId);
+      cached = {
+        primaryMat: track(
+          new THREE.MeshToonMaterial({
+            color: palette.primary,
+            gradientMap: patterns.toonGradient
+          })
+        ),
+        accentMat: track(
+          new THREE.MeshToonMaterial({
+            color: palette.accent,
+            gradientMap: patterns.toonGradient
+          })
+        )
+      };
+      factionMaterialCache.set(factionId, cached);
+    }
+    return cached;
+  };
 
   // Reachable tiles overlay (1 single merged mesh & 1 draw call)
   const reachableMat = track(
@@ -162,7 +281,10 @@ export function createWarbandRenderer(
     }
   };
 
-  const setReachableTiles = (tiles: readonly ReachableTile[]): void => {
+  const setReachableTiles = (
+    tiles: readonly ReachableTile[],
+    visibility: FactionVisibility | null
+  ): void => {
     clearReachable();
     if (tiles.length === 0) return;
 
@@ -172,18 +294,28 @@ export function createWarbandRenderer(
     const fillRadius = field.hexRadius * 0.86;
     const landColor = new THREE.Color(0x52e096);
     const seaColor = new THREE.Color(0x4bc8f0);
+    const unexploredColor = new THREE.Color(0x9aaec2);
 
     for (let i = 0; i < tiles.length; i++) {
       const entry = tiles[i]!;
       if (entry.cost === 0) continue;
-      const tile = field.hexMap.getTile(entry.coord);
-      if (!tile) continue;
+      const tileIdx = field.hexMap.getTileIndex(entry.coord.q, entry.coord.r);
+      if (tileIdx === -1) continue;
+      const tile = field.hexMap.tiles[tileIdx]!;
 
+      const isUnexplored = visibility !== null && (visibility.tiers[tileIdx] ?? 0) === 0;
       const center = axialToWorld(entry.coord, field.hexRadius);
-      const col = isWaterTerrain(tile.terrain) ? seaColor : landColor;
+      // Never leak land vs sea color on UNEXPLORED shrouded tiles
+      const col = isUnexplored
+        ? unexploredColor
+        : isWaterTerrain(tile.terrain)
+          ? seaColor
+          : landColor;
       const baseVert = positions.length / 3;
 
-      const cy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(center.x, center.z) + 0.055);
+      const cy = isUnexplored
+        ? 0.5
+        : Math.max(WATER_LEVEL + 0.04, field.sampleHeight(center.x, center.z) + 0.055);
       positions.push(center.x, cy, center.z);
       colors.push(col.r, col.g, col.b);
 
@@ -191,7 +323,9 @@ export function createWarbandRenderer(
         const angle = Math.PI / 6 + (side * Math.PI) / 3;
         const vx = center.x + Math.cos(angle) * fillRadius;
         const vz = center.z + Math.sin(angle) * fillRadius;
-        const vy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(vx, vz) + 0.055);
+        const vy = isUnexplored
+          ? 0.5
+          : Math.max(WATER_LEVEL + 0.04, field.sampleHeight(vx, vz) + 0.055);
         positions.push(vx, vy, vz);
         colors.push(col.r, col.g, col.b);
       }
@@ -221,16 +355,8 @@ export function createWarbandRenderer(
   const buildVisualForWarband = (wb: Warband): WarbandVisual => {
     const palette = factionPalette(wb.factionId);
     const scout = isScoutWarband(wb);
-    const ownedMaterials: THREE.Material[] = [];
+    const { primaryMat, accentMat } = getFactionMaterials(wb.factionId);
 
-    const primaryMat = new THREE.MeshToonMaterial({
-      color: palette.primary,
-      gradientMap: patterns.toonGradient
-    });
-    const accentMat = new THREE.MeshToonMaterial({
-      color: palette.accent,
-      gradientMap: patterns.toonGradient
-    });
     const baseRingMat = new THREE.MeshBasicMaterial({
       color: palette.accent,
       transparent: true,
@@ -238,7 +364,6 @@ export function createWarbandRenderer(
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    ownedMaterials.push(primaryMat, accentMat, baseRingMat);
 
     const root = new THREE.Group();
 
@@ -253,67 +378,34 @@ export function createWarbandRenderer(
     stealthRing.renderOrder = 4;
     root.add(stealthRing);
 
-    // Land figure cluster
+    // Merged static land figure cluster (4-5 draw calls total)
     const landGroup = new THREE.Group();
-    const plinth = new THREE.Mesh(plinthGeom, plinthMat);
-    const plinthOut = new THREE.Mesh(plinthOutlineGeom, outlineMat);
-    landGroup.add(plinth, plinthOut);
-
-    const offsets: ReadonlyArray<[number, number]> = scout
-      ? [
-          [-0.09, 0.04],
-          [0.09, -0.05]
-        ]
-      : [
-          [0, 0.08],
-          [-0.14, -0.08],
-          [0.14, -0.08]
-        ];
-
-    for (const [ox, oz] of offsets) {
-      const fig = new THREE.Group();
-      fig.position.set(ox, 0, oz);
-
-      const body = new THREE.Mesh(warriorBodyGeom, scout ? accentMat : primaryMat);
-      const head = new THREE.Mesh(warriorHeadGeom, ironMat);
-      fig.add(body, head);
-
-      if (!scout) {
-        const shield = new THREE.Mesh(shieldGeom, accentMat);
-        shield.position.set(0, 0.2, 0.09);
-        fig.add(shield);
-      }
-      landGroup.add(fig);
+    const geoms = scout ? scoutGeoms : standardGeoms;
+    const timberMesh = new THREE.Mesh(geoms.timberGeom, woodMat);
+    const bodiesMesh = new THREE.Mesh(geoms.bodiesGeom, scout ? accentMat : primaryMat);
+    const headsMesh = new THREE.Mesh(geoms.headsGeom, ironMat);
+    landGroup.add(timberMesh, bodiesMesh, headsMesh);
+    if (geoms.shieldsGeom) {
+      const shieldsMesh = new THREE.Mesh(geoms.shieldsGeom, accentMat);
+      landGroup.add(shieldsMesh);
     }
 
-    const pole = new THREE.Mesh(poleGeom, woodMat);
-    pole.position.set(scout ? 0.02 : -0.18, 0.04, scout ? -0.02 : 0.14);
-    landGroup.add(pole);
-
     const bannerPivot = new THREE.Group();
-    bannerPivot.position.set(pole.position.x, 0.78, pole.position.z);
+    bannerPivot.position.set(scout ? 0.02 : -0.18, 0.78, scout ? -0.02 : 0.14);
     const banner = new THREE.Mesh(scout ? scoutPennantGeom : bannerGeom, primaryMat);
-    const bannerOutline = new THREE.Mesh(scout ? scoutPennantGeom : bannerGeom, outlineMat);
-    bannerOutline.scale.set(1.06, 1.12, 1.35);
-    bannerPivot.add(banner, bannerOutline);
+    bannerPivot.add(banner);
     landGroup.add(bannerPivot);
 
     root.add(landGroup);
 
-    // Embarked Viking Longship visual
+    // Merged embarked Viking Longship visual (4 draw calls total)
     const shipGroup = new THREE.Group();
-    const hull = new THREE.Mesh(shipHullGeom, woodMat);
-    const prow = new THREE.Mesh(shipProwGeom, woodMat);
-    const stern = new THREE.Mesh(shipSternGeom, woodMat);
-    const mast = new THREE.Mesh(shipMastGeom, woodMat);
+    const shipWood = new THREE.Mesh(shipWoodGeom, woodMat);
     const sail = new THREE.Mesh(shipSailGeom, primaryMat);
     const sailOutline = new THREE.Mesh(shipSailGeom, outlineMat);
     sailOutline.scale.set(1.5, 1.07, 1.07);
-    const prowAccent = new THREE.Mesh(shieldGeom, accentMat);
-    prowAccent.position.set(0.1, 0.12, 0.12);
-    const portAccent = new THREE.Mesh(shieldGeom, accentMat);
-    portAccent.position.set(-0.08, 0.12, 0.12);
-    shipGroup.add(hull, prow, stern, mast, sail, sailOutline, prowAccent, portAccent);
+    const shipAccents = new THREE.Mesh(shipAccentsGeom, accentMat);
+    shipGroup.add(shipWood, sail, sailOutline, shipAccents);
     shipGroup.visible = false;
     root.add(shipGroup);
 
@@ -326,7 +418,6 @@ export function createWarbandRenderer(
       bannerPivot,
       baseRingMat,
       stealthRing,
-      ownedMaterials,
       baseY: 0,
       embarked: wb.embarked,
       isSelected: false
@@ -386,9 +477,7 @@ export function createWarbandRenderer(
     for (const [id, vis] of visuals) {
       if (!activeIds.has(id)) {
         group.remove(vis.root);
-        for (const mat of vis.ownedMaterials) {
-          mat.dispose();
-        }
+        vis.baseRingMat.dispose();
         visuals.delete(id);
       }
     }
@@ -418,11 +507,10 @@ export function createWarbandRenderer(
       clearReachable();
       for (const vis of visuals.values()) {
         group.remove(vis.root);
-        for (const mat of vis.ownedMaterials) {
-          mat.dispose();
-        }
+        vis.baseRingMat.dispose();
       }
       visuals.clear();
+      factionMaterialCache.clear();
       for (const d of disposables) {
         d.dispose();
       }

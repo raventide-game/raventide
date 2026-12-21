@@ -1,6 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("M2 warbands move, embark, reveal 3-tier Fog of War, and replenish MP on season advance", async ({
+async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
+  const pos = await page.evaluate(
+    (coord) =>
+      (
+        window as unknown as {
+          __RAVENTIDE_DEBUG__?: {
+            getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
+          };
+        }
+      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null,
+    { q, r }
+  );
+  expect(pos).not.toBeNull();
+  return pos!;
+}
+
+test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud, and replenish MP on season advance", async ({
   page
 }) => {
   const consoleErrors: string[] = [];
@@ -21,27 +37,35 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, and replenish MP on se
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: On");
 
+  // Initial load automatically selects the human faction's starting Hird at Hrafnsvik (2, 4)
+  await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
+  await expect(page.getByTestId("warband-panel")).toBeVisible();
+  await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Hird");
+  await expect(page.getByTestId("warband-mp")).toHaveText("4.0 / 4.0 MP");
+
   // Capture initial Turn 1 view with 3-tier Fog of War active (Visible + Fog around Hrafnsvik, dark Shroud beyond)
   const initialFow = (await page.getByTestId("fow-counts").textContent())?.trim() ?? "";
   expect(initialFow).toMatch(/^\d+ Vis · \d+ Fog · \d+ Shroud$/);
 
+  // Center camera on Hrafnsvik so coastal fjord tile (3, 4) is clear of the side HUD panels,
+  // then embark Clan Bjorn Hird directly onto (3, 4) via Right-Click
+  await page.getByTestId("focus-start-0").click();
+  const coastPos = await getTilePos(page, 3, 4);
+  await page.mouse.click(coastPos.x, coastPos.y, { button: "right" });
+  await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
+  await expect(page.getByTestId("warband-mp")).toHaveText("3.0 / 4.0 MP");
+
   // Select Clan Bjorn Scouts (fast 6.0 MP scout with +2 vision & stealth detection)
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
-  await expect(page.getByTestId("warband-panel")).toBeVisible();
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Scouts");
   await expect(page.getByTestId("warband-mp")).toHaveText("6.0 / 6.0 MP");
   await expect(page.getByTestId("warband-status")).toContainText("Detects Stealth");
 
   await page.screenshot({ path: "test-results/m2-fow-initial-scout.png" });
 
-  // Right-click east on the canvas (reachable tile from Hrafnsvik scout) to march and push back Fog of War
-  const canvas = page.locator('[data-testid="canvas-host"] canvas');
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  const cx = box!.x + box!.width / 2;
-  const cy = box!.y + box!.height / 2;
-
-  await page.mouse.click(cx + 120, cy + 25, { button: "right" });
+  // Right-click inland east tile (4, 4) to march scout and push back Fog of War
+  const inlandPos = await getTilePos(page, 4, 4);
+  await page.mouse.click(inlandPos.x, inlandPos.y, { button: "right" });
 
   // Verify scout spent MP and pushed back Fog of War (fewer shroud tiles than initial!)
   await expect(page.getByTestId("warband-mp")).not.toHaveText("6.0 / 6.0 MP");
@@ -54,10 +78,23 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, and replenish MP on se
   };
   expect(parseShroud(movedFow)).toBeLessThan(parseShroud(initialFow));
 
-  // Capture post-movement screenshot showing black shroud -> dimmed fog -> lit visible transition
+  // Capture post-movement screenshot showing embarked longship, twilight FOG props, and black shroud
   await page.screenshot({ path: "test-results/m2-fow-after-move.png" });
 
-  // Advance season and verify MP replenishes back to 6.0 / 6.0 MP
+  // Reset camera to full overview so central unexplored tile (10, 5) is cleanly visible on screen
+  await page.getByTestId("cam-reset").click();
+  const shroudPos = await getTilePos(page, 10, 5);
+  await page.mouse.move(shroudPos.x, shroudPos.y);
+  await expect(page.getByTestId("hover-hex")).toHaveText("Hover: (10, 5) · Unexplored");
+  await page.mouse.click(shroudPos.x, shroudPos.y);
+  await expect(page.getByTestId("selected-hex-name")).toHaveText("Unexplored");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText("(10, 5)");
+  await expect(page.getByTestId("selected-hex-visibility")).toHaveText("UNEXPLORED");
+  await expect(page.getByTestId("selected-hex-terrain")).toHaveCount(0);
+  await expect(page.getByTestId("selected-hex-elevation")).toHaveCount(0);
+
+  // Re-select scout, advance season, and verify MP replenishes back to 6.0 / 6.0 MP
+  await page.getByTestId("warband-btn-clan-bjorn-scout").click();
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
   await expect(page.getByTestId("warband-mp")).toHaveText("6.0 / 6.0 MP");

@@ -88,11 +88,14 @@ export {
   getWarbandMovementMode,
   isScoutWarband,
   isWarbandStealthed,
+  resolveWarbandMove,
   validateWarbandMove,
   type Commander,
   type Regiment,
   type RegimentKind,
   type RegimentSpec,
+  type ResolvedBatchMove,
+  type SpawnLocation,
   type ValidatedMove,
   type Warband
 } from "./systems/warbands.js";

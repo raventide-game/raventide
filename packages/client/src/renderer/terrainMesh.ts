@@ -113,23 +113,50 @@ uniform sampler2D uFogTex;
 uniform vec2 uFogTexSize;
 uniform float uFogEnabled;
 
+float fetchFogHex(vec2 qr) {
+  vec2 cell = qr - uAxialMin + 1.0;
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= uFogTexSize.x || cell.y >= uFogTexSize.y) {
+    return 0.0;
+  }
+  vec2 uv = (cell + 0.5) / uFogTexSize;
+  return texture2D(uFogTex, uv).r;
+}
+
+vec2 computeFogWarp(vec2 wp) {
+  float wx = sin(wp.x * 0.43 + wp.y * 0.29) * 0.55 + sin(wp.x * 0.87 - wp.y * 0.61) * 0.45;
+  float wz = cos(wp.x * 0.37 - wp.y * 0.49) * 0.55 + cos(wp.x * 0.79 + wp.y * 0.71) * 0.45;
+  return vec2(wx, wz) * (0.11 * uHexRadius);
+}
+
 /**
- * Samples smooth 3-tier Fog of War visibility from the padded (widthQ+2, heightR+2)
- * bilinear axial texture: 0.0 = UNEXPLORED, 0.5 = FOG, 1.0 = VISIBLE.
+ * Samples smooth, 6-fold symmetric 3-tier Fog of War visibility using NearestFilter
+ * texels and isotropic 3-hex equilateral barycentric interpolation:
+ * 0.0 = UNEXPLORED, 0.5 = FOG, 1.0 = VISIBLE.
  */
-float sampleFogVisibility(vec2 worldXZ, vec2 warpOffset) {
+float sampleFogVisibility(vec2 worldXZ) {
   if (uFogEnabled < 0.5) {
     return 1.0;
   }
   float sqrt3 = 1.7320508075688772;
-  vec2 p = worldXZ + warpOffset;
+  vec2 p = worldXZ + computeFogWarp(worldXZ);
   float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / uHexRadius;
   float rf = ((2.0 / 3.0) * p.y) / uHexRadius;
-  vec2 uv = (vec2(qf, rf) - uAxialMin + 1.5) / uFogTexSize;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
-    return 0.0;
+
+  float qi = floor(qf);
+  float ri = floor(rf);
+  float fq = qf - qi;
+  float fr = rf - ri;
+
+  float v10 = fetchFogHex(vec2(qi + 1.0, ri));
+  float v01 = fetchFogHex(vec2(qi, ri + 1.0));
+
+  if (fq + fr <= 1.0) {
+    float v00 = fetchFogHex(vec2(qi, ri));
+    return v00 * (1.0 - fq - fr) + v10 * fq + v01 * fr;
+  } else {
+    float v11 = fetchFogHex(vec2(qi + 1.0, ri + 1.0));
+    return v11 * (fq + fr - 1.0) + v10 * (1.0 - fr) + v01 * (1.0 - fq);
   }
-  return texture2D(uFogTex, uv).r;
 }
 
 vec3 applyThreeTierFog(vec3 baseColor, float fogVis, float mistNoise) {
@@ -308,8 +335,7 @@ void main() {
   color = mix(color, vec3(0.006, 0.009, 0.014), inkCrease);
 
   // 3-Tier GPU Fog of War mask (VISIBLE -> dimmed FOG -> dark UNEXPLORED shroud)
-  vec2 fogWarp = (texMacro.rg - 0.5) * 0.24 * uHexRadius;
-  float fogVis = sampleFogVisibility(wp, fogWarp);
+  float fogVis = sampleFogVisibility(wp);
   color = applyThreeTierFog(color, fogVis, texMacro.b);
 
   // Always-available crisp analytical dark hex-grid border (softened inside shroud)
@@ -464,7 +490,8 @@ export function createTerrainMesh(
   tileDataTex.generateMipmaps = false;
   tileDataTex.needsUpdate = true;
 
-  // Padded (widthQ + 2) x (heightR + 2) bilinear Fog-of-War mask texture (0=UNEXPLORED, 128=FOG, 255=VISIBLE)
+  // Padded (widthQ + 2) x (heightR + 2) nearest-sampled Fog-of-War texture (0=UNEXPLORED, 128=FOG, 255=VISIBLE)
+  // Interpolated isotropically in shader across 3-hex equilateral barycentric triangles
   const fogW = field.axialBounds.widthQ + 2;
   const fogH = field.axialBounds.heightR + 2;
   const fogData = new Uint8Array(fogW * fogH * 4);
@@ -473,8 +500,8 @@ export function createTerrainMesh(
     fogData[i * 4 + 3] = 255;
   }
   const fogTex = new THREE.DataTexture(fogData, fogW, fogH, THREE.RGBAFormat);
-  fogTex.minFilter = THREE.LinearFilter;
-  fogTex.magFilter = THREE.LinearFilter;
+  fogTex.minFilter = THREE.NearestFilter;
+  fogTex.magFilter = THREE.NearestFilter;
   fogTex.generateMipmaps = false;
   fogTex.needsUpdate = true;
 

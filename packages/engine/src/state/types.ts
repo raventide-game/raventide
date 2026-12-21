@@ -66,7 +66,7 @@ export interface TurnBatch {
 
 export interface TurnEvent {
   readonly turn: number;
-  readonly kind: "SEASON_ADVANCED" | "DEED_RECORDED" | "WARBAND_MOVED";
+  readonly kind: "SEASON_ADVANCED" | "DEED_RECORDED" | "WARBAND_MOVED" | "WARBAND_MOVE_BLOCKED";
   readonly message: string;
 }
 
