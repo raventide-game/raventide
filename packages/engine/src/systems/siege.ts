@@ -857,7 +857,9 @@ function awardCombatRenown(
   const scale = (factionId: FactionId, base: number): number => {
     const f = factions.get(factionId);
     const bonusPct = f ? computeFactionCombatRenownBonusPct(f) : 0;
-    return bonusPct > 0 ? Math.floor((base * (100 + bonusPct)) / 100) : base;
+    return bonusPct > 0
+      ? Math.max(base + 1, Math.floor((base * (100 + bonusPct)) / 100))
+      : base;
   };
   if (winner === "ATTACKER") {
     addFactionRenown(factions, attackerFactionId, scale(attackerFactionId, 8));

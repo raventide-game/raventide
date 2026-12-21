@@ -2041,7 +2041,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], []).source).toBe("MEAD_HALL");
     expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], [activeSiege]).source).toBe("NONE");
 
-    // MINOR #2: computeSiegeFoodDrain applies HEARTH_1 -15% winter food relief
+    // MINOR #2: computeSiegeFoodDrain applies HEARTH_1 -8% winter food relief
     const drainNormal = computeSiegeFoodDrain(hold, "FULL", true, "Winter", plainFaction);
     const drainHearth1 = computeSiegeFoodDrain(hold, "FULL", true, "Winter", {
       ...plainFaction,

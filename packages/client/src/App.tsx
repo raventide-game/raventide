@@ -5,8 +5,11 @@ import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   canAfford,
+  computeFactionDecayGraceTurns,
+  computeFactionFieldDrillUpkeep,
   computeFactionResearchPerTurn,
   computeFactionSiegeRamBonus,
+  computeFactionTrainingCap,
   computeFactionVisibility,
   computeRegimentCombatRating,
   computeSeasonalWarbandMaxMp,
@@ -24,7 +27,6 @@ import {
   hasSiegeDefenders,
   hexDistance,
   HexMap,
-  INACTIVITY_GRACE_TURNS,
   isScoutWarband,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
@@ -1408,16 +1410,17 @@ export function App() {
         tone: "active"
       };
     }
+    const decayGraceTurns = computeFactionDecayGraceTurns(humanFaction);
     const hasDecayingRegiment = activeWarband.regiments.some((reg) => {
       const floor = reg.peakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
-      return reg.turnsSinceCombat > INACTIVITY_GRACE_TURNS && reg.xp > floor;
+      return reg.turnsSinceCombat > decayGraceTurns && reg.xp > floor;
     });
     if (hasDecayingRegiment) {
       return { status, label: "Decaying!", tone: "decay" };
     }
     const hasDecayNextTurn = activeWarband.regiments.some((reg) => {
       const floor = reg.peakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
-      return reg.turnsSinceCombat === INACTIVITY_GRACE_TURNS && reg.xp > floor;
+      return reg.turnsSinceCombat === decayGraceTurns && reg.xp > floor;
     });
     if (hasDecayNextTurn) {
       return { status, label: "Decay Next Turn", tone: "decay" };
@@ -1426,12 +1429,12 @@ export function App() {
       (max, reg) => Math.max(max, reg.turnsSinceCombat),
       0
     );
-    if (maxIdleTurns >= INACTIVITY_GRACE_TURNS) {
+    if (maxIdleTurns >= decayGraceTurns) {
       return { status, label: "Idle (No Decay)", tone: "idle" };
     }
     return {
       status,
-      label: `Idle (${maxIdleTurns}/${INACTIVITY_GRACE_TURNS}t grace)`,
+      label: `Idle (${maxIdleTurns}/${decayGraceTurns}t grace)`,
       tone: "idle"
     };
   }, [activeWarband, humanFaction, gameState.settlements, gameState.sieges]);
@@ -1983,9 +1986,13 @@ export function App() {
                         ? "Already training at settlement facility (free)"
                         : undefined
                 : undefined;
+              const drillUpkeep = humanFaction ? computeFactionFieldDrillUpkeep(humanFaction) : 5;
+              const drillCap = humanFaction
+                ? computeFactionTrainingCap(humanFaction, "FIELD_DRILL")
+                : 120;
               const drillTooltip =
                 drillDisableReason ??
-                "5 Silver/turn upkeep · locks movement while active · caps at 120 XP & halts veteran decay";
+                `${drillUpkeep} Silver/turn upkeep · locks movement while active · caps at ${drillCap} XP & halts veteran decay`;
               return (
                 <button
                   type="button"

@@ -838,8 +838,9 @@ export function computeSettlementYield(
 
   // Thralls contribute strong raw food/timber output at low food upkeep
   const thrallCrop = Math.floor((settlement.thralls * 3 * thrallBonusPct) / 1000);
-  let thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
+  const thrallTimber = Math.floor((settlement.thralls * 2 * thrallBonusPct) / 1000);
   let totalCrop = cropBase + thrallCrop;
+  let totalTimber = timber + thrallTimber;
 
   if (faction) {
     renown += computeFactionHoldRenownBonus(faction, settlement.isCapital);
@@ -855,9 +856,8 @@ export function computeSettlementYield(
       fishBase = Math.floor((fishBase * (100 + fishPct)) / 100);
     }
     const timberPct = allYieldPct + computeFactionTimberBonusPct(faction);
-    if (timberPct > 0) {
-      thrallTimber = Math.floor((thrallTimber * (100 + timberPct)) / 100);
-      timber = Math.floor((timber * (100 + timberPct)) / 100);
+    if (timberPct > 0 && totalTimber > 0) {
+      totalTimber = Math.floor((totalTimber * (100 + timberPct)) / 100);
     }
     const ironPct = allYieldPct + computeFactionIronBonusPct(faction);
     if (ironPct > 0) {
@@ -867,15 +867,13 @@ export function computeSettlementYield(
     if (stonePct > 0) {
       stone = Math.floor((stone * (100 + stonePct)) / 100);
     }
-    if (allYieldPct > 0) {
-      if (silver > 0) {
-        silver = Math.floor((silver * (100 + allYieldPct)) / 100);
-      }
-      renown = Math.floor((renown * (100 + allYieldPct)) / 100);
+    const silverPct =
+      allYieldPct + computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor);
+    if (silverPct > 0 && silver > 0) {
+      silver = Math.floor((silver * (100 + silverPct)) / 100);
     }
-    const tradeBonusPct = computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor);
-    if (tradeBonusPct > 0 && silver > 0) {
-      silver = Math.floor((silver * (100 + tradeBonusPct)) / 100);
+    if (allYieldPct > 0) {
+      renown = Math.floor((renown * (100 + allYieldPct)) / 100);
     }
   }
 
@@ -896,7 +894,7 @@ export function computeSettlementYield(
   let netFood = foodProduced - foodConsumed;
 
   let adjustedSilver = Math.max(0, Math.floor((silver * mod.tradeSilverPct) / 100));
-  let adjustedTimber = Math.max(0, timber + thrallTimber);
+  let adjustedTimber = Math.max(0, totalTimber);
   let adjustedIron = Math.max(0, iron);
   let adjustedStone = Math.max(0, stone);
 
@@ -1188,7 +1186,15 @@ export function pillageSettlement(
   const localPlunder = Math.min(10, settlement.food);
   const lootBonusPct = 100 + computeFactionRaidLootBonusPct(faction);
   const silverLooted = Math.floor(((stolenFromTreasury + localPlunder) * lootBonusPct) / 100);
-  const renownGain = Math.floor((5 * (100 + computeFactionCombatRenownBonusPct(faction))) / 100);
+  const combatRenownBonusPct = computeFactionCombatRenownBonusPct(faction);
+  const basePillageRenown = 5;
+  const renownGain =
+    combatRenownBonusPct > 0
+      ? Math.max(
+          basePillageRenown + 1,
+          Math.floor((basePillageRenown * (100 + combatRenownBonusPct)) / 100)
+        )
+      : basePillageRenown;
   const nextBuildings = degradeBuildingMasteryOnPillage(settlement.buildings, false);
 
   const nextVictimFaction: FactionState | undefined = victimFaction
@@ -1425,16 +1431,14 @@ export function resolveEconomyAndSeasonTurn(
     );
 
     const attritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
-    const effectiveWinterAttrition = Math.floor(
-      (resolvingMod.winterAttritionPct * attritionScale) / 100
-    );
+    const scaledBp = resolvingMod.winterAttritionPct * attritionScale;
 
     let nextRegiments = wb.regiments;
-    if (effectiveWinterAttrition > 0 && !sheltered) {
+    if (scaledBp > 0 && !sheltered) {
       let sufferedLoss = false;
       nextRegiments = wb.regiments.map((reg) => {
         if (reg.count <= 10) return reg;
-        const loss = Math.max(1, Math.floor((reg.count * effectiveWinterAttrition) / 100));
+        const loss = Math.max(1, Math.floor((reg.count * scaledBp) / 10_000));
         const nextCount = Math.max(10, reg.count - loss);
         if (nextCount < reg.count) sufferedLoss = true;
         return { ...reg, count: nextCount };

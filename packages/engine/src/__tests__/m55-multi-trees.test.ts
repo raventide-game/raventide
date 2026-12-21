@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  applyCommand,
   applyTurnBatch,
   buildSiegeAssaultInput,
   computeFactionCaptureRenownBonus,
@@ -28,6 +29,8 @@ import {
   computeFactionTrainingSpeedBonus,
   computeSettlementCapacity,
   computeSettlementYield,
+  countUnlockableSciencesInTree,
+  countUnlockableTraditionsInTree,
   createInitialState,
   decodeSaveFile,
   encodeSaveFile,
@@ -41,10 +44,15 @@ import {
   getTraditionPrereqsMet,
   getWarbandTrainingStatus,
   HexMap,
+  hexNeighbors,
+  isLandPassable,
   loadSimWasm,
+  resolveEconomyAndSeasonTurn,
+  resolveWarbandExperienceTurn,
   SCIENCE_IDS,
   SCIENCE_SPECS,
   SCIENCE_TREES,
+  SHIP_CLASS_RANK,
   TRADITION_IDS,
   TRADITION_SPECS,
   TRADITION_TREES,
@@ -54,7 +62,9 @@ import {
   type FactionState,
   type GameState,
   type ScienceId,
-  type TraditionId
+  type TraditionId,
+  type TurnEvent,
+  type Warband
 } from "../index.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -491,5 +501,430 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     });
     const encBadSci = encodeSaveFile(wasm, missingSciPrereq);
     expect(() => decodeSaveFile(wasm, encBadSci)).toThrow();
+
+    // Tampered save with duplicate tradition IDs
+    const dupTrad = withFaction(state, {
+      unlockedTraditions: ["SEA_1", "SEA_1"] as TraditionId[]
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, dupTrad))).toThrow();
+
+    // Tampered save with unknown tradition ID
+    const unknownTrad = withFaction(state, {
+      unlockedTraditions: ["SEA_UNKNOWN_NODE" as TraditionId]
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, unknownTrad))).toThrow();
+
+    // Tampered save with duplicate science IDs
+    const dupSci = withFaction(state, {
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_CLINKER"] as ScienceId[]
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, dupSci))).toThrow();
+
+    // Tampered save with unknown science ID
+    const unknownSci = withFaction(state, {
+      unlockedSciences: ["SHIP_UNKNOWN_NODE" as ScienceId]
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, unknownSci))).toThrow();
+
+    // Tampered save with mismatched unlockedGearTier (too low for METAL_BOG_IRON)
+    const badGearLow = withFaction(state, {
+      unlockedSciences: ["METAL_CHARCOAL", "METAL_BOG_IRON"],
+      unlockedGearTier: 0
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badGearLow))).toThrow();
+
+    // Tampered save with mismatched unlockedGearTier (spoofed higher than unlocked sciences)
+    const badGearHigh = withFaction(state, {
+      unlockedSciences: ["METAL_CHARCOAL"],
+      unlockedGearTier: 2
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badGearHigh))).toThrow();
+
+    // Tampered save with mismatched unlockedShipClass (too low for SHIP_KARVE)
+    const badShipLow = withFaction(state, {
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_KARVE"],
+      unlockedShipClass: "COASTAL"
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badShipLow))).toThrow();
+
+    // Tampered save with mismatched unlockedShipClass (spoofed DRAKKAR without SHIP_DRAKKAR)
+    const badShipHigh = withFaction(state, {
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_KARVE", "SHIP_HARBOR_CRANES", "SHIP_KNARR"],
+      unlockedShipClass: "DRAKKAR"
+    });
+    expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badShipHigh))).toThrow();
+  });
+
+  it("awards non-zero combat and pillage renown bonuses for solo AXE_SKALD_BOASTS (+10%) without AXE_3", () => {
+    const { state, map } = makeBaseState();
+    const bjornHird = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const adjBattleTile = hexNeighbors(bjornHird.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const adjPillageTile = hexNeighbors(astridHold.coord).find((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })!;
+
+    const soloSkaldTrads: readonly TraditionId[] = [
+      "AXE_1",
+      "AXE_IRON_SPOILS",
+      "AXE_SKALD_BOASTS"
+    ];
+    const stackedAxeTrads: readonly TraditionId[] = [
+      ...TRADITION_TREES.find((t) => t.id === "AXE")!.nodeIds
+    ];
+
+    const runBattle = (
+      trads: readonly TraditionId[],
+      winner: "ATTACKER" | "DEFENDER" | "DRAW"
+    ): GameState => {
+      const battleState: GameState = {
+        ...withFaction(state, { renown: 100, unlockedTraditions: trads }),
+        warbands: state.warbands.map((w) =>
+          w.id === "clan-astrid-hird" ? { ...w, coord: adjBattleTile } : w
+        )
+      };
+      const atk = battleState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+      const def = battleState.warbands.find((w) => w.id === "clan-astrid-hird")!;
+      return applyCommand(
+        battleState,
+        {
+          type: "APPLY_WARBAND_BATTLE",
+          factionId: "clan-bjorn",
+          attackerWarbandId: atk.id,
+          defenderWarbandId: def.id,
+          result: {
+            winner,
+            ticks: 2,
+            attackerCasualties: 5,
+            defenderCasualties: 5,
+            skippedOpeningVolley: false,
+            attackers: atk.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count - 1,
+              kills: 1,
+              xpGained: 15,
+              routed: false,
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 8000
+            })),
+            defenders: def.regiments.map((r) => ({
+              id: r.id,
+              remainingCount: r.count - 1,
+              kills: 1,
+              xpGained: 15,
+              routed: false,
+              remainingStaminaBp: 8000,
+              remainingMoraleBp: 8000
+            })),
+            frames: []
+          }
+        },
+        map
+      ).state;
+    };
+
+    // Solo AXE_SKALD_BOASTS (+10%): win 8 -> 9, draw 4 -> 5
+    const soloWin = runBattle(soloSkaldTrads, "ATTACKER");
+    expect(soloWin.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(109);
+    const soloDraw = runBattle(soloSkaldTrads, "DRAW");
+    expect(soloDraw.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(105);
+
+    // Stacked AXE_SKALD_BOASTS + AXE_3 (+30%): win 8 -> 10, draw 4 -> 5
+    const stackedWin = runBattle(stackedAxeTrads, "ATTACKER");
+    expect(stackedWin.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(110);
+    const stackedDraw = runBattle(stackedAxeTrads, "DRAW");
+    expect(stackedDraw.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(105);
+
+    // Solo AXE_SKALD_BOASTS pillage renown: 5 -> 6
+    const pillageSolo = applyCommand(
+      {
+        ...withFaction(state, { renown: 100, unlockedTraditions: soloSkaldTrads }),
+        warbands: state.warbands.map((w) =>
+          w.id === "clan-bjorn-hird" ? { ...w, coord: adjPillageTile } : w
+        )
+      },
+      {
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      },
+      map
+    ).state;
+    expect(pillageSolo.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(106);
+  });
+
+  it("scales solo THING_BOND_COURTS (+5%) scholar research from 12 to 13 via rounding", () => {
+    const { state } = makeBaseState();
+    const baseFaction = state.factions[0]!;
+
+    const soloBondCourts: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: ["THING_1", "THING_OATH_RINGS", "THING_BOND_COURTS"]
+    };
+    expect(computeFactionResearchPerTurn(soloBondCourts, state.settlements)).toBe(13);
+
+    const bondAndChronicles: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: [
+        "THING_1",
+        "THING_OATH_RINGS",
+        "THING_FREEMAN_CHARTER",
+        "THING_BOND_COURTS",
+        "THING_2",
+        "THING_SKALD_CHRONICLES"
+      ]
+    };
+    expect(computeFactionResearchPerTurn(bondAndChronicles, state.settlements)).toBe(14);
+
+    const fullAgri: FactionState = {
+      ...baseFaction,
+      unlockedSciences: [...SCIENCE_TREES.find((t) => t.id === "AGRICULTURE")!.nodeIds]
+    };
+    expect(computeFactionResearchPerTurn(fullAgri, state.settlements)).toBe(16);
+  });
+
+  it("enforces monotonic unlockedShipClass rank in unlockScienceNode", () => {
+    expect(SHIP_CLASS_RANK).toEqual({
+      COASTAL: 0,
+      KARVE: 1,
+      KNARR: 2,
+      DRAKKAR: 3
+    });
+    const { state } = makeBaseState();
+    const factionWithHigherShip: FactionState = {
+      ...state.factions.find((f) => f.id === "clan-bjorn")!,
+      research: 100,
+      unlockedSciences: ["SHIP_CLINKER"],
+      unlockedShipClass: "DRAKKAR"
+    };
+    const afterKarve = unlockScienceNode(factionWithHigherShip, "SHIP_KARVE");
+    expect(afterKarve.unlockedShipClass).toBe("DRAKKAR");
+  });
+
+  it("integrates AXE_VETERAN_MEMORY 10-turn decay grace and 4/3-silver Field Drill upkeep in resolveWarbandExperienceTurn", () => {
+    const { state } = makeBaseState();
+    const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
+    const scout = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+
+    // 1. AXE_VETERAN_MEMORY extends grace to 10 turns: no decay on turns 9 & 10, decays on turn 11
+    const veteranMemoryFaction: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: [
+        "AXE_1",
+        "AXE_MARCH_CADENCE",
+        "AXE_IRON_SPOILS",
+        "AXE_SPEAR_WALL_DRILL",
+        "AXE_2",
+        "AXE_VETERAN_MEMORY"
+      ]
+    };
+    let wb: Warband = {
+      ...scout,
+      fieldDrill: false,
+      regiments: scout.regiments.map((r) => ({
+        ...r,
+        xp: 200,
+        peakRank: 2 as const,
+        turnsSinceCombat: 8
+      }))
+    };
+
+    // Turn 9 (turnsSinceCombat 8 -> 9): no decay
+    const events9: TurnEvent[] = [];
+    const fMap9 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
+    wb = resolveWarbandExperienceTurn(9, fMap9, state.settlements, [wb], events9)[0]!;
+    expect(wb.regiments[0]!.turnsSinceCombat).toBe(9);
+    expect(wb.regiments[0]!.xp).toBe(200);
+    expect(events9.some((e) => e.kind === "XP_DECAY")).toBe(false);
+
+    // Turn 10 (turnsSinceCombat 9 -> 10): still within 10-turn grace, no decay
+    const events10: TurnEvent[] = [];
+    const fMap10 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
+    wb = resolveWarbandExperienceTurn(10, fMap10, state.settlements, [wb], events10)[0]!;
+    expect(wb.regiments[0]!.turnsSinceCombat).toBe(10);
+    expect(wb.regiments[0]!.xp).toBe(200);
+    expect(events10.some((e) => e.kind === "XP_DECAY")).toBe(false);
+
+    // Turn 11 (turnsSinceCombat 10 -> 11): exceeds 10-turn grace, decays by 8
+    const events11: TurnEvent[] = [];
+    const fMap11 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
+    wb = resolveWarbandExperienceTurn(11, fMap11, state.settlements, [wb], events11)[0]!;
+    expect(wb.regiments[0]!.turnsSinceCombat).toBe(11);
+    expect(wb.regiments[0]!.xp).toBe(192);
+    expect(events11.some((e) => e.kind === "XP_DECAY")).toBe(true);
+
+    // 2. Field Drill upkeep: 4 silver with AXE_MARCH_CADENCE alone, 3 silver with AXE_MARCH_CADENCE + AXE_VETERAN_MEMORY
+    const cadenceFaction: FactionState = {
+      ...baseFaction,
+      treasury: { ...baseFaction.treasury, silver: 50 },
+      unlockedTraditions: ["AXE_1", "AXE_MARCH_CADENCE"]
+    };
+    const drillingScout = { ...scout, fieldDrill: true };
+    const fMapCadence = new Map([[cadenceFaction.id, cadenceFaction]]);
+    resolveWarbandExperienceTurn(1, fMapCadence, state.settlements, [drillingScout], []);
+    expect(fMapCadence.get(cadenceFaction.id)!.treasury.silver).toBe(46);
+
+    const bothFaction: FactionState = {
+      ...veteranMemoryFaction,
+      treasury: { ...baseFaction.treasury, silver: 50 }
+    };
+    const fMapBoth = new Map([[bothFaction.id, bothFaction]]);
+    resolveWarbandExperienceTurn(1, fMapBoth, state.settlements, [drillingScout], []);
+    expect(fMapBoth.get(bothFaction.id)!.treasury.silver).toBe(47);
+  });
+
+  it("integrates popCap bonus, garrison recovery, and non-zero stacked winter attrition in resolveEconomyAndSeasonTurn", () => {
+    const { state } = makeBaseState();
+    const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
+    const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const scout = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
+
+    // Stacked winter attrition: HEARTH_PEAT_FIRES + HEARTH_3 + AGRI_HERBAL_MED (scale = 18%)
+    // Base winter attrition = 5% -> scaledBp = 90 (0.9%) -> still inflicts >= 1 casualty (not 0 immunity)
+    const maxWinterResFaction: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: [
+        ...TRADITION_TREES.find((t) => t.id === "HEARTH")!.nodeIds,
+        "THING_1",
+        "THING_OATH_RINGS",
+        "THING_FREEMAN_CHARTER",
+        "THING_2",
+        "THING_THRALL_MANUMISSION"
+      ],
+      unlockedSciences: [
+        ...SCIENCE_TREES.find((t) => t.id === "AGRICULTURE")!.nodeIds,
+        "ENG_EARTHWORKS",
+        "ENG_PALISADES",
+        "ENG_GATEHOUSES",
+        "ENG_WATCH_BEACONS"
+      ]
+    };
+
+    // PopCap: base Longhouse 240 + THING_THRALL_MANUMISSION (10) + HEARTH_PEAT_FIRES (15) + AGRI_BARN_CELLARS (15) = 280
+    expect(computeFactionPopCapBonus(maxWinterResFaction)).toBe(40);
+    // Garrison recovery: base 20 + ENG_WATCH_BEACONS (5) + AGRI_HERB_GARDENS (8) + AGRI_HERBAL_MED (20) = 53
+    expect(computeFactionGarrisonRecoveryPerTurn(maxWinterResFaction)).toBe(53);
+
+    const testHold = {
+      ...hold,
+      karls: 255,
+      thralls: 0,
+      refugees: 0,
+      food: 180,
+      cohesion: 80,
+      garrisonCasualties: 60
+    };
+    const outsideScout = {
+      ...scout,
+      regiments: scout.regiments.map((r) => ({ ...r, count: 80, maxCount: 100 }))
+    };
+
+    const events: TurnEvent[] = [];
+    const fMap = new Map([[maxWinterResFaction.id, maxWinterResFaction]]);
+    const resolved = resolveEconomyAndSeasonTurn(
+      4,
+      "Winter",
+      "Spring",
+      fMap,
+      [testHold],
+      [outsideScout],
+      events
+    );
+
+    const nextHold = resolved.settlements[0]!;
+    // Without popCap bonus, karls would be clamped down to 240; with +40 bonus (cap 280), karls grows above 255!
+    expect(nextHold.karls).toBeGreaterThan(255);
+    expect(nextHold.karls).toBeLessThanOrEqual(280);
+    // Garrison casualties reduced by 53 (60 -> 7)
+    expect(nextHold.garrisonCasualties).toBe(7);
+
+    // Stacked winter attrition still inflicts >= 1 casualty and emits WINTER_ATTRITION
+    const nextScout = resolved.warbands[0]!;
+    expect(nextScout.regiments[0]!.count).toBe(79);
+    expect(events.some((e) => e.kind === "WINTER_ATTRITION")).toBe(true);
+
+    // HEARTH_PEAT_FIRES alone (scale = 75 -> 3.75%): on 120 count -> floor(120 * 375 / 10000) = 4 (not double-truncated 3)
+    const peatOnlyFaction: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: ["HEARTH_1", "HEARTH_SALT_CURING", "HEARTH_PEAT_FIRES"]
+    };
+    const bigWb = {
+      ...scout,
+      regiments: [{ ...scout.regiments[0]!, count: 120, maxCount: 120 }]
+    };
+    const peatEvents: TurnEvent[] = [];
+    const peatResolved = resolveEconomyAndSeasonTurn(
+      4,
+      "Winter",
+      "Spring",
+      new Map([[peatOnlyFaction.id, peatOnlyFaction]]),
+      [hold],
+      [bigWb],
+      peatEvents
+    );
+    expect(peatResolved.warbands[0]!.regiments[0]!.count).toBe(116);
+  });
+
+  it("counts unlockable traditions and sciences per tree accurately", () => {
+    const { state } = makeBaseState();
+    const baseFaction = state.factions[0]!;
+
+    // Zero resources -> 0 unlockable
+    const poor = { ...baseFaction, renown: 0, research: 0 };
+    expect(countUnlockableTraditionsInTree(poor, "SEA")).toBe(0);
+    expect(countUnlockableSciencesInTree(poor, "SHIPBUILDING")).toBe(0);
+
+    // Enough for Tier 1 -> 1 unlockable in each branch
+    const tier1Ready = { ...baseFaction, renown: 10, research: 10 };
+    expect(countUnlockableTraditionsInTree(tier1Ready, "SEA")).toBe(1);
+    expect(countUnlockableTraditionsInTree(tier1Ready, "AXE")).toBe(1);
+    expect(countUnlockableSciencesInTree(tier1Ready, "SHIPBUILDING")).toBe(1);
+    expect(countUnlockableSciencesInTree(tier1Ready, "METALLURGY")).toBe(1);
+
+    // After unlocking root SEA_1 & SHIP_CLINKER with rich resources -> 2 Tier-2 branch children unlockable
+    const richBranching: FactionState = {
+      ...baseFaction,
+      renown: 50,
+      research: 50,
+      unlockedTraditions: ["SEA_1"],
+      unlockedSciences: ["SHIP_CLINKER"]
+    };
+    expect(countUnlockableTraditionsInTree(richBranching, "SEA")).toBe(2);
+    expect(countUnlockableSciencesInTree(richBranching, "SHIPBUILDING")).toBe(2);
+
+    // Full tree unlocked -> 0 unlockable
+    const fullSeaAndShip: FactionState = {
+      ...baseFaction,
+      renown: 999,
+      research: 999,
+      unlockedTraditions: [...TRADITION_TREES.find((t) => t.id === "SEA")!.nodeIds],
+      unlockedSciences: [...SCIENCE_TREES.find((t) => t.id === "SHIPBUILDING")!.nodeIds],
+      unlockedShipClass: "DRAKKAR"
+    };
+    expect(countUnlockableTraditionsInTree(fullSeaAndShip, "SEA")).toBe(0);
+    expect(countUnlockableSciencesInTree(fullSeaAndShip, "SHIPBUILDING")).toBe(0);
+  });
+
+  it("sums timber + thrallTimber before scaling and applies allYieldPct + tradeBonusPct additively to silver", () => {
+    const { state } = makeBaseState();
+    const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
+    const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+
+    const comboFaction: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: [
+        ...TRADITION_TREES.find((t) => t.id === "HEARTH")!.nodeIds,
+        ...TRADITION_TREES.find((t) => t.id === "SEA")!.nodeIds
+      ]
+    };
+    const comboHold = { ...hold, karls: 192, thralls: 25, hasHarbor: true, buildings: [] };
+    const preview = computeSettlementYield(comboHold, "Spring", null, comboFaction);
+    expect(preview.timber).toBe(34);
+    expect(preview.silver).toBe(65);
   });
 });

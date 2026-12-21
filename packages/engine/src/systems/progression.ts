@@ -1,6 +1,20 @@
 import type { ShipClass } from "../combat/types.js";
-import type { FactionState } from "../state/types.js";
+import type { FactionState, UnlockedShipClass } from "../state/types.js";
 import type { Settlement } from "./economy.js";
+
+export const SHIP_CLASS_RANK: Readonly<Record<UnlockedShipClass, number>> = {
+  COASTAL: 0,
+  KARVE: 1,
+  KNARR: 2,
+  DRAKKAR: 3
+};
+
+export const TRAINING_CAP_FIELD_DRILL = 120;
+export const TRAINING_CAP_YARD = 200;
+export const TRAINING_CAP_MEAD_HALL = 260;
+export const TRAINING_CAP_MEAD_HALL_DOCTRINE = 300;
+export const INACTIVITY_GRACE_TURNS = 8;
+export const FIELD_DRILL_SILVER_UPKEEP = 5;
 
 export type TraditionBranch = "SEA" | "AXE" | "THING" | "HEARTH";
 export type ScienceBranch = "SHIPBUILDING" | "METALLURGY" | "ENGINEERING" | "AGRICULTURE";
@@ -1035,11 +1049,12 @@ export function countUnlockableTraditionsInTree(
   faction: FactionState,
   branch: TraditionBranch
 ): number {
+  const tree = TRADITION_TREES.find((t) => t.id === branch);
+  if (!tree) return 0;
   let count = 0;
-  for (const id of TRADITION_IDS) {
-    const spec = TRADITION_SPECS[id];
-    if (spec.branch !== branch) continue;
+  for (const id of tree.nodeIds) {
     if (hasTradition(faction, id)) continue;
+    const spec = TRADITION_SPECS[id];
     if (getTraditionPrereqsMet(faction, id) && faction.renown >= spec.renownCost) {
       count++;
     }
@@ -1051,11 +1066,12 @@ export function countUnlockableSciencesInTree(
   faction: FactionState,
   branch: ScienceBranch
 ): number {
+  const tree = SCIENCE_TREES.find((t) => t.id === branch);
+  if (!tree) return 0;
   let count = 0;
-  for (const id of SCIENCE_IDS) {
-    const spec = SCIENCE_SPECS[id];
-    if (spec.branch !== branch) continue;
+  for (const id of tree.nodeIds) {
     if (hasScience(faction, id)) continue;
+    const spec = SCIENCE_SPECS[id];
     if (getSciencePrereqsMet(faction, id) && faction.research >= spec.researchCost) {
       count++;
     }
@@ -1095,7 +1111,7 @@ export function computeFactionResearchPerTurn(
   const scholars = computeFactionScholars(faction, settlements);
   const base = scholars * RESEARCH_PER_SCHOLAR;
   const bonusPct = computeFactionResearchBonusPct(faction);
-  return Math.floor((base * (100 + bonusPct)) / 100);
+  return Math.round((base * (100 + bonusPct)) / 100);
 }
 
 export function computeFactionNavalMpBonus(faction: FactionState): number {
@@ -1135,23 +1151,25 @@ export function computeFactionTrainingCap(
   source: "FIELD_DRILL" | "TRAINING_YARD" | "MEAD_HALL"
 ): number {
   if (source === "FIELD_DRILL") {
-    return 120 + (hasTradition(faction, "AXE_SPEAR_WALL_DRILL") ? 15 : 0);
+    return TRAINING_CAP_FIELD_DRILL + (hasTradition(faction, "AXE_SPEAR_WALL_DRILL") ? 15 : 0);
   }
   if (source === "TRAINING_YARD") {
-    return 200 + (hasTradition(faction, "AXE_SPEAR_WALL_DRILL") ? 15 : 0);
+    return TRAINING_CAP_YARD + (hasTradition(faction, "AXE_SPEAR_WALL_DRILL") ? 15 : 0);
   }
-  return hasTradition(faction, "AXE_2") ? 300 : 260;
+  return hasTradition(faction, "AXE_2")
+    ? TRAINING_CAP_MEAD_HALL_DOCTRINE
+    : TRAINING_CAP_MEAD_HALL;
 }
 
 export function computeFactionFieldDrillUpkeep(faction: FactionState): number {
-  let upkeep = 5;
+  let upkeep = FIELD_DRILL_SILVER_UPKEEP;
   if (hasTradition(faction, "AXE_MARCH_CADENCE")) upkeep -= 1;
   if (hasTradition(faction, "AXE_VETERAN_MEMORY")) upkeep -= 1;
   return Math.max(2, upkeep);
 }
 
 export function computeFactionDecayGraceTurns(faction: FactionState): number {
-  return 8 + (hasTradition(faction, "AXE_VETERAN_MEMORY") ? 2 : 0);
+  return INACTIVITY_GRACE_TURNS + (hasTradition(faction, "AXE_VETERAN_MEMORY") ? 2 : 0);
 }
 
 export function computeFactionRaidLootBonusPct(faction: FactionState): number {
@@ -1410,7 +1428,11 @@ export function unlockScienceNode(
     spec.unlocksGearTier !== undefined
       ? Math.max(faction.unlockedGearTier, spec.unlocksGearTier)
       : faction.unlockedGearTier;
-  const nextShipClass = spec.unlocksShipClass ?? faction.unlockedShipClass;
+  const nextShipClass: UnlockedShipClass =
+    spec.unlocksShipClass !== undefined &&
+    SHIP_CLASS_RANK[spec.unlocksShipClass] > SHIP_CLASS_RANK[faction.unlockedShipClass]
+      ? spec.unlocksShipClass
+      : faction.unlockedShipClass;
 
   return {
     ...faction,

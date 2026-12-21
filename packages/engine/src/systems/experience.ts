@@ -16,18 +16,20 @@ export const XP_RANK_THRESHOLDS: readonly [number, number, number, number, numbe
   0, 100, 250, 450, 700
 ];
 
-export const TRAINING_CAP_FIELD_DRILL = 120;
-export const TRAINING_CAP_YARD = 200;
-export const TRAINING_CAP_MEAD_HALL = 260;
-export const TRAINING_CAP_MEAD_HALL_DOCTRINE = 300;
+export {
+  FIELD_DRILL_SILVER_UPKEEP,
+  INACTIVITY_GRACE_TURNS,
+  TRAINING_CAP_FIELD_DRILL,
+  TRAINING_CAP_MEAD_HALL,
+  TRAINING_CAP_MEAD_HALL_DOCTRINE,
+  TRAINING_CAP_YARD
+} from "./progression.js";
 
 export const TRAINING_GAIN_FIELD_DRILL = 20;
 export const TRAINING_GAIN_YARD = 25;
 export const TRAINING_GAIN_MEAD_HALL = 35;
 
-export const INACTIVITY_GRACE_TURNS = 8;
 export const VETERAN_MUSCLE_MEMORY_FLOOR_XP = 50;
-export const FIELD_DRILL_SILVER_UPKEEP = 5;
 
 export interface RankSpec {
   readonly rank: RegimentRank;

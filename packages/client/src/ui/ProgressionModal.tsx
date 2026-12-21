@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   computeFactionResearchPerTurn,
   computeFactionScholars,
@@ -108,6 +108,41 @@ const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
   unlocked: 2
 };
 
+const CATEGORY_TABS: readonly ("tradition" | "science")[] = ["tradition", "science"];
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled]):not([tabindex="-1"])',
+  'a[href]:not([tabindex="-1"])',
+  'input:not([disabled]):not([tabindex="-1"])',
+  'select:not([disabled]):not([tabindex="-1"])',
+  'textarea:not([disabled]):not([tabindex="-1"])',
+  '[tabindex]:not([tabindex="-1"]):not([disabled])'
+].join(", ");
+
+const CAMERA_BLOCKED_KEYS = new Set([
+  "arrowleft",
+  "arrowright",
+  "arrowup",
+  "arrowdown",
+  "w",
+  "a",
+  "s",
+  "d",
+  "q",
+  "e",
+  "+",
+  "=",
+  "-",
+  "_",
+  "g"
+]);
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.offsetParent !== null
+  );
+}
+
 function nodePos(tier: ProgressionTier, row: ProgressionRow): { x: number; y: number } {
   return {
     x: PAD_X + (tier - 1) * (CARD_W + COL_GAP),
@@ -128,9 +163,57 @@ export function ProgressionModal({
   const [selectedTraditionTree, setSelectedTraditionTree] = useState<TraditionBranch>("SEA");
   const [selectedScienceTree, setSelectedScienceTree] = useState<ScienceBranch>("SHIPBUILDING");
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const categoryTabRefs = useRef<Record<"tradition" | "science", HTMLButtonElement | null>>({
+    tradition: null,
+    science: null
+  });
+  const treeTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => {
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key === "Escape") onClose();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        onClose();
+        return;
+      }
+      if (ev.key === "Tab") {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const focusables = getFocusableElements(dialog);
+        if (focusables.length === 0) {
+          ev.preventDefault();
+          dialog.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement;
+        if (!dialog.contains(active)) {
+          ev.preventDefault();
+          (ev.shiftKey ? last : first).focus();
+        } else if (ev.shiftKey) {
+          if (active === first || active === dialog) {
+            ev.preventDefault();
+            last.focus();
+          }
+        } else if (active === last) {
+          ev.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -220,6 +303,16 @@ export function ProgressionModal({
             ? ({ kind: "ship", text: `Ship: ${SHIP_LABELS[sSpec.unlocksShipClass]}` } as const)
             : undefined;
 
+      const disabledReasons: string[] = [];
+      if (!prereqsMet) {
+        disabledReasons.push(`Requires ${missing.join(" & ")}`);
+      }
+      if (!canAfford) {
+        disabledReasons.push(
+          `Requires ${cost} ${isTradition ? "Renown" : "Research"} (have ${currency})`
+        );
+      }
+
       builtNodes.push({
         id: rawId,
         kind: activeTab,
@@ -236,11 +329,8 @@ export function ProgressionModal({
         prereqsMet,
         canAfford,
         isReady: !unlocked && prereqsMet && canAfford,
-        disabledReason: !prereqsMet
-          ? `Requires ${missing.join(" & ")}`
-          : !canAfford
-            ? `Requires ${cost} ${isTradition ? "Renown" : "Research"} (have ${currency})`
-            : undefined,
+        disabledReason:
+          !unlocked && disabledReasons.length > 0 ? disabledReasons.join(" · ") : undefined,
         specialTag
       });
     }
@@ -298,13 +388,72 @@ export function ProgressionModal({
     }
   };
 
+  const handleCategoryTabKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const currentIdx = CATEGORY_TABS.indexOf(activeTab);
+    let nextIdx: number | null = null;
+    if (ev.key === "ArrowRight") {
+      nextIdx = (currentIdx + 1) % CATEGORY_TABS.length;
+    } else if (ev.key === "ArrowLeft") {
+      nextIdx = (currentIdx - 1 + CATEGORY_TABS.length) % CATEGORY_TABS.length;
+    } else if (ev.key === "Home") {
+      nextIdx = 0;
+    } else if (ev.key === "End") {
+      nextIdx = CATEGORY_TABS.length - 1;
+    }
+    if (nextIdx !== null) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.nativeEvent.stopPropagation();
+      const nextTab = CATEGORY_TABS[nextIdx]!;
+      handleSelectTab(nextTab);
+      categoryTabRefs.current[nextTab]?.focus();
+    }
+  };
+
+  const handleTreeTabKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const currentIdx = Math.max(
+      0,
+      treeTabs.findIndex((t) => t.isSelected)
+    );
+    let nextIdx: number | null = null;
+    if (ev.key === "ArrowRight") {
+      nextIdx = (currentIdx + 1) % treeTabs.length;
+    } else if (ev.key === "ArrowLeft") {
+      nextIdx = (currentIdx - 1 + treeTabs.length) % treeTabs.length;
+    } else if (ev.key === "Home") {
+      nextIdx = 0;
+    } else if (ev.key === "End") {
+      nextIdx = treeTabs.length - 1;
+    }
+    if (nextIdx !== null) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.nativeEvent.stopPropagation();
+      const nextTree = treeTabs[nextIdx];
+      if (nextTree) {
+        handleSelectTree(nextTree.id);
+        treeTabRefs.current[nextTree.id]?.focus();
+      }
+    }
+  };
+
+  const handleDialogKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (CAMERA_BLOCKED_KEYS.has(ev.key.toLowerCase())) {
+      ev.stopPropagation();
+      ev.nativeEvent.stopPropagation();
+    }
+  };
+
   return (
     <div className="settlement-overlay" data-testid="progression-modal">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="settlement-modal progression-modal-box"
         role="dialog"
         aria-modal="true"
         aria-labelledby="progression-modal-title"
+        onKeyDown={handleDialogKeyDown}
       >
         <div className="settlement-header progression-header">
           <div>
@@ -322,11 +471,22 @@ export function ProgressionModal({
             </div>
           </div>
           <div className="battle-header-actions">
-            <div role="tablist" aria-label="Progression Categories" className="hud-chip-row">
+            <div
+              role="tablist"
+              aria-label="Progression Categories"
+              className="hud-chip-row"
+              onKeyDown={handleCategoryTabKeyDown}
+            >
               <button
+                ref={(el) => {
+                  categoryTabRefs.current.tradition = el;
+                }}
+                id="prog-cat-tab-tradition"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "tradition"}
+                aria-controls="prog-cat-panel-tradition"
+                tabIndex={activeTab === "tradition" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "tradition" ? "active" : ""}`}
                 data-testid="prog-tab-tradition"
                 onClick={() => handleSelectTab("tradition")}
@@ -346,9 +506,15 @@ export function ProgressionModal({
                 )}
               </button>
               <button
+                ref={(el) => {
+                  categoryTabRefs.current.science = el;
+                }}
+                id="prog-cat-tab-science"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "science"}
+                aria-controls="prog-cat-panel-science"
+                tabIndex={activeTab === "science" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "science" ? "active" : ""}`}
                 data-testid="prog-tab-science"
                 onClick={() => handleSelectTab("science")}
@@ -388,67 +554,87 @@ export function ProgressionModal({
           </div>
         )}
 
-        <div className="tree-selector-strip" role="tablist" aria-label="Tree Selector">
-          {treeTabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={tab.isSelected}
-              className={`tree-selector-btn ${tab.isSelected ? "active" : ""}`}
-              data-testid={`tree-select-${tab.id}`}
-              onClick={() => handleSelectTree(tab.id)}
-            >
-              <span className="tree-selector-name">{tab.label}</span>
-              <span className="tree-selector-badges">
-                <span className="prog-count-pill">
-                  {tab.unlockedCount}/{tab.nodeCount}
-                </span>
-                {tab.readyCount > 0 && (
-                  <span
-                    className="tree-ready-pill"
-                    data-testid={`tree-ready-${tab.id}`}
-                    title={`${tab.readyCount} ready in ${tab.label}`}
-                  >
-                    {tab.readyCount} Ready
-                  </span>
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="tree-info-bar">
-          <div className="tree-info-title-group">
-            <span className="tree-active-title" data-testid="active-tree-title">
-              {activeTreeSpec.label}
-            </span>
-            <span className="tree-active-subtitle">{activeTreeSpec.subtitle}</span>
-          </div>
-          <div className="tree-legend" aria-label="Node Legend">
-            <span className="tree-legend-item">
-              <span className="tree-legend-swatch regular" />
-              Regular Node
-            </span>
-            <span className="tree-legend-item">
-              <span className="tree-legend-swatch keystone" />
-              Keystone Milestone
-            </span>
-            <span className="tree-legend-item">
-              <span className="tree-legend-swatch ready" />
-              Ready
-            </span>
-            <span className="tree-legend-item">
-              <span className="tree-legend-swatch unlocked" />
-              Unlocked
-            </span>
-          </div>
-        </div>
-
         <div
-          className="tree-canvas-scroll"
-          data-testid={activeTab === "tradition" ? "tradition-tree-grid" : "science-tree-grid"}
+          className="progression-category-panel"
+          role="tabpanel"
+          id={`prog-cat-panel-${activeTab}`}
+          aria-labelledby={`prog-cat-tab-${activeTab}`}
         >
+          <div
+            className="tree-selector-strip"
+            role="tablist"
+            aria-label="Tree Selector"
+            onKeyDown={handleTreeTabKeyDown}
+          >
+            {treeTabs.map((tab) => (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  treeTabRefs.current[tab.id] = el;
+                }}
+                id={`tree-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab.isSelected}
+                aria-controls={`tree-panel-${tab.id}`}
+                tabIndex={tab.isSelected ? 0 : -1}
+                className={`tree-selector-btn ${tab.isSelected ? "active" : ""}`}
+                data-testid={`tree-select-${tab.id}`}
+                onClick={() => handleSelectTree(tab.id)}
+              >
+                <span className="tree-selector-name">{tab.label}</span>
+                <span className="tree-selector-badges">
+                  <span className="prog-count-pill">
+                    {tab.unlockedCount}/{tab.nodeCount}
+                  </span>
+                  {tab.readyCount > 0 && (
+                    <span
+                      className="tree-ready-pill"
+                      data-testid={`tree-ready-${tab.id}`}
+                      title={`${tab.readyCount} ready in ${tab.label}`}
+                    >
+                      {tab.readyCount} Ready
+                    </span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="tree-info-bar">
+            <div className="tree-info-title-group">
+              <span className="tree-active-title" data-testid="active-tree-title">
+                {activeTreeSpec.label}
+              </span>
+              <span className="tree-active-subtitle">{activeTreeSpec.subtitle}</span>
+            </div>
+            <div className="tree-legend" aria-label="Node Legend">
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch regular" />
+                Regular Node
+              </span>
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch keystone" />
+                Keystone Milestone
+              </span>
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch ready" />
+                Ready
+              </span>
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch unlocked" />
+                Unlocked
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="tree-canvas-scroll"
+            role="tabpanel"
+            id={`tree-panel-${activeTreeSpec.id}`}
+            aria-labelledby={`tree-tab-${activeTreeSpec.id}`}
+            data-testid={activeTab === "tradition" ? "tradition-tree-grid" : "science-tree-grid"}
+          >
           <div
             className="tree-tier-headers"
             style={{
@@ -582,6 +768,7 @@ export function ProgressionModal({
               );
             })}
           </div>
+        </div>
         </div>
       </div>
     </div>

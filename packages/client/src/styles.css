@@ -826,6 +826,17 @@ body,
   gap: 8px;
 }
 
+.progression-modal-box:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.progression-category-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
 .progression-header {
   padding-bottom: 6px;
 }
@@ -998,6 +1009,7 @@ body,
 
 .tree-tier-headers {
   display: grid;
+  margin: 0 auto;
   padding-top: 6px;
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -1018,6 +1030,7 @@ body,
 
 .tree-graph-canvas {
   position: relative;
+  margin: 0 auto;
 }
 
 .tree-edges-svg {
@@ -1069,7 +1082,8 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 9px;
+  overflow: hidden;
+  padding: 7px 9px;
   border-radius: 8px;
   background: rgba(16, 27, 38, 0.94);
   border: 1px solid rgba(135, 180, 219, 0.3);
@@ -1125,8 +1139,9 @@ body,
 .tree-node-top {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-height: 0;
+  overflow: hidden;
 }
 
 .tree-node-header {
@@ -1203,18 +1218,23 @@ body,
 }
 
 .tree-node-desc {
-  font-size: 0.68rem;
-  line-height: 1.28;
+  font-size: 0.67rem;
+  line-height: 1.22;
   color: #c7d8e8;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .tree-node-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
-  margin-top: 4px;
-  padding-top: 4px;
+  margin-top: 3px;
+  padding-top: 3px;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 

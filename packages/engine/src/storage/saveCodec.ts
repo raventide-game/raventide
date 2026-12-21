@@ -1,6 +1,13 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
-import { SEASONS, type FactionState, type GameState, type ISimEngine, type Season } from "../state/types.js";
+import {
+  SEASONS,
+  type FactionState,
+  type GameState,
+  type ISimEngine,
+  type Season,
+  type UnlockedShipClass
+} from "../state/types.js";
 import {
   BUILDING_SPECS,
   computeSettlementCapacity,
@@ -15,6 +22,7 @@ import {
 } from "../systems/experience.js";
 import {
   SCIENCE_SPECS,
+  SHIP_CLASS_RANK,
   TRADITION_SPECS,
   type ScienceId,
   type TraditionId
@@ -385,13 +393,22 @@ function isValidGameState(state: unknown): state is GameState {
     if (!Array.isArray(faction.unlockedSciences)) return false;
     const sciSet = new Set<string>();
     let expectedGearTier = 0;
+    let expectedShip: UnlockedShipClass = "COASTAL";
     for (const sid of faction.unlockedSciences) {
       if (typeof sid !== "string" || !Object.hasOwn(SCIENCE_SPECS, sid) || sciSet.has(sid)) {
         return false;
       }
       sciSet.add(sid);
-      const g = SCIENCE_SPECS[sid as ScienceId].unlocksGearTier;
-      if (g !== undefined && g > expectedGearTier) expectedGearTier = g;
+      const spec = SCIENCE_SPECS[sid as ScienceId];
+      if (spec.unlocksGearTier !== undefined && spec.unlocksGearTier > expectedGearTier) {
+        expectedGearTier = spec.unlocksGearTier;
+      }
+      if (
+        spec.unlocksShipClass !== undefined &&
+        SHIP_CLASS_RANK[spec.unlocksShipClass] > SHIP_CLASS_RANK[expectedShip]
+      ) {
+        expectedShip = spec.unlocksShipClass;
+      }
     }
     for (const sid of sciSet) {
       for (const prereq of SCIENCE_SPECS[sid as ScienceId].prereqs) {
@@ -406,13 +423,6 @@ function isValidGameState(state: unknown): state is GameState {
     ) {
       return false;
     }
-    const expectedShip = sciSet.has("SHIP_DRAKKAR")
-      ? "DRAKKAR"
-      : sciSet.has("SHIP_KNARR")
-        ? "KNARR"
-        : sciSet.has("SHIP_KARVE")
-          ? "KARVE"
-          : "COASTAL";
     if (faction.unlockedShipClass !== expectedShip) return false;
     if (factionIds.has(faction.id)) return false;
     factionIds.add(faction.id);
