@@ -1,5 +1,7 @@
 import { canonicalStringify } from "../hash.js";
 import { normalizeZero } from "../hex/coords.js";
+import { NORTH_SEA_RIM_MAP } from "./northSeaRim.js";
+import { RIVERS_OF_THE_RUS_MAP } from "./riversOfTheRus.js";
 import {
   MAP_SCHEMA_VERSION,
   type MapDefinition,
@@ -10,7 +12,9 @@ import { TWIN_FJORDS_MAP } from "./twinFjords.js";
 import { validateMap } from "./validator.js";
 
 const BUILTIN_MAPS: Readonly<Record<string, MapDefinition>> = {
-  [TWIN_FJORDS_MAP.id]: TWIN_FJORDS_MAP
+  [TWIN_FJORDS_MAP.id]: TWIN_FJORDS_MAP,
+  [NORTH_SEA_RIM_MAP.id]: NORTH_SEA_RIM_MAP,
+  [RIVERS_OF_THE_RUS_MAP.id]: RIVERS_OF_THE_RUS_MAP
 };
 
 export function getBuiltinMap(id: string): MapDefinition | undefined {

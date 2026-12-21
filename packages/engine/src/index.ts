@@ -445,6 +445,20 @@ export {
 export { HexMap } from "./maps/grid.js";
 export { validateMap } from "./maps/validator.js";
 export { TWIN_FJORDS_MAP } from "./maps/twinFjords.js";
+export { NORTH_SEA_RIM_MAP } from "./maps/northSeaRim.js";
+export { RIVERS_OF_THE_RUS_MAP } from "./maps/riversOfTheRus.js";
+export {
+  MAP_CLIMATES,
+  MAP_SIZE_PRESETS,
+  TsMapGenerator,
+  evaluateStartBalance,
+  generateProceduralMap,
+  type MapClimate,
+  type MapSizePreset,
+  type ProceduralMapConfig,
+  type StartBalanceEntry,
+  type StartBalanceReport
+} from "./maps/proceduralGen.js";
 export {
   getBuiltinMap,
   listBuiltinMaps,

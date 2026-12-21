@@ -7,6 +7,8 @@ import type {
 } from "../combat/types.js";
 import type { AxialCoord } from "../hex/coords.js";
 import type { HexMap } from "../maps/grid.js";
+import type { ProceduralMapConfig } from "../maps/proceduralGen.js";
+import type { MapDefinition } from "../maps/schema.js";
 import type { PrngState } from "../prng.js";
 import type {
   CovertCooldownEntry,
@@ -328,4 +330,5 @@ export interface IBotPlanner {
 /** Swappable hot-path interface for procedural map generation (M8). */
 export interface IMapGenerator {
   readonly backend: "ts" | "wasm";
+  generate(config: ProceduralMapConfig): MapDefinition;
 }
