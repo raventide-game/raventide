@@ -1,10 +1,15 @@
 pub mod abi;
+pub mod combat;
 pub mod prng;
 pub mod save_codec;
 
 use std::ptr;
 
-use abi::{alloc_bytes, alloc_framed_ok, dealloc_bytes, pack_frame, STATUS_ERR};
+use abi::{alloc_bytes, alloc_framed_ok, dealloc_bytes, pack_frame, STATUS_ERR, STATUS_OK};
+use combat::land::simulate_land_battle;
+use combat::naval::simulate_naval_battle;
+use combat::types::{LandBattleInput, NavalBattleInput};
+use combat::MAX_COMBAT_REQ_BYTES;
 use prng::Xoshiro128StarStar;
 use save_codec::{
     decrypt_save, encrypt_save, MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES, MAX_SAVE_BYTES, NONCE_LEN,
@@ -132,6 +137,52 @@ pub unsafe extern "C" fn rw_save_decrypt(save_ptr: *const u8, save_len: usize) -
             );
             frame_ptr
         }
+        Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
+    }
+}
+
+/// Executes a deterministic fixed-point land / siege assault battle from UTF-8 JSON input.
+#[no_mangle]
+pub unsafe extern "C" fn rw_combat_simulate_land(req_ptr: *const u8, req_len: usize) -> *mut u8 {
+    if req_ptr.is_null() {
+        return pack_frame(STATUS_ERR, b"null pointer passed to rw_combat_simulate_land");
+    }
+    if req_len == 0 || req_len > MAX_COMBAT_REQ_BYTES {
+        return pack_frame(STATUS_ERR, b"invalid land combat request length");
+    }
+    let raw = std::slice::from_raw_parts(req_ptr, req_len);
+    let input: LandBattleInput = match serde_json::from_slice(raw) {
+        Ok(v) => v,
+        Err(e) => return pack_frame(STATUS_ERR, format!("invalid land combat input: {e}").as_bytes()),
+    };
+    match simulate_land_battle(&input) {
+        Ok(res) => match serde_json::to_vec(&res) {
+            Ok(bytes) => pack_frame(STATUS_OK, &bytes),
+            Err(e) => pack_frame(STATUS_ERR, format!("land result serialize failed: {e}").as_bytes()),
+        },
+        Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
+    }
+}
+
+/// Executes a deterministic fixed-point naval battle from UTF-8 JSON input.
+#[no_mangle]
+pub unsafe extern "C" fn rw_combat_simulate_naval(req_ptr: *const u8, req_len: usize) -> *mut u8 {
+    if req_ptr.is_null() {
+        return pack_frame(STATUS_ERR, b"null pointer passed to rw_combat_simulate_naval");
+    }
+    if req_len == 0 || req_len > MAX_COMBAT_REQ_BYTES {
+        return pack_frame(STATUS_ERR, b"invalid naval combat request length");
+    }
+    let raw = std::slice::from_raw_parts(req_ptr, req_len);
+    let input: NavalBattleInput = match serde_json::from_slice(raw) {
+        Ok(v) => v,
+        Err(e) => return pack_frame(STATUS_ERR, format!("invalid naval combat input: {e}").as_bytes()),
+    };
+    match simulate_naval_battle(&input) {
+        Ok(res) => match serde_json::to_vec(&res) {
+            Ok(bytes) => pack_frame(STATUS_OK, &bytes),
+            Err(e) => pack_frame(STATUS_ERR, format!("naval result serialize failed: {e}").as_bytes()),
+        },
         Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
     }
 }
