@@ -19,6 +19,7 @@ import type { ObserverSpec } from "../hex/visibility.js";
 import type { FactionId, GameState } from "../state/types.js";
 
 export const MAX_REGIMENTS_PER_WARBAND = 8;
+export const MAX_REGIMENT_XP = 850;
 
 export type RegimentKind =
   | "HIRD_WARRIORS"
@@ -229,12 +230,19 @@ export interface ResolvedBatchMove extends ValidatedMove {
   readonly blockedAt?: AxialCoord;
 }
 
+export interface SettlementBlocker {
+  readonly id: string;
+  readonly factionId: FactionId;
+  readonly coord: AxialCoord;
+}
+
 export function resolveWarbandMove(
   warbands: readonly Warband[],
   map: HexMap,
   warband: Warband,
   path: readonly AxialCoord[],
-  allowOccupancyHalt: boolean
+  allowOccupancyHalt: boolean,
+  settlements: readonly SettlementBlocker[] = []
 ): ResolvedBatchMove {
   if (path.length < 2) {
     throw new Error("MOVE_WARBAND path must contain at least start and destination tiles");
@@ -284,6 +292,20 @@ export function resolveWarbandMove(
     }
 
     const isDestination = i === path.length - 1;
+    const blockingSettlement = settlements.find(
+      (s) => s.factionId !== warband.factionId && axialEquals(s.coord, nextCoord)
+    );
+    if (blockingSettlement) {
+      if (!allowOccupancyHalt) {
+        throw new Error(
+          `Route blocked at (${nextCoord.q}, ${nextCoord.r}) by hostile settlement ${blockingSettlement.id}`
+        );
+      }
+      if (firstConflictIdx === -1) {
+        firstConflictIdx = i;
+      }
+    }
+
     let blockingWarband: Warband | undefined;
     for (const other of warbands) {
       if (other.id === warband.id || !axialEquals(other.coord, nextCoord)) {
@@ -320,9 +342,11 @@ export function resolveWarbandMove(
     let haltIdx = firstConflictIdx - 1;
     while (haltIdx > 0) {
       const candidate = prefixTiles[haltIdx]!;
-      const occupied = warbands.some(
-        (other) => other.id !== warband.id && axialEquals(other.coord, candidate)
-      );
+      const occupied =
+        warbands.some((other) => other.id !== warband.id && axialEquals(other.coord, candidate)) ||
+        settlements.some(
+          (s) => s.factionId !== warband.factionId && axialEquals(s.coord, candidate)
+        );
       if (!occupied) {
         break;
       }
@@ -356,9 +380,10 @@ export function validateWarbandMove(
   warbands: readonly Warband[],
   map: HexMap,
   warband: Warband,
-  path: readonly AxialCoord[]
+  path: readonly AxialCoord[],
+  settlements: readonly SettlementBlocker[] = []
 ): ValidatedMove {
-  const resolved = resolveWarbandMove(warbands, map, warband, path, false);
+  const resolved = resolveWarbandMove(warbands, map, warband, path, false, settlements);
   return {
     totalCost: resolved.totalCost,
     destination: resolved.destination,

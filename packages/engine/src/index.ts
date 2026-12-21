@@ -91,6 +91,7 @@ export {
 } from "./hex/visibility.js";
 export {
   MAX_REGIMENTS_PER_WARBAND,
+  MAX_REGIMENT_XP,
   REGIMENT_SPECS,
   computeWarbandMaxMp,
   computeWarbandObserver,
@@ -105,6 +106,7 @@ export {
   type Regiment,
   type RegimentKind,
   type RegimentSpec,
+  type SettlementBlocker,
   type ValidatedMove,
   type Warband
 } from "./systems/warbands.js";
@@ -173,6 +175,7 @@ export {
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
   getSiegeYieldModifier,
+  hasSiegeDefenders,
   isSettlementCoastalBlockaded,
   resolveSiegesForTurn,
   setSiegeRations,

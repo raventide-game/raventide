@@ -346,11 +346,12 @@ function executeCommandInPlace(
       sieges: siegeList
     };
     const siege = startSiege(viewState, map, cmd.factionId, cmd.warbandId, cmd.settlementId);
+    const settlement = settlementList.find((s) => s.id === cmd.settlementId);
     siegeList.push(siege);
     events.push({
       turn: state.turn,
       kind: "SIEGE_STARTED",
-      message: `${faction.name} laid siege to ${cmd.settlementId}`
+      message: `${faction.name} laid siege to ${settlement?.name ?? cmd.settlementId}`
     });
     return false;
   }
@@ -394,14 +395,16 @@ function executeCommandInPlace(
     if (idx === -1) {
       throw new Error(`Unknown siegeId: ${cmd.siegeId}`);
     }
-    if (siegeList[idx]!.besiegerFactionId !== cmd.factionId) {
+    const siege = siegeList[idx]!;
+    if (siege.besiegerFactionId !== cmd.factionId) {
       throw new Error(`Faction ${cmd.factionId} does not control siege ${cmd.siegeId}`);
     }
+    const targetSettlement = settlementList.find((s) => s.id === siege.settlementId);
     siegeList.splice(idx, 1);
     events.push({
       turn: state.turn,
       kind: "SIEGE_LIFTED",
-      message: `${faction.name} lifted siege ${cmd.siegeId}`
+      message: `${faction.name} lifted siege of ${targetSettlement?.name ?? siege.settlementId}`
     });
     return false;
   }
@@ -453,7 +456,14 @@ function executeCommandInPlace(
       );
     }
 
-    const resolved = resolveWarbandMove(warbandList, map, warband, cmd.path, allowOccupancyHalt);
+    const resolved = resolveWarbandMove(
+      warbandList,
+      map,
+      warband,
+      cmd.path,
+      allowOccupancyHalt,
+      settlementList
+    );
 
     // Collect all step observers along tiles actually traversed and compute visibility ONCE
     if (resolved.stepsTaken > 0) {

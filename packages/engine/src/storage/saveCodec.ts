@@ -1,5 +1,5 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
-import { hexDistance } from "../hex/coords.js";
+import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
 import { SEASONS, type GameState, type ISimEngine, type Season } from "../state/types.js";
 import {
   BUILDING_SPECS,
@@ -13,7 +13,13 @@ import {
   SIEGE_EQUIPMENT_SPECS,
   type SiegeState
 } from "../systems/siege.js";
-import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_SPECS, type Warband } from "../systems/warbands.js";
+import {
+  MAX_REGIMENTS_PER_WARBAND,
+  MAX_REGIMENT_XP,
+  REGIMENT_SPECS,
+  type Regiment,
+  type Warband
+} from "../systems/warbands.js";
 
 export const SAVE_FORMAT_VERSION = 1;
 export const GAME_VERSION = "0.3.0";
@@ -217,7 +223,7 @@ function isValidRegiment(value: unknown): boolean {
     return false;
   }
   if (!isSafeInt(value.count) || value.count < 0 || value.count > value.maxCount) return false;
-  if (!isSafeInt(value.xp) || value.xp < 0) return false;
+  if (!isSafeInt(value.xp) || value.xp < 0 || value.xp > MAX_REGIMENT_XP) return false;
   return true;
 }
 
@@ -246,7 +252,8 @@ function isValidWarband(value: unknown): boolean {
     !Array.isArray(value.regiments) ||
     value.regiments.length < 1 ||
     value.regiments.length > MAX_REGIMENTS_PER_WARBAND ||
-    !value.regiments.every(isValidRegiment)
+    !value.regiments.every(isValidRegiment) ||
+    !(value.regiments as Regiment[]).some((r) => r.count > 0)
   ) {
     return false;
   }
@@ -283,6 +290,9 @@ function isValidSiege(value: unknown): boolean {
   ) {
     return false;
   }
+  if (typeof value.assaultedThisTurn !== "boolean") return false;
+  if (typeof value.salliedThisTurn !== "boolean") return false;
+  if (!isSafeInt(value.garrisonCasualties) || value.garrisonCasualties < 0) return false;
   return true;
 }
 
@@ -323,18 +333,34 @@ function isValidGameState(state: unknown): state is GameState {
     return false;
   }
   const settlementById = new Map<string, Settlement>();
+  const settlementCoordKeys = new Set<string>();
+  const expectedOwnedByFaction = new Map<string, AxialCoord[]>();
+  for (const factionId of factionIds) {
+    expectedOwnedByFaction.set(factionId, []);
+  }
   for (const s of state.settlements as Settlement[]) {
+    if (!factionIds.has(s.factionId)) return false;
     if (settlementById.has(s.id)) return false;
     settlementById.set(s.id, s);
+    const coordKey = `${s.coord.q},${s.coord.r}`;
+    if (settlementCoordKeys.has(coordKey)) return false;
+    settlementCoordKeys.add(coordKey);
+    expectedOwnedByFaction.get(s.factionId)!.push({ q: s.coord.q, r: s.coord.r });
   }
 
   if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {
     return false;
   }
   const warbandById = new Map<string, Warband>();
+  const seenRegimentIds = new Set<string>();
   for (const w of state.warbands as Warband[]) {
+    if (!factionIds.has(w.factionId)) return false;
     if (warbandById.has(w.id)) return false;
     warbandById.set(w.id, w);
+    for (const r of w.regiments) {
+      if (seenRegimentIds.has(r.id)) return false;
+      seenRegimentIds.add(r.id);
+    }
   }
 
   if (!Array.isArray(state.sieges) || !state.sieges.every(isValidSiege)) {
@@ -356,6 +382,12 @@ function isValidGameState(state: unknown): state is GameState {
     if (!factionIds.has(siege.besiegerFactionId)) return false;
     if (siege.besiegerFactionId === targetSettlement.factionId) return false;
 
+    const maxIntrinsicGarrison = Math.max(
+      20,
+      Math.floor(computeSettlementCapacity(targetSettlement).garrisonCap / 2)
+    );
+    if (siege.garrisonCasualties > maxIntrinsicGarrison) return false;
+
     const besiegerWarband = warbandById.get(siege.besiegerWarbandId);
     if (!besiegerWarband) return false;
     if (besiegerWarband.factionId !== siege.besiegerFactionId) return false;
@@ -364,14 +396,34 @@ function isValidGameState(state: unknown): state is GameState {
   }
 
   if (!isPlainObject(state.ownedSettlements)) return false;
-  for (const coords of Object.values(state.ownedSettlements)) {
-    if (!Array.isArray(coords) || !coords.every(isValidCoord)) {
+  const ownedKeys = Object.keys(state.ownedSettlements);
+  if (ownedKeys.length !== factionIds.size) return false;
+  for (const key of ownedKeys) {
+    if (!factionIds.has(key)) return false;
+  }
+  for (const factionId of factionIds) {
+    if (!Object.prototype.hasOwnProperty.call(state.ownedSettlements, factionId)) return false;
+    const actualCoords = state.ownedSettlements[factionId];
+    if (!Array.isArray(actualCoords) || !actualCoords.every(isValidCoord)) {
       return false;
+    }
+    const expectedCoords = expectedOwnedByFaction.get(factionId)!;
+    if (actualCoords.length !== expectedCoords.length) return false;
+    const sortedExpected = [...expectedCoords].sort(compareAxial);
+    const sortedActual = [...(actualCoords as AxialCoord[])].sort(compareAxial);
+    for (let i = 0; i < sortedExpected.length; i++) {
+      if (
+        sortedActual[i]!.q !== sortedExpected[i]!.q ||
+        sortedActual[i]!.r !== sortedExpected[i]!.r
+      ) {
+        return false;
+      }
     }
   }
 
   if (!isPlainObject(state.exploredByFaction)) return false;
-  for (const indices of Object.values(state.exploredByFaction)) {
+  for (const [key, indices] of Object.entries(state.exploredByFaction)) {
+    if (!factionIds.has(key)) return false;
     if (!Array.isArray(indices) || !indices.every((n) => isSafeInt(n) && n >= 0)) {
       return false;
     }

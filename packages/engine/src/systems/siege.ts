@@ -21,15 +21,15 @@ import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../s
 import {
   canAfford,
   computeSettlementCapacity,
+  HALL_TIER_SPECS,
   SEASON_MODIFIERS,
   type ResourceBundle,
   type Settlement,
   type SiegeYieldModifier
 } from "./economy.js";
-import { computeWarbandMaxMp, type Regiment, type Warband } from "./warbands.js";
+import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 const MAX_COMBAT_REGIMENTS_PER_SIDE = 12;
-const MAX_REGIMENT_XP = 850;
 
 export const RATIONING_POLICIES = ["FULL", "HALF", "STARVATION"] as const;
 export type RationingPolicy = (typeof RATIONING_POLICIES)[number];
@@ -114,6 +114,9 @@ export interface SiegeState {
   readonly coastalBlockaded: boolean;
   readonly rams: number;
   readonly towers: number;
+  readonly assaultedThisTurn: boolean;
+  readonly salliedThisTurn: boolean;
+  readonly garrisonCasualties: number;
 }
 
 export function isSettlementCoastalBlockaded(
@@ -241,7 +244,10 @@ export function startSiege(
     rationing: "FULL",
     coastalBlockaded,
     rams: 0,
-    towers: 0
+    towers: 0,
+    assaultedThisTurn: false,
+    salliedThisTurn: false,
+    garrisonCasualties: 0
   };
 }
 
@@ -332,27 +338,35 @@ function hasRiverBetween(map: HexMap, from: AxialCoord, to: AxialCoord): boolean
   return false;
 }
 
-function makeUniqueRegimentId(baseId: string, usedIds: Set<string>): string {
-  let candidate = baseId;
-  let suffix = 2;
-  while (usedIds.has(candidate)) {
-    candidate = `${baseId}-${suffix}`;
-    suffix += 1;
+function assertUniqueRegimentId(id: string, usedIds: Set<string>): string {
+  if (usedIds.has(id)) {
+    throw new Error(`Duplicate combat regiment id detected: ${id}`);
   }
-  usedIds.add(candidate);
-  return candidate;
+  usedIds.add(id);
+  return id;
 }
 
-function collectSiegeDefenderRegiments(
-  state: GameState,
+function computeIntrinsicGarrisonBase(settlement: Settlement): number {
+  const cap = computeSettlementCapacity(settlement);
+  return Math.max(20, Math.floor(cap.garrisonCap / 2));
+}
+
+interface GarrisonPlan {
+  readonly stationed: readonly CombatRegimentInput[];
+  readonly intrinsic: readonly CombatRegimentInput[];
+}
+
+function collectSiegeGarrisonPlan(
   settlement: Settlement,
+  warbands: readonly Warband[],
+  siege: SiegeState,
   order: GroupOrder,
   usedIds: Set<string>
-): CombatRegimentInput[] {
-  const cap = computeSettlementCapacity(settlement);
-  const defenders: CombatRegimentInput[] = [];
+): GarrisonPlan {
+  const stationed: CombatRegimentInput[] = [];
+  const intrinsic: CombatRegimentInput[] = [];
 
-  const stationedWarbands = state.warbands.filter(
+  const stationedWarbands = warbands.filter(
     (w) =>
       w.factionId === settlement.factionId &&
       !w.embarked &&
@@ -363,9 +377,9 @@ function collectSiegeDefenderRegiments(
   for (const wb of stationedWarbands) {
     for (const r of wb.regiments) {
       if (r.count <= 0) continue;
-      if (defenders.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
-      defenders.push({
-        id: makeUniqueRegimentId(r.id, usedIds),
+      if (stationed.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+      stationed.push({
+        id: assertUniqueRegimentId(r.id, usedIds),
         kind: r.kind,
         count: Math.min(r.count, r.maxCount),
         maxCount: r.maxCount,
@@ -376,14 +390,14 @@ function collectSiegeDefenderRegiments(
     }
   }
 
-  let levyRemaining = Math.max(20, Math.floor(cap.garrisonCap / 2));
+  let levyRemaining = Math.max(0, computeIntrinsicGarrisonBase(settlement) - siege.garrisonCasualties);
   let levyIndex = 1;
-  while (levyRemaining > 0 && defenders.length < MAX_COMBAT_REGIMENTS_PER_SIDE) {
+  while (levyRemaining > 0 && stationed.length + intrinsic.length < MAX_COMBAT_REGIMENTS_PER_SIDE) {
     const kind = levyIndex % 2 === 1 ? "SPEARMEN" : "ARCHERS";
     const maxPerReg = kind === "SPEARMEN" ? 80 : 60;
     const count = Math.min(levyRemaining, maxPerReg);
-    defenders.push({
-      id: makeUniqueRegimentId(`${settlement.id}-garrison-${levyIndex}`, usedIds),
+    intrinsic.push({
+      id: assertUniqueRegimentId(`${settlement.id}::garrison-${levyIndex}`, usedIds),
       kind,
       count,
       maxCount: maxPerReg,
@@ -395,7 +409,31 @@ function collectSiegeDefenderRegiments(
     levyIndex += 1;
   }
 
-  return defenders;
+  return { stationed, intrinsic };
+}
+
+function collectSiegeDefenderRegiments(
+  state: GameState,
+  settlement: Settlement,
+  siege: SiegeState,
+  order: GroupOrder,
+  usedIds: Set<string>
+): CombatRegimentInput[] {
+  const plan = collectSiegeGarrisonPlan(settlement, state.warbands, siege, order, usedIds);
+  return [...plan.stationed, ...plan.intrinsic];
+}
+
+export function hasSiegeDefenders(state: GameState, siege: SiegeState): boolean {
+  const settlement = state.settlements.find((s) => s.id === siege.settlementId);
+  if (!settlement) return false;
+  const plan = collectSiegeGarrisonPlan(
+    settlement,
+    state.warbands,
+    siege,
+    "HOLD",
+    new Set<string>()
+  );
+  return plan.stationed.length + plan.intrinsic.length > 0;
 }
 
 export function buildSiegeAssaultInput(
@@ -410,6 +448,12 @@ export function buildSiegeAssaultInput(
   const settlement = state.settlements.find((s) => s.id === siege.settlementId);
   if (!besieger || !settlement) {
     throw new Error(`Invalid siege references for ${siege.id}`);
+  }
+  if (siege.assaultedThisTurn) {
+    throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
+  }
+  if (besieger.remainingMp <= 0) {
+    throw new Error(`Besieger warband ${besieger.name} has no remaining MP to launch an assault`);
   }
 
   const cap = computeSettlementCapacity(settlement);
@@ -428,7 +472,7 @@ export function buildSiegeAssaultInput(
     if (r.count <= 0) continue;
     if (attackers.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
     attackers.push({
-      id: makeUniqueRegimentId(r.id, usedIds),
+      id: assertUniqueRegimentId(r.id, usedIds),
       kind: r.kind,
       count: Math.min(r.count, r.maxCount),
       maxCount: r.maxCount,
@@ -441,7 +485,10 @@ export function buildSiegeAssaultInput(
     throw new Error(`Besieger warband ${besieger.name} has no active regiments remaining`);
   }
 
-  const defenders = collectSiegeDefenderRegiments(state, settlement, "HOLD", usedIds);
+  const defenders = collectSiegeDefenderRegiments(state, settlement, siege, "HOLD", usedIds);
+  if (defenders.length === 0) {
+    throw new Error(`Settlement ${settlement.name} has no active defenders remaining`);
+  }
 
   const atkTile = map.getTile(besieger.coord);
   const defTile = map.getTile(settlement.coord);
@@ -480,9 +527,12 @@ export function buildSiegeSallyOutInput(
   if (!besieger || !settlement) {
     throw new Error(`Invalid siege references for ${siege.id}`);
   }
+  if (siege.salliedThisTurn) {
+    throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
+  }
 
   const usedIds = new Set<string>();
-  const attackers = collectSiegeDefenderRegiments(state, settlement, sallyOrder, usedIds);
+  const attackers = collectSiegeDefenderRegiments(state, settlement, siege, sallyOrder, usedIds);
   if (attackers.length === 0) {
     throw new Error(`Settlement ${settlement.name} has no active garrison to sally out`);
   }
@@ -492,7 +542,7 @@ export function buildSiegeSallyOutInput(
     if (r.count <= 0) continue;
     if (defenders.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
     defenders.push({
-      id: makeUniqueRegimentId(r.id, usedIds),
+      id: assertUniqueRegimentId(r.id, usedIds),
       kind: r.kind,
       count: Math.min(r.count, r.maxCount),
       maxCount: r.maxCount,
@@ -531,9 +581,95 @@ export function buildSiegeSallyOutInput(
   };
 }
 
+function validateOutcomeSide(
+  sideLabel: "attackers" | "defenders",
+  outcomes: readonly RegimentOutcome[],
+  expected: readonly { readonly id: string; readonly count: number }[],
+  globalSeenIds: Set<string>
+): Map<string, RegimentOutcome> {
+  if (!Array.isArray(outcomes)) {
+    throw new Error(`Invalid battle result: ${sideLabel} must be an array`);
+  }
+  const expectedById = new Map<string, number>();
+  for (const exp of expected) {
+    expectedById.set(exp.id, exp.count);
+  }
+  const outcomeById = new Map<string, RegimentOutcome>();
+  for (const entry of outcomes) {
+    if (!entry || typeof entry !== "object") {
+      throw new Error(`Invalid ${sideLabel} outcome entry`);
+    }
+    if (typeof entry.id !== "string" || entry.id.length === 0) {
+      throw new Error(`Invalid regiment id in ${sideLabel} outcome`);
+    }
+    if (globalSeenIds.has(entry.id)) {
+      throw new Error(`Duplicate regiment id '${entry.id}' in battle result`);
+    }
+    globalSeenIds.add(entry.id);
+
+    const startingCount = expectedById.get(entry.id);
+    if (startingCount === undefined) {
+      throw new Error(`Unexpected regiment id '${entry.id}' in ${sideLabel} outcomes`);
+    }
+    if (!Number.isSafeInteger(entry.remainingCount) || entry.remainingCount < 0) {
+      throw new Error(
+        `Invalid remainingCount (${String(entry.remainingCount)}) for regiment '${entry.id}'`
+      );
+    }
+    if (entry.remainingCount > startingCount) {
+      throw new Error(
+        `Regiment '${entry.id}' remainingCount (${entry.remainingCount}) exceeds starting count (${startingCount})`
+      );
+    }
+    if (!Number.isSafeInteger(entry.xpGained) || entry.xpGained < 0) {
+      throw new Error(`Invalid xpGained (${String(entry.xpGained)}) for regiment '${entry.id}'`);
+    }
+    outcomeById.set(entry.id, entry);
+  }
+
+  for (const exp of expected) {
+    if (!outcomeById.has(exp.id)) {
+      throw new Error(`Missing battle outcome for ${sideLabel} regiment '${exp.id}'`);
+    }
+  }
+
+  return outcomeById;
+}
+
+function validateLandBattleResult(
+  result: LandBattleResult,
+  expectedAttackers: readonly { readonly id: string; readonly count: number }[],
+  expectedDefenders: readonly { readonly id: string; readonly count: number }[]
+): {
+  readonly attackerOutcomes: ReadonlyMap<string, RegimentOutcome>;
+  readonly defenderOutcomes: ReadonlyMap<string, RegimentOutcome>;
+} {
+  if (!result || typeof result !== "object") {
+    throw new Error("Invalid battle result payload");
+  }
+  if (result.winner !== "ATTACKER" && result.winner !== "DEFENDER" && result.winner !== "DRAW") {
+    throw new Error(`Invalid battle result winner: ${String(result.winner)}`);
+  }
+  const globalSeenIds = new Set<string>();
+  const attackerOutcomes = validateOutcomeSide(
+    "attackers",
+    result.attackers,
+    expectedAttackers,
+    globalSeenIds
+  );
+  const defenderOutcomes = validateOutcomeSide(
+    "defenders",
+    result.defenders,
+    expectedDefenders,
+    globalSeenIds
+  );
+  return { attackerOutcomes, defenderOutcomes };
+}
+
 function applyOutcomesToWarband(
   wb: Warband,
-  outcomeById: ReadonlyMap<string, RegimentOutcome>
+  outcomeById: ReadonlyMap<string, RegimentOutcome>,
+  consumeRemainingMp = false
 ): Warband | null {
   const updatedRegs: Regiment[] = [];
   for (const reg of wb.regiments) {
@@ -542,9 +678,10 @@ function applyOutcomesToWarband(
       if (reg.count > 0) updatedRegs.push(reg);
       continue;
     }
-    const nextCount = Math.max(0, Math.min(reg.maxCount, Math.floor(out.remainingCount)));
+    if (out.remainingCount <= 0) continue;
+    const nextCount = Math.min(reg.count, reg.maxCount, out.remainingCount);
     if (nextCount <= 0) continue;
-    const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + Math.max(0, Math.floor(out.xpGained)));
+    const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + out.xpGained);
     updatedRegs.push({ ...reg, count: nextCount, xp: nextXp });
   }
   if (updatedRegs.length === 0) {
@@ -555,14 +692,45 @@ function applyOutcomesToWarband(
     ...wb,
     regiments: updatedRegs,
     maxMp,
-    remainingMp: Math.min(wb.remainingMp, maxMp)
+    remainingMp: consumeRemainingMp ? 0 : Math.min(wb.remainingMp, maxMp)
+  };
+}
+
+function transferSettlementOwnership(
+  settlement: Settlement,
+  victorFactionId: FactionId,
+  allSettlements: readonly Settlement[],
+  mode: "storm" | "starve"
+): Settlement {
+  const victorHasCapital = allSettlements.some(
+    (other) => other.id !== settlement.id && other.factionId === victorFactionId && other.isCapital
+  );
+  const nextIsCapital = victorHasCapital ? false : settlement.isCapital;
+  const maxSlots = nextIsCapital
+    ? HALL_TIER_SPECS[settlement.hallTier].capitalSlots
+    : HALL_TIER_SPECS[settlement.hallTier].colonySlots;
+  const nextBuildings =
+    settlement.buildings.length > maxSlots
+      ? settlement.buildings.slice(0, maxSlots)
+      : settlement.buildings;
+
+  return {
+    ...settlement,
+    factionId: victorFactionId,
+    isCapital: nextIsCapital,
+    buildings: nextBuildings,
+    activeConstruction: null,
+    food: mode === "starve" ? 0 : settlement.food,
+    cohesion: mode === "starve" ? 25 : Math.max(25, Math.floor(settlement.cohesion / 2))
   };
 }
 
 function findRetreatTile(
   map: HexMap | null,
   from: AxialCoord,
-  warbands: readonly Warband[]
+  warbands: readonly Warband[],
+  settlements: readonly Settlement[],
+  warbandFactionId: FactionId
 ): AxialCoord | null {
   if (!map) return null;
   const idx = map.getTileIndex(from.q, from.r);
@@ -572,8 +740,12 @@ function findRetreatTile(
     if (nIdx === -1) continue;
     const tile = map.tiles[nIdx]!;
     if (!isLandPassable(tile)) continue;
-    const occupied = warbands.some((w) => w.coord.q === tile.q && w.coord.r === tile.r);
-    if (!occupied) {
+    const occupiedByWarband = warbands.some((w) => w.coord.q === tile.q && w.coord.r === tile.r);
+    if (occupiedByWarband) continue;
+    const occupiedByHostileSettlement = settlements.some(
+      (s) => s.factionId !== warbandFactionId && s.coord.q === tile.q && s.coord.r === tile.r
+    );
+    if (!occupiedByHostileSettlement) {
       return { q: tile.q, r: tile.r };
     }
   }
@@ -602,17 +774,73 @@ export function applySiegeAssaultOutcome(
     throw new Error(`Unknown settlement ${siege.settlementId} for siege ${siegeId}`);
   }
   const settlement = settlements[sIdx]!;
+  const besieger = warbands.find((w) => w.id === siege.besiegerWarbandId);
+  if (!besieger) {
+    throw new Error(`Besieger warband ${siege.besiegerWarbandId} not found for siege ${siegeId}`);
+  }
   if (isSallyOut) {
     if (settlement.factionId !== factionId) {
       throw new Error(`Faction ${factionId} does not own besieged settlement ${settlement.id}`);
     }
-  } else if (siege.besiegerFactionId !== factionId) {
-    throw new Error(`Faction ${factionId} does not control siege ${siegeId}`);
+    if (siege.salliedThisTurn) {
+      throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
+    }
+  } else {
+    if (siege.besiegerFactionId !== factionId) {
+      throw new Error(`Faction ${factionId} does not control siege ${siegeId}`);
+    }
+    if (siege.assaultedThisTurn) {
+      throw new Error(`Settlement ${settlement.name} has already been assaulted this turn`);
+    }
+    if (besieger.remainingMp <= 0) {
+      throw new Error(`Besieger warband ${besieger.name} has no remaining MP to launch an assault`);
+    }
   }
 
-  const outcomeById = new Map<string, RegimentOutcome>();
-  for (const r of result.attackers) outcomeById.set(r.id, r);
-  for (const r of result.defenders) outcomeById.set(r.id, r);
+  const usedIds = new Set<string>();
+  const besiegerExpected: { readonly id: string; readonly count: number }[] = [];
+  for (const r of besieger.regiments) {
+    if (r.count <= 0) continue;
+    if (besiegerExpected.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+    besiegerExpected.push({
+      id: assertUniqueRegimentId(r.id, usedIds),
+      count: Math.min(r.count, r.maxCount)
+    });
+  }
+  if (besiegerExpected.length === 0) {
+    throw new Error(`Besieger warband ${besieger.name} has no active regiments remaining`);
+  }
+
+  const garrisonPlan = collectSiegeGarrisonPlan(settlement, warbands, siege, "HOLD", usedIds);
+  const garrisonExpected = [
+    ...garrisonPlan.stationed.map((r) => ({ id: r.id, count: r.count })),
+    ...garrisonPlan.intrinsic.map((r) => ({ id: r.id, count: r.count }))
+  ];
+  if (garrisonExpected.length === 0) {
+    throw new Error(`Settlement ${settlement.name} has no active garrison remaining`);
+  }
+
+  const expectedAttackers = isSallyOut ? garrisonExpected : besiegerExpected;
+  const expectedDefenders = isSallyOut ? besiegerExpected : garrisonExpected;
+  const { attackerOutcomes, defenderOutcomes } = validateLandBattleResult(
+    result,
+    expectedAttackers,
+    expectedDefenders
+  );
+
+  const besiegerOutcomes = isSallyOut ? defenderOutcomes : attackerOutcomes;
+  const garrisonOutcomes = isSallyOut ? attackerOutcomes : defenderOutcomes;
+
+  let intrinsicLossDelta = 0;
+  for (const levy of garrisonPlan.intrinsic) {
+    const out = garrisonOutcomes.get(levy.id)!;
+    intrinsicLossDelta += Math.max(0, levy.count - out.remainingCount);
+  }
+  const maxIntrinsicLevy = computeIntrinsicGarrisonBase(settlement);
+  const nextGarrisonCasualties = Math.min(
+    maxIntrinsicLevy,
+    siege.garrisonCasualties + intrinsicLossDelta
+  );
 
   const nextWarbands: Warband[] = [];
   for (const wb of warbands) {
@@ -627,7 +855,9 @@ export function applySiegeAssaultOutcome(
       nextWarbands.push(wb);
       continue;
     }
-    const updated = applyOutcomesToWarband(wb, outcomeById);
+    const updated = isBesieger
+      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut)
+      : applyOutcomesToWarband(wb, garrisonOutcomes, false);
     if (updated) {
       nextWarbands.push(updated);
     }
@@ -636,19 +866,17 @@ export function applySiegeAssaultOutcome(
   warbands.push(...nextWarbands);
 
   let ownershipChanged = false;
-  const besiegerAlive = warbands.some((w) => w.id === siege.besiegerWarbandId);
+  const besiegerAfter = warbands.find((w) => w.id === siege.besiegerWarbandId) ?? null;
+  const besiegerAlive =
+    besiegerAfter !== null && besiegerAfter.regiments.some((r) => r.count > 0);
 
-  if (!isSallyOut && result.winner === "ATTACKER") {
-    const victorHasCapital = settlements.some(
-      (other) => other.id !== settlement.id && other.factionId === siege.besiegerFactionId && other.isCapital
+  if (!isSallyOut && result.winner === "ATTACKER" && besiegerAlive) {
+    settlements[sIdx] = transferSettlementOwnership(
+      settlement,
+      siege.besiegerFactionId,
+      settlements,
+      "storm"
     );
-    settlements[sIdx] = {
-      ...settlement,
-      factionId: siege.besiegerFactionId,
-      isCapital: victorHasCapital ? false : settlement.isCapital,
-      activeConstruction: null,
-      cohesion: Math.max(25, Math.floor(settlement.cohesion / 2))
-    };
     ownershipChanged = true;
 
     // Displace or eliminate any surviving defeated defender warbands still on the captured hex
@@ -659,7 +887,7 @@ export function applySiegeAssaultOutcome(
         wb.coord.q === settlement.coord.q &&
         wb.coord.r === settlement.coord.r
       ) {
-        const retreat = findRetreatTile(map, settlement.coord, warbands);
+        const retreat = findRetreatTile(map, settlement.coord, warbands, settlements, wb.factionId);
         if (retreat) {
           warbands[i] = { ...wb, coord: retreat };
         } else {
@@ -689,6 +917,12 @@ export function applySiegeAssaultOutcome(
       message: `Siege of ${settlement.name} ended after the besieging warband was destroyed`
     });
   } else {
+    sieges[siegeIdx] = {
+      ...siege,
+      assaultedThisTurn: isSallyOut ? siege.assaultedThisTurn : true,
+      salliedThisTurn: isSallyOut ? true : siege.salliedThisTurn,
+      garrisonCasualties: nextGarrisonCasualties
+    };
     events.push({
       turn,
       kind: "BATTLE_RESOLVED",
@@ -741,10 +975,41 @@ export function applyWarbandBattleOutcome(
   if (atk.factionId === def.factionId) {
     throw new Error("Cannot resolve battle between friendly warbands");
   }
+  if (hexDistance(atk.coord, def.coord) > 1) {
+    throw new Error(
+      `Warbands ${atk.name} and ${def.name} must be adjacent (distance <= 1) to battle`
+    );
+  }
+  if (atk.embarked !== def.embarked) {
+    throw new Error(
+      `Warbands ${atk.name} and ${def.name} must share the same domain (both land or both embarked)`
+    );
+  }
 
-  const outcomeById = new Map<string, RegimentOutcome>();
-  for (const r of result.attackers) outcomeById.set(r.id, r);
-  for (const r of result.defenders) outcomeById.set(r.id, r);
+  const usedIds = new Set<string>();
+  const expectedAttackers: { readonly id: string; readonly count: number }[] = [];
+  for (const r of atk.regiments) {
+    if (r.count <= 0) continue;
+    if (expectedAttackers.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+    expectedAttackers.push({
+      id: assertUniqueRegimentId(r.id, usedIds),
+      count: Math.min(r.count, r.maxCount)
+    });
+  }
+  const expectedDefenders: { readonly id: string; readonly count: number }[] = [];
+  for (const r of def.regiments) {
+    if (r.count <= 0) continue;
+    if (expectedDefenders.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+    expectedDefenders.push({
+      id: assertUniqueRegimentId(r.id, usedIds),
+      count: Math.min(r.count, r.maxCount)
+    });
+  }
+  const { attackerOutcomes, defenderOutcomes } = validateLandBattleResult(
+    result,
+    expectedAttackers,
+    expectedDefenders
+  );
 
   const nextWarbands: Warband[] = [];
   for (const wb of warbands) {
@@ -752,7 +1017,10 @@ export function applyWarbandBattleOutcome(
       nextWarbands.push(wb);
       continue;
     }
-    const updated = applyOutcomesToWarband(wb, outcomeById);
+    const updated =
+      wb.id === attackerWarbandId
+        ? applyOutcomesToWarband(wb, attackerOutcomes, false)
+        : applyOutcomesToWarband(wb, defenderOutcomes, false);
     if (updated) nextWarbands.push(updated);
   }
   warbands.length = 0;
@@ -812,10 +1080,18 @@ export function resolveSiegesForTurn(
   for (const siege of sieges) {
     const sIdx = nextSettlements.findIndex((s) => s.id === siege.settlementId);
     const besieger = nextWarbands.find((w) => w.id === siege.besiegerWarbandId);
-    if (sIdx === -1 || !besieger) {
+    if (sIdx === -1) {
       continue;
     }
     const settlement = nextSettlements[sIdx]!;
+    if (!besieger) {
+      events.push({
+        turn,
+        kind: "SIEGE_LIFTED",
+        message: `Siege of ${settlement.name} lifted`
+      });
+      continue;
+    }
     if (settlement.factionId === siege.besiegerFactionId) {
       continue;
     }
@@ -842,20 +1118,12 @@ export function resolveSiegesForTurn(
 
     // Starve-out surrender when granary is empty AND cohesion collapses to 0
     if (nextFood === 0 && nextCohesion === 0) {
-      const victorHasCapital = nextSettlements.some(
-        (other) =>
-          other.id !== settlement.id &&
-          other.factionId === siege.besiegerFactionId &&
-          other.isCapital
+      nextSettlements[sIdx] = transferSettlementOwnership(
+        settlement,
+        siege.besiegerFactionId,
+        nextSettlements,
+        "starve"
       );
-      nextSettlements[sIdx] = {
-        ...settlement,
-        factionId: siege.besiegerFactionId,
-        isCapital: victorHasCapital ? false : settlement.isCapital,
-        food: 0,
-        cohesion: 25,
-        activeConstruction: null
-      };
       nextWarbands = nextWarbands.filter(
         (wb) =>
           !(
@@ -904,7 +1172,9 @@ export function resolveSiegesForTurn(
     activeSieges.push({
       ...siege,
       turnsUnderSiege: siege.turnsUnderSiege + 1,
-      coastalBlockaded
+      coastalBlockaded,
+      assaultedThisTurn: false,
+      salliedThisTurn: false
     });
 
     events.push({
@@ -914,5 +1184,34 @@ export function resolveSiegesForTurn(
     });
   }
 
-  return { settlements: nextSettlements, warbands: nextWarbands, sieges: activeSieges, ownershipChanged };
+  // Final cleanup pass: prune any siege whose besieger warband was deleted (e.g. by another
+  // settlement starving out later in the loop) or whose target changed owner to the besieger.
+  const prunedSieges: SiegeState[] = [];
+  for (const sg of activeSieges) {
+    const besieger = nextWarbands.find((w) => w.id === sg.besiegerWarbandId);
+    const target = nextSettlements.find((s) => s.id === sg.settlementId);
+    if (
+      !besieger ||
+      !target ||
+      target.factionId === sg.besiegerFactionId ||
+      besieger.embarked ||
+      hexDistance(besieger.coord, target.coord) !== 1
+    ) {
+      events.push({
+        turn,
+        kind: "SIEGE_LIFTED",
+        message: `Siege of ${target?.name ?? sg.settlementId} lifted`
+      });
+      continue;
+    }
+    const coastalBlockaded = map
+      ? isSettlementCoastalBlockaded(map, target, sg.besiegerFactionId, nextWarbands)
+      : sg.coastalBlockaded;
+    prunedSieges.push({
+      ...sg,
+      coastalBlockaded
+    });
+  }
+
+  return { settlements: nextSettlements, warbands: nextWarbands, sieges: prunedSieges, ownershipChanged };
 }
