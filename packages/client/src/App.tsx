@@ -1145,6 +1145,19 @@ export function App() {
     [gameState.settlements, activeFactionId]
   );
 
+  const orderState = useMemo(() => {
+    if (!isMpMatch) return gameState;
+    let sim = gameState;
+    for (const command of mpQueuedCommands) {
+      try {
+        sim = applyCommand(sim, command, hexMap).state;
+      } catch {
+        break;
+      }
+    }
+    return sim;
+  }, [isMpMatch, gameState, mpQueuedCommands, hexMap]);
+
   const openSettlement = useMemo(
     () =>
       openSettlementId
@@ -3603,6 +3616,7 @@ export function App() {
               const raidTargetName = (id: string | undefined) =>
                 gameState.settlements.find((s) => s.id === id)?.name ?? "unknown";
               const seaRange = humanFaction ? getExpeditionRange(humanFaction, gameState.season) : 0;
+              const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
               return (
                 <div className="hud-expedition" data-testid="expedition-section">
                   <div className="hud-section-label">Expedition</div>
@@ -3655,7 +3669,7 @@ export function App() {
                           type="button"
                           className="hud-btn-secondary"
                           data-testid="start-raid-btn"
-                          disabled={advancingTurn || !selectedRaid}
+                          disabled={advancingTurn || !selectedRaid || orderedExpedition !== undefined}
                           onClick={() =>
                             handleStartExpedition(activeWarband.id, "RAID", selectedRaid?.settlementId)
                           }
@@ -3666,7 +3680,7 @@ export function App() {
                           type="button"
                           className="hud-btn-secondary"
                           data-testid="start-explore-btn"
-                          disabled={advancingTurn}
+                          disabled={advancingTurn || orderedExpedition !== undefined}
                           onClick={() => handleStartExpedition(activeWarband.id, "EXPLORE")}
                         >
                           Explore
@@ -3874,8 +3888,8 @@ export function App() {
 
       {openSettlement && humanFaction && (
         <SettlementDrawer
-          settlement={openSettlement}
-          treasury={humanFaction.treasury}
+          settlement={orderState.settlements.find((s) => s.id === openSettlement.id) ?? openSettlement}
+          treasury={(orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction).treasury}
           faction={humanFaction}
           diplomaticRelations={activeDiplomaticRelations}
           season={gameState.season}

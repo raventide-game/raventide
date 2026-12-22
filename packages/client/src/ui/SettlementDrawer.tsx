@@ -7,6 +7,7 @@ import {
   computeSettlementCapacity,
   countPendingBuilds,
   getBuildingTrack,
+  hasTrackStartedThisTurn,
   RECRUITABLE_REGIMENT_KINDS,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
@@ -125,12 +126,12 @@ export function SettlementDrawer({
   const constructionsOnTrack = (track: ConstructionTrack): readonly ActiveConstruction[] =>
     settlement.constructions.filter((c) => getBuildingTrack(c.buildingKind) === track);
   const trackBusyReason = (track: ConstructionTrack): string | null =>
-    constructionsOnTrack(track).some((c) => c.startedTurn === currentTurn)
+    hasTrackStartedThisTurn(settlement, track, currentTurn)
       ? `${TRACK_LABEL[track]} track already used this turn`
       : null;
   const trackStatus = (track: ConstructionTrack): string => {
     const builds = constructionsOnTrack(track);
-    if (builds.some((c) => c.startedTurn === currentTurn)) return "slot used this turn";
+    if (hasTrackStartedThisTurn(settlement, track, currentTurn)) return "slot used this turn";
     return builds.length === 0 ? "free" : `${builds.length} in progress`;
   };
   const hallUpgradeInProgress = settlement.constructions.some((c) => c.action === "UPGRADE_HALL");

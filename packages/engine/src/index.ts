@@ -161,6 +161,7 @@ export {
   cancelSettlementConstruction,
   countPendingBuilds,
   getBuildingTrack,
+  hasTrackStartedThisTurn,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   computeMonthlySettlementYield,
