@@ -15,6 +15,8 @@ import {
   type TurnResult
 } from "../state/types.js";
 import { isValidGameState } from "../storage/saveCodec.js";
+import { BUILDING_SPECS } from "../systems/economy.js";
+import { REGIMENT_RECRUIT_SPECS } from "../systems/warbands.js";
 import {
   computeChainEntryHash,
   GENESIS_HASH,
@@ -267,6 +269,14 @@ function isSafeInt(value: unknown): value is number {
 
 function isValidHex64(value: unknown): value is string {
   return typeof value === "string" && HEX_64_RE.test(value);
+}
+
+function isKnownBuildingKind(value: unknown): value is string {
+  return isSafeString(value, 64) && Object.hasOwn(BUILDING_SPECS, value);
+}
+
+function isKnownRegimentKind(value: unknown): value is string {
+  return isSafeString(value, 64) && Object.hasOwn(REGIMENT_RECRUIT_SPECS, value);
 }
 
 function isSafeString(value: unknown, maxLen: number): value is string {
@@ -608,16 +618,16 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
         (raw.action === "UPGRADE_HALL" ||
           raw.action === "BUILD" ||
           raw.action === "UPGRADE_BUILDING") &&
-        (raw.buildingKind === undefined || isSafeString(raw.buildingKind, 64))
+        (raw.buildingKind === undefined || isKnownBuildingKind(raw.buildingKind))
       );
     case "CANCEL_CONSTRUCTION":
       return (
         isSafeString(raw.settlementId, 128) &&
-        (raw.buildingKind === undefined || isSafeString(raw.buildingKind, 64))
+        (raw.buildingKind === undefined || isKnownBuildingKind(raw.buildingKind))
       );
     case "RECRUIT_REGIMENT":
     case "CANCEL_RECRUITMENT":
-      return isSafeString(raw.settlementId, 128) && isSafeString(raw.regimentType, 64);
+      return isSafeString(raw.settlementId, 128) && isKnownRegimentKind(raw.regimentType);
     case "START_EXPEDITION":
       return (
         isSafeString(raw.warbandId, 128) &&

@@ -1336,6 +1336,9 @@ export function startRecruitment(
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
+  if (!Object.hasOwn(REGIMENT_RECRUIT_SPECS, regimentKind)) {
+    throw new Error(`Unknown regiment type: ${regimentKind}`);
+  }
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
   const label = REGIMENT_SPECS[regimentKind].label;
   const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
@@ -1386,6 +1389,9 @@ export function cancelRecruitment(
 ): { faction: FactionState; settlement: Settlement; label: string } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
+  }
+  if (!Object.hasOwn(REGIMENT_RECRUIT_SPECS, regimentKind)) {
+    throw new Error(`Unknown regiment type: ${regimentKind}`);
   }
   const order = settlement.recruitments.find((r) => r.regimentKind === regimentKind);
   if (!order) {

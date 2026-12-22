@@ -618,6 +618,50 @@ describe("M10 save validation and multiplayer command validation", () => {
     ).toBeNull();
   });
 
+  it("rejects unknown regiment types and building kinds on the wire", () => {
+    for (const type of ["RECRUIT_REGIMENT", "CANCEL_RECRUITMENT"] as const) {
+      for (const regimentType of ["BOGUS", "__proto__", "constructor"]) {
+        expect(
+          validateWireMessage(
+            revealWith({ type, factionId: "clan-bjorn", settlementId: "clan-bjorn-hold-1_1", regimentType })
+          )
+        ).toBeNull();
+      }
+    }
+    expect(
+      validateWireMessage(
+        revealWith({
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: "clan-bjorn-hold-1_1",
+          action: "BUILD",
+          buildingKind: "constructor"
+        })
+      )
+    ).toBeNull();
+    expect(
+      validateWireMessage(
+        revealWith({
+          type: "CANCEL_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: "clan-bjorn-hold-1_1",
+          buildingKind: "BOGUS"
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("throws a clear error when recruitment names an unknown regiment type", () => {
+    const state = withTrainingYard(newState());
+    const settlementId = capitalOf(state).id;
+    expect(() =>
+      applyCommand(state, { type: "RECRUIT_REGIMENT", factionId: "clan-bjorn", settlementId, regimentType: "BOGUS" as never }, twinFjords)
+    ).toThrow(/Unknown regiment type: BOGUS/);
+    expect(() =>
+      applyCommand(state, { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId, regimentType: "BOGUS" as never }, twinFjords)
+    ).toThrow(/Unknown regiment type: BOGUS/);
+  });
+
   it("accepts a mid-recruitment save and rejects tampered recruitment state", () => {
     const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");
     expect(isValidGameState(recruiting)).toBe(true);
