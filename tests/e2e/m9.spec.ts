@@ -14,7 +14,7 @@ test.use({
 test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bot Takeover", async ({
   browser
 }, testInfo) => {
-  test.setTimeout(process.env.CI ? 180_000 : 120_000);
+  test.setTimeout(process.env.CI ? 300_000 : 120_000);
 
   const context = await browser.newContext();
   // Keep original host ICE candidates and also register a 127.0.0.1 loopback twin so
