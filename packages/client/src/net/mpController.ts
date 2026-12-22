@@ -186,6 +186,8 @@ export class MultiplayerController {
   private needsReconnectSync = false;
   private readonly reconnectRequestedPeers = new Set<PeerId>();
   private lastAutoResyncKey = "";
+  private readonly seenAutoResyncKeys = new Set<string>();
+  private lastStaleResyncBaseKey = "";
   private readonly staleSnapshotPeersForResync = new Set<PeerId>();
   private readonly retriedStaleResyncPeers = new Set<PeerId>();
 
@@ -243,6 +245,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       this.session = null;
@@ -288,6 +292,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       this.session = null;
@@ -312,6 +318,8 @@ export class MultiplayerController {
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
+    this.seenAutoResyncKeys.clear();
+    this.lastStaleResyncBaseKey = "";
     this.staleSnapshotPeersForResync.clear();
     this.retriedStaleResyncPeers.clear();
     this.session = null;
@@ -470,6 +478,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
@@ -762,6 +772,8 @@ export class MultiplayerController {
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
+    this.seenAutoResyncKeys.clear();
+    this.lastStaleResyncBaseKey = "";
     this.staleSnapshotPeersForResync.clear();
     this.retriedStaleResyncPeers.clear();
     this.session = null;
@@ -1013,6 +1025,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       if (this.transport) {
@@ -1044,7 +1058,11 @@ export class MultiplayerController {
       }
     }
 
-    this.applyStepResult(result, preserveStatus);
+    this.applyStepResult(
+      result,
+      preserveStatus,
+      msg.type === "RECONNECT_REQUEST" ? fromPeerId : undefined
+    );
     this.checkAndTriggerMajorityAutoResync(
       nextSnap,
       msg.type === "STATE_HASH_ACK"
@@ -1073,6 +1091,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
     }
@@ -1089,6 +1109,8 @@ export class MultiplayerController {
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
+    this.seenAutoResyncKeys.clear();
+    this.lastStaleResyncBaseKey = "";
     this.staleSnapshotPeersForResync.clear();
     this.retriedStaleResyncPeers.clear();
     if (!result.violation) {
@@ -1114,7 +1136,8 @@ export class MultiplayerController {
     }
     const att = this.session.getMajorityAheadAttestation();
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
-      const attKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}:${att.coordinatorPeerId}`;
+      const staleBaseKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
+      const attKey = `${staleBaseKey}:${att.coordinatorPeerId}`;
       const wasStalePeerCaughtUp =
         incomingAck !== undefined &&
         this.staleSnapshotPeersForResync.has(incomingAck.peerId) &&
@@ -1123,7 +1146,8 @@ export class MultiplayerController {
         incomingAck.stateHash === att.stateHash &&
         incomingAck.chainHash === att.chainHash &&
         incomingAck.slotsHash === att.slotsHash;
-      if (attKey !== this.lastAutoResyncKey) {
+      if (staleBaseKey !== this.lastStaleResyncBaseKey) {
+        this.lastStaleResyncBaseKey = staleBaseKey;
         this.staleSnapshotPeersForResync.clear();
         this.retriedStaleResyncPeers.clear();
         if (wasStalePeerCaughtUp && incomingAck !== undefined) {
@@ -1133,13 +1157,16 @@ export class MultiplayerController {
       const stalePeerCaughtUp =
         wasStalePeerCaughtUp &&
         !this.retriedStaleResyncPeers.has(incomingAck.peerId);
-      if (!this.needsReconnectSync || attKey !== this.lastAutoResyncKey || stalePeerCaughtUp) {
+      const isNewUnseenAttKey =
+        attKey !== this.lastAutoResyncKey && !this.seenAutoResyncKeys.has(attKey);
+      if (!this.needsReconnectSync || isNewUnseenAttKey || stalePeerCaughtUp) {
         if (stalePeerCaughtUp) {
           this.staleSnapshotPeersForResync.delete(incomingAck.peerId);
           this.retriedStaleResyncPeers.add(incomingAck.peerId);
         }
         this.needsReconnectSync = true;
         this.lastAutoResyncKey = attKey;
+        this.seenAutoResyncKeys.add(attKey);
         this.reconnectRequestedPeers.clear();
         if (sessionEmittedReconnect) {
           const connectedPeers = this.transport?.getConnectedPeers() ?? [];
@@ -1159,7 +1186,11 @@ export class MultiplayerController {
           if (mutated) {
             const refreshedAtt = this.session.getMajorityAheadAttestation();
             if (refreshedAtt !== null) {
-              this.lastAutoResyncKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}:${refreshedAtt.coordinatorPeerId}`;
+              const refreshedBaseKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}`;
+              const refreshedKey = `${refreshedBaseKey}:${refreshedAtt.coordinatorPeerId}`;
+              this.lastStaleResyncBaseKey = refreshedBaseKey;
+              this.lastAutoResyncKey = refreshedKey;
+              this.seenAutoResyncKeys.add(refreshedKey);
             }
             this.notify();
           }
@@ -1167,7 +1198,11 @@ export class MultiplayerController {
           this.requestReconnectSnapshot();
           const refreshedAtt = this.session.getMajorityAheadAttestation();
           if (refreshedAtt !== null) {
-            this.lastAutoResyncKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}:${refreshedAtt.coordinatorPeerId}`;
+            const refreshedBaseKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}`;
+            const refreshedKey = `${refreshedBaseKey}:${refreshedAtt.coordinatorPeerId}`;
+            this.lastStaleResyncBaseKey = refreshedBaseKey;
+            this.lastAutoResyncKey = refreshedKey;
+            this.seenAutoResyncKeys.add(refreshedKey);
           }
         }
       }
@@ -1323,6 +1358,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
@@ -1348,21 +1385,30 @@ export class MultiplayerController {
     this.transport.sendToPeer(targetPeerId, hello);
   }
 
-  private dispatchOutbound(messages: readonly P2PWireMessage[]): void {
+  private dispatchOutbound(
+    messages: readonly P2PWireMessage[],
+    unicastTargetPeerId?: PeerId
+  ): void {
     if (!this.transport) {
       return;
     }
     for (const msg of messages) {
       if (msg.type === "SNAPSHOT_SYNC") {
         this.transport.sendToPeer(msg.targetPeerId, msg);
+      } else if (unicastTargetPeerId !== undefined) {
+        this.transport.sendToPeer(unicastTargetPeerId, msg);
       } else {
         this.transport.broadcast(msg);
       }
     }
   }
 
-  private applyStepResult(result: P2PStepResult, preserveStatus = false): void {
-    this.dispatchOutbound(result.outbound);
+  private applyStepResult(
+    result: P2PStepResult,
+    preserveStatus = false,
+    unicastTargetPeerId?: PeerId
+  ): void {
+    this.dispatchOutbound(result.outbound, unicastTargetPeerId);
 
     if (result.turnResolved) {
       this.lastTurnResolved = result.turnResolved;
@@ -1370,6 +1416,8 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
+      this.seenAutoResyncKeys.clear();
+      this.lastStaleResyncBaseKey = "";
       this.staleSnapshotPeersForResync.clear();
       this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
