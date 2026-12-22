@@ -4774,18 +4774,26 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     pA.startMatch(mapDef, 79301);
     await flushAsync(16);
 
-    // Only pC diverges before Turn 1 resolves -> pA and pB keep IDENTICAL Turn-2 stateHash,
-    // while pC's mismatched TURN_STATE_ACK puts pB into DESYNCED!
-    const cSessionInternal = (pC as unknown as {
-      session: { state: { factions: Record<string, { renown: number }> } };
-    }).session;
-    const firstFactionKey = Object.keys(cSessionInternal.state.factions)[0]!;
-    cSessionInternal.state.factions[firstFactionKey]!.renown += 777;
-
+    // Advance cleanly Turn 1 -> Turn 2 so pA and pB have IDENTICAL Turn-2 stateHash,
+    // then deliver a mismatched Turn 2 STATE_HASH_ACK from peer-c to put pB into DESYNCED!
     pA.commitTurn([]);
     pB.commitTurn([]);
     pC.commitTurn([]);
     await flushAsync(24);
+
+    const bInternalSameHash = pB as unknown as {
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+    bInternalSameHash.handleIncomingMessage("peer-c", {
+      protocolVersion: 1,
+      roomId: "DESYNC-SAMEHASH",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-c",
+      stateHash: "f".repeat(64),
+      chainHash: "e".repeat(64),
+      slotsHash: "d".repeat(64)
+    });
 
     expect(pA.getSnapshot().session!.turn).toBe(2);
     expect(pB.getSnapshot().session!.turn).toBe(2);
@@ -6851,5 +6859,189 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlB.dispose();
     ctrlC.dispose();
     ctrlD.dispose();
+  });
+
+  it("Carbon Pass 12 NECESSARY #2: evicting stalling connected coordinator peer-a at Turn T emits updated STATE_HASH_ACK and mpController re-triggers RECONNECT_REQUEST via lastAutoResyncKey without transport disconnect", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P12-KEY-RESYNC", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P12-KEY-RESYNC", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P12-KEY-RESYNC", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P12-KEY-RESYNC", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(28);
+    expect(ctrlC.getSnapshot().session!.turn).toBe(1);
+
+    const cInternal = ctrlC as unknown as {
+      needsReconnectSync: boolean;
+      transport: {
+        broadcast: (payload: unknown) => number;
+      };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    const cBroadcasts: unknown[] = [];
+    cInternal.transport.broadcast = (payload: unknown) => {
+      cBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      cBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    const t2StateHash = "1".repeat(64);
+    const t2ChainHash = "2".repeat(64);
+    const preEvictSlotsHash = "3".repeat(64);
+    const postEvictSlotsHash = "4".repeat(64);
+
+    // 1. {peer-a, peer-b, peer-d} attest Turn 2 with preEvictSlotsHash -> peer-a is coordinator, triggers 1st RECONNECT_REQUEST
+    for (const pid of ["peer-a", "peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P12-KEY-RESYNC",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2StateHash,
+        chainHash: t2ChainHash,
+        slotsHash: preEvictSlotsHash
+      });
+    }
+    expect(cInternal.needsReconnectSync).toBe(true);
+    expect(countReconnectReqs()).toBe(1);
+
+    // 2. peer-a stalls (stays CONNECTED on transport!). {peer-b, peer-d} evict peer-a on Turn 2 and broadcast updated Turn 2 STATE_HASH_ACK with postEvictSlotsHash!
+    cInternal.handleIncomingMessage("peer-b", {
+      protocolVersion: 1,
+      roomId: "P12-KEY-RESYNC",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-b",
+      stateHash: t2StateHash,
+      chainHash: t2ChainHash,
+      slotsHash: postEvictSlotsHash
+    });
+    // Only 1 peer has new slotsHash so far -> no re-trigger yet
+    expect(countReconnectReqs()).toBe(1);
+
+    cInternal.handleIncomingMessage("peer-d", {
+      protocolVersion: 1,
+      roomId: "P12-KEY-RESYNC",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-d",
+      stateHash: t2StateHash,
+      chainHash: t2ChainHash,
+      slotsHash: postEvictSlotsHash
+    });
+    // Strict majority now attests same Turn 2 with NEW (slotsHash, coordinatorPeerId = peer-b) -> MUST re-trigger RECONNECT_REQUEST without any transport disconnect!
+    expect(countReconnectReqs()).toBe(2);
+
+    // 3. Duplicate ACK with identical (turn, postEvictSlotsHash, peer-b) MUST NOT spam another RECONNECT_REQUEST
+    cInternal.handleIncomingMessage("peer-b", {
+      protocolVersion: 1,
+      roomId: "P12-KEY-RESYNC",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-b",
+      stateHash: t2StateHash,
+      chainHash: t2ChainHash,
+      slotsHash: postEvictSlotsHash
+    });
+    expect(countReconnectReqs()).toBe(2);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
+
+  it("Carbon Pass 12 MINOR #1: handlePeerDisconnected passes excludedPeerId to requestReconnectSnapshot so stale transport.getConnectedPeers() never reverts disconnected slot to CONNECTED", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P12-EXCL-DISC", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P12-EXCL-DISC", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P12-EXCL-DISC", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await flushAsync(24);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(24);
+
+    const cInternal = ctrlC as unknown as {
+      needsReconnectSync: boolean;
+      reconnectRequestedPeers: Set<string>;
+      transport: {
+        broadcast: (payload: unknown) => number;
+        getConnectedPeers: () => readonly string[];
+      };
+      handlePeerDisconnected: (peerId: string) => void;
+    };
+
+    const cBroadcasts: unknown[] = [];
+    cInternal.transport.broadcast = (payload: unknown) => {
+      cBroadcasts.push(payload);
+      return 1;
+    };
+
+    // Simulate a custom IPeerTransport whose getConnectedPeers() STILL includes peer-b during onPeerDisconnected("peer-b")
+    cInternal.needsReconnectSync = true;
+    cInternal.transport.getConnectedPeers = () => ["peer-a", "peer-b"];
+
+    cInternal.handlePeerDisconnected("peer-b");
+
+    // Reconnect request was still triggered for remaining connected peer-a
+    expect(
+      cBroadcasts.some(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      )
+    ).toBe(true);
+
+    // peer-b MUST remain DISCONNECTED (never reverted to CONNECTED!) and excluded from reconnectRequestedPeers
+    const slotB = ctrlC.getSnapshot().session!.slots.find((s) => s.peerId === "peer-b");
+    expect(slotB?.connectionState).toBe("DISCONNECTED");
+    expect(cInternal.reconnectRequestedPeers.has("peer-b")).toBe(false);
+    expect(cInternal.reconnectRequestedPeers.has("peer-a")).toBe(true);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
   });
 });
