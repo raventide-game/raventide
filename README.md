@@ -10,6 +10,10 @@ You settle, raid, trade, and fight on a hex map while the seasons change.
 
 **Play:** <https://raventi.de>
 
+This is an early alpha.
+Multiplayer connects only players on the same local network or tabs in the same browser.
+Online play over the internet comes in a later version.
+
 ## Features
 
 - **Illustrated 3D hex map** with rivers, fjords, forests, mountains, and fog of war.
