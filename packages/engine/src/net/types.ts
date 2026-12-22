@@ -143,6 +143,8 @@ export interface SnapshotSyncMessage {
   readonly slots: readonly PeerSlot[];
   readonly turnHashChain: readonly TurnHashChainEntry[];
   readonly pendingBotTakeoverVotes: Readonly<Record<FactionId, readonly PeerId[]>>;
+  readonly pendingCommits?: Readonly<Record<FactionId, string>>;
+  readonly pendingReveals?: readonly TurnRevealMessage[];
 }
 
 export type P2PWireMessage =

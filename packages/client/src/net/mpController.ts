@@ -25,6 +25,7 @@ import {
   type TurnResult
 } from "@raventide/engine";
 import {
+  MAX_SIGNAL_FRAME_BYTES,
   generatePeerId,
   generateTurnNonce,
   sanitizeRoomCode,
@@ -89,6 +90,8 @@ const DEFAULT_MANUAL_ROOM_CODE = "RAVEN-793";
 const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/g;
 const FORBIDDEN_NAMES = new Set<string>(["__proto__", "constructor", "prototype"]);
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 const MP_FACTION_IDS: readonly FactionId[] = [
   "clan-bjorn",
@@ -124,18 +127,31 @@ function sanitizePlayerName(raw: string): string {
   return cleaned;
 }
 
+function exceedsManualTokenSizeLimit(token: string): boolean {
+  if (typeof token !== "string" || token.length > MAX_SIGNAL_FRAME_BYTES) {
+    return true;
+  }
+  return textEncoder.encode(token).byteLength > MAX_SIGNAL_FRAME_BYTES;
+}
+
 function extractRoomIdFromManualToken(token: string): string | null {
   try {
+    if (exceedsManualTokenSizeLimit(token)) {
+      return null;
+    }
     const trimmed = token.trim();
     if (!trimmed || typeof globalThis.atob !== "function") {
       return null;
     }
     const binary = globalThis.atob(trimmed);
+    if (binary.length > MAX_SIGNAL_FRAME_BYTES) {
+      return null;
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const decoded: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const decoded: unknown = JSON.parse(textDecoder.decode(bytes));
     if (
       typeof decoded === "object" &&
       decoded !== null &&
@@ -464,7 +480,6 @@ export class MultiplayerController {
     const result = this.session.submitLocalTurn(commands, nonce);
 
     if (!result.violation) {
-      this.queuedCommandCount = commands.length;
       this.errorMessage = "";
       this.statusMessage = `Committed Turn ${turnBefore} (${commands.length} command${commands.length === 1 ? "" : "s"})`;
     }
@@ -578,6 +593,14 @@ export class MultiplayerController {
     token: string,
     playerName?: string
   ): Promise<ManualSdpAnswerResult> {
+    if (exceedsManualTokenSizeLimit(token)) {
+      const err = new Error(
+        `SDP token exceeds maximum allowed size (${MAX_SIGNAL_FRAME_BYTES} bytes)`
+      );
+      this.errorMessage = err.message;
+      this.notify();
+      throw err;
+    }
     const tokenRoomId = extractRoomIdFromManualToken(token);
     const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
     const targetRoomCode = hadActiveTransport
@@ -624,6 +647,14 @@ export class MultiplayerController {
   }
 
   async acceptManualAnswer(token: string): Promise<void> {
+    if (exceedsManualTokenSizeLimit(token)) {
+      const err = new Error(
+        `SDP token exceeds maximum allowed size (${MAX_SIGNAL_FRAME_BYTES} bytes)`
+      );
+      this.errorMessage = err.message;
+      this.notify();
+      throw err;
+    }
     const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
     const epochBeforeEnsure = this.connectionEpoch;
     const transportBeforeEnsure = this.transport;
@@ -752,6 +783,15 @@ export class MultiplayerController {
       ) {
         const reconnectRes = this.session.handlePeerReconnected(remotePeerId);
         reconnectMigration = reconnectRes.migratedCoordinator;
+        if (
+          !localIsReconnecting &&
+          this.transport &&
+          typeof this.session.getCurrentTurnMessages === "function"
+        ) {
+          for (const msg of this.session.getCurrentTurnMessages()) {
+            this.transport.sendToPeer(remotePeerId, msg);
+          }
+        }
       }
 
       if (localIsReconnecting && remoteSlot) {
@@ -963,13 +1003,17 @@ export class MultiplayerController {
         if (slot.peerId === fromPeerId) {
           coordinatorIncluded = true;
         }
-      } else if (
-        slot.originalPeerId !== null &&
-        (slot.originalPeerId === this.localPeerId || connectedPeerIds.has(slot.originalPeerId))
-      ) {
-        this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': BOT slot '${slot.factionId}' cannot claim connected lobby peer '${slot.originalPeerId}'`;
-        this.notify();
-        return;
+      } else {
+        if (
+          slot.originalPeerId !== null ||
+          slot.connectionState !== "DISCONNECTED" ||
+          slot.peerId !== null ||
+          slot.botPersonality === null
+        ) {
+          this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': BOT slot '${slot.factionId}' must have peerId === null, originalPeerId === null, connectionState === DISCONNECTED, and non-null botPersonality`;
+          this.notify();
+          return;
+        }
       }
     }
 

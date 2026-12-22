@@ -35,6 +35,7 @@ const MAX_INFLIGHT_CHUNKS_PER_PEER = 32;
 const CHUNK_REASSEMBLY_TTL_MS = 30_000;
 const MAX_BUFFERED_ICE_CANDIDATES = 128;
 const DEFAULT_MANUAL_ICE_GATHER_TIMEOUT_MS = 2_000;
+const DEFAULT_MANUAL_OFFER_TIMEOUT_MS = 120_000;
 const PRESENCE_REANNOUNCE_MS = 120;
 const MAX_REMOTE_PEERS = MAX_PEERS_PER_ROOM - 1;
 const MAX_PINNED_PEER_KEYS = MAX_PEERS_PER_ROOM * 4;
@@ -116,6 +117,7 @@ export interface WebRtcMeshOptions {
   readonly relayUrl?: string;
   readonly iceServers?: readonly RTCIceServer[];
   readonly manualIceGatherTimeoutMs?: number;
+  readonly manualOfferTimeoutMs?: number;
   readonly handshakeTimeoutMs?: number;
   readonly iceDisconnectGraceMs?: number;
   readonly createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnectionLike;
@@ -182,6 +184,7 @@ interface PendingManualOffer {
   readonly offerId: string;
   readonly pc: RTCPeerConnectionLike;
   readonly dc: RTCDataChannelLike;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface UnsignedManualSdpPayload {
@@ -191,6 +194,7 @@ export interface UnsignedManualSdpPayload {
   readonly from: string;
   readonly to?: string;
   readonly offerId?: string;
+  readonly sessionNonce?: string;
   readonly sdp: RTCSessionDescriptionInit;
 }
 
@@ -465,6 +469,7 @@ function canonicalizeManualSdpBytes(
     from: payload.from,
     to: payload.to ?? null,
     offerId: payload.offerId ?? null,
+    sessionNonce: payload.sessionNonce ?? null,
     sdp: { type: payload.sdp.type, sdp: payload.sdp.sdp ?? "" },
     pubKey: {
       crv: pubKey.crv,
@@ -613,6 +618,12 @@ function parseManualSdpToken(rawToken: string, expectedKind: "offer" | "answer")
     throw new Error(`Invalid offerId in manual SDP ${expectedKind} token`);
   }
   if (
+    decoded.sessionNonce !== undefined &&
+    (typeof decoded.sessionNonce !== "string" || !SESSION_NONCE_RE.test(decoded.sessionNonce))
+  ) {
+    throw new Error(`Invalid sessionNonce in manual SDP ${expectedKind} token`);
+  }
+  if (
     !isRecord(decoded.sdp) ||
     decoded.sdp.type !== expectedKind ||
     typeof decoded.sdp.sdp !== "string"
@@ -636,6 +647,7 @@ function parseManualSdpToken(rawToken: string, expectedKind: "offer" | "answer")
     sdp: { type: expectedKind, sdp: decoded.sdp.sdp },
     ...(typeof decoded.to === "string" ? { to: decoded.to } : {}),
     ...(typeof decoded.offerId === "string" ? { offerId: decoded.offerId } : {}),
+    ...(typeof decoded.sessionNonce === "string" ? { sessionNonce: decoded.sessionNonce } : {}),
     ...(decoded.pubKey !== undefined ? { pubKey: decoded.pubKey } : {}),
     ...(typeof decoded.sig === "string" ? { sig: decoded.sig } : {})
   };
@@ -657,6 +669,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
   private readonly relayUrl: string | undefined;
   private readonly iceServers: readonly RTCIceServer[];
   private readonly manualIceGatherTimeoutMs: number;
+  private readonly manualOfferTimeoutMs: number;
   private readonly handshakeTimeoutMs: number;
   private readonly iceDisconnectGraceMs: number;
   private readonly createPeerConnectionFn: (config: RTCConfiguration) => RTCPeerConnectionLike;
@@ -731,6 +744,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
     this.iceServers = options.iceServers ? [...options.iceServers] : [];
     this.manualIceGatherTimeoutMs =
       options.manualIceGatherTimeoutMs ?? DEFAULT_MANUAL_ICE_GATHER_TIMEOUT_MS;
+    this.manualOfferTimeoutMs =
+      options.manualOfferTimeoutMs !== undefined &&
+      Number.isFinite(options.manualOfferTimeoutMs) &&
+      options.manualOfferTimeoutMs > 0
+        ? options.manualOfferTimeoutMs
+        : DEFAULT_MANUAL_OFFER_TIMEOUT_MS;
     this.handshakeTimeoutMs =
       options.handshakeTimeoutMs !== undefined &&
       Number.isFinite(options.handshakeTimeoutMs) &&
@@ -944,6 +963,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     this.sessionNonce = "";
 
     for (const pending of this.pendingManualOffers.values()) {
+      this.clearPendingManualOfferTimer(pending);
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
     }
@@ -1010,6 +1030,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
         throw new Error("Transport was disconnected while creating manual SDP offer");
       }
 
+      if (!this.sessionNonce) {
+        this.sessionNonce = generateSessionNonce();
+      }
       const localDesc = pc.localDescription ?? offer;
       const unsignedPayload: UnsignedManualSdpPayload = {
         v: 1,
@@ -1017,6 +1040,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         roomId: this.roomId,
         from: this.localPeerId,
         offerId,
+        sessionNonce: this.sessionNonce,
         sdp: serializeDescription(localDesc)
       };
       const finalPayload: ManualSdpPayload = identity
@@ -1029,7 +1053,25 @@ export class WebRtcMeshTransport implements IPeerTransport {
         throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
       }
 
-      this.pendingManualOffers.set(offerId, { offerId, pc, dc });
+      const pendingEntry: PendingManualOffer = {
+        offerId,
+        pc,
+        dc,
+        timer: null
+      };
+      const expiryTimer = setTimeout(() => {
+        this.activeTimers.delete(expiryTimer);
+        pendingEntry.timer = null;
+        if (this.pendingManualOffers.get(offerId) !== pendingEntry) {
+          return;
+        }
+        this.pendingManualOffers.delete(offerId);
+        this.safeCloseChannel(pendingEntry.dc);
+        this.safeClosePc(pendingEntry.pc);
+      }, this.manualOfferTimeoutMs);
+      pendingEntry.timer = expiryTimer;
+      this.activeTimers.add(expiryTimer);
+      this.pendingManualOffers.set(offerId, pendingEntry);
       return {
         remotePeerId: offerId,
         token: encodeBase64Json(finalPayload)
@@ -1104,6 +1146,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (this.disposed || this.connectEpoch !== epoch) {
         throw new Error("Transport was disconnected while accepting manual SDP offer");
       }
+      if (!this.sessionNonce) {
+        this.sessionNonce = generateSessionNonce();
+      }
       const localDesc = pc.localDescription ?? answer;
       const unsignedAnswer: UnsignedManualSdpPayload = {
         v: 1,
@@ -1111,6 +1156,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         roomId: this.roomId,
         from: this.localPeerId,
         to: parsed.from,
+        sessionNonce: this.sessionNonce,
         sdp: serializeDescription(localDesc),
         ...(parsed.offerId ? { offerId: parsed.offerId } : {})
       };
@@ -1138,7 +1184,11 @@ export class WebRtcMeshTransport implements IPeerTransport {
       this.pinPeerKey(parsed.from, verifiedKey.canonical, verifiedKey.cryptoKey);
     }
 
-    const peer = this.registerPeerEntry(parsed.from, pc, false, false, true, null);
+    const remoteNonce = parsed.sessionNonce ?? null;
+    if (remoteNonce !== null) {
+      this.peerSessionNonces.set(parsed.from, remoteNonce);
+    }
+    const peer = this.registerPeerEntry(parsed.from, pc, false, false, true, remoteNonce);
     if (earlyChannel) {
       this.attachDataChannel(peer, earlyChannel);
     }
@@ -1183,6 +1233,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     const verifiedKey = await this.verifyManualSdpPayload(parsed, epoch);
     if (this.disposed || this.connectEpoch !== epoch) {
+      this.clearPendingManualOfferTimer(pending);
       this.pendingManualOffers.delete(pending.offerId);
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
@@ -1201,23 +1252,27 @@ export class WebRtcMeshTransport implements IPeerTransport {
     await pending.pc.setRemoteDescription(parsed.sdp);
 
     if (this.disposed || this.connectEpoch !== epoch) {
+      this.clearPendingManualOfferTimer(pending);
       this.pendingManualOffers.delete(pending.offerId);
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
       throw new Error("Transport was disconnected while accepting manual SDP answer");
     }
     if (this.pendingManualOffers.get(parsed.offerId) !== pending) {
+      this.clearPendingManualOfferTimer(pending);
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
       throw new Error("Pending manual offer was already consumed");
     }
     if (!this.peers.has(parsed.from) && this.peers.size >= MAX_REMOTE_PEERS) {
+      this.clearPendingManualOfferTimer(pending);
       this.pendingManualOffers.delete(pending.offerId);
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
       throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
     }
 
+    this.clearPendingManualOfferTimer(pending);
     this.pendingManualOffers.delete(pending.offerId);
 
     if (previousPeer && this.peers.get(parsed.from) === previousPeer) {
@@ -1227,8 +1282,20 @@ export class WebRtcMeshTransport implements IPeerTransport {
       this.pinPeerKey(parsed.from, verifiedKey.canonical, verifiedKey.cryptoKey);
     }
 
-    const peer = this.registerPeerEntry(parsed.from, pending.pc, false, true, true, null);
+    const remoteNonce = parsed.sessionNonce ?? null;
+    if (remoteNonce !== null) {
+      this.peerSessionNonces.set(parsed.from, remoteNonce);
+    }
+    const peer = this.registerPeerEntry(parsed.from, pending.pc, false, true, true, remoteNonce);
     this.attachDataChannel(peer, pending.dc);
+  }
+
+  private clearPendingManualOfferTimer(pending: PendingManualOffer): void {
+    if (pending.timer !== null) {
+      clearTimeout(pending.timer);
+      this.activeTimers.delete(pending.timer);
+      pending.timer = null;
+    }
   }
 
   private isAcceptedRemotePeerId(peerId: string): boolean {
@@ -1265,6 +1332,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
     if (!parsed.pubKey || !parsed.sig) {
       throw new Error("Manual SDP token is missing required ECDSA signature");
+    }
+    if (!parsed.sessionNonce || !SESSION_NONCE_RE.test(parsed.sessionNonce)) {
+      throw new Error("Manual SDP token is missing required sessionNonce");
     }
     const sigBytes = decodeBytesBase64(parsed.sig);
     if (!sigBytes || sigBytes.byteLength !== ECDSA_P256_SIG_BYTES) {
@@ -1711,24 +1781,18 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     switch (kind) {
       case "PRESENCE":
-        if (sessionNonce !== undefined) {
+        if (sessionNonce !== undefined && !this.peers.has(from)) {
           this.peerSessionNonces.set(from, sessionNonce);
         }
         this.handlePresence(from, envelope.to, sessionNonce);
         break;
       case "OFFER":
         if (envelope.sdp) {
-          if (sessionNonce !== undefined) {
-            this.peerSessionNonces.set(from, sessionNonce);
-          }
           void this.handleOffer(from, envelope.sdp, sessionNonce);
         }
         break;
       case "ANSWER":
         if (envelope.sdp) {
-          if (sessionNonce !== undefined) {
-            this.peerSessionNonces.set(from, sessionNonce);
-          }
           void this.handleAnswer(from, envelope.sdp, sessionNonce);
         }
         break;
@@ -1783,9 +1847,6 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (isDead || isGraceReconnect) {
         this.teardownPeer(remotePeerId, true);
       } else {
-        if (existing.sessionNonce === null && sessionNonce !== undefined) {
-          existing.sessionNonce = sessionNonce;
-        }
         return;
       }
     }
@@ -1868,8 +1929,6 @@ export class WebRtcMeshTransport implements IPeerTransport {
         return;
       }
       peer = this.createPeerEntry(remotePeerId, true, false, sessionNonce ?? null);
-    } else if (sessionNonce !== undefined) {
-      peer.sessionNonce = sessionNonce;
     }
 
     const polite = this.localPeerId > remotePeerId;
@@ -1892,6 +1951,13 @@ export class WebRtcMeshTransport implements IPeerTransport {
         return;
       }
       await peer.pc.setRemoteDescription(sdp);
+      if (this.disposed || this.peers.get(remotePeerId) !== peer) {
+        return;
+      }
+      if (sessionNonce !== undefined) {
+        peer.sessionNonce = sessionNonce;
+        this.peerSessionNonces.set(remotePeerId, sessionNonce);
+      }
       peer.remoteDescriptionSet = true;
       await this.flushPendingIceCandidates(peer);
 
@@ -1929,13 +1995,17 @@ export class WebRtcMeshTransport implements IPeerTransport {
     if (peer.pc.signalingState !== "have-local-offer") {
       return;
     }
-    if (sessionNonce !== undefined && peer.sessionNonce === null) {
-      peer.sessionNonce = sessionNonce;
-    }
 
     try {
       peer.ignoreOffer = false;
       await peer.pc.setRemoteDescription(sdp);
+      if (this.disposed || this.peers.get(remotePeerId) !== peer) {
+        return;
+      }
+      if (sessionNonce !== undefined) {
+        peer.sessionNonce = sessionNonce;
+        this.peerSessionNonces.set(remotePeerId, sessionNonce);
+      }
       peer.remoteDescriptionSet = true;
       await this.flushPendingIceCandidates(peer);
     } catch (err) {
@@ -2348,6 +2418,11 @@ export class WebRtcMeshTransport implements IPeerTransport {
       return;
     }
 
+    if (hasForbiddenKeys(parsed)) {
+      this.emitError(`Rejected P2P frame with forbidden keys or excessive depth from ${peer.peerId}`);
+      return;
+    }
+
     if (isRecord(parsed) && parsed.__rvCtrl === "BYE") {
       this.teardownPeer(peer.peerId, true);
       return;
@@ -2439,6 +2514,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
         payload = JSON.parse(fullSerialized);
       } catch {
         this.emitError(`Rejected malformed reassembled JSON from ${peer.peerId}`);
+        return;
+      }
+      if (hasForbiddenKeys(payload)) {
+        this.emitError(
+          `Rejected reassembled P2P payload with forbidden keys or excessive depth from ${peer.peerId}`
+        );
         return;
       }
       this.events.onMessage?.(peer.peerId, payload);
