@@ -19038,7 +19038,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(d.getMajorityAheadAttestation()).toBeNull();
   });
 
-  it("Carbon Pass 29 NECESSARY #1: untracked prev-turn-evicted peer's precomputed future-slotsHash ACK never counts toward DESYNCED localSlotsHash quorum", () => {
+  it("Carbon Pass 29 NECESSARY #1: prev-turn evictee's precomputed future-slotsHash ACK never counts toward DESYNCED localSlotsHash quorum", () => {
     const make5PeerSlots = (): PeerSlot[] => [
       ...make4PeerSlots(),
       {
@@ -19150,7 +19150,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(lD.getSnapshot().stateHash).toBe(turn2Entry.stateHash);
   });
 
-  it("Carbon Pass 29 NECESSARY #2: untracked prev-turn-evicted peer's same-turn ACK completes non-DESYNCED rival-slotsHash majority and enters DESYNCED", () => {
+  it("Carbon Pass 29 NECESSARY #2: prev-turn evictee's same-turn ACK completes non-DESYNCED rival-slotsHash majority and enters DESYNCED", () => {
     const { sessions } = make4PeerSessions(80292);
     const a = sessions.get("peer-alpha")!;
     const b = sessions.get("peer-bravo")!;
