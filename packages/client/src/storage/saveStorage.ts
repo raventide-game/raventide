@@ -1,8 +1,9 @@
-import { MAX_SAVE_BYTES, SEASONS } from "@raventide/engine";
+import { MAX_SAVE_BYTES, MONTHS_PER_YEAR, SEASONS } from "@raventide/engine";
 
 export interface AutoSaveMeta {
   readonly turn: number;
   readonly year: number;
+  readonly monthIndex: number;
   readonly season: string;
   readonly mapId: string;
   readonly mapFingerprint?: string;
@@ -28,6 +29,10 @@ function isValidAutoSaveMeta(meta: unknown): meta is AutoSaveMeta {
     m.turn >= 1 &&
     typeof m.year === "number" &&
     Number.isSafeInteger(m.year) &&
+    typeof m.monthIndex === "number" &&
+    Number.isSafeInteger(m.monthIndex) &&
+    m.monthIndex >= 0 &&
+    m.monthIndex < MONTHS_PER_YEAR &&
     typeof m.season === "string" &&
     (SEASONS as readonly string[]).includes(m.season) &&
     typeof m.mapId === "string" &&

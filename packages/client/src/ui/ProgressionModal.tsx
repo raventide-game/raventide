@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   computeFactionResearchPerTurn,
+  seasonalShare,
   computeFactionScholars,
   countUnlockableSciencesInTree,
   countUnlockableTraditionsInTree,
@@ -28,6 +29,7 @@ import {
 export interface ProgressionModalProps {
   readonly faction: FactionState;
   readonly settlements: readonly Settlement[];
+  readonly monthInSeason: number;
   readonly statusMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string } | undefined;
   readonly onUnlockTradition: (nodeId: TraditionId) => void;
   readonly onUnlockScience: (nodeId: ScienceId) => void;
@@ -153,6 +155,7 @@ function nodePos(tier: ProgressionTier, row: ProgressionRow): { x: number; y: nu
 export function ProgressionModal({
   faction,
   settlements,
+  monthInSeason,
   statusMessage,
   onUnlockTradition,
   onUnlockScience,
@@ -230,7 +233,10 @@ export function ProgressionModal({
   }, []);
 
   const scholars = computeFactionScholars(faction, settlements);
-  const researchPerTurn = computeFactionResearchPerTurn(faction, settlements);
+  const researchPerTurn = seasonalShare(
+    computeFactionResearchPerTurn(faction, settlements),
+    monthInSeason
+  );
 
   const traditionSummary = useMemo(() => {
     let readyTotal = 0;

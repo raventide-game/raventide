@@ -5,7 +5,9 @@ import {
   canAfford,
   canBuildFaithBuilding,
   computeSettlementCapacity,
+  computeMonthlySettlementYield,
   computeSettlementYield,
+  seasonalShare,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
   computeWorkshopMasteryBonusPct,
@@ -38,6 +40,7 @@ export interface SettlementDrawerProps {
   readonly faction?: FactionState | undefined;
   readonly diplomaticRelations?: readonly DiplomaticRelation[] | undefined;
   readonly season: Season;
+  readonly monthInSeason: number;
   readonly currentTurn: number;
   readonly activeSiege?: SiegeState | null;
   readonly hasSiegeDefenders?: boolean | undefined;
@@ -70,6 +73,7 @@ export function SettlementDrawer({
   faction,
   diplomaticRelations,
   season,
+  monthInSeason,
   currentTurn,
   activeSiege = null,
   hasSiegeDefenders = true,
@@ -96,12 +100,9 @@ export function SettlementDrawer({
   const siegeModifier = activeSiege
     ? getSiegeYieldModifier(settlement, activeSiege, season, faction)
     : null;
-  const yieldInfo = computeSettlementYield(
-    settlement,
-    season,
-    siegeModifier,
-    faction,
-    diplomaticRelations
+  const yieldInfo = computeMonthlySettlementYield(
+    computeSettlementYield(settlement, season, siegeModifier, faction, diplomaticRelations),
+    monthInSeason
   );
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
@@ -202,7 +203,7 @@ export function SettlementDrawer({
             )}
           </div>
           <div className="metric-card">
-            <div className="metric-label">Turn Output ({season})</div>
+            <div className="metric-label">Turn Output</div>
             <div className="metric-val" data-testid="settlement-output">
               +{yieldInfo.timber}T · +{yieldInfo.iron}I · +{yieldInfo.stone}St · +{yieldInfo.silver}Ag
             </div>
@@ -220,15 +221,19 @@ export function SettlementDrawer({
                 activeSiege.rationing,
                 activeSiege.coastalBlockaded,
                 season,
+                monthInSeason,
                 faction
               )}{" "}
               turn(s) of provisions left (-
-              {computeSiegeFoodDrain(
-                settlement,
-                activeSiege.rationing,
-                activeSiege.coastalBlockaded,
-                season,
-                faction
+              {seasonalShare(
+                computeSiegeFoodDrain(
+                  settlement,
+                  activeSiege.rationing,
+                  activeSiege.coastalBlockaded,
+                  season,
+                  faction
+                ),
+                monthInSeason
               )}
               /t)
             </div>

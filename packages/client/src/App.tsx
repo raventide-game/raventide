@@ -84,7 +84,11 @@ import {
   type SiegeState,
   type TraditionId,
   type Warband,
-  type WarbandTrainingStatus
+  type WarbandTrainingStatus,
+  formatCalendarLabel,
+  monthInSeasonFor,
+  seasonalShare,
+  type Season
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -1089,8 +1093,13 @@ export function App() {
 
   const researchPerTurn = useMemo(
     () =>
-      humanFaction ? computeFactionResearchPerTurn(humanFaction, gameState.settlements) : 0,
-    [humanFaction, gameState.settlements]
+      humanFaction
+        ? seasonalShare(
+            computeFactionResearchPerTurn(humanFaction, gameState.settlements),
+            monthInSeasonFor(gameState.monthIndex)
+          )
+        : 0,
+    [humanFaction, gameState.settlements, gameState.monthIndex]
   );
 
   const totalReadyProgressions = useMemo(() => {
@@ -1174,6 +1183,7 @@ export function App() {
         const meta: AutoSaveMeta = {
           turn: stateToSave.turn,
           year: stateToSave.year,
+          monthIndex: stateToSave.monthIndex,
           season: stateToSave.season,
           mapId: stateToSave.mapId,
           mapFingerprint: activeMapFingerprint,
@@ -1217,7 +1227,9 @@ export function App() {
       return;
     }
     mpControllerRef.current?.commitTurn([
-      { type: "RECORD_DEED", factionId: activeFactionId, renownDelta: 5 },
+      ...(monthInSeasonFor(gameState.monthIndex) === 0
+        ? [{ type: "RECORD_DEED" as const, factionId: activeFactionId, renownDelta: 5 }]
+        : []),
       ...mpQueuedCommandsRef.current
     ]);
   }, [
@@ -1227,7 +1239,8 @@ export function App() {
     mpSnapshot.session,
     battleModalOpen,
     battleModalLocked,
-    activeFactionId
+    activeFactionId,
+    gameState.monthIndex
   ]);
 
   const handleAdvanceSeason = async () => {
@@ -1254,7 +1267,9 @@ export function App() {
         {
           turn: snapshotState.turn,
           commands: [
-            { type: "RECORD_DEED", factionId: activeFactionId, renownDelta: 5 },
+            ...(monthInSeasonFor(snapshotState.monthIndex) === 0
+              ? [{ type: "RECORD_DEED" as const, factionId: activeFactionId, renownDelta: 5 }]
+              : []),
             ...botCommands
           ]
         },
@@ -2202,7 +2217,11 @@ export function App() {
     setSelectedTile(firstUnit ? (hexMap.getTile(firstUnit.coord) ?? null) : null);
     setSaveStatus({
       kind: "ok",
-      message: `Loaded ${sourceLabel} (Turn ${loaded.turn} · ${loaded.season} ${loaded.year})`
+      message: `Loaded ${sourceLabel} (Turn ${loaded.turn} · ${formatCalendarLabel(
+        loaded.season,
+        monthInSeasonFor(loaded.monthIndex),
+        loaded.year
+      )})`
     });
     return true;
   };
@@ -2471,9 +2490,14 @@ export function App() {
         </div>
 
         <div className="hud-row">
-          <span>Season / Year</span>
+          <span>Month / Year</span>
           <span className="hud-value" data-testid="turn-label">
-            Turn {gameState.turn} · {gameState.season} {gameState.year}
+            Turn {gameState.turn} ·{" "}
+            {formatCalendarLabel(
+              gameState.season,
+              monthInSeasonFor(gameState.monthIndex),
+              gameState.year
+            )}
           </span>
         </div>
 
@@ -3021,7 +3045,7 @@ export function App() {
             disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
             onClick={() => void handleAdvanceSeason()}
           >
-            {advancingTurn ? "Resolving Bots..." : "Advance Season"}
+            {advancingTurn ? "Resolving Bots..." : "Advance Month"}
           </button>
         )}
 
@@ -3066,7 +3090,7 @@ export function App() {
               isMpMatch
                 ? "Leave multiplayer match before loading a single-player save"
                 : autoSaveMeta
-                  ? `Restore Turn ${autoSaveMeta.turn} (${autoSaveMeta.season} ${autoSaveMeta.year})`
+                  ? `Restore Turn ${autoSaveMeta.turn} (${formatCalendarLabel(autoSaveMeta.season as Season, monthInSeasonFor(autoSaveMeta.monthIndex), autoSaveMeta.year)})`
                   : "No auto-save stored yet"
             }
           >
@@ -3295,7 +3319,7 @@ export function App() {
                 : 120;
               const drillTooltip =
                 drillDisableReason ??
-                `${drillUpkeep} Silver/turn upkeep · locks movement while active · caps at ${drillCap} XP & halts veteran decay`;
+                `${drillUpkeep} Silver/season upkeep · locks movement while active · caps at ${drillCap} XP & halts veteran decay`;
               return (
                 <button
                   type="button"
@@ -3350,7 +3374,7 @@ export function App() {
             {adjacentBesiegeableSettlement && (() => {
               const pillageOnCooldown =
                 adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
-                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 2;
+                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 6;
               const pillageDisabledReasons: string[] = [];
               if (hostileTreatyBlock.blocked) {
                 pillageDisabledReasons.push(
@@ -3579,6 +3603,7 @@ export function App() {
           faction={humanFaction}
           diplomaticRelations={activeDiplomaticRelations}
           season={gameState.season}
+          monthInSeason={monthInSeasonFor(gameState.monthIndex)}
           currentTurn={gameState.turn}
           activeSiege={openSettlementSiege}
           hasSiegeDefenders={
@@ -3603,6 +3628,7 @@ export function App() {
         <ProgressionModal
           faction={humanFaction}
           settlements={gameState.settlements}
+          monthInSeason={monthInSeasonFor(gameState.monthIndex)}
           statusMessage={progressionStatus}
           onUnlockTradition={handleUnlockTradition}
           onUnlockScience={handleUnlockScience}
