@@ -164,6 +164,11 @@ interface ChunkAssembly {
   createdAtMs: number;
 }
 
+interface BufferedIceCandidate {
+  readonly candidate: RTCIceCandidateInit;
+  readonly sessionNonce: string | null;
+}
+
 interface PeerEntry {
   readonly peerId: string;
   readonly pc: RTCPeerConnectionLike;
@@ -171,6 +176,7 @@ interface PeerEntry {
   initiator: boolean;
   connected: boolean;
   sessionNonce: string | null;
+  readonly localSessionNonce: string;
   makingOffer: boolean;
   offerInFlight: boolean;
   ignoreOffer: boolean;
@@ -693,11 +699,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
   private readonly peerSessionNonces = new Map<string, string>();
   private readonly seenPeerSessionNonces = new Map<string, Set<string>>();
   private readonly revokedPeerSessionNonces = new Map<string, Set<string>>();
+  private readonly nonByeDisconnectedPeers = new Map<string, string | null>();
 
   private broadcastChannel: BroadcastChannelLike | null = null;
   private relaySocket: WebSocketLike | null = null;
   private readonly peers = new Map<string, PeerEntry>();
-  private readonly earlyIceCandidates = new Map<string, RTCIceCandidateInit[]>();
+  private readonly earlyIceCandidates = new Map<string, BufferedIceCandidate[]>();
   private readonly pendingManualOffers = new Map<string, PendingManualOffer>();
   private readonly activeTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pendingGatherResolvers = new Set<() => void>();
@@ -822,6 +829,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     this.peerSessionNonces.clear();
     this.seenPeerSessionNonces.clear();
     this.revokedPeerSessionNonces.clear();
+    this.nonByeDisconnectedPeers.clear();
     this.outboundSignalChain = Promise.resolve();
     this.preSignedByeEnvelope = null;
     this.setStatus("connecting");
@@ -968,6 +976,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     this.peerSessionNonces.clear();
     this.seenPeerSessionNonces.clear();
     this.revokedPeerSessionNonces.clear();
+    this.nonByeDisconnectedPeers.clear();
     this.sessionNonce = "";
 
     for (const pending of this.pendingManualOffers.values()) {
@@ -1076,6 +1085,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
         this.pendingManualOffers.delete(offerId);
         this.safeCloseChannel(pendingEntry.dc);
         this.safeClosePc(pendingEntry.pc);
+        if (!this.disposed && this.connectEpoch === epoch) {
+          void this.rotateSessionNonceAndRefreshBye(epoch);
+        }
       }, this.manualOfferTimeoutMs);
       pendingEntry.timer = expiryTimer;
       this.activeTimers.add(expiryTimer);
@@ -1109,6 +1121,14 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
     if (!this.peers.has(parsed.from) && this.peers.size >= MAX_REMOTE_PEERS) {
       throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
+    }
+    if (parsed.sessionNonce !== undefined) {
+      if (this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)) {
+        throw new Error("Manual SDP offer sessionNonce has been revoked");
+      }
+      if (this.hasSeenSessionNonce(parsed.from, parsed.sessionNonce)) {
+        throw new Error("Manual SDP offer sessionNonce has already been used");
+      }
     }
 
     const verifiedKey = await this.verifyManualSdpPayload(parsed, epoch);
@@ -1177,6 +1197,14 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (!this.peers.has(parsed.from) && this.peers.size >= MAX_REMOTE_PEERS) {
         throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
       }
+      if (parsed.sessionNonce !== undefined) {
+        if (this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)) {
+          throw new Error("Manual SDP offer sessionNonce has been revoked");
+        }
+        if (this.hasSeenSessionNonce(parsed.from, parsed.sessionNonce)) {
+          throw new Error("Manual SDP offer sessionNonce has already been used");
+        }
+      }
     } catch (err) {
       if (earlyChannel) {
         this.safeCloseChannel(earlyChannel);
@@ -1239,6 +1267,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
     if (!this.peers.has(parsed.from) && this.peers.size >= MAX_REMOTE_PEERS) {
       throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
     }
+    if (
+      parsed.sessionNonce !== undefined &&
+      this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)
+    ) {
+      throw new Error("Manual SDP answer sessionNonce has been revoked");
+    }
 
     const verifiedKey = await this.verifyManualSdpPayload(parsed, epoch);
     if (this.disposed || this.connectEpoch !== epoch) {
@@ -1279,6 +1313,16 @@ export class WebRtcMeshTransport implements IPeerTransport {
       this.safeCloseChannel(pending.dc);
       this.safeClosePc(pending.pc);
       throw new Error(`Room peer limit (${MAX_PEERS_PER_ROOM}) reached`);
+    }
+    if (
+      parsed.sessionNonce !== undefined &&
+      this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)
+    ) {
+      this.clearPendingManualOfferTimer(pending);
+      this.pendingManualOffers.delete(pending.offerId);
+      this.safeCloseChannel(pending.dc);
+      this.safeClosePc(pending.pc);
+      throw new Error("Manual SDP answer sessionNonce has been revoked");
     }
 
     this.clearPendingManualOfferTimer(pending);
@@ -1337,6 +1381,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
     parsed: ManualSdpPayload,
     epoch: number
   ): Promise<PinnedPeerKey | null> {
+    if (
+      parsed.sessionNonce !== undefined &&
+      this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)
+    ) {
+      throw new Error(`Manual SDP ${parsed.kind} sessionNonce has been revoked`);
+    }
     if (!this.cryptoEnabled) {
       return null;
     }
@@ -1381,6 +1431,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (!valid) {
         throw new Error("Invalid ECDSA signature on manual SDP token");
       }
+      if (this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)) {
+        throw new Error(`Manual SDP ${parsed.kind} sessionNonce has been revoked`);
+      }
       return pinned;
     }
 
@@ -1403,11 +1456,42 @@ export class WebRtcMeshTransport implements IPeerTransport {
     if (!valid) {
       throw new Error("Invalid ECDSA signature on manual SDP token");
     }
+    if (this.isSessionNonceRevoked(parsed.from, parsed.sessionNonce)) {
+      throw new Error(`Manual SDP ${parsed.kind} sessionNonce has been revoked`);
+    }
     const recheck = this.pinnedPeerKeys.get(parsed.from);
     if (recheck && recheck.canonical !== canonicalPub) {
       throw new Error("Manual SDP public key does not match pinned peer key");
     }
     return { canonical: canonicalPub, cryptoKey };
+  }
+
+  private async rotateSessionNonceAndRefreshBye(epoch: number): Promise<void> {
+    const nextNonce = generateSessionNonce();
+    this.sessionNonce = nextNonce;
+    if (!this.cryptoEnabled) {
+      this.preSignedByeEnvelope = null;
+      return;
+    }
+    const identity = this.signingIdentity;
+    if (!identity) {
+      return;
+    }
+    try {
+      const signed = await signSignalEnvelope(identity, {
+        roomId: this.roomId,
+        kind: "BYE",
+        from: this.localPeerId,
+        sessionNonce: nextNonce
+      });
+      if (!this.disposed && this.connectEpoch === epoch && this.sessionNonce === nextNonce) {
+        this.preSignedByeEnvelope = signed;
+      }
+    } catch (err) {
+      if (!this.disposed && this.connectEpoch === epoch) {
+        this.emitError(`Failed to refresh pre-signed BYE envelope: ${String(err)}`);
+      }
+    }
   }
 
   private async initSigningIdentity(): Promise<PeerSigningIdentity> {
@@ -1639,8 +1723,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       !(
         SELF_CERT_PEER_ID_RE.test(from) &&
         typeof sessionNonce === "string" &&
-        this.hasSeenSessionNonce(from, sessionNonce) &&
-        !this.isSessionNonceRevoked(from, sessionNonce)
+        ((this.hasSeenSessionNonce(from, sessionNonce) &&
+          !this.isSessionNonceRevoked(from, sessionNonce)) ||
+          this.nonByeDisconnectedPeers.get(from) === sessionNonce)
       )
     ) {
       return;
@@ -1715,9 +1800,14 @@ export class WebRtcMeshTransport implements IPeerTransport {
     sig: string,
     epoch: number
   ): Promise<void> {
+    const isLateByeForNonByeDrop =
+      envelope.kind === "BYE" &&
+      typeof envelope.sessionNonce === "string" &&
+      this.nonByeDisconnectedPeers.get(from) === envelope.sessionNonce;
     if (
       typeof envelope.sessionNonce === "string" &&
-      this.isSessionNonceRevoked(from, envelope.sessionNonce)
+      this.isSessionNonceRevoked(from, envelope.sessionNonce) &&
+      !isLateByeForNonByeDrop
     ) {
       return;
     }
@@ -1751,8 +1841,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       envelope.kind === "BYE" &&
       selfCertMatch !== null &&
       typeof envelope.sessionNonce === "string" &&
-      this.hasSeenSessionNonce(from, envelope.sessionNonce) &&
-      !this.isSessionNonceRevoked(from, envelope.sessionNonce);
+      ((this.hasSeenSessionNonce(from, envelope.sessionNonce) &&
+        !this.isSessionNonceRevoked(from, envelope.sessionNonce)) ||
+        isLateByeForNonByeDrop);
 
     if (envelope.kind === "BYE" && !pinned && !allowUnpinnedSelfCertBye) {
       return;
@@ -1770,6 +1861,10 @@ export class WebRtcMeshTransport implements IPeerTransport {
           signedBytes
         );
         if (!valid || this.disposed || this.connectEpoch !== epoch) {
+          return;
+        }
+        if (isLateByeForNonByeDrop) {
+          this.nonByeDisconnectedPeers.delete(from);
           return;
         }
       } catch {
@@ -1795,8 +1890,13 @@ export class WebRtcMeshTransport implements IPeerTransport {
         }
         if (
           typeof envelope.sessionNonce === "string" &&
-          this.isSessionNonceRevoked(from, envelope.sessionNonce)
+          this.isSessionNonceRevoked(from, envelope.sessionNonce) &&
+          !isLateByeForNonByeDrop
         ) {
+          return;
+        }
+        if (isLateByeForNonByeDrop) {
+          this.nonByeDisconnectedPeers.delete(from);
           return;
         }
         const existingPeer = this.peers.get(from);
@@ -1883,10 +1983,21 @@ export class WebRtcMeshTransport implements IPeerTransport {
         }
         break;
       case "BYE": {
+        if (
+          typeof sessionNonce === "string" &&
+          this.nonByeDisconnectedPeers.get(from) === sessionNonce
+        ) {
+          this.nonByeDisconnectedPeers.delete(from);
+        } else if (!this.cryptoEnabled && sessionNonce === undefined) {
+          this.nonByeDisconnectedPeers.delete(from);
+        }
         if (typeof sessionNonce === "string" && this.isSessionNonceRevoked(from, sessionNonce)) {
           return;
         }
         const existing = this.peers.get(from);
+        if (typeof sessionNonce === "string") {
+          this.removeEarlyIceCandidatesByNonce(from, sessionNonce);
+        }
         if (existing) {
           if (existing.sessionNonce !== null) {
             if (!sessionNonce || sessionNonce !== existing.sessionNonce) {
@@ -1916,21 +2027,41 @@ export class WebRtcMeshTransport implements IPeerTransport {
             if (typeof sessionNonce === "string") {
               this.revokeSessionNonce(from, sessionNonce);
             }
+            if (!this.earlyIceCandidates.has(from)) {
+              this.pinnedPeerKeys.delete(from);
+            }
             return;
           }
         }
-        this.revokeSessionNonce(
+        const targetNonce =
+          sessionNonce ?? existing?.sessionNonce ?? this.peerSessionNonces.get(from);
+        this.revokeSessionNonce(from, targetNonce);
+        this.removeEarlyIceCandidatesByNonce(
           from,
-          sessionNonce ?? existing?.sessionNonce ?? this.peerSessionNonces.get(from)
+          typeof targetNonce === "string" ? targetNonce : null
         );
-        this.earlyIceCandidates.delete(from);
         this.peerSessionNonces.delete(from);
         this.teardownPeer(from, true);
-        this.pinnedPeerKeys.delete(from);
+        if (!this.peers.has(from) && !this.earlyIceCandidates.has(from)) {
+          this.pinnedPeerKeys.delete(from);
+        }
         break;
       }
       default:
         break;
+    }
+  }
+
+  private removeEarlyIceCandidatesByNonce(peerId: string, sessionNonce: string | null): void {
+    const queue = this.earlyIceCandidates.get(peerId);
+    if (!queue) {
+      return;
+    }
+    const remaining = queue.filter((entry) => entry.sessionNonce !== sessionNonce);
+    if (remaining.length === 0) {
+      this.earlyIceCandidates.delete(peerId);
+    } else if (remaining.length !== queue.length) {
+      this.earlyIceCandidates.set(peerId, remaining);
     }
   }
 
@@ -2029,6 +2160,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       const isGraceReconnect = this.isGraceReconnect(remotePeerId, existing, sessionNonce);
       if (isDead || isGraceReconnect) {
         this.teardownPeer(remotePeerId, true);
+        if (!this.disposed) {
+          void this.rotateSessionNonceAndRefreshBye(this.connectEpoch);
+        }
       } else {
         return;
       }
@@ -2036,6 +2170,10 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     if (typeof sessionNonce === "string" && this.isSessionNonceRevoked(remotePeerId, sessionNonce)) {
       return;
+    }
+
+    if (this.nonByeDisconnectedPeers.delete(remotePeerId) && !this.disposed) {
+      void this.rotateSessionNonceAndRefreshBye(this.connectEpoch);
     }
 
     if (this.peers.size >= MAX_REMOTE_PEERS) {
@@ -2090,6 +2228,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         kind: "OFFER",
         from: this.localPeerId,
         to: remotePeerId,
+        ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
         sdp: serializeDescription(desc)
       });
     } catch (err) {
@@ -2117,6 +2256,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
       const isGraceReconnect = this.isGraceReconnect(remotePeerId, peer, sessionNonce);
       if (isGraceReconnect) {
         this.teardownPeer(remotePeerId, true);
+        if (!this.disposed) {
+          void this.rotateSessionNonceAndRefreshBye(this.connectEpoch);
+        }
         peer = undefined;
       } else {
         if (
@@ -2203,6 +2345,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         kind: "ANSWER",
         from: this.localPeerId,
         to: remotePeerId,
+        ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
         sdp: serializeDescription(desc)
       });
     } catch (err) {
@@ -2290,7 +2433,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         this.earlyIceCandidates.set(remotePeerId, queue);
       }
       if (queue.length < MAX_BUFFERED_ICE_CANDIDATES) {
-        queue.push(candidate);
+        queue.push({ candidate, sessionNonce: sessionNonce ?? null });
       }
       return;
     }
@@ -2365,6 +2508,18 @@ export class WebRtcMeshTransport implements IPeerTransport {
   ): PeerEntry {
     const early = this.earlyIceCandidates.get(remotePeerId);
     this.earlyIceCandidates.delete(remotePeerId);
+    const matchingEarlyCandidates: RTCIceCandidateInit[] = [];
+    if (early) {
+      for (const entry of early) {
+        if (
+          entry.sessionNonce === null ||
+          sessionNonce === null ||
+          entry.sessionNonce === sessionNonce
+        ) {
+          matchingEarlyCandidates.push(entry.candidate);
+        }
+      }
+    }
 
     const peer: PeerEntry = {
       peerId: remotePeerId,
@@ -2373,11 +2528,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
       initiator,
       connected: false,
       sessionNonce,
+      localSessionNonce: this.sessionNonce,
       makingOffer: false,
       offerInFlight: false,
       ignoreOffer: false,
       remoteDescriptionSet,
-      pendingIceCandidates: early ? [...early] : [],
+      pendingIceCandidates: matchingEarlyCandidates,
       chunkBuffers: new Map(),
       chunkBytesInFlight: 0,
       handshakeTimer: null,
@@ -2435,6 +2591,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
           kind: "ICE",
           from: this.localPeerId,
           to: peerId,
+          ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
           candidate: serializeIceCandidate(ev.candidate)
         });
       };
@@ -2475,8 +2632,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
         connState === "failed" ||
         connState === "closed"
       ) {
+        const tornDownNonce = peer.sessionNonce;
         this.clearIceDisconnectTimer(peer);
         this.teardownPeer(peerId, true);
+        if (!this.disposed) {
+          this.recordNonByeDisconnectedPeer(peerId, tornDownNonce);
+        }
         return;
       }
       if (iceState === "connected" || iceState === "completed") {
@@ -2497,7 +2658,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
           ) {
             this.teardownPeer(peerId, true);
             if (!this.disposed && this.status === "connected") {
-              this.sendPresence();
+              const epoch = this.connectEpoch;
+              void this.rotateSessionNonceAndRefreshBye(epoch).then(() => {
+                if (!this.disposed && this.status === "connected" && this.connectEpoch === epoch) {
+                  this.sendPresence();
+                }
+              });
             }
           }
         }, this.iceDisconnectGraceMs);
@@ -2527,7 +2693,11 @@ export class WebRtcMeshTransport implements IPeerTransport {
     dc.onopen = handleOpen;
     dc.onclose = () => {
       if (this.peers.get(peer.peerId) === peer) {
+        const tornDownNonce = peer.sessionNonce;
         this.teardownPeer(peer.peerId, true);
+        if (!this.disposed) {
+          this.recordNonByeDisconnectedPeer(peer.peerId, tornDownNonce);
+        }
       }
     };
     dc.onerror = () => {
@@ -2547,16 +2717,33 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
   }
 
+  private recordNonByeDisconnectedPeer(peerId: string, sessionNonce: string | null): void {
+    if (
+      !this.nonByeDisconnectedPeers.has(peerId) &&
+      this.nonByeDisconnectedPeers.size >= MAX_PINNED_PEER_KEYS
+    ) {
+      const oldest = this.nonByeDisconnectedPeers.keys().next().value;
+      if (oldest !== undefined) {
+        this.nonByeDisconnectedPeers.delete(oldest);
+      }
+    }
+    this.nonByeDisconnectedPeers.set(peerId, sessionNonce);
+  }
+
   private teardownPeer(peerId: string, notifyDisconnect: boolean): void {
     const peer = this.peers.get(peerId);
     if (!peer) {
       return;
     }
-    this.recordSeenSessionNonce(peerId, peer.sessionNonce);
+    if (peer.sessionNonce !== null) {
+      this.revokeSessionNonce(peerId, peer.sessionNonce);
+    }
     this.peers.delete(peerId);
     this.clearHandshakeTimer(peer);
     this.clearIceDisconnectTimer(peer);
-    this.pinnedPeerKeys.delete(peerId);
+    if (!this.earlyIceCandidates.has(peerId)) {
+      this.pinnedPeerKeys.delete(peerId);
+    }
     this.peerSessionNonces.delete(peerId);
 
     const wasConnected = peer.connected;

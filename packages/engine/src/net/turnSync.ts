@@ -1,8 +1,8 @@
 import { TsBotPlanner } from "../ai/botPlanner.js";
 import { canonicalStringify, computeStateHash, sha256Hex } from "../hash.js";
 import { HexMap } from "../maps/grid.js";
-import { getBuiltinMap, parseMapJson } from "../maps/registry.js";
-import type { MapDefinition } from "../maps/schema.js";
+import { getBuiltinMap, parseMapJson, serializeMapJson } from "../maps/registry.js";
+import { MAP_SCHEMA_VERSION, type MapDefinition } from "../maps/schema.js";
 import { validateMap } from "../maps/validator.js";
 import { applyTurnBatch, createInitialState } from "../state/reducer.js";
 import {
@@ -629,7 +629,9 @@ function validateMpRevealCommands(
 
 function isValidPendingVotesRecord(raw: unknown): raw is Readonly<Record<FactionId, readonly PeerId[]>> {
   if (!isPlainObject(raw)) return false;
-  for (const [factionId, voters] of Object.entries(raw)) {
+  const entries = Object.entries(raw);
+  if (entries.length > MAX_MP_PLAYERS) return false;
+  for (const [factionId, voters] of entries) {
     if (!isSafeString(factionId, 64)) return false;
     if (!Array.isArray(voters) || voters.length > MAX_MP_PLAYERS) return false;
     const seen = new Set<string>();
@@ -1046,8 +1048,10 @@ export class P2PTurnSyncSession {
   private readonly localFactionId: FactionId;
   private readonly planner: IBotPlanner;
 
-  private mapDefinition: MapDefinition | undefined;
-  private hexMap: HexMap;
+  private readonly mapDefinition: MapDefinition | undefined;
+  private readonly hexMap: HexMap;
+  private readonly mapFingerprint: string;
+  private readonly immutableSeed: number;
   private state: GameState;
   private stateHash: string;
   private slots: PeerSlot[];
@@ -1137,12 +1141,26 @@ export class P2PTurnSyncSession {
       chain = [createGenesisHashChainEntry(config.initialState, initialHash)];
     }
 
+    const fingerprintSource: MapDefinition = resolvedMapDef ?? {
+      schemaVersion: MAP_SCHEMA_VERSION,
+      id: resolvedHexMap.id,
+      name: resolvedHexMap.name,
+      description: resolvedHexMap.description,
+      minPlayers: resolvedHexMap.minPlayers,
+      maxPlayers: resolvedHexMap.maxPlayers,
+      tiles: resolvedHexMap.tiles,
+      starts: resolvedHexMap.starts
+    };
+    const canonicalMapDef = parseMapJson(serializeMapJson(fingerprintSource));
+
     this.roomId = config.roomId;
     this.localPeerId = config.localPeerId;
     this.localFactionId = localSlot.factionId;
     this.planner = config.planner ?? new TsBotPlanner();
     this.mapDefinition = resolvedMapDef;
     this.hexMap = resolvedHexMap;
+    this.mapFingerprint = sha256Hex(serializeMapJson(canonicalMapDef));
+    this.immutableSeed = config.initialState.seed;
     this.state = config.initialState;
     this.stateHash = initialHash;
     this.slots = config.slots.map((s) => ({ ...s }));
@@ -1532,6 +1550,30 @@ export class P2PTurnSyncSession {
       outbound,
       ...(migratedCoordinator !== undefined ? { migratedCoordinator } : {})
     };
+  }
+
+  markRemotePeerConnected(remotePeerId: PeerId): { readonly migratedCoordinator?: PeerId | null } {
+    if (!isValidPeerId(remotePeerId) || remotePeerId === this.localPeerId) {
+      return {};
+    }
+
+    const slotIdx = this.slots.findIndex(
+      (s) => s.peerId === remotePeerId || s.originalPeerId === remotePeerId
+    );
+    if (slotIdx === -1) {
+      return {};
+    }
+
+    const prevActiveCoordinator = this.coordinatorPeerId;
+    const slot = this.slots[slotIdx]!;
+    if (slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED") {
+      this.restoreDisconnectedHumanSlot(slotIdx, remotePeerId);
+    }
+    this.coordinatorPeerId = electCoordinator(this.slots);
+    const migratedCoordinator =
+      this.coordinatorPeerId !== prevActiveCoordinator ? this.coordinatorPeerId : undefined;
+
+    return migratedCoordinator !== undefined ? { migratedCoordinator } : {};
   }
 
   private handleTurnCommit(
@@ -2133,6 +2175,22 @@ export class P2PTurnSyncSession {
       );
     }
 
+    if (msg.state.mapId !== this.hexMap.id) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        `SNAPSHOT_SYNC state.mapId '${msg.state.mapId}' does not match session map '${this.hexMap.id}'`
+      );
+    }
+
+    if (msg.state.seed !== this.immutableSeed) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        `SNAPSHOT_SYNC state.seed ${msg.state.seed} does not match immutable session seed ${this.immutableSeed}`
+      );
+    }
+
     if (this.phase !== "DESYNCED" && msg.state.turn < this.state.turn) {
       const minAcceptableTurn = this.awaitingReconnectRequestTurn ?? this.state.turn;
       if (msg.state.turn < minAcceptableTurn) {
@@ -2376,20 +2434,10 @@ export class P2PTurnSyncSession {
       }
     }
 
-    let nextHexMap = this.hexMap;
-    let nextMapDef = this.mapDefinition;
     if (msg.mapDefinition !== undefined) {
+      let parsedMap: MapDefinition;
       try {
-        const parsed = parseMapJson(canonicalStringify(msg.mapDefinition));
-        if (parsed.id !== msg.state.mapId) {
-          return this.fail(
-            "INVALID_SNAPSHOT",
-            authenticatedSenderPeerId,
-            `SNAPSHOT_SYNC mapDefinition.id '${parsed.id}' does not match state.mapId '${msg.state.mapId}'`
-          );
-        }
-        nextMapDef = parsed;
-        nextHexMap = HexMap.fromDefinition(parsed);
+        parsedMap = parseMapJson(canonicalStringify(msg.mapDefinition));
       } catch (err) {
         return this.fail(
           "INVALID_SNAPSHOT",
@@ -2397,17 +2445,20 @@ export class P2PTurnSyncSession {
           `SNAPSHOT_SYNC invalid mapDefinition: ${err instanceof Error ? err.message : String(err)}`
         );
       }
-    } else if (msg.state.mapId !== this.state.mapId) {
-      const builtin = getBuiltinMap(msg.state.mapId);
-      if (!builtin) {
+      if (parsedMap.id !== this.hexMap.id) {
         return this.fail(
           "INVALID_SNAPSHOT",
           authenticatedSenderPeerId,
-          `SNAPSHOT_SYNC references unknown map '${msg.state.mapId}'`
+          `SNAPSHOT_SYNC mapDefinition.id '${parsedMap.id}' does not match session map '${this.hexMap.id}'`
         );
       }
-      nextMapDef = builtin;
-      nextHexMap = HexMap.fromDefinition(builtin);
+      if (sha256Hex(serializeMapJson(parsedMap)) !== this.mapFingerprint) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          `SNAPSHOT_SYNC mapDefinition fingerprint does not match immutable session map '${this.hexMap.id}'`
+        );
+      }
     }
 
     const prevCoordinator = this.coordinatorPeerId;
@@ -2417,8 +2468,6 @@ export class P2PTurnSyncSession {
 
     this.state = msg.state;
     this.stateHash = computedStateHash;
-    this.mapDefinition = nextMapDef;
-    this.hexMap = nextHexMap;
     this.slots = msg.slots.map((s) =>
       s.controller === "HUMAN" && s.peerId === this.localPeerId
         ? { ...s, connectionState: "CONNECTED" }
@@ -2590,6 +2639,7 @@ export class P2PTurnSyncSession {
         if (inc.botPersonality !== expectedPersonality) return false;
       } else {
         if (cur.originalPeerId === null) return false;
+        if (this.phase !== "DESYNCED" && cur.controller === "BOT") return false;
         if (inc.peerId !== cur.originalPeerId) return false;
       }
     }

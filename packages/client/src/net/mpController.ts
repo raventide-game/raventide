@@ -185,6 +185,7 @@ export class MultiplayerController {
   private readonly greetedPeers = new Set<PeerId>();
   private needsReconnectSync = false;
   private readonly reconnectRequestedPeers = new Set<PeerId>();
+  private lastAutoResyncObservedTurn = 0;
 
   private queuedCommandCount = 0;
   private statusMessage = "";
@@ -239,6 +240,7 @@ export class MultiplayerController {
       this.greetedPeers.clear();
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.session = null;
       this.lastTurnResolved = null;
       this.queuedCommandCount = 0;
@@ -281,6 +283,7 @@ export class MultiplayerController {
       this.greetedPeers.clear();
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.session = null;
       this.statusMessage = "";
       this.errorMessage = err instanceof Error ? err.message : String(err);
@@ -302,6 +305,7 @@ export class MultiplayerController {
     this.greetedPeers.clear();
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
+    this.lastAutoResyncObservedTurn = 0;
     this.session = null;
     this.lastTurnResolved = null;
     this.queuedCommandCount = 0;
@@ -457,6 +461,7 @@ export class MultiplayerController {
       this.queuedCommandCount = 0;
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.errorMessage = "";
       this.statusMessage = `Match started on ${mapDefinition.name} (${slots.length} players)`;
 
@@ -517,7 +522,7 @@ export class MultiplayerController {
           s.connectionState === "DISCONNECTED"
       );
       if (slot) {
-        this.session.handlePeerReconnected(peerId);
+        this.session.markRemotePeerConnected(peerId);
       }
     }
 
@@ -703,6 +708,7 @@ export class MultiplayerController {
     this.greetedPeers.clear();
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
+    this.lastAutoResyncObservedTurn = 0;
     this.session = null;
     this.queuedCommandCount = 0;
     this.lastTurnResolved = null;
@@ -781,7 +787,7 @@ export class MultiplayerController {
         remoteSlot.controller === "HUMAN" &&
         remoteSlot.connectionState === "DISCONNECTED"
       ) {
-        const reconnectRes = this.session.handlePeerReconnected(remotePeerId);
+        const reconnectRes = this.session.markRemotePeerConnected(remotePeerId);
         reconnectMigration = reconnectRes.migratedCoordinator;
       }
 
@@ -868,6 +874,12 @@ export class MultiplayerController {
         this.statusMessage = `Peer ${remotePeerId} disconnected`;
       }
       this.applyStepResult(result, true);
+      if (this.needsReconnectSync && result.migratedCoordinator !== undefined) {
+        this.reconnectRequestedPeers.clear();
+        if ((this.transport?.getConnectedPeers().length ?? 0) > 0) {
+          this.requestReconnectSnapshot();
+        }
+      }
     }
   }
 
@@ -935,9 +947,25 @@ export class MultiplayerController {
     ) {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.errorMessage = "";
       this.statusMessage = `Snapshot synced from ${msg.fromCoordinatorId} (Turn ${msg.state.turn})`;
       preserveStatus = true;
+    }
+
+    const incomingTurn = "turn" in msg && typeof msg.turn === "number" ? msg.turn : null;
+    if (
+      result.violation?.code === "STALE_TURN" &&
+      incomingTurn !== null &&
+      incomingTurn > nextSnap.turn + 1 &&
+      (!this.needsReconnectSync || incomingTurn > this.lastAutoResyncObservedTurn)
+    ) {
+      this.lastAutoResyncObservedTurn = incomingTurn;
+      this.needsReconnectSync = true;
+      this.reconnectRequestedPeers.clear();
+      this.applyStepResult(result, preserveStatus);
+      this.requestReconnectSnapshot();
+      return;
     }
 
     this.applyStepResult(result, preserveStatus);
@@ -1091,6 +1119,7 @@ export class MultiplayerController {
       this.queuedCommandCount = 0;
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.errorMessage = "";
       this.statusMessage = `Match started on ${msg.mapId} (Turn ${verified.initialState.turn})`;
     } catch (err) {
@@ -1135,6 +1164,7 @@ export class MultiplayerController {
       this.queuedCommandCount = 0;
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncObservedTurn = 0;
       this.errorMessage = "";
       this.statusMessage = `Turn ${result.turnResolved.state.turn - 1} resolved · Now Turn ${result.turnResolved.state.turn}`;
     } else if (result.migratedCoordinator !== undefined && !preserveStatus) {

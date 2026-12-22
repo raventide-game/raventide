@@ -35,6 +35,7 @@ import {
 } from "../net/turnSync.js";
 import {
   GENESIS_HASH,
+  MAX_MP_PLAYERS,
   MP_PROTOCOL_VERSION,
   type P2PWireMessage,
   type PeerId,
@@ -4247,6 +4248,317 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     ).toBe("UNKNOWN_PEER");
     expect(bravo.handleMessage("peer-intruder", alphaT2Reveal).violation?.code).toBe(
       "UNKNOWN_PEER"
+    );
+  });
+
+  it("Carbon Pass 7 MAJOR #2: rejects SNAPSHOT_SYNC with poisoned mapDefinition, mismatched mapId, or mismatched seed without mutating session map", () => {
+    const { sessions, slots, initialState, hexMap } = make4PeerSessions(79810);
+    const alpha = sessions.get("peer-alpha")!;
+    const delta = sessions.get("peer-delta")!;
+
+    // Capture a genuine Turn 1 SNAPSHOT_SYNC from coordinator peer-alpha
+    const req = delta.requestReconnect().outbound[0]!;
+    const genuineSnap = alpha
+      .handleMessage("peer-delta", req)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+    expect(genuineSnap).toBeDefined();
+    expect(genuineSnap.mapDefinition).toBeDefined();
+
+    // Find a FARMLAND tile in TWIN_FJORDS_MAP to poison into LIGHT_FOREST (keeps map schema valid & same mapId)
+    const targetTileIdx = TWIN_FJORDS_MAP.tiles.findIndex((t) => t.terrain === "FARMLAND");
+    expect(targetTileIdx).toBeGreaterThanOrEqual(0);
+    const poisonedTiles = TWIN_FJORDS_MAP.tiles.map((t, idx) =>
+      idx === targetTileIdx ? { ...t, terrain: "LIGHT_FOREST" as const } : t
+    );
+    const poisonedMapDef = {
+      ...TWIN_FJORDS_MAP,
+      tiles: poisonedTiles
+    };
+
+    // 1. Poisoned mapDefinition (same mapId, mutated tile terrain) -> INVALID_SNAPSHOT, map unchanged
+    const poisonedMapSnap: SnapshotSyncMessage = {
+      ...genuineSnap,
+      mapDefinition: poisonedMapDef
+    };
+    const poisonedRes = delta.handleMessage("peer-alpha", poisonedMapSnap);
+    expect(poisonedRes.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(poisonedRes.snapshotApplied).toBeUndefined();
+    expect(delta.getSnapshot().mapDefinition?.tiles[targetTileIdx]?.terrain).toBe("FARMLAND");
+
+    // 2. Mismatched state.mapId -> INVALID_SNAPSHOT
+    const wrongMapIdState: GameState = {
+      ...genuineSnap.state,
+      mapId: "north-sea-rim"
+    };
+    const { mapDefinition: _omittedMapDef, ...genuineSnapWithoutMap } = genuineSnap;
+    const wrongMapIdSnap: SnapshotSyncMessage = {
+      ...genuineSnapWithoutMap,
+      state: wrongMapIdState,
+      turnHashChain: [createGenesisHashChainEntry(wrongMapIdState)]
+    };
+    const wrongMapIdRes = delta.handleMessage("peer-alpha", wrongMapIdSnap);
+    expect(wrongMapIdRes.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(wrongMapIdRes.snapshotApplied).toBeUndefined();
+    expect(delta.getSnapshot().state.mapId).toBe(TWIN_FJORDS_MAP.id);
+
+    // 3. Mismatched state.seed -> INVALID_SNAPSHOT
+    const wrongSeedState: GameState = {
+      ...genuineSnap.state,
+      seed: initialState.seed + 1
+    };
+    const wrongSeedSnap: SnapshotSyncMessage = {
+      ...genuineSnap,
+      state: wrongSeedState,
+      turnHashChain: [createGenesisHashChainEntry(wrongSeedState)]
+    };
+    const wrongSeedRes = delta.handleMessage("peer-alpha", wrongSeedSnap);
+    expect(wrongSeedRes.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(wrongSeedRes.snapshotApplied).toBeUndefined();
+    expect(delta.getSnapshot().state.seed).toBe(initialState.seed);
+
+    // 4. Genuine unmodified SNAPSHOT_SYNC still succeeds afterwards
+    const genuineRes = delta.handleMessage("peer-alpha", genuineSnap);
+    expect(genuineRes.violation).toBeUndefined();
+    expect(genuineRes.snapshotApplied).toBe(true);
+    expect(delta.getSnapshot().mapDefinition?.tiles[targetTileIdx]?.terrain).toBe("FARMLAND");
+
+    // 5. Even when DESYNCED, poisoned mapDefinition is still rejected without mutating the map
+    const genesisEntry = createGenesisHashChainEntry(initialState);
+    const divergedState: GameState = {
+      ...initialState,
+      turn: 2,
+      factions: initialState.factions.map((f) =>
+        f.id === "clan-dag" ? { ...f, renown: f.renown + 555 } : f
+      )
+    };
+    const divergedEntry = appendTurnHashChainEntry([genesisEntry], divergedState, "9".repeat(64));
+    const desyncedDelta = new P2PTurnSyncSession({
+      roomId: ROOM_ID,
+      localPeerId: "peer-delta",
+      mapDefinition: TWIN_FJORDS_MAP,
+      hexMap,
+      slots,
+      initialState: divergedState,
+      turnHashChain: [genesisEntry, divergedEntry]
+    });
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+    const t1Queue: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const slot of slots) {
+      for (const m of sessions
+        .get(slot.peerId!)!
+        .submitLocalTurn([], deterministicNonce(slot.peerId!, 1)).outbound) {
+        t1Queue.push({ from: slot.peerId!, msg: m });
+      }
+    }
+    pumpMesh(sessions, activePeers, t1Queue);
+    const alphaSnapT2 = alpha.getSnapshot();
+    const desyncTrigger = desyncedDelta.handleMessage("peer-alpha", {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-alpha",
+      stateHash: alphaSnapT2.stateHash,
+      chainHash: alphaSnapT2.turnHashChain[1]!.chainHash
+    });
+    expect(desyncTrigger.violation?.code).toBe("DESYNC_DETECTED");
+    expect(desyncedDelta.getSnapshot().phase).toBe("DESYNCED");
+
+    const desyncReq = desyncedDelta.requestReconnect().outbound[0]!;
+    const realT2Snap = alpha
+      .handleMessage("peer-delta", desyncReq)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+    const poisonedT2Res = desyncedDelta.handleMessage("peer-alpha", {
+      ...realT2Snap,
+      mapDefinition: poisonedMapDef
+    });
+    expect(poisonedT2Res.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(poisonedT2Res.snapshotApplied).toBeUndefined();
+    expect(desyncedDelta.getSnapshot().mapDefinition?.tiles[targetTileIdx]?.terrain).toBe(
+      "FARMLAND"
+    );
+  });
+
+  it("Carbon Pass 7 MAJOR #3: forbids BOT -> HUMAN slot resurrection in SNAPSHOT_SYNC when phase !== DESYNCED", () => {
+    const { sessions, slots, initialState, hexMap } = make4PeerSessions(79811);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+    const alpha = sessions.get("peer-alpha")!;
+    const delta = sessions.get("peer-delta")!;
+
+    // Evict peer-charlie (clan-cormac) to permanent BOT with majority votes (alpha + bravo)
+    const voteQueue: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const voter of ["peer-alpha", "peer-bravo"] as const) {
+      for (const m of sessions.get(voter)!.voteBotTakeover("clan-cormac").outbound) {
+        voteQueue.push({ from: voter, msg: m });
+      }
+    }
+    pumpMesh(sessions, activePeers, voteQueue);
+    expect(delta.getSnapshot().phase).not.toBe("DESYNCED");
+    expect(delta.getSnapshot().slots.find((s) => s.factionId === "clan-cormac")?.controller).toBe(
+      "BOT"
+    );
+
+    // Delta requests reconnect; Alpha emits a genuine SNAPSHOT_SYNC (where clan-cormac is BOT)
+    const req = delta.requestReconnect().outbound[0]!;
+    const genuineSnap = alpha
+      .handleMessage("peer-delta", req)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+    expect(genuineSnap.slots.find((s) => s.factionId === "clan-cormac")?.controller).toBe("BOT");
+
+    // Tamper with slots to attempt resurrecting evicted BOT clan-cormac back to HUMAN
+    const resurrectedSlots: PeerSlot[] = genuineSnap.slots.map((s) =>
+      s.factionId === "clan-cormac"
+        ? {
+            ...s,
+            controller: "HUMAN",
+            peerId: "peer-charlie",
+            connectionState: "CONNECTED",
+            botPersonality: null
+          }
+        : s
+    );
+    const resurrectSnap: SnapshotSyncMessage = {
+      ...genuineSnap,
+      slots: resurrectedSlots
+    };
+
+    const res = delta.handleMessage("peer-alpha", resurrectSnap);
+    expect(res.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(res.snapshotApplied).toBeUndefined();
+    expect(delta.getSnapshot().slots.find((s) => s.factionId === "clan-cormac")?.controller).toBe(
+      "BOT"
+    );
+
+    // Verify recovery from DESYNCED still allows restoring an originally-human slot from canonical coordinator
+    const genesisEntry = createGenesisHashChainEntry(initialState);
+    const divergedState: GameState = {
+      ...initialState,
+      turn: 2,
+      factions: initialState.factions.map((f) =>
+        f.id === "clan-dag" ? { ...f, renown: f.renown + 333 } : f
+      )
+    };
+    const divergedEntry = appendTurnHashChainEntry([genesisEntry], divergedState, "8".repeat(64));
+    const localEvictedSlots: PeerSlot[] = slots.map((s) =>
+      s.factionId === "clan-cormac"
+        ? {
+            ...s,
+            controller: "BOT",
+            peerId: null,
+            connectionState: "DISCONNECTED",
+            botPersonality: BOT_PERSONALITIES[s.slot % BOT_PERSONALITIES.length]!
+          }
+        : s
+    );
+    const desyncedDelta = new P2PTurnSyncSession({
+      roomId: ROOM_ID,
+      localPeerId: "peer-delta",
+      mapDefinition: TWIN_FJORDS_MAP,
+      hexMap,
+      slots: localEvictedSlots,
+      initialState: divergedState,
+      turnHashChain: [genesisEntry, divergedEntry]
+    });
+    const desyncRes = desyncedDelta.handleMessage("peer-alpha", {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-alpha",
+      stateHash: "c".repeat(64),
+      chainHash: "d".repeat(64)
+    });
+    expect(desyncRes.violation?.code).toBe("DESYNC_DETECTED");
+    expect(desyncedDelta.getSnapshot().phase).toBe("DESYNCED");
+
+    desyncedDelta.requestReconnect();
+    const desyncRecoverRes = desyncedDelta.handleMessage("peer-alpha", resurrectSnap);
+    expect(desyncRecoverRes.violation).toBeUndefined();
+    expect(desyncRecoverRes.snapshotApplied).toBe(true);
+    expect(
+      desyncedDelta.getSnapshot().slots.find((s) => s.factionId === "clan-cormac")?.controller
+    ).toBe("HUMAN");
+  });
+
+  it("Carbon Pass 7 MINOR #1: validateWireMessage rejects SNAPSHOT_SYNC with more than MAX_MP_PLAYERS keys in pendingBotTakeoverVotes", () => {
+    const { sessions } = make4PeerSessions(79812);
+    const alpha = sessions.get("peer-alpha")!;
+    const delta = sessions.get("peer-delta")!;
+
+    const req = delta.requestReconnect().outbound[0]!;
+    const baseSnap = alpha
+      .handleMessage("peer-delta", req)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+
+    // At boundary (MAX_MP_PLAYERS keys) -> accepted by wire validator
+    const atLimitVotes: Record<string, readonly PeerId[]> = {};
+    for (let i = 0; i < MAX_MP_PLAYERS; i++) {
+      atLimitVotes[`clan-${i}`] = ["peer-alpha"];
+    }
+    expect(
+      validateWireMessage({
+        ...baseSnap,
+        pendingBotTakeoverVotes: atLimitVotes
+      })
+    ).not.toBeNull();
+
+    // Above boundary (MAX_MP_PLAYERS + 1 keys) -> rejected by wire validator
+    const overLimitVotes: Record<string, readonly PeerId[]> = {
+      ...atLimitVotes,
+      [`clan-${MAX_MP_PLAYERS}`]: ["peer-alpha"]
+    };
+    expect(
+      validateWireMessage({
+        ...baseSnap,
+        pendingBotTakeoverVotes: overLimitVotes
+      })
+    ).toBeNull();
+  });
+
+  it("Carbon Pass 7 MINOR #2: markRemotePeerConnected restores DISCONNECTED HUMAN to CONNECTED and updates coordinator without building a SNAPSHOT_SYNC", () => {
+    const { sessions, slots } = make4PeerSessions(79813);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+    const bravo = sessions.get("peer-bravo")!;
+
+    // Disconnect peer-alpha on bravo -> coordinator migrates to peer-bravo
+    const discRes = bravo.handlePeerDisconnected("peer-alpha");
+    expect(discRes.violation).toBeUndefined();
+    expect(discRes.migratedCoordinator).toBe("peer-bravo");
+    expect(bravo.getSnapshot().coordinatorPeerId).toBe("peer-bravo");
+    expect(
+      bravo.getSnapshot().slots.find((s) => s.peerId === "peer-alpha")?.connectionState
+    ).toBe("DISCONNECTED");
+
+    // Lightweight reconnect mark restores CONNECTED and migrates coordinator back to peer-alpha
+    const markRes = bravo.markRemotePeerConnected("peer-alpha");
+    expect(markRes).toEqual({ migratedCoordinator: "peer-alpha" });
+    expect("outbound" in markRes).toBe(false);
+    expect(bravo.getSnapshot().coordinatorPeerId).toBe("peer-alpha");
+    expect(
+      bravo.getSnapshot().slots.find((s) => s.peerId === "peer-alpha")?.connectionState
+    ).toBe("CONNECTED");
+
+    // Idempotent when already CONNECTED -> no migration reported
+    expect(bravo.markRemotePeerConnected("peer-alpha")).toEqual({});
+
+    // Local peer or unknown peer -> no-op
+    expect(bravo.markRemotePeerConnected("peer-bravo")).toEqual({});
+    expect(bravo.markRemotePeerConnected("peer-unknown")).toEqual({});
+
+    // Evicted BOT slot is never resurrected by markRemotePeerConnected
+    const voteQueue: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const voter of ["peer-alpha", "peer-bravo"] as const) {
+      for (const m of sessions.get(voter)!.voteBotTakeover("clan-dag").outbound) {
+        voteQueue.push({ from: voter, msg: m });
+      }
+    }
+    pumpMesh(sessions, activePeers, voteQueue);
+    expect(bravo.getSnapshot().slots.find((s) => s.factionId === "clan-dag")?.controller).toBe(
+      "BOT"
+    );
+    expect(bravo.markRemotePeerConnected("peer-delta")).toEqual({});
+    expect(bravo.getSnapshot().slots.find((s) => s.factionId === "clan-dag")?.controller).toBe(
+      "BOT"
     );
   });
 });
