@@ -23,6 +23,7 @@ import {
   MAX_PEER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_ROOM_ID_LENGTH,
+  MAX_VIOLATION_HISTORY,
   MIN_COMMIT_NONCE_LENGTH,
   MIN_MP_PLAYERS,
   MAX_COMMIT_NONCE_LENGTH,
@@ -55,6 +56,138 @@ const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const VALID_BOT_PERSONALITY_SET = new Set<string>(BOT_PERSONALITIES);
+const MAX_WIRE_JSON_DEPTH = 32;
+const MP_ALLOWED_RECORD_DEED_DELTA = 5;
+
+const PEER_SLOT_KEYS = new Set<string>([
+  "slot",
+  "factionId",
+  "factionName",
+  "controller",
+  "peerId",
+  "originalPeerId",
+  "connectionState",
+  "botPersonality"
+]);
+
+const COORD_KEYS = new Set<string>(["q", "r"]);
+
+const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+  NOOP: new Set(["type", "factionId"]),
+  RECORD_DEED: new Set(["type", "factionId", "renownDelta"]),
+  MOVE_WARBAND: new Set(["type", "factionId", "warbandId", "path"]),
+  START_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "action", "buildingKind"]),
+  CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId"]),
+  START_SIEGE: new Set(["type", "factionId", "warbandId", "settlementId"]),
+  SET_SIEGE_RATIONS: new Set(["type", "factionId", "settlementId", "policy"]),
+  BUILD_SIEGE_EQUIPMENT: new Set(["type", "factionId", "siegeId", "equipment"]),
+  LIFT_SIEGE: new Set(["type", "factionId", "siegeId"]),
+  RESOLVE_SIEGE_ASSAULT: new Set(["type", "factionId", "siegeId", "result", "isSallyOut"]),
+  APPLY_WARBAND_BATTLE: new Set([
+    "type",
+    "factionId",
+    "attackerWarbandId",
+    "defenderWarbandId",
+    "result"
+  ]),
+  UNLOCK_TRADITION: new Set(["type", "factionId", "nodeId"]),
+  UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
+  SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
+  PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
+  SET_CULT_FOCUS: new Set(["type", "factionId", "cult"]),
+  CHOOSE_FAITH_PATH: new Set(["type", "factionId", "faithPath"]),
+  RESOLVE_DILEMMA: new Set(["type", "factionId", "instanceId", "optionId"]),
+  PROPOSE_TREATY: new Set(["type", "factionId", "targetFactionId", "treaty"]),
+  RESPOND_TREATY: new Set(["type", "factionId", "proposalId", "accept"]),
+  DECLARE_WAR: new Set(["type", "factionId", "targetFactionId"]),
+  BREAK_TREATY: new Set(["type", "factionId", "targetFactionId", "treaty"]),
+  EXECUTE_COVERT_OP: new Set([
+    "type",
+    "factionId",
+    "targetFactionId",
+    "targetSettlementId",
+    "mission",
+    "thirdFactionId"
+  ])
+};
+
+const WIRE_MESSAGE_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+  LOBBY_HELLO: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "peerId",
+    "playerName",
+    "joinedOrder"
+  ]),
+  LOBBY_START: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "seed",
+    "mapId",
+    "mapDefinition",
+    "slots",
+    "initialStateHash"
+  ]),
+  TURN_COMMIT: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "turn",
+    "peerId",
+    "factionId",
+    "commitHash"
+  ]),
+  TURN_REVEAL: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "turn",
+    "peerId",
+    "factionId",
+    "commands",
+    "nonce"
+  ]),
+  STATE_HASH_ACK: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "turn",
+    "peerId",
+    "stateHash",
+    "chainHash"
+  ]),
+  VOTE_BOT_TAKEOVER: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "turn",
+    "targetFactionId",
+    "voterPeerId"
+  ]),
+  RECONNECT_REQUEST: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "peerId",
+    "factionId",
+    "lastTurn",
+    "lastChainHash"
+  ]),
+  SNAPSHOT_SYNC: new Set([
+    "protocolVersion",
+    "roomId",
+    "type",
+    "fromCoordinatorId",
+    "targetPeerId",
+    "state",
+    "mapDefinition",
+    "slots",
+    "turnHashChain",
+    "pendingBotTakeoverVotes"
+  ])
+};
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -68,26 +201,51 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function hasForbiddenKeys(value: unknown): boolean {
+function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) return false;
+  }
+  return true;
+}
+
+function hasForbiddenKeys(value: unknown, maxDepth = MAX_WIRE_JSON_DEPTH): boolean {
   if (value === null || typeof value !== "object") {
     return false;
   }
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (hasForbiddenKeys(value[i])) {
-        return true;
+  const stack: Array<{ readonly node: unknown; readonly depth: number }> = [
+    { node: value, depth: 0 }
+  ];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const node = current.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (current.depth > maxDepth) {
+      return true;
+    }
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const child = node[i];
+        if (child !== null && typeof child === "object") {
+          if (current.depth + 1 > maxDepth) return true;
+          stack.push({ node: child, depth: current.depth + 1 });
+        }
       }
-    }
-    return false;
-  }
-  for (const key of FORBIDDEN_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(value, key)) {
-      return true;
-    }
-  }
-  for (const key of Object.keys(value)) {
-    if (hasForbiddenKeys((value as Record<string, unknown>)[key])) {
-      return true;
+    } else {
+      for (const key of FORBIDDEN_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(node, key)) {
+          return true;
+        }
+      }
+      const rec = node as Record<string, unknown>;
+      for (const key of Object.keys(rec)) {
+        const child = rec[key];
+        if (child !== null && typeof child === "object") {
+          if (current.depth + 1 > maxDepth) return true;
+          stack.push({ node: child, depth: current.depth + 1 });
+        }
+      }
     }
   }
   return false;
@@ -174,7 +332,7 @@ export function electCoordinator(
   return lowest;
 }
 
-function electCoordinatorExcluding(
+export function electCoordinatorExcluding(
   slots: readonly PeerSlot[],
   excludedPeerId: PeerId
 ): PeerId | null {
@@ -198,6 +356,7 @@ function electCoordinatorExcluding(
 export function computeTurnCommitHash(
   roomId: string,
   turn: number,
+  peerId: PeerId,
   factionId: FactionId,
   commands: readonly GameCommand[],
   nonce: string
@@ -207,6 +366,7 @@ export function computeTurnCommitHash(
       v: MP_PROTOCOL_VERSION,
       roomId,
       turn,
+      peerId,
       factionId,
       commands,
       nonce
@@ -276,7 +436,8 @@ export function appendTurnHashChainEntry(
 }
 
 function isValidPeerSlot(raw: unknown): raw is PeerSlot {
-  if (!isPlainObject(raw)) return false;
+  if (!isPlainObject(raw) || hasForbiddenKeys(raw)) return false;
+  if (!hasOnlyAllowedKeys(raw, PEER_SLOT_KEYS)) return false;
   if (!isSafeInt(raw.slot) || raw.slot < 0 || raw.slot >= MAX_MP_PLAYERS) return false;
   if (!isSafeString(raw.factionId, 64)) return false;
   if (!isSafeString(raw.factionName, 96)) return false;
@@ -324,12 +485,21 @@ function validatePeerSlotsArray(raw: unknown): raw is readonly PeerSlot[] {
 }
 
 function isValidCoord(value: unknown): boolean {
-  return isPlainObject(value) && isSafeInt(value.q) && isSafeInt(value.r);
+  return (
+    isPlainObject(value) &&
+    hasOnlyAllowedKeys(value, COORD_KEYS) &&
+    isSafeInt(value.q) &&
+    isSafeInt(value.r)
+  );
 }
 
 function isValidGameCommand(raw: unknown): raw is GameCommand {
-  if (!isPlainObject(raw)) return false;
+  if (!isPlainObject(raw) || hasForbiddenKeys(raw)) return false;
   if (typeof raw.type !== "string" || !isSafeString(raw.factionId, 64)) return false;
+  const allowedKeys = Object.hasOwn(GAME_COMMAND_ALLOWED_KEYS, raw.type)
+    ? GAME_COMMAND_ALLOWED_KEYS[raw.type]
+    : undefined;
+  if (!allowedKeys || !hasOnlyAllowedKeys(raw, allowedKeys)) return false;
 
   switch (raw.type) {
     case "NOOP":
@@ -407,6 +577,31 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
   }
 }
 
+function validateMpRevealCommands(
+  commands: readonly GameCommand[],
+  expectedFactionId: FactionId
+): string | null {
+  let recordDeedCount = 0;
+  for (const cmd of commands) {
+    if (cmd.factionId !== expectedFactionId) {
+      return `Command targets faction '${cmd.factionId}' instead of '${expectedFactionId}'`;
+    }
+    if (cmd.type === "APPLY_WARBAND_BATTLE" || cmd.type === "RESOLVE_SIEGE_ASSAULT") {
+      return `Client-authored battle command '${cmd.type}' is not allowed in MP TURN_REVEAL`;
+    }
+    if (cmd.type === "RECORD_DEED") {
+      if (cmd.renownDelta !== MP_ALLOWED_RECORD_DEED_DELTA) {
+        return `RECORD_DEED renownDelta must be ${MP_ALLOWED_RECORD_DEED_DELTA} in MP, got ${cmd.renownDelta}`;
+      }
+      recordDeedCount += 1;
+      if (recordDeedCount > 1) {
+        return `At most 1 RECORD_DEED command per faction per turn is allowed in MP`;
+      }
+    }
+  }
+  return null;
+}
+
 function isValidPendingVotesRecord(raw: unknown): raw is Readonly<Record<FactionId, readonly PeerId[]>> {
   if (!isPlainObject(raw)) return false;
   for (const [factionId, voters] of Object.entries(raw)) {
@@ -432,6 +627,12 @@ export function validateWireMessage(raw: unknown): P2PWireMessage | null {
     return null;
   }
   if (typeof raw.type !== "string") {
+    return null;
+  }
+  const allowedMsgKeys = Object.hasOwn(WIRE_MESSAGE_ALLOWED_KEYS, raw.type)
+    ? WIRE_MESSAGE_ALLOWED_KEYS[raw.type]
+    : undefined;
+  if (!allowedMsgKeys || !hasOnlyAllowedKeys(raw, allowedMsgKeys)) {
     return null;
   }
 
@@ -484,6 +685,7 @@ export function validateWireMessage(raw: unknown): P2PWireMessage | null {
       return raw as unknown as P2PWireMessage;
     }
     case "VOTE_BOT_TAKEOVER": {
+      if (!isSafeInt(raw.turn) || raw.turn < 1) return null;
       if (!isSafeString(raw.targetFactionId, 64)) return null;
       if (!isValidPeerId(raw.voterPeerId)) return null;
       return raw as unknown as P2PWireMessage;
@@ -735,6 +937,11 @@ interface PendingLocalReveal {
   readonly nonce: string;
 }
 
+interface CommittedTurnEntry {
+  readonly peerId: PeerId;
+  readonly commitHash: string;
+}
+
 export class P2PTurnSyncSession {
   private readonly roomId: string;
   private readonly localPeerId: PeerId;
@@ -751,13 +958,19 @@ export class P2PTurnSyncSession {
   private turnHashChain: TurnHashChainEntry[];
   private desyncInfo: P2PDesyncInfo | null = null;
   private readonly violations: P2PSecurityViolation[] = [];
+  private awaitingReconnectSync = false;
 
-  private readonly commitsByFaction = new Map<FactionId, string>();
+  private readonly commitsByFaction = new Map<FactionId, CommittedTurnEntry>();
   private readonly revealsByFaction = new Map<FactionId, readonly GameCommand[]>();
+  private readonly verifiedRevealsByFaction = new Map<FactionId, TurnRevealMessage>();
+  private lastTurnVerifiedReveals = new Map<FactionId, TurnRevealMessage>();
+  private lastTurnNumber = 0;
+  private readonly gossipedReveals = new Set<string>();
   private readonly ackedPeersByTurn = new Map<number, Set<PeerId>>();
   private readonly botTakeoverVotes = new Map<FactionId, Set<PeerId>>();
   private readonly nextTurnCommitBuffer = new Map<PeerId, TurnCommitMessage>();
   private readonly nextTurnAckBuffer = new Map<PeerId, StateHashAckMessage>();
+  private readonly nextTurnVoteBuffer = new Map<string, VoteBotTakeoverMessage>();
 
   private localPendingReveal: PendingLocalReveal | null = null;
   private localRevealEmitted = false;
@@ -912,19 +1125,17 @@ export class P2PTurnSyncSession {
       if (!isValidGameCommand(cmd)) {
         return this.fail("INVALID_MESSAGE", this.localPeerId, "Malformed command in local turn");
       }
-      if (cmd.factionId !== this.localFactionId) {
-        return this.fail(
-          "UNAUTHORIZED_COMMAND",
-          this.localPeerId,
-          `Local command targets faction '${cmd.factionId}' instead of '${this.localFactionId}'`
-        );
-      }
+    }
+    const mpAuthErr = validateMpRevealCommands(commands, this.localFactionId);
+    if (mpAuthErr !== null) {
+      return this.fail("UNAUTHORIZED_COMMAND", this.localPeerId, mpAuthErr);
     }
 
     const turn = this.state.turn;
     const commitHash = computeTurnCommitHash(
       this.roomId,
       turn,
+      this.localPeerId,
       this.localFactionId,
       commands,
       nonce
@@ -932,7 +1143,7 @@ export class P2PTurnSyncSession {
 
     const existingCommit = this.commitsByFaction.get(this.localFactionId);
     if (existingCommit !== undefined) {
-      if (existingCommit === commitHash) {
+      if (existingCommit.commitHash === commitHash) {
         return { outbound: [] };
       }
       return this.fail(
@@ -942,7 +1153,10 @@ export class P2PTurnSyncSession {
       );
     }
 
-    this.commitsByFaction.set(this.localFactionId, commitHash);
+    this.commitsByFaction.set(this.localFactionId, {
+      peerId: this.localPeerId,
+      commitHash
+    });
     this.localPendingReveal = {
       turn,
       commitHash,
@@ -1027,28 +1241,11 @@ export class P2PTurnSyncSession {
       };
     }
 
-    // Remove votes cast by the departed peer
-    for (const [factionId, voters] of this.botTakeoverVotes.entries()) {
-      voters.delete(peerId);
-      if (voters.size === 0) {
-        this.botTakeoverVotes.delete(factionId);
-      }
-    }
-
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
       this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
 
-    const outbound: P2PWireMessage[] = [];
-    // Re-evaluate pending bot-takeover votes now that connectedHumanCount decreased
-    for (const slot of this.slots) {
-      if (slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED") {
-        this.tryApplyBotTakeover(slot.factionId);
-      }
-    }
-
-    const turnResolved = this.advanceProtocolState(outbound);
-    return buildStepResult(outbound, turnResolved, migratedCoordinator);
+    return buildStepResult([], undefined, migratedCoordinator);
   }
 
   voteBotTakeover(targetFactionId: FactionId): P2PStepResult {
@@ -1081,11 +1278,11 @@ export class P2PTurnSyncSession {
         `Unknown target faction '${targetFactionId}' for bot takeover vote`
       );
     }
-    if (targetSlot.controller !== "HUMAN" || targetSlot.connectionState !== "DISCONNECTED") {
+    if (targetSlot.controller !== "HUMAN") {
       return this.fail(
         "INVALID_MESSAGE",
         this.localPeerId,
-        `Faction '${targetFactionId}' is not a disconnected HUMAN slot`
+        `Faction '${targetFactionId}' is not a HUMAN slot`
       );
     }
     if (targetSlot.factionId === this.localFactionId) {
@@ -1096,6 +1293,7 @@ export class P2PTurnSyncSession {
       );
     }
 
+    const voteTurn = this.state.turn;
     const prevCoordinator = this.coordinatorPeerId;
     this.recordBotTakeoverVote(targetFactionId, this.localPeerId);
     this.tryApplyBotTakeover(targetFactionId);
@@ -1108,6 +1306,7 @@ export class P2PTurnSyncSession {
         protocolVersion: MP_PROTOCOL_VERSION,
         roomId: this.roomId,
         type: "VOTE_BOT_TAKEOVER",
+        turn: voteTurn,
         targetFactionId,
         voterPeerId: this.localPeerId
       }
@@ -1117,23 +1316,28 @@ export class P2PTurnSyncSession {
     return buildStepResult(outbound, turnResolved, migratedCoordinator);
   }
 
+  requestReconnect(): P2PStepResult {
+    this.awaitingReconnectSync = true;
+    const lastEntry = this.turnHashChain[this.turnHashChain.length - 1]!;
+    const req: ReconnectRequestMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: this.roomId,
+      type: "RECONNECT_REQUEST",
+      peerId: this.localPeerId,
+      factionId: this.localFactionId,
+      lastTurn: lastEntry.turn,
+      lastChainHash: lastEntry.chainHash
+    };
+    return { outbound: [req] };
+  }
+
   handlePeerReconnected(peerId: PeerId): P2PStepResult {
     if (!isValidPeerId(peerId)) {
       return this.fail("INVALID_MESSAGE", String(peerId), "Invalid peerId on reconnect");
     }
 
     if (peerId === this.localPeerId) {
-      const lastEntry = this.turnHashChain[this.turnHashChain.length - 1]!;
-      const req: ReconnectRequestMessage = {
-        protocolVersion: MP_PROTOCOL_VERSION,
-        roomId: this.roomId,
-        type: "RECONNECT_REQUEST",
-        peerId: this.localPeerId,
-        factionId: this.localFactionId,
-        lastTurn: lastEntry.turn,
-        lastChainHash: lastEntry.chainHash
-      };
-      return { outbound: [req] };
+      return this.requestReconnect();
     }
 
     const slotIdx = this.slots.findIndex(
@@ -1145,7 +1349,14 @@ export class P2PTurnSyncSession {
 
     const prevCoordinator = electCoordinatorExcluding(this.slots, peerId);
     const prevActiveCoordinator = this.coordinatorPeerId;
-    this.restorePeerSlot(slotIdx, peerId);
+    const slot = this.slots[slotIdx]!;
+    if (
+      this.phase === "PLANNING" &&
+      slot.controller === "HUMAN" &&
+      slot.connectionState === "DISCONNECTED"
+    ) {
+      this.restoreDisconnectedHumanSlot(slotIdx, peerId);
+    }
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
       this.coordinatorPeerId !== prevActiveCoordinator ? this.coordinatorPeerId : undefined;
@@ -1220,7 +1431,7 @@ export class P2PTurnSyncSession {
 
     const existing = this.commitsByFaction.get(msg.factionId);
     if (existing !== undefined) {
-      if (existing === msg.commitHash) {
+      if (existing.commitHash === msg.commitHash && existing.peerId === msg.peerId) {
         return { outbound: [] };
       }
       return this.fail(
@@ -1230,7 +1441,10 @@ export class P2PTurnSyncSession {
       );
     }
 
-    this.commitsByFaction.set(msg.factionId, msg.commitHash);
+    this.commitsByFaction.set(msg.factionId, {
+      peerId: msg.peerId,
+      commitHash: msg.commitHash
+    });
     const outbound: P2PWireMessage[] = [];
     const turnResolved = this.advanceProtocolState(outbound);
     return buildStepResult(outbound, turnResolved);
@@ -1240,70 +1454,111 @@ export class P2PTurnSyncSession {
     authenticatedSenderPeerId: PeerId,
     msg: TurnRevealMessage
   ): P2PStepResult {
-    if (msg.peerId !== authenticatedSenderPeerId) {
-      return this.fail(
-        "SPOOFED_SENDER",
-        authenticatedSenderPeerId,
-        `TURN_REVEAL claims peerId '${msg.peerId}' but authenticated sender is '${authenticatedSenderPeerId}'`
-      );
-    }
+    const isRelayed = msg.peerId !== authenticatedSenderPeerId;
 
-    const slot = this.slots.find((s) => s.peerId === authenticatedSenderPeerId);
-    if (!slot || slot.controller !== "HUMAN") {
-      return this.fail(
-        "UNKNOWN_PEER",
-        authenticatedSenderPeerId,
-        `Sender '${authenticatedSenderPeerId}' does not control an active HUMAN slot`
-      );
-    }
-
-    if (slot.factionId !== msg.factionId) {
-      return this.fail(
-        "WRONG_FACTION",
-        authenticatedSenderPeerId,
-        `Peer '${authenticatedSenderPeerId}' controls '${slot.factionId}', not '${msg.factionId}'`
-      );
-    }
-
-    if (this.phase === "DESYNCED") {
-      return { outbound: [] };
-    }
-
-    if (msg.turn !== this.state.turn) {
-      return this.fail(
-        "STALE_TURN",
-        authenticatedSenderPeerId,
-        `TURN_REVEAL turn ${msg.turn} does not match current turn ${this.state.turn}`
-      );
-    }
-
-    const committedHash = this.commitsByFaction.get(msg.factionId);
-    if (committedHash === undefined) {
-      return this.fail(
-        "REVEAL_HASH_MISMATCH",
-        authenticatedSenderPeerId,
-        `TURN_REVEAL arrived for '${msg.factionId}' before any TURN_COMMIT`
-      );
-    }
-
-    for (const cmd of msg.commands) {
-      if (cmd.factionId !== msg.factionId) {
+    if (!isRelayed) {
+      const slot = this.slots.find((s) => s.peerId === authenticatedSenderPeerId);
+      if (!slot || slot.controller !== "HUMAN") {
         return this.fail(
-          "UNAUTHORIZED_COMMAND",
+          "UNKNOWN_PEER",
           authenticatedSenderPeerId,
-          `TURN_REVEAL from '${msg.factionId}' contains unauthorized command for '${cmd.factionId}'`
+          `Sender '${authenticatedSenderPeerId}' does not control an active HUMAN slot`
         );
       }
+
+      if (slot.factionId !== msg.factionId) {
+        return this.fail(
+          "WRONG_FACTION",
+          authenticatedSenderPeerId,
+          `Peer '${authenticatedSenderPeerId}' controls '${slot.factionId}', not '${msg.factionId}'`
+        );
+      }
+
+      if (this.phase === "DESYNCED") {
+        return { outbound: [] };
+      }
+
+      if (msg.turn !== this.state.turn) {
+        return this.fail(
+          "STALE_TURN",
+          authenticatedSenderPeerId,
+          `TURN_REVEAL turn ${msg.turn} does not match current turn ${this.state.turn}`
+        );
+      }
+    } else {
+      const senderSlot = this.slots.find(
+        (s) => s.peerId === authenticatedSenderPeerId || s.originalPeerId === authenticatedSenderPeerId
+      );
+      if (!senderSlot) {
+        return this.fail(
+          "UNKNOWN_PEER",
+          authenticatedSenderPeerId,
+          `Relaying sender '${authenticatedSenderPeerId}' is not a known peer in this room`
+        );
+      }
+
+      if (this.phase === "DESYNCED") {
+        return { outbound: [] };
+      }
+
+      if (msg.turn === this.state.turn - 1) {
+        return { outbound: [] };
+      }
+
+      if (senderSlot.controller !== "HUMAN" || senderSlot.peerId !== authenticatedSenderPeerId) {
+        return this.fail(
+          "UNKNOWN_PEER",
+          authenticatedSenderPeerId,
+          `Relaying sender '${authenticatedSenderPeerId}' does not control an active HUMAN slot`
+        );
+      }
+
+      if (msg.turn !== this.state.turn) {
+        return this.fail(
+          "STALE_TURN",
+          authenticatedSenderPeerId,
+          `Relayed TURN_REVEAL turn ${msg.turn} does not match current turn ${this.state.turn}`
+        );
+      }
+
+      const targetSlot = this.slots.find((s) => s.peerId === msg.peerId && s.controller === "HUMAN");
+      if (!targetSlot) {
+        return this.fail(
+          "SPOOFED_SENDER",
+          authenticatedSenderPeerId,
+          `Relayed TURN_REVEAL references inactive or unknown peer '${msg.peerId}'`
+        );
+      }
+      if (targetSlot.factionId !== msg.factionId) {
+        return this.fail(
+          "WRONG_FACTION",
+          authenticatedSenderPeerId,
+          `Relayed TURN_REVEAL peer '${msg.peerId}' controls '${targetSlot.factionId}', not '${msg.factionId}'`
+        );
+      }
+      if (this.revealsByFaction.has(msg.factionId)) {
+        return { outbound: [] };
+      }
+    }
+
+    const committed = this.commitsByFaction.get(msg.factionId);
+    if (committed === undefined || committed.peerId !== msg.peerId) {
+      return this.fail(
+        isRelayed ? "SPOOFED_SENDER" : "REVEAL_HASH_MISMATCH",
+        authenticatedSenderPeerId,
+        `TURN_REVEAL arrived for '${msg.factionId}' (${msg.peerId}) without a matching TURN_COMMIT`
+      );
     }
 
     const computedHash = computeTurnCommitHash(
       this.roomId,
       msg.turn,
+      msg.peerId,
       msg.factionId,
       msg.commands,
       msg.nonce
     );
-    if (computedHash !== committedHash) {
+    if (computedHash !== committed.commitHash) {
       return this.fail(
         "REVEAL_HASH_MISMATCH",
         authenticatedSenderPeerId,
@@ -1311,12 +1566,40 @@ export class P2PTurnSyncSession {
       );
     }
 
+    const mpAuthErr = validateMpRevealCommands(msg.commands, msg.factionId);
+    if (mpAuthErr !== null) {
+      return this.fail(
+        "UNAUTHORIZED_COMMAND",
+        authenticatedSenderPeerId,
+        `TURN_REVEAL from '${msg.factionId}' rejected: ${mpAuthErr}`
+      );
+    }
+
     if (this.revealsByFaction.has(msg.factionId)) {
       return { outbound: [] };
     }
 
-    this.revealsByFaction.set(msg.factionId, [...msg.commands]);
+    const verifiedReveal: TurnRevealMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: this.roomId,
+      type: "TURN_REVEAL",
+      turn: msg.turn,
+      peerId: msg.peerId,
+      factionId: msg.factionId,
+      commands: [...msg.commands],
+      nonce: msg.nonce
+    };
+
+    this.revealsByFaction.set(msg.factionId, verifiedReveal.commands);
+    this.verifiedRevealsByFaction.set(msg.factionId, verifiedReveal);
+
     const outbound: P2PWireMessage[] = [];
+    const gossipKey = `${msg.turn}\0${msg.factionId}`;
+    if (!this.gossipedReveals.has(gossipKey)) {
+      this.gossipedReveals.add(gossipKey);
+      outbound.push(verifiedReveal);
+    }
+
     const turnResolved = this.advanceProtocolState(outbound);
     return buildStepResult(outbound, turnResolved);
   }
@@ -1404,8 +1687,41 @@ export class P2PTurnSyncSession {
       );
     }
 
+    if (this.phase === "DESYNCED") {
+      return { outbound: [] };
+    }
+
+    if (msg.turn === this.state.turn + 1) {
+      this.nextTurnVoteBuffer.set(`${msg.voterPeerId}\0${msg.targetFactionId}`, msg);
+      return { outbound: [] };
+    }
+
+    if (msg.turn !== this.state.turn) {
+      const staleRes = this.fail(
+        "STALE_TURN",
+        authenticatedSenderPeerId,
+        `VOTE_BOT_TAKEOVER turn ${msg.turn} is out of window for current turn ${this.state.turn}`
+      );
+      if (
+        msg.turn === this.lastTurnNumber &&
+        this.lastTurnVerifiedReveals.has(msg.targetFactionId)
+      ) {
+        return {
+          outbound: [this.lastTurnVerifiedReveals.get(msg.targetFactionId)!],
+          ...(staleRes.violation !== undefined ? { violation: staleRes.violation } : {})
+        };
+      }
+      return staleRes;
+    }
+
     if (targetSlot.controller !== "HUMAN") {
       return { outbound: [] };
+    }
+
+    const outbound: P2PWireMessage[] = [];
+    const heldReveal = this.verifiedRevealsByFaction.get(msg.targetFactionId);
+    if (heldReveal !== undefined) {
+      outbound.push(heldReveal);
     }
 
     const prevCoordinator = this.coordinatorPeerId;
@@ -1415,7 +1731,6 @@ export class P2PTurnSyncSession {
     const migratedCoordinator =
       this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
 
-    const outbound: P2PWireMessage[] = [];
     const turnResolved = this.advanceProtocolState(outbound);
     return buildStepResult(outbound, turnResolved, migratedCoordinator);
   }
@@ -1452,9 +1767,32 @@ export class P2PTurnSyncSession {
       );
     }
 
+    if (msg.lastTurn < 1 || msg.lastTurn > this.turnHashChain.length) {
+      return this.fail(
+        "STALE_TURN",
+        authenticatedSenderPeerId,
+        `RECONNECT_REQUEST lastTurn ${msg.lastTurn} is outside local chain range 1..${this.turnHashChain.length}`
+      );
+    }
+
+    const historyEntry = this.turnHashChain[msg.lastTurn - 1];
+    if (!historyEntry || historyEntry.chainHash !== msg.lastChainHash) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        `RECONNECT_REQUEST lastChainHash at turn ${msg.lastTurn} does not match local chain history`
+      );
+    }
+
     const prevCoordinator = electCoordinatorExcluding(this.slots, msg.peerId);
     const prevActiveCoordinator = this.coordinatorPeerId;
-    this.restorePeerSlot(slotIdx, msg.peerId);
+    if (
+      this.phase === "PLANNING" &&
+      slot.controller === "HUMAN" &&
+      slot.connectionState === "DISCONNECTED"
+    ) {
+      this.restoreDisconnectedHumanSlot(slotIdx, msg.peerId);
+    }
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
       this.coordinatorPeerId !== prevActiveCoordinator ? this.coordinatorPeerId : undefined;
@@ -1486,7 +1824,15 @@ export class P2PTurnSyncSession {
       return { outbound: [] };
     }
 
-    const expectedCoordinator = electCoordinatorExcluding(msg.slots, msg.targetPeerId);
+    if (!this.awaitingReconnectSync) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        "Unsolicited SNAPSHOT_SYNC rejected (no reconnect request pending)"
+      );
+    }
+
+    const expectedCoordinator = electCoordinatorExcluding(this.slots, this.localPeerId);
     if (expectedCoordinator !== msg.fromCoordinatorId) {
       return this.fail(
         "INVALID_SNAPSHOT",
@@ -1517,6 +1863,42 @@ export class P2PTurnSyncSession {
         authenticatedSenderPeerId,
         "SNAPSHOT_SYNC slots do not match state factions"
       );
+    }
+
+    if (!this.areSnapshotSlotsImmutableCompatible(msg.slots)) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        "SNAPSHOT_SYNC violates immutable slot identity or bot personality invariants"
+      );
+    }
+
+    const snapshotSlotByFaction = new Map<FactionId, PeerSlot>(
+      msg.slots.map((s) => [s.factionId, s])
+    );
+    const snapshotHumanPeers = new Set<PeerId>(
+      msg.slots
+        .filter((s) => s.controller === "HUMAN" && s.peerId !== null)
+        .map((s) => s.peerId!)
+    );
+    for (const [targetFactionId, voters] of Object.entries(msg.pendingBotTakeoverVotes)) {
+      const targetSlot = snapshotSlotByFaction.get(targetFactionId);
+      if (!targetSlot) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          `SNAPSHOT_SYNC pendingBotTakeoverVotes references unknown faction '${targetFactionId}'`
+        );
+      }
+      for (const voter of voters) {
+        if (!snapshotHumanPeers.has(voter) || voter === targetSlot.peerId) {
+          return this.fail(
+            "INVALID_SNAPSHOT",
+            authenticatedSenderPeerId,
+            `SNAPSHOT_SYNC pendingBotTakeoverVotes contains invalid voter '${voter}' for '${targetFactionId}'`
+          );
+        }
+      }
     }
 
     const computedStateHash = computeStateHash(msg.state);
@@ -1586,12 +1968,18 @@ export class P2PTurnSyncSession {
 
     this.commitsByFaction.clear();
     this.revealsByFaction.clear();
+    this.verifiedRevealsByFaction.clear();
+    this.lastTurnVerifiedReveals.clear();
+    this.lastTurnNumber = 0;
+    this.gossipedReveals.clear();
     this.nextTurnCommitBuffer.clear();
     this.nextTurnAckBuffer.clear();
+    this.nextTurnVoteBuffer.clear();
     this.localPendingReveal = null;
     this.localRevealEmitted = false;
     this.desyncInfo = null;
     this.phase = "PLANNING";
+    this.awaitingReconnectSync = false;
 
     this.botTakeoverVotes.clear();
     for (const [factionId, voters] of Object.entries(msg.pendingBotTakeoverVotes)) {
@@ -1607,6 +1995,7 @@ export class P2PTurnSyncSession {
     const latestEntry = this.turnHashChain[this.turnHashChain.length - 1]!;
     const ackSet = new Set<PeerId>([this.localPeerId]);
     this.ackedPeersByTurn.set(this.state.turn, ackSet);
+    this.pruneAckedPeers();
 
     const ackMsg: StateHashAckMessage = {
       protocolVersion: MP_PROTOCOL_VERSION,
@@ -1622,6 +2011,34 @@ export class P2PTurnSyncSession {
       outbound: [ackMsg],
       ...(migratedCoordinator !== undefined ? { migratedCoordinator } : {})
     };
+  }
+
+  private areSnapshotSlotsImmutableCompatible(incoming: readonly PeerSlot[]): boolean {
+    if (incoming.length !== this.slots.length) return false;
+    for (let i = 0; i < this.slots.length; i++) {
+      const cur = this.slots[i]!;
+      const inc = incoming[i]!;
+      if (
+        inc.slot !== cur.slot ||
+        inc.factionId !== cur.factionId ||
+        inc.factionName !== cur.factionName ||
+        inc.originalPeerId !== cur.originalPeerId
+      ) {
+        return false;
+      }
+      if (inc.controller === "BOT") {
+        if (inc.peerId !== null) return false;
+        const expectedPersonality =
+          cur.originalPeerId === null
+            ? cur.botPersonality
+            : BOT_PERSONALITIES[inc.slot % BOT_PERSONALITIES.length]!;
+        if (inc.botPersonality !== expectedPersonality) return false;
+      } else {
+        if (cur.originalPeerId === null) return false;
+        if (inc.peerId !== cur.originalPeerId) return false;
+      }
+    }
+    return true;
   }
 
   private buildSnapshotSyncMessage(targetPeerId: PeerId): SnapshotSyncMessage {
@@ -1658,16 +2075,15 @@ export class P2PTurnSyncSession {
         };
   }
 
-  private restorePeerSlot(slotIdx: number, peerId: PeerId): void {
+  private restoreDisconnectedHumanSlot(slotIdx: number, peerId: PeerId): void {
     const slot = this.slots[slotIdx]!;
+    if (slot.controller !== "HUMAN" || slot.peerId !== peerId) {
+      return;
+    }
     this.slots[slotIdx] = {
       ...slot,
-      controller: "HUMAN",
-      peerId,
-      originalPeerId: slot.originalPeerId ?? peerId,
       connectionState: "CONNECTED"
     };
-    this.botTakeoverVotes.delete(slot.factionId);
   }
 
   private recordBotTakeoverVote(targetFactionId: FactionId, voterPeerId: PeerId): void {
@@ -1683,29 +2099,29 @@ export class P2PTurnSyncSession {
     const targetIdx = this.slots.findIndex((s) => s.factionId === targetFactionId);
     if (targetIdx === -1) return false;
     const targetSlot = this.slots[targetIdx]!;
-    if (targetSlot.controller !== "HUMAN" || targetSlot.connectionState !== "DISCONNECTED") {
+    if (targetSlot.controller !== "HUMAN") {
       return false;
     }
 
-    const connectedHumanPeers = new Set<PeerId>();
+    const nonTargetHumanPeers = new Set<PeerId>();
     for (const s of this.slots) {
-      if (s.controller === "HUMAN" && s.connectionState === "CONNECTED" && s.peerId !== null) {
-        connectedHumanPeers.add(s.peerId);
+      if (s.controller === "HUMAN" && s.factionId !== targetFactionId && s.peerId !== null) {
+        nonTargetHumanPeers.add(s.peerId);
       }
     }
-    if (connectedHumanPeers.size === 0) return false;
+    if (nonTargetHumanPeers.size === 0) return false;
 
     const voters = this.botTakeoverVotes.get(targetFactionId);
     if (!voters) return false;
 
     let validVoteCount = 0;
     for (const v of voters) {
-      if (connectedHumanPeers.has(v)) {
+      if (nonTargetHumanPeers.has(v)) {
         validVoteCount++;
       }
     }
 
-    if (validVoteCount <= connectedHumanPeers.size / 2) {
+    if (validVoteCount <= nonTargetHumanPeers.size / 2) {
       return false;
     }
 
@@ -1724,14 +2140,30 @@ export class P2PTurnSyncSession {
     };
 
     this.botTakeoverVotes.delete(targetFactionId);
-    // Drop any partial commit/reveal from the departed peer so commitsHash stays identical across peers
+    if (departedPeerId !== null) {
+      for (const [fId, fVoters] of this.botTakeoverVotes.entries()) {
+        fVoters.delete(departedPeerId);
+        if (fVoters.size === 0) {
+          this.botTakeoverVotes.delete(fId);
+        }
+      }
+    }
+
+    // Drop any partial commit/reveal from the taken-over peer so commitsHash stays identical across peers
     this.commitsByFaction.delete(targetFactionId);
     this.revealsByFaction.delete(targetFactionId);
+    this.verifiedRevealsByFaction.delete(targetFactionId);
     if (departedPeerId !== null) {
       this.nextTurnCommitBuffer.delete(departedPeerId);
     }
     if (this.localPendingReveal && this.localPendingReveal.turn === this.state.turn) {
       this.localRevealEmitted = false;
+    }
+
+    // Re-evaluate remaining pending votes in canonical faction order now that nonTargetHumanCount changed
+    const pendingTargets = [...this.botTakeoverVotes.keys()].sort(compareCodeUnits);
+    for (const otherFactionId of pendingTargets) {
+      this.tryApplyBotTakeover(otherFactionId);
     }
     return true;
   }
@@ -1775,8 +2207,7 @@ export class P2PTurnSyncSession {
         !this.localRevealEmitted
       ) {
         this.localRevealEmitted = true;
-        this.revealsByFaction.set(this.localFactionId, this.localPendingReveal.commands);
-        outbound.push({
+        const localRevealMsg: TurnRevealMessage = {
           protocolVersion: MP_PROTOCOL_VERSION,
           roomId: this.roomId,
           type: "TURN_REVEAL",
@@ -1785,7 +2216,11 @@ export class P2PTurnSyncSession {
           factionId: this.localFactionId,
           commands: this.localPendingReveal.commands,
           nonce: this.localPendingReveal.nonce
-        });
+        };
+        this.revealsByFaction.set(this.localFactionId, this.localPendingReveal.commands);
+        this.verifiedRevealsByFaction.set(this.localFactionId, localRevealMsg);
+        this.gossipedReveals.add(`${this.localPendingReveal.turn}\0${this.localFactionId}`);
+        outbound.push(localRevealMsg);
       }
     }
 
@@ -1797,6 +2232,7 @@ export class P2PTurnSyncSession {
   }
 
   private resolveCurrentTurn(outbound: P2PWireMessage[]): TurnResult {
+    const resolvedTurn = this.state.turn;
     const humanSlots = this.getRequiredHumanSlots()
       .slice()
       .sort((a, b) => compareCodeUnits(a.factionId, b.factionId));
@@ -1805,8 +2241,8 @@ export class P2PTurnSyncSession {
     const humanCommands: GameCommand[] = [];
 
     for (const slot of humanSlots) {
-      const commitHash = this.commitsByFaction.get(slot.factionId)!;
-      commitEntries.push({ factionId: slot.factionId, commitHash });
+      const committed = this.commitsByFaction.get(slot.factionId)!;
+      commitEntries.push({ factionId: slot.factionId, commitHash: committed.commitHash });
       const cmds = this.revealsByFaction.get(slot.factionId)!;
       for (const cmd of cmds) {
         humanCommands.push(cmd);
@@ -1848,7 +2284,8 @@ export class P2PTurnSyncSession {
     const result = applyTurnBatch(
       this.state,
       { turn: this.state.turn, commands: allCommands },
-      this.hexMap
+      this.hexMap,
+      { skipInvalidCommands: true }
     );
 
     const nextEntry = appendTurnHashChainEntry(
@@ -1858,12 +2295,18 @@ export class P2PTurnSyncSession {
       result.stateHash
     );
 
+    this.lastTurnNumber = resolvedTurn;
+    this.lastTurnVerifiedReveals = new Map(this.verifiedRevealsByFaction);
+
     this.state = result.state;
     this.stateHash = result.stateHash;
     this.turnHashChain.push(nextEntry);
 
     this.commitsByFaction.clear();
     this.revealsByFaction.clear();
+    this.verifiedRevealsByFaction.clear();
+    this.gossipedReveals.clear();
+    this.botTakeoverVotes.clear();
     this.localPendingReveal = null;
     this.localRevealEmitted = false;
     this.phase = "PLANNING";
@@ -1871,6 +2314,7 @@ export class P2PTurnSyncSession {
     const ackSet = this.ackedPeersByTurn.get(this.state.turn) ?? new Set<PeerId>();
     ackSet.add(this.localPeerId);
     this.ackedPeersByTurn.set(this.state.turn, ackSet);
+    this.pruneAckedPeers();
 
     outbound.push({
       protocolVersion: MP_PROTOCOL_VERSION,
@@ -1898,11 +2342,48 @@ export class P2PTurnSyncSession {
       if (commit.turn !== this.state.turn) continue;
       const slot = this.slots.find((s) => s.peerId === commit.peerId);
       if (slot && slot.controller === "HUMAN" && slot.factionId === commit.factionId) {
-        this.commitsByFaction.set(commit.factionId, commit.commitHash);
+        this.commitsByFaction.set(commit.factionId, {
+          peerId: commit.peerId,
+          commitHash: commit.commitHash
+        });
       }
     }
 
+    // Replay buffered future VOTE_BOT_TAKEOVERs for the newly reached turn
+    const bufferedVotes = [...this.nextTurnVoteBuffer.entries()];
+    this.nextTurnVoteBuffer.clear();
+    for (const [, vote] of bufferedVotes) {
+      if (vote.turn !== this.state.turn) continue;
+      const voterSlot = this.slots.find(
+        (s) => s.controller === "HUMAN" && s.peerId === vote.voterPeerId
+      );
+      const targetSlot = this.slots.find(
+        (s) => s.controller === "HUMAN" && s.factionId === vote.targetFactionId
+      );
+      if (voterSlot && targetSlot && voterSlot.factionId !== targetSlot.factionId) {
+        this.recordBotTakeoverVote(vote.targetFactionId, vote.voterPeerId);
+        this.tryApplyBotTakeover(vote.targetFactionId);
+      }
+    }
+    this.coordinatorPeerId = electCoordinator(this.slots);
+
     return result;
+  }
+
+  private pruneAckedPeers(): void {
+    const minKeepTurn = this.state.turn - 2;
+    for (const turn of this.ackedPeersByTurn.keys()) {
+      if (turn < minKeepTurn) {
+        this.ackedPeersByTurn.delete(turn);
+      }
+    }
+  }
+
+  private pushViolation(violation: P2PSecurityViolation): void {
+    if (this.violations.length >= MAX_VIOLATION_HISTORY) {
+      this.violations.splice(0, this.violations.length - MAX_VIOLATION_HISTORY + 1);
+    }
+    this.violations.push(violation);
   }
 
   private verifyAckAgainstChain(msg: StateHashAckMessage): P2PSecurityViolation | undefined {
@@ -1927,16 +2408,18 @@ export class P2PTurnSyncSession {
         detail: `State hash mismatch at turn ${msg.turn} from '${msg.peerId}'`,
         turn: msg.turn
       };
-      this.violations.push(violation);
+      this.pushViolation(violation);
       return violation;
     }
 
-    let ackSet = this.ackedPeersByTurn.get(msg.turn);
-    if (!ackSet) {
-      ackSet = new Set<PeerId>();
-      this.ackedPeersByTurn.set(msg.turn, ackSet);
+    if (msg.turn >= this.state.turn - 2) {
+      let ackSet = this.ackedPeersByTurn.get(msg.turn);
+      if (!ackSet) {
+        ackSet = new Set<PeerId>();
+        this.ackedPeersByTurn.set(msg.turn, ackSet);
+      }
+      ackSet.add(msg.peerId);
     }
-    ackSet.add(msg.peerId);
     return undefined;
   }
 
@@ -1951,7 +2434,7 @@ export class P2PTurnSyncSession {
       detail,
       turn: this.state.turn
     };
-    this.violations.push(violation);
+    this.pushViolation(violation);
     return { outbound: [], violation };
   }
 }

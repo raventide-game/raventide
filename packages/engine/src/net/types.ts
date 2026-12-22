@@ -20,10 +20,18 @@ export const MAX_PLAYER_NAME_LENGTH = 64;
 export const MIN_COMMIT_NONCE_LENGTH = 16;
 export const MAX_COMMIT_NONCE_LENGTH = 128;
 export const MAX_COMMANDS_PER_REVEAL = 512;
+export const MAX_VIOLATION_HISTORY = 128;
 export const GENESIS_HASH = "0".repeat(64);
 
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CHAIN_ENTRY_ALLOWED_KEYS = new Set<string>([
+  "turn",
+  "prevHash",
+  "commitsHash",
+  "stateHash",
+  "chainHash"
+]);
 
 export type PeerId = string;
 export type SlotController = "HUMAN" | "BOT";
@@ -109,6 +117,7 @@ export interface VoteBotTakeoverMessage {
   readonly protocolVersion: typeof MP_PROTOCOL_VERSION;
   readonly roomId: string;
   readonly type: "VOTE_BOT_TAKEOVER";
+  readonly turn: number;
   readonly targetFactionId: FactionId;
   readonly voterPeerId: PeerId;
 }
@@ -251,6 +260,15 @@ export function verifyTurnHashChain(
     for (const key of FORBIDDEN_KEYS) {
       if (Object.prototype.hasOwnProperty.call(raw, key)) {
         return { valid: false, error: `Chain entry[${i}] contains forbidden key "${key}"` };
+      }
+    }
+    const ownKeys = Object.keys(raw);
+    if (ownKeys.length !== CHAIN_ENTRY_ALLOWED_KEYS.size) {
+      return { valid: false, error: `Chain entry[${i}] has unexpected keys` };
+    }
+    for (const key of ownKeys) {
+      if (!CHAIN_ENTRY_ALLOWED_KEYS.has(key)) {
+        return { valid: false, error: `Chain entry[${i}] contains unknown key "${key}"` };
       }
     }
 

@@ -5,6 +5,7 @@ import {
   MP_PROTOCOL_VERSION,
   P2PTurnSyncSession,
   buildLobbyStartMessage,
+  electCoordinatorExcluding,
   electLowestPeerId,
   isValidPeerId,
   validateWireMessage,
@@ -31,7 +32,12 @@ import {
   type ManualSdpOfferResult,
   type TransportStatus
 } from "./transport";
-import { WebRtcMeshTransport, type WebRtcMeshOptions } from "./webrtcMesh";
+import {
+  WebRtcMeshTransport,
+  createSignedPeerIdentity,
+  type PeerSigningIdentity,
+  type WebRtcMeshOptions
+} from "./webrtcMesh";
 
 export interface LobbyPeerEntry {
   readonly peerId: PeerId;
@@ -65,6 +71,17 @@ export interface JoinRoomParams {
 
 export interface MultiplayerControllerOptions {
   readonly createTransport?: (options: WebRtcMeshOptions) => IPeerTransport;
+  readonly allowPreferredPeerIdForTesting?: boolean;
+}
+
+function hasWebCryptoSubtle(): boolean {
+  return (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.subtle !== "undefined" &&
+    typeof globalThis.crypto.subtle.generateKey === "function" &&
+    typeof globalThis.crypto.subtle.exportKey === "function" &&
+    typeof globalThis.crypto.subtle.digest === "function"
+  );
 }
 
 const DEFAULT_MANUAL_ROOM_CODE = "RAVEN-793";
@@ -135,6 +152,7 @@ function extractRoomIdFromManualToken(token: string): string | null {
 
 export class MultiplayerController {
   private readonly createTransport: (options: WebRtcMeshOptions) => IPeerTransport;
+  private readonly allowPreferredPeerIdForTesting: boolean;
   private readonly listeners = new Set<(snap: MpControllerSnapshot) => void>();
 
   private transport: IPeerTransport | null = null;
@@ -148,6 +166,8 @@ export class MultiplayerController {
   private transportStatus: TransportStatus = "disconnected";
   private readonly lobbyPeersMap = new Map<PeerId, LobbyPeerEntry>();
   private readonly greetedPeers = new Set<PeerId>();
+  private needsReconnectSync = false;
+  private readonly reconnectRequestedPeers = new Set<PeerId>();
 
   private queuedCommandCount = 0;
   private statusMessage = "";
@@ -159,6 +179,7 @@ export class MultiplayerController {
   constructor(options?: MultiplayerControllerOptions) {
     this.createTransport =
       options?.createTransport ?? ((meshOptions) => new WebRtcMeshTransport(meshOptions));
+    this.allowPreferredPeerIdForTesting = options?.allowPreferredPeerIdForTesting === true;
     this.snapshot = this.buildSnapshot();
   }
 
@@ -183,6 +204,12 @@ export class MultiplayerController {
   }
 
   async joinRoom(params: JoinRoomParams): Promise<void> {
+    await this.joinRoomInternal(params);
+  }
+
+  private async joinRoomInternal(
+    params: JoinRoomParams
+  ): Promise<{ readonly epoch: number; readonly transport: IPeerTransport } | null> {
     this.teardownActiveConnection();
 
     const cleanRoom = sanitizeRoomCode(params.roomCode);
@@ -191,21 +218,59 @@ export class MultiplayerController {
       this.roomId = "";
       this.localPeerId = "";
       this.transportStatus = "disconnected";
+      this.lobbyPeersMap.clear();
+      this.greetedPeers.clear();
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
+      this.session = null;
+      this.lastTurnResolved = null;
+      this.queuedCommandCount = 0;
       this.statusMessage = "";
       this.errorMessage = "Room code must contain at least one letter or number.";
       this.notify();
-      return;
+      return null;
     }
 
     const cleanName = sanitizePlayerName(params.playerName);
     const trimmedPreferred = params.preferredPeerId?.trim() ?? "";
-    const localPeerId =
-      trimmedPreferred && isValidPeerId(trimmedPreferred)
-        ? trimmedPreferred
-        : generatePeerId("jarl");
     const cleanRelayUrl = params.relayUrl?.trim() || undefined;
-
     const epoch = ++this.connectionEpoch;
+
+    let identity: PeerSigningIdentity | undefined;
+    let localPeerId: PeerId;
+    try {
+      if (this.allowPreferredPeerIdForTesting && trimmedPreferred && isValidPeerId(trimmedPreferred)) {
+        localPeerId = trimmedPreferred;
+      } else if (hasWebCryptoSubtle()) {
+        identity = await createSignedPeerIdentity("jarl");
+        if (this.connectionEpoch !== epoch) {
+          return null;
+        }
+        localPeerId = identity.peerId;
+      } else if (trimmedPreferred && isValidPeerId(trimmedPreferred)) {
+        localPeerId = trimmedPreferred;
+      } else {
+        localPeerId = generatePeerId("jarl");
+      }
+    } catch (err) {
+      if (this.connectionEpoch !== epoch) {
+        return null;
+      }
+      this.mode = "idle";
+      this.roomId = "";
+      this.localPeerId = "";
+      this.transportStatus = "disconnected";
+      this.lobbyPeersMap.clear();
+      this.greetedPeers.clear();
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
+      this.session = null;
+      this.statusMessage = "";
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.notify();
+      return null;
+    }
+
     this.mode = "lobby";
     this.roomId = cleanRoom;
     this.localPeerId = localPeerId;
@@ -218,15 +283,20 @@ export class MultiplayerController {
       connected: true
     });
     this.greetedPeers.clear();
+    this.needsReconnectSync = false;
+    this.reconnectRequestedPeers.clear();
     this.session = null;
     this.lastTurnResolved = null;
     this.queuedCommandCount = 0;
     this.errorMessage = "";
     this.statusMessage = `Joining room ${cleanRoom}...`;
 
-    const meshOptions: WebRtcMeshOptions = cleanRelayUrl
-      ? { roomId: cleanRoom, localPeerId, relayUrl: cleanRelayUrl }
-      : { roomId: cleanRoom, localPeerId };
+    const meshOptions: WebRtcMeshOptions = {
+      roomId: cleanRoom,
+      localPeerId,
+      ...(identity !== undefined ? { identity } : {}),
+      ...(cleanRelayUrl !== undefined ? { relayUrl: cleanRelayUrl } : {})
+    };
 
     let transport: IPeerTransport;
     try {
@@ -240,7 +310,7 @@ export class MultiplayerController {
       this.statusMessage = "";
       this.errorMessage = err instanceof Error ? err.message : String(err);
       this.notify();
-      return;
+      return null;
     }
 
     this.transport = transport;
@@ -275,11 +345,17 @@ export class MultiplayerController {
         }
       });
     } catch (err) {
-      if (this.connectionEpoch !== epoch || this.transport !== transport) return;
+      if (this.connectionEpoch !== epoch || this.transport !== transport) return null;
       this.errorMessage = err instanceof Error ? err.message : String(err);
       this.transportStatus = "disconnected";
       this.notify();
+      return null;
     }
+
+    if (this.connectionEpoch !== epoch || this.transport !== transport) {
+      return null;
+    }
+    return { epoch, transport };
   }
 
   startMatch(mapDefinition: MapDefinition, seed: number): void {
@@ -356,6 +432,8 @@ export class MultiplayerController {
       this.mode = "in_match";
       this.lastTurnResolved = null;
       this.queuedCommandCount = 0;
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${mapDefinition.name} (${slots.length} players)`;
 
@@ -408,60 +486,130 @@ export class MultiplayerController {
       return;
     }
 
-    const snap = this.session.getSnapshot();
-    const coord = snap.coordinatorPeerId;
-    if (!coord || coord === this.localPeerId) {
-      this.statusMessage = "Local peer is already the current coordinator.";
-      this.notify();
-      return;
+    const snapBefore = this.session.getSnapshot();
+    for (const peerId of this.transport.getConnectedPeers()) {
+      const slot = snapBefore.slots.find(
+        (s) =>
+          s.peerId === peerId &&
+          s.controller === "HUMAN" &&
+          s.connectionState === "DISCONNECTED"
+      );
+      if (slot) {
+        this.session.handlePeerReconnected(peerId);
+      }
     }
 
-    const step = this.session.handlePeerReconnected(this.localPeerId);
-    for (const msg of step.outbound) {
-      this.transport.sendToPeer(coord, msg);
+    const snap = this.session.getSnapshot();
+    const expectedCoordinator = electCoordinatorExcluding(snap.slots, this.localPeerId);
+    const res = this.session.requestReconnect();
+    this.needsReconnectSync = true;
+    this.reconnectRequestedPeers.clear();
+    for (const peerId of this.transport.getConnectedPeers()) {
+      this.reconnectRequestedPeers.add(peerId);
     }
-    if (step.violation) {
-      this.errorMessage = `[${step.violation.code}] ${step.violation.detail}`;
+
+    this.dispatchOutbound(res.outbound);
+    if (res.violation) {
+      this.errorMessage = `[${res.violation.code}] ${res.violation.detail}`;
     } else {
       this.errorMessage = "";
-      this.statusMessage = `Requested snapshot resync from coordinator ${coord}`;
+      this.statusMessage = expectedCoordinator
+        ? `Requested snapshot resync from coordinator ${expectedCoordinator}`
+        : "Broadcast snapshot resync request to connected peers";
     }
     this.notify();
   }
 
-  async createManualOffer(): Promise<ManualSdpOfferResult> {
-    await this.ensureTransportForManualSdp(this.roomId || DEFAULT_MANUAL_ROOM_CODE);
-    if (!this.transport) {
+  async createManualOffer(
+    roomCode?: string,
+    playerName?: string
+  ): Promise<ManualSdpOfferResult> {
+    const cleanRoomArg = roomCode ? sanitizeRoomCode(roomCode) : "";
+    const targetRoomCode = cleanRoomArg || this.roomId || DEFAULT_MANUAL_ROOM_CODE;
+    const targetPlayerName =
+      playerName !== undefined && playerName.trim().length > 0
+        ? sanitizePlayerName(playerName)
+        : this.localPlayerName || DEFAULT_PLAYER_NAME;
+
+    const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
+    const epochBeforeEnsure = this.connectionEpoch;
+    const transportBeforeEnsure = this.transport;
+
+    const ensured = await this.ensureTransportForManualSdp(targetRoomCode, targetPlayerName);
+    if (
+      !ensured ||
+      this.connectionEpoch !== ensured.epoch ||
+      this.transport !== ensured.transport ||
+      (hadActiveTransport &&
+        (this.connectionEpoch !== epochBeforeEnsure || this.transport !== transportBeforeEnsure))
+    ) {
       throw new Error("Multiplayer transport is not initialized.");
     }
+
+    const epoch = this.connectionEpoch;
+    const activeTransport = this.transport;
     try {
-      const offer = await this.transport.createManualOffer();
+      const offer = await activeTransport.createManualOffer();
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        throw new Error("Multiplayer connection changed before manual SDP offer completed.");
+      }
       this.errorMessage = "";
       this.statusMessage = "Manual SDP offer token created. Share it with your peer.";
       this.notify();
       return offer;
     } catch (err) {
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        throw err;
+      }
       this.errorMessage = err instanceof Error ? err.message : String(err);
       this.notify();
       throw err;
     }
   }
 
-  async acceptManualOffer(token: string): Promise<ManualSdpAnswerResult> {
+  async acceptManualOffer(
+    token: string,
+    playerName?: string
+  ): Promise<ManualSdpAnswerResult> {
     const tokenRoomId = extractRoomIdFromManualToken(token);
-    await this.ensureTransportForManualSdp(
-      this.transport ? this.roomId : (tokenRoomId ?? this.roomId) || DEFAULT_MANUAL_ROOM_CODE
-    );
-    if (!this.transport) {
+    const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
+    const targetRoomCode = hadActiveTransport
+      ? this.roomId
+      : (tokenRoomId ?? this.roomId) || DEFAULT_MANUAL_ROOM_CODE;
+    const targetPlayerName =
+      playerName !== undefined && playerName.trim().length > 0
+        ? sanitizePlayerName(playerName)
+        : this.localPlayerName || DEFAULT_PLAYER_NAME;
+
+    const epochBeforeEnsure = this.connectionEpoch;
+    const transportBeforeEnsure = this.transport;
+
+    const ensured = await this.ensureTransportForManualSdp(targetRoomCode, targetPlayerName);
+    if (
+      !ensured ||
+      this.connectionEpoch !== ensured.epoch ||
+      this.transport !== ensured.transport ||
+      (hadActiveTransport &&
+        (this.connectionEpoch !== epochBeforeEnsure || this.transport !== transportBeforeEnsure))
+    ) {
       throw new Error("Multiplayer transport is not initialized.");
     }
+
+    const epoch = this.connectionEpoch;
+    const activeTransport = this.transport;
     try {
-      const answer = await this.transport.acceptManualOffer(token);
+      const answer = await activeTransport.acceptManualOffer(token);
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        throw new Error("Multiplayer connection changed before manual SDP answer completed.");
+      }
       this.errorMessage = "";
       this.statusMessage = `Manual SDP answer created for ${answer.remotePeerId}. Send it back to complete handshake.`;
       this.notify();
       return answer;
     } catch (err) {
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        throw err;
+      }
       this.errorMessage = err instanceof Error ? err.message : String(err);
       this.notify();
       throw err;
@@ -469,18 +617,38 @@ export class MultiplayerController {
   }
 
   async acceptManualAnswer(token: string): Promise<void> {
-    if (!this.transport) {
-      await this.ensureTransportForManualSdp(this.roomId || DEFAULT_MANUAL_ROOM_CODE);
-    }
-    if (!this.transport) {
+    const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
+    const epochBeforeEnsure = this.connectionEpoch;
+    const transportBeforeEnsure = this.transport;
+
+    const ensured = await this.ensureTransportForManualSdp(
+      this.roomId || DEFAULT_MANUAL_ROOM_CODE,
+      this.localPlayerName || DEFAULT_PLAYER_NAME
+    );
+    if (
+      !ensured ||
+      this.connectionEpoch !== ensured.epoch ||
+      this.transport !== ensured.transport ||
+      (hadActiveTransport &&
+        (this.connectionEpoch !== epochBeforeEnsure || this.transport !== transportBeforeEnsure))
+    ) {
       throw new Error("Multiplayer transport is not initialized.");
     }
+
+    const epoch = this.connectionEpoch;
+    const activeTransport = this.transport;
     try {
-      await this.transport.acceptManualAnswer(token);
+      await activeTransport.acceptManualAnswer(token);
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        return;
+      }
       this.errorMessage = "";
       this.statusMessage = "Manual SDP answer accepted. Establishing P2P data channel...";
       this.notify();
     } catch (err) {
+      if (this.connectionEpoch !== epoch || this.transport !== activeTransport) {
+        throw err;
+      }
       this.errorMessage = err instanceof Error ? err.message : String(err);
       this.notify();
       throw err;
@@ -495,6 +663,8 @@ export class MultiplayerController {
     this.transportStatus = "disconnected";
     this.lobbyPeersMap.clear();
     this.greetedPeers.clear();
+    this.needsReconnectSync = false;
+    this.reconnectRequestedPeers.clear();
     this.session = null;
     this.queuedCommandCount = 0;
     this.lastTurnResolved = null;
@@ -508,13 +678,19 @@ export class MultiplayerController {
     this.listeners.clear();
   }
 
-  private async ensureTransportForManualSdp(roomCode: string): Promise<void> {
+  private async ensureTransportForManualSdp(
+    roomCode: string,
+    playerName?: string
+  ): Promise<{ readonly epoch: number; readonly transport: IPeerTransport } | null> {
     if (this.transport && this.mode !== "idle") {
-      return;
+      return { epoch: this.connectionEpoch, transport: this.transport };
     }
-    await this.joinRoom({
+    return this.joinRoomInternal({
       roomCode,
-      playerName: this.localPlayerName || DEFAULT_PLAYER_NAME
+      playerName:
+        playerName !== undefined && playerName.trim().length > 0
+          ? playerName
+          : this.localPlayerName || DEFAULT_PLAYER_NAME
     });
   }
 
@@ -555,29 +731,39 @@ export class MultiplayerController {
       );
       const localSlot = snap.slots.find((s) => s.factionId === snap.localFactionId);
 
-      if (
-        remoteSlot &&
-        remoteSlot.connectionState === "DISCONNECTED" &&
-        remoteSlot.originalPeerId === remotePeerId
-      ) {
-        const localIsReconnecting =
-          snap.phase === "DESYNCED" ||
-          localSlot?.connectionState === "DISCONNECTED" ||
-          localSlot?.controller !== "HUMAN" ||
-          (snap.coordinatorPeerId !== null && snap.coordinatorPeerId !== this.localPeerId) ||
-          (remoteSlot.controller === "HUMAN" &&
-            compareCodeUnits(this.localPeerId, remotePeerId) > 0);
+      const localIsReconnecting =
+        this.needsReconnectSync ||
+        snap.phase === "DESYNCED" ||
+        localSlot?.connectionState === "DISCONNECTED" ||
+        localSlot?.controller !== "HUMAN";
 
-        if (localIsReconnecting) {
-          const targetCoordinator =
-            snap.coordinatorPeerId && snap.coordinatorPeerId !== this.localPeerId
-              ? snap.coordinatorPeerId
-              : remotePeerId;
-          const step = this.session.handlePeerReconnected(this.localPeerId);
-          for (const outMsg of step.outbound) {
-            this.transport?.sendToPeer(targetCoordinator, outMsg);
+      if (localIsReconnecting && remoteSlot) {
+        if (remoteSlot.controller === "HUMAN" && remoteSlot.connectionState === "DISCONNECTED") {
+          this.session.handlePeerReconnected(remotePeerId);
+        }
+
+        if (!this.reconnectRequestedPeers.has(remotePeerId)) {
+          this.needsReconnectSync = true;
+          this.reconnectRequestedPeers.add(remotePeerId);
+          for (const peerId of this.transport?.getConnectedPeers() ?? []) {
+            this.reconnectRequestedPeers.add(peerId);
           }
-          this.statusMessage = `Reconnected to ${remotePeerId} · Sent reconnect request to ${targetCoordinator}`;
+
+          const updatedSnap = this.session.getSnapshot();
+          const expectedCoordinator = electCoordinatorExcluding(
+            updatedSnap.slots,
+            this.localPeerId
+          );
+          const res = this.session.requestReconnect();
+          this.dispatchOutbound(res.outbound);
+          if (res.violation) {
+            this.errorMessage = `[${res.violation.code}] ${res.violation.detail}`;
+          } else {
+            this.errorMessage = "";
+            this.statusMessage = expectedCoordinator
+              ? `Reconnected to ${remotePeerId} · Broadcast reconnect request (coordinator ${expectedCoordinator})`
+              : `Reconnected to ${remotePeerId} · Broadcast reconnect request`;
+          }
           this.notify();
           return;
         }
@@ -601,6 +787,21 @@ export class MultiplayerController {
 
     if (this.mode === "in_match" && this.session) {
       const result = this.session.handlePeerDisconnected(remotePeerId);
+      this.reconnectRequestedPeers.delete(remotePeerId);
+      const snap = this.session.getSnapshot();
+      const hasOtherHumanSlot = snap.slots.some(
+        (s) => s.controller === "HUMAN" && s.peerId !== null && s.peerId !== this.localPeerId
+      );
+      const hasOtherConnectedHumanSlot = snap.slots.some(
+        (s) =>
+          s.controller === "HUMAN" &&
+          s.peerId !== null &&
+          s.peerId !== this.localPeerId &&
+          s.connectionState === "CONNECTED"
+      );
+      if (hasOtherHumanSlot && !hasOtherConnectedHumanSlot) {
+        this.needsReconnectSync = true;
+      }
       if (result.migratedCoordinator !== undefined) {
         const nextCoord = result.migratedCoordinator ?? "none";
         this.statusMessage = `Peer ${remotePeerId} disconnected · Coordinator migrated to ${nextCoord}`;
@@ -639,8 +840,29 @@ export class MultiplayerController {
       return;
     }
 
-    const result = this.session.handleMessage(fromPeerId, msg);
-    this.applyStepResult(result);
+    let result: P2PStepResult;
+    try {
+      result = this.session.handleMessage(fromPeerId, msg);
+    } catch (err) {
+      this.errorMessage = `Session error handling ${msg.type} from ${fromPeerId}: ${err instanceof Error ? err.message : String(err)}`;
+      this.notify();
+      return;
+    }
+
+    let preserveStatus = false;
+    if (
+      msg.type === "SNAPSHOT_SYNC" &&
+      msg.targetPeerId === this.localPeerId &&
+      !result.violation
+    ) {
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
+      this.errorMessage = "";
+      this.statusMessage = `Snapshot synced from ${msg.fromCoordinatorId} (Turn ${msg.state.turn})`;
+      preserveStatus = true;
+    }
+
+    this.applyStepResult(result, preserveStatus);
   }
 
   private handleLobbyHello(fromPeerId: PeerId, msg: LobbyHelloMessage): void {
@@ -673,9 +895,63 @@ export class MultiplayerController {
       return;
     }
 
+    const connectedPeers = this.getConnectedLobbyPeersSorted();
+    if (connectedPeers.length < MIN_MP_PLAYERS) {
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': at least ${MIN_MP_PLAYERS} connected lobby peers are required`;
+      this.notify();
+      return;
+    }
+
     const expectedCoordinator = this.computeLobbyCoordinator();
-    if (fromPeerId !== expectedCoordinator) {
+    if (!expectedCoordinator || fromPeerId !== expectedCoordinator) {
       this.errorMessage = `Rejected LOBBY_START from non-coordinator '${fromPeerId}' (expected '${String(expectedCoordinator)}')`;
+      this.notify();
+      return;
+    }
+
+    const connectedPeerIds = new Set<PeerId>(connectedPeers.map((p) => p.peerId));
+    const localSlot = msg.slots.find(
+      (s) =>
+        s.peerId === this.localPeerId &&
+        s.controller === "HUMAN" &&
+        s.connectionState === "CONNECTED"
+    );
+    if (!localSlot) {
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': local peer '${this.localPeerId}' must be a CONNECTED HUMAN slot`;
+      this.notify();
+      return;
+    }
+
+    let humanSlotCount = 0;
+    let coordinatorIncluded = false;
+    for (const slot of msg.slots) {
+      if (slot.controller === "HUMAN") {
+        humanSlotCount += 1;
+        if (slot.connectionState !== "CONNECTED" || slot.peerId === null) {
+          this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': HUMAN slot '${slot.factionId}' must be CONNECTED with a valid peerId`;
+          this.notify();
+          return;
+        }
+        if (slot.peerId !== this.localPeerId && !connectedPeerIds.has(slot.peerId)) {
+          this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': HUMAN slot peer '${slot.peerId}' is not a connected lobby peer`;
+          this.notify();
+          return;
+        }
+        if (slot.peerId === fromPeerId) {
+          coordinatorIncluded = true;
+        }
+      } else if (
+        slot.originalPeerId !== null &&
+        (slot.originalPeerId === this.localPeerId || connectedPeerIds.has(slot.originalPeerId))
+      ) {
+        this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': BOT slot '${slot.factionId}' cannot claim connected lobby peer '${slot.originalPeerId}'`;
+        this.notify();
+        return;
+      }
+    }
+
+    if (humanSlotCount < MIN_MP_PLAYERS || !coordinatorIncluded) {
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': match must include the coordinator and at least ${MIN_MP_PLAYERS} connected HUMAN slots`;
       this.notify();
       return;
     }
@@ -700,6 +976,8 @@ export class MultiplayerController {
       this.mode = "in_match";
       this.lastTurnResolved = null;
       this.queuedCommandCount = 0;
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${msg.mapId} (Turn ${verified.initialState.turn})`;
     } catch (err) {
@@ -742,6 +1020,8 @@ export class MultiplayerController {
     if (result.turnResolved) {
       this.lastTurnResolved = result.turnResolved;
       this.queuedCommandCount = 0;
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Turn ${result.turnResolved.state.turn - 1} resolved · Now Turn ${result.turnResolved.state.turn}`;
     } else if (result.migratedCoordinator !== undefined && !preserveStatus) {

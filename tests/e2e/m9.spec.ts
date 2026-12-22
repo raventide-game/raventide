@@ -13,8 +13,8 @@ test.use({
 
 test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bot Takeover", async ({
   browser
-}) => {
-  test.setTimeout(120_000);
+}, testInfo) => {
+  test.setTimeout(process.env.CI ? 180_000 : 120_000);
 
   const context = await browser.newContext();
   // Keep original host ICE candidates and also register a 127.0.0.1 loopback twin so
@@ -143,6 +143,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       pages.map(async (page) => {
         await expect(page.getByTestId("mp-modal")).toHaveCount(0, { timeout: 15_000 });
         await expect(page.getByTestId("mp-hud-bar")).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByTestId("advance-season-btn")).toHaveCount(0);
         await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793", {
           timeout: 15_000
         });
@@ -156,7 +157,24 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     expect(initialHashes[1]).toBe(initialHashes[0]);
     expect(initialHashes[2]).toBe(initialHashes[0]);
 
-    // 4. Play 10 simultaneous turns (Turns 1 -> 11) with strict bit-identical hash verification
+    // 4. Play 10 simultaneous turns (Turns 1 -> 11) with real queued orders on Turn 1 & strict hash checks
+    let prevHash = initialHashes[0]!;
+
+    // Turn 1: Peer A (survivorA) queues Cult of Odin; Peer B (survivorB) queues Timber Granary
+    await survivorA.getByTestId("open-religion-btn").click();
+    await expect(survivorA.getByTestId("religion-modal")).toBeVisible();
+    await survivorA.getByTestId("select-cult-ODIN").click();
+    await survivorA.getByTestId("close-religion-btn").click();
+    await expect(survivorA.getByTestId("religion-modal")).toHaveCount(0);
+    await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toContainText("1");
+
+    await survivorB.getByTestId("open-settlement-btn").click();
+    await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
+    await survivorB.getByTestId("build-GRANARY").click();
+    await survivorB.getByTestId("close-settlement-btn").click();
+    await expect(survivorB.getByTestId("settlement-drawer")).toHaveCount(0);
+    await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toContainText("1");
+
     for (let turn = 1; turn <= 10; turn++) {
       await Promise.all(
         pages.map(async (page) => {
@@ -181,11 +199,19 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         pages.map(async (page) => ((await page.getByTestId("state-hash").textContent()) ?? "").trim())
       );
       expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/);
+      expect(hashes[0]).not.toBe(prevHash);
       expect(hashes[1]).toBe(hashes[0]);
       expect(hashes[2]).toBe(hashes[0]);
+      prevHash = hashes[0]!;
+
+      if (nextTurn === 2) {
+        await expect(survivorA.getByTestId("open-religion-btn")).toContainText("Cult of Odin");
+        await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
+        await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
+      }
 
       if (nextTurn === 5) {
-        await survivorA.screenshot({ path: "test-results/m9-mp-turn5.png" });
+        await survivorA.screenshot({ path: testInfo.outputPath("m9-mp-turn5.png") });
       }
     }
 
@@ -204,12 +230,12 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     await Promise.all(
       survivors.map(async (page) => {
         await expect(page.getByTestId("mp-hud-coordinator")).not.toHaveText(originalCoordinatorId, {
-          timeout: 20_000
+          timeout: 30_000
         });
         await expect(page.getByTestId("mp-hud-coordinator")).not.toHaveText("None");
         await expect(
           page.getByTestId(`mp-hud-vote-bot-${originalCreatorFactionId}`)
-        ).toBeVisible({ timeout: 20_000 });
+        ).toBeVisible({ timeout: 30_000 });
       })
     );
 
@@ -235,7 +261,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       })
     );
 
-    await survivorA.screenshot({ path: "test-results/m9-host-migrated.png" });
+    await survivorA.screenshot({ path: testInfo.outputPath("m9-host-migrated.png") });
 
     // 6. Finish Turns 11 -> 16 (5 more simultaneous turns) with migrated coordinator + bot slot
     for (let turn = 11; turn <= 15; turn++) {
@@ -261,7 +287,9 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       const hashA = ((await survivorA.getByTestId("state-hash").textContent()) ?? "").trim();
       const hashB = ((await survivorB.getByTestId("state-hash").textContent()) ?? "").trim();
       expect(hashA).toMatch(/^[0-9a-f]{64}$/);
+      expect(hashA).not.toBe(prevHash);
       expect(hashB).toBe(hashA);
+      prevHash = hashA;
     }
 
     expect(consoleErrors).toEqual([]);

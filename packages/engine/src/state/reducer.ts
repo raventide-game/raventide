@@ -1944,10 +1944,15 @@ export function applyCommand(
   };
 }
 
+export interface ApplyTurnBatchOptions {
+  readonly skipInvalidCommands?: boolean;
+}
+
 export function applyTurnBatch(
   state: GameState,
   batch: TurnBatch,
-  customMap?: HexMap
+  customMap?: HexMap,
+  options?: ApplyTurnBatchOptions
 ): TurnResult {
   if (batch.turn !== state.turn) {
     throw new Error(`Turn mismatch: expected turn ${state.turn}, received ${batch.turn}`);
@@ -1973,26 +1978,97 @@ export function applyTurnBatch(
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
   const batchTracker = createBatchConflictTracker();
+  const skipInvalidCommands = options?.skipInvalidCommands === true;
   let ownershipChanged = false;
   for (const cmd of sortedCommands) {
-    if (
-      executeCommandInPlace(
-        state,
-        factionMap,
-        settlementList,
-        warbandList,
-        siegeList,
-        delayedList,
-        m7,
-        exploredMap,
-        cmd,
-        map,
-        events,
-        true,
-        batchTracker
-      )
-    ) {
-      ownershipChanged = true;
+    if (!skipInvalidCommands) {
+      if (
+        executeCommandInPlace(
+          state,
+          factionMap,
+          settlementList,
+          warbandList,
+          siegeList,
+          delayedList,
+          m7,
+          exploredMap,
+          cmd,
+          map,
+          events,
+          true,
+          batchTracker
+        )
+      ) {
+        ownershipChanged = true;
+      }
+      continue;
+    }
+
+    const snapFactions = new Map(factionMap);
+    const snapSettlements = [...settlementList];
+    const snapWarbands = [...warbandList];
+    const snapSieges = [...siegeList];
+    const snapDelayed = [...delayedList];
+    const snapRelations = [...m7.relations];
+    const snapProposals = [...m7.proposals];
+    const snapCooldowns = [...m7.covertCooldowns];
+    const snapCovertLog = [...m7.covertLog];
+    const snapRngState = m7.rng.state();
+    const snapExplored = { ...exploredMap };
+    const snapEventsLen = events.length;
+
+    try {
+      if (
+        executeCommandInPlace(
+          state,
+          factionMap,
+          settlementList,
+          warbandList,
+          siegeList,
+          delayedList,
+          m7,
+          exploredMap,
+          cmd,
+          map,
+          events,
+          true,
+          batchTracker
+        )
+      ) {
+        ownershipChanged = true;
+      }
+    } catch (err) {
+      factionMap.clear();
+      for (const [k, v] of snapFactions.entries()) factionMap.set(k, v);
+      settlementList.length = 0;
+      settlementList.push(...snapSettlements);
+      warbandList.length = 0;
+      warbandList.push(...snapWarbands);
+      siegeList.length = 0;
+      siegeList.push(...snapSieges);
+      delayedList.length = 0;
+      delayedList.push(...snapDelayed);
+      m7.relations = snapRelations;
+      m7.proposals = snapProposals;
+      m7.covertCooldowns = snapCooldowns;
+      m7.covertLog = snapCovertLog;
+      m7.rng = Xoshiro128StarStar.fromState(snapRngState);
+      for (const k of Object.keys(exploredMap)) {
+        if (!Object.hasOwn(snapExplored, k)) {
+          delete exploredMap[k];
+        }
+      }
+      for (const [k, v] of Object.entries(snapExplored)) {
+        exploredMap[k] = v;
+      }
+      events.length = snapEventsLen;
+      events.push({
+        turn: state.turn,
+        kind: "COMMAND_SKIPPED",
+        message: `Skipped invalid command ${cmd.type} for ${cmd.factionId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      });
     }
   }
 

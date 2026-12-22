@@ -2266,6 +2266,7 @@ body,
 }
 
 .mp-modal-box {
+  position: relative;
   width: min(860px, 95vw);
 }
 
@@ -2273,6 +2274,21 @@ body,
   font-size: 0.78rem;
   padding: 7px 10px;
   border-radius: 7px;
+}
+
+.mp-live-empty {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
 }
 
 .mp-panel {
@@ -2313,8 +2329,13 @@ body,
 }
 
 .mp-input:focus {
-  outline: none;
   border-color: #e7c58a;
+}
+
+.mp-input:focus-visible {
+  outline: 2px solid #f4c65c;
+  outline-offset: 1px;
+  border-color: #f4c65c;
 }
 
 .mp-action-row {
@@ -2329,6 +2350,11 @@ body,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
+}
+
+.mp-metrics-grid .metric-val {
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .mp-chain-card {
@@ -2471,6 +2497,9 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .mp-hud-commit-btn {

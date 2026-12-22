@@ -21,8 +21,15 @@ export interface MultiplayerModalProps {
   readonly onVoteBotTakeover: (factionId: FactionId) => void;
   readonly onRequestResync: () => void;
   readonly onLeaveRoom: () => void;
-  readonly onCreateManualOffer: () => Promise<ManualSdpOfferResult>;
-  readonly onAcceptManualOffer: (token: string) => Promise<ManualSdpAnswerResult>;
+  readonly onClearQueuedCommands?: () => void;
+  readonly onCreateManualOffer: (
+    roomCode?: string,
+    playerName?: string
+  ) => Promise<ManualSdpOfferResult>;
+  readonly onAcceptManualOffer: (
+    token: string,
+    playerName?: string
+  ) => Promise<ManualSdpAnswerResult>;
   readonly onAcceptManualAnswer: (token: string) => Promise<void>;
 }
 
@@ -66,12 +73,17 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+const MAX_SEED = 0xffffffff;
+
 function parseSeed(raw: string, fallback: number): number {
+  const safeFallback = Number.isFinite(fallback)
+    ? Math.min(MAX_SEED, Math.max(0, Math.trunc(fallback)))
+    : 0;
   const trimmed = raw.trim();
-  if (trimmed.length === 0) return fallback;
+  if (trimmed.length === 0) return safeFallback;
   const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.trunc(parsed) >>> 0;
+  if (!Number.isFinite(parsed)) return safeFallback;
+  return Math.min(MAX_SEED, Math.max(0, Math.trunc(parsed)));
 }
 
 function shortHash(hash: string): string {
@@ -91,6 +103,7 @@ export function MultiplayerModal({
   onVoteBotTakeover,
   onRequestResync,
   onLeaveRoom,
+  onClearQueuedCommands,
   onCreateManualOffer,
   onAcceptManualOffer,
   onAcceptManualAnswer
@@ -114,6 +127,7 @@ export function MultiplayerModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef<boolean>(true);
   const wasOpenRef = useRef<boolean>(open);
+  const asyncEpochRef = useRef<number>(0);
   const tabRefs = useRef<Record<MpModalTab, HTMLButtonElement | null>>({
     room: null,
     "manual-sdp": null
@@ -127,13 +141,29 @@ export function MultiplayerModal({
   }, []);
 
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      setMatchSeedInput(String(defaultSeed));
+    if (open !== wasOpenRef.current) {
+      asyncEpochRef.current += 1;
+      setIsJoining(false);
+      setSdpBusy(false);
       setLocalError("");
       setLocalStatus("");
+      if (snapshot.mode === "idle") {
+        setSdpOfferOut("");
+        setSdpOfferIn("");
+        setSdpAnswerOut("");
+        setSdpAnswerIn("");
+      }
+      if (open) {
+        setMatchSeedInput(String(parseSeed("", defaultSeed)));
+      }
+      wasOpenRef.current = open;
     }
-    wasOpenRef.current = open;
-  }, [open, defaultSeed]);
+  }, [open, defaultSeed, snapshot.mode]);
+
+  useEffect(() => {
+    setLocalError("");
+    setLocalStatus("");
+  }, [snapshot.errorMessage, snapshot.statusMessage]);
 
   useEffect(() => {
     if (!open) return;
@@ -206,8 +236,21 @@ export function MultiplayerModal({
     return null;
   }
 
+  const clearLocalFeedback = (): void => {
+    setLocalError("");
+    setLocalStatus("");
+  };
+
+  const clearSdpTokens = (): void => {
+    setSdpOfferOut("");
+    setSdpOfferIn("");
+    setSdpAnswerOut("");
+    setSdpAnswerIn("");
+  };
+
   const handleSelectTab = (nextTab: MpModalTab): void => {
     if (nextTab !== activeTab) {
+      clearLocalFeedback();
       setActiveTab(nextTab);
     }
   };
@@ -235,84 +278,116 @@ export function MultiplayerModal({
     }
   };
 
-  const handleJoinClick = async (): Promise<void> => {
+  const handleJoinRoom = async (): Promise<void> => {
+    const epoch = asyncEpochRef.current;
     setIsJoining(true);
-    setLocalError("");
-    setLocalStatus("");
+    clearLocalFeedback();
     try {
       const relay = relayUrlInput.trim();
       await onJoinRoom(roomCodeInput, playerNameInput, relay || undefined);
+      if (!mountedRef.current || asyncEpochRef.current !== epoch) return;
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setLocalError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setIsJoining(false);
       }
     }
   };
 
-  const handleCreateOfferClick = async (): Promise<void> => {
+  const handleCreateManualOffer = async (): Promise<void> => {
+    const epoch = asyncEpochRef.current;
     setSdpBusy(true);
-    setLocalError("");
-    setLocalStatus("");
+    clearLocalFeedback();
     try {
-      const result = await onCreateManualOffer();
-      if (mountedRef.current) {
-        setSdpOfferOut(result.token);
-        setLocalStatus(`Offer ready (${result.remotePeerId}). Copy and send to your peer.`);
-      }
+      const result = await onCreateManualOffer(roomCodeInput, playerNameInput);
+      if (!mountedRef.current || asyncEpochRef.current !== epoch) return;
+      setSdpOfferOut(result.token);
+      setLocalStatus(`Offer ready (${result.remotePeerId}). Copy and send to your peer.`);
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setLocalError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setSdpBusy(false);
       }
     }
   };
 
-  const handleAcceptOfferClick = async (): Promise<void> => {
+  const handleAcceptManualOffer = async (): Promise<void> => {
+    const epoch = asyncEpochRef.current;
     setSdpBusy(true);
-    setLocalError("");
-    setLocalStatus("");
+    clearLocalFeedback();
     try {
-      const result = await onAcceptManualOffer(sdpOfferIn);
-      if (mountedRef.current) {
-        setSdpAnswerOut(result.token);
-        setLocalStatus(`Answer generated for ${result.remotePeerId}. Send it back to the host.`);
-      }
+      const result = await onAcceptManualOffer(sdpOfferIn, playerNameInput);
+      if (!mountedRef.current || asyncEpochRef.current !== epoch) return;
+      setSdpAnswerOut(result.token);
+      setLocalStatus(`Answer generated for ${result.remotePeerId}. Send it back to the host.`);
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setLocalError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setSdpBusy(false);
       }
     }
   };
 
-  const handleAcceptAnswerClick = async (): Promise<void> => {
+  const handleAcceptManualAnswer = async (): Promise<void> => {
+    const epoch = asyncEpochRef.current;
     setSdpBusy(true);
-    setLocalError("");
-    setLocalStatus("");
+    clearLocalFeedback();
     try {
       await onAcceptManualAnswer(sdpAnswerIn);
-      if (mountedRef.current) {
-        setLocalStatus("Answer accepted. Waiting for data channel to open...");
-      }
+      if (!mountedRef.current || asyncEpochRef.current !== epoch) return;
+      setLocalStatus("Answer accepted. Waiting for data channel to open...");
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setLocalError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && asyncEpochRef.current === epoch) {
         setSdpBusy(false);
       }
     }
+  };
+
+  const handleStartMatch = (): void => {
+    clearLocalFeedback();
+    onStartMatch(parseSeed(matchSeedInput, defaultSeed));
+  };
+
+  const handleCommitTurn = (): void => {
+    clearLocalFeedback();
+    onCommitTurn();
+  };
+
+  const handleVoteBotTakeover = (factionId: FactionId): void => {
+    clearLocalFeedback();
+    onVoteBotTakeover(factionId);
+  };
+
+  const handleRequestResync = (): void => {
+    clearLocalFeedback();
+    onRequestResync();
+  };
+
+  const handleClearQueuedCommands = (): void => {
+    clearLocalFeedback();
+    onClearQueuedCommands?.();
+  };
+
+  const handleLeaveRoom = (): void => {
+    asyncEpochRef.current += 1;
+    setIsJoining(false);
+    setSdpBusy(false);
+    clearSdpTokens();
+    clearLocalFeedback();
+    onLeaveRoom();
   };
 
   const connectedLobbyCount = snapshot.lobbyPeers.filter((p) => p.connected).length;
@@ -346,9 +421,7 @@ export function MultiplayerModal({
   const botTakeoverVotesNeeded = Math.floor(connectedHumanCount / 2) + 1;
 
   const bannerError = localError || snapshot.errorMessage;
-  const bannerStatus = localStatus || snapshot.statusMessage;
-  const bannerText = bannerError || bannerStatus;
-  const bannerKind: "err" | "ok" | "" = bannerError ? "err" : bannerStatus ? "ok" : "";
+  const bannerStatus = bannerError ? "" : localStatus || snapshot.statusMessage;
 
   return (
     <div className="settlement-overlay mp-modal-overlay" data-testid="mp-modal">
@@ -421,15 +494,24 @@ export function MultiplayerModal({
           </div>
         </div>
 
-        {bannerText && (
-          <div
-            className={`hud-save-status mp-status-banner ${bannerKind}`}
-            role={bannerKind === "err" ? "alert" : "status"}
-            data-testid="mp-status"
-          >
-            {bannerText}
-          </div>
-        )}
+        <div
+          className={bannerError ? "hud-save-status mp-status-banner err" : "mp-live-empty"}
+          role="alert"
+          aria-live="assertive"
+          aria-atomic="true"
+          data-testid={bannerError ? "mp-status" : undefined}
+        >
+          {bannerError}
+        </div>
+        <div
+          className={bannerStatus ? "hud-save-status mp-status-banner ok" : "mp-live-empty"}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid={bannerStatus ? "mp-status" : undefined}
+        >
+          {bannerStatus}
+        </div>
 
         {activeTab === "room" ? (
           <div
@@ -496,7 +578,7 @@ export function MultiplayerModal({
                     data-testid="mp-join-room-btn"
                     disabled={isJoining}
                     onClick={() => {
-                      void handleJoinClick();
+                      void handleJoinRoom();
                     }}
                   >
                     {isJoining ? "Connecting..." : "Create / Join Room"}
@@ -598,9 +680,12 @@ export function MultiplayerModal({
                         data-testid="mp-match-seed"
                         value={matchSeedInput}
                         min={0}
-                        max={4294967295}
+                        max={MAX_SEED}
                         step={1}
                         onChange={(ev) => setMatchSeedInput(ev.target.value)}
+                        onBlur={() =>
+                          setMatchSeedInput(String(parseSeed(matchSeedInput, defaultSeed)))
+                        }
                       />
                     </div>
                   </div>
@@ -625,7 +710,7 @@ export function MultiplayerModal({
                       className="hud-btn"
                       data-testid="mp-start-match-btn"
                       disabled={!canStartMatch}
-                      onClick={() => onStartMatch(parseSeed(matchSeedInput, defaultSeed))}
+                      onClick={handleStartMatch}
                     >
                       Start Multiplayer Match
                     </button>
@@ -633,7 +718,7 @@ export function MultiplayerModal({
                       type="button"
                       className="hud-btn-secondary"
                       data-testid="mp-leave-room-btn"
-                      onClick={onLeaveRoom}
+                      onClick={handleLeaveRoom}
                     >
                       Leave Room
                     </button>
@@ -747,7 +832,7 @@ export function MultiplayerModal({
                                 className="cam-btn mp-vote-bot-btn"
                                 data-testid={`mp-vote-bot-${slot.factionId}`}
                                 disabled={!canVoteBot}
-                                onClick={() => onVoteBotTakeover(slot.factionId)}
+                                onClick={() => handleVoteBotTakeover(slot.factionId)}
                               >
                                 Vote Bot Takeover ({votes.length}/{botTakeoverVotesNeeded})
                               </button>
@@ -766,18 +851,30 @@ export function MultiplayerModal({
                       className="hud-btn"
                       data-testid="mp-modal-commit-btn"
                       disabled={snapshot.localCommittedThisTurn || session.phase === "DESYNCED"}
-                      onClick={onCommitTurn}
+                      onClick={handleCommitTurn}
                     >
                       {snapshot.localCommittedThisTurn
                         ? "Turn Committed"
                         : `Commit / Ready Turn${snapshot.queuedCommandCount > 0 ? ` (${snapshot.queuedCommandCount})` : ""}`}
                     </button>
+                    {snapshot.queuedCommandCount > 0 &&
+                      !snapshot.localCommittedThisTurn &&
+                      onClearQueuedCommands && (
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="mp-modal-clear-queue-btn"
+                          onClick={handleClearQueuedCommands}
+                        >
+                          Clear Queued Orders ({snapshot.queuedCommandCount})
+                        </button>
+                      )}
                     <button
                       type="button"
                       className="hud-btn-secondary"
                       data-testid="mp-resync-btn"
                       disabled={!snapshot.coordinatorPeerId || snapshot.isLocalCoordinator}
-                      onClick={onRequestResync}
+                      onClick={handleRequestResync}
                     >
                       Request Resync
                     </button>
@@ -785,7 +882,7 @@ export function MultiplayerModal({
                       type="button"
                       className="hud-btn-secondary"
                       data-testid="mp-leave-room-btn"
-                      onClick={onLeaveRoom}
+                      onClick={handleLeaveRoom}
                     >
                       Leave Match
                     </button>
@@ -815,7 +912,7 @@ export function MultiplayerModal({
                   data-testid="mp-sdp-create-offer"
                   disabled={sdpBusy}
                   onClick={() => {
-                    void handleCreateOfferClick();
+                    void handleCreateManualOffer();
                   }}
                 >
                   Create Offer Token
@@ -853,7 +950,7 @@ export function MultiplayerModal({
                   data-testid="mp-sdp-accept-offer"
                   disabled={sdpBusy || sdpOfferIn.trim().length === 0}
                   onClick={() => {
-                    void handleAcceptOfferClick();
+                    void handleAcceptManualOffer();
                   }}
                 >
                   Accept Offer &amp; Create Answer
@@ -892,7 +989,7 @@ export function MultiplayerModal({
                   data-testid="mp-sdp-accept-answer"
                   disabled={sdpBusy || sdpAnswerIn.trim().length === 0}
                   onClick={() => {
-                    void handleAcceptAnswerClick();
+                    void handleAcceptManualAnswer();
                   }}
                 >
                   Complete Connection

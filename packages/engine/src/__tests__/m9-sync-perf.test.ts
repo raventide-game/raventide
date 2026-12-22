@@ -74,7 +74,7 @@ function benchmarkSync(peerCount: number, turns: number): {
     const cmds: GameCommand[] = slots.map((s) => ({
       type: "RECORD_DEED",
       factionId: s.factionId,
-      renownDelta: (turn % 5) + 1
+      renownDelta: 5
     }));
     rawState = applyTurnBatch(rawState, { turn: rawState.turn, commands: cmds }, hexMap).state;
   }
@@ -102,7 +102,7 @@ function benchmarkSync(peerCount: number, turns: number): {
     for (const s of slots) {
       const peerId = s.peerId!;
       const step = sessions.get(peerId)!.submitLocalTurn(
-        [{ type: "RECORD_DEED", factionId: s.factionId, renownDelta: (turn % 5) + 1 }],
+        [{ type: "RECORD_DEED", factionId: s.factionId, renownDelta: 5 }],
         `perf-nonce-${peerId}-t${String(turn).padStart(3, "0")}`
       );
       expect(step.violation).toBeUndefined();

@@ -11,6 +11,7 @@ import {
   encodeSaveFile,
   HexMap,
   loadSimWasm,
+  MAX_HEADER_BYTES,
   TWIN_FJORDS_MAP,
   type GameCommand,
   type GameState,
@@ -23,6 +24,7 @@ import {
   computeTurnCommitHash,
   createGenesisHashChainEntry,
   electCoordinator,
+  electCoordinatorExcluding,
   electLowestPeerId,
   P2PTurnSyncSession,
   validateWireMessage,
@@ -35,10 +37,13 @@ import {
   type P2PWireMessage,
   type PeerId,
   type PeerSlot,
+  type ReconnectRequestMessage,
   type SnapshotSyncMessage,
   type StateHashAckMessage,
   type TurnCommitMessage,
-  type TurnRevealMessage
+  type TurnHashChainEntry,
+  type TurnRevealMessage,
+  type VoteBotTakeoverMessage
 } from "../net/types.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -136,7 +141,7 @@ function deterministicNonce(peerId: PeerId, turn: number): string {
 }
 
 function pickRealCommandsForFaction(state: GameState, factionId: string, turn: number): GameCommand[] {
-  const cmds: GameCommand[] = [{ type: "RECORD_DEED", factionId, renownDelta: (turn % 3) + 1 }];
+  const cmds: GameCommand[] = [{ type: "RECORD_DEED", factionId, renownDelta: 5 }];
   const faction = state.factions.find((f) => f.id === factionId);
   const cap = state.settlements.find((s) => s.factionId === factionId && s.isCapital);
   if (faction && cap && !cap.activeConstruction) {
@@ -335,7 +340,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
 
     // 2. Spoofed sender
     const validBravoCommit = bravo.submitLocalTurn(
-      [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 2 }],
+      [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 5 }],
       deterministicNonce("peer-bravo", 1)
     ).outbound[0] as TurnCommitMessage;
     const spoofedRes = alpha.handleMessage("peer-charlie", validBravoCommit);
@@ -382,12 +387,13 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
 
     // 7. Cross-faction command injection (even if committed honestly -> UNAUTHORIZED_COMMAND!)
     const injectedCmds: GameCommand[] = [
-      { type: "RECORD_DEED", factionId: "clan-alf", renownDelta: -50 }
+      { type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 }
     ];
     const charlieNonce = deterministicNonce("peer-charlie", 1);
     const charlieCommitHash = computeTurnCommitHash(
       ROOM_ID,
       1,
+      "peer-charlie",
       "clan-cormac",
       injectedCmds,
       charlieNonce
@@ -444,7 +450,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       msg: sessions
         .get(s.peerId!)!
         .submitLocalTurn(
-          [{ type: "RECORD_DEED", factionId: s.factionId, renownDelta: 1 }],
+          [{ type: "RECORD_DEED", factionId: s.factionId, renownDelta: 5 }],
           deterministicNonce(s.peerId!, 1)
         ).outbound[0]!
     }));
@@ -480,7 +486,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
 
     // Bravo immediately submits Turn 2 commit and sends it to alpha BEFORE alpha finishes Turn 1!
     const bravoT2Step = bravo.submitLocalTurn(
-      [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 4 }],
+      [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 5 }],
       deterministicNonce("peer-bravo", 2)
     );
     const earlyCommitRes = alpha.handleMessage("peer-bravo", bravoT2Step.outbound[0]!);
@@ -630,7 +636,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     for (const peerId of ["peer-bravo", "peer-charlie", "peer-delta"] as const) {
       const s = sessions.get(peerId)!;
       const step = s.submitLocalTurn(
-        [{ type: "RECORD_DEED", factionId: s.getSnapshot().localFactionId, renownDelta: 3 }],
+        [{ type: "RECORD_DEED", factionId: s.getSnapshot().localFactionId, renownDelta: 5 }],
         deterministicNonce(peerId, 1)
       );
       for (const m of step.outbound) queue.push({ from: peerId, msg: m });
@@ -641,7 +647,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const alphaStep = sessions
       .get("peer-alpha")!
       .submitLocalTurn(
-        [{ type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 7 }],
+        [{ type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 }],
         deterministicNonce("peer-alpha", 1)
       );
     sessions.get("peer-bravo")!.handleMessage("peer-alpha", alphaStep.outbound[0]!);
@@ -758,13 +764,14 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
 
     // Legitimate reconnect: Alpha rejoins mesh and emits RECONNECT_REQUEST
     activePeers.add("peer-alpha");
-    const reconStep = alpha.handlePeerReconnected("peer-alpha");
+    const reconStep = alpha.requestReconnect();
     expect(reconStep.outbound).toHaveLength(1);
     expect(reconStep.outbound[0]!.type).toBe("RECONNECT_REQUEST");
 
     pumpMesh(sessions, activePeers, [{ from: "peer-alpha", msg: reconStep.outbound[0]! }]);
 
-    // Alpha has caught up to Turn 4 with identical stateHash & turnHashChain, and reclaimed HUMAN control!
+    // Alpha has caught up to Turn 4 with identical stateHash & turnHashChain,
+    // and clan-alf remains BOT (no unilateral mid-match BOT->HUMAN flip on reconnect request)
     expect(alpha.getSnapshot().turn).toBe(4);
     expect(alpha.getSnapshot().stateHash).toBe(bravo.getSnapshot().stateHash);
     expect(canonicalStringify(alpha.getSnapshot().turnHashChain)).toBe(
@@ -772,12 +779,12 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     );
     expect(
       alpha.getSnapshot().slots.find((s) => s.factionId === "clan-alf")!.controller
-    ).toBe("HUMAN");
+    ).toBe("BOT");
 
-    // All 4 peers now play Turn 4 and Turn 5 together with bit-identical stateHash
+    // All 3 remaining human peers + BOT clan-alf play Turn 4 and Turn 5 with bit-identical stateHash
     for (let turn = 4; turn <= 5; turn++) {
       const q: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
-      for (const peerId of activePeers) {
+      for (const peerId of ["peer-bravo", "peer-charlie", "peer-delta"] as const) {
         const s = sessions.get(peerId)!;
         const cmds = pickRealCommandsForFaction(s.getSnapshot().state, s.getSnapshot().localFactionId, turn);
         for (const m of s.submitLocalTurn(cmds, deterministicNonce(peerId, turn)).outbound) {
@@ -796,7 +803,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("round-trips MP .raventide saves with verified turnHashChain via Rust/WASM AES-256-GCM and rejects tampered chains", async () => {
+  it("round-trips MP .raventide saves with verified turnHashChain compressed in payload via Rust/WASM AES-256-GCM and rejects tampered chains", async () => {
     const sim = await loadSimWasm(readFileSync(wasmPath));
     const { sessions, slots } = make4PeerSessions(79377);
     const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
@@ -818,28 +825,40 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const salt = new Uint8Array(16).fill(0x41);
     const nonce = new Uint8Array(12).fill(0x52);
 
-    // 1. Valid MP save with turnHashChain round-trips cleanly
+    // 1. Valid MP save with turnHashChain round-trips cleanly (commitments in AAD header, chain in compressed encrypted payload)
     const sealedMp = encodeSaveFile(sim, alphaSnap.state, {
       mode: "mp",
       turnHashChain: alphaSnap.turnHashChain,
       salt,
       nonce
     });
-    const decodedMp = decodeSaveFile(sim, sealedMp);
+    const decodedMp = decodeSaveFile(sim, sealedMp, {
+      expectedMode: "mp",
+      expectedGenesisChainHash: alphaSnap.turnHashChain[0]!.chainHash
+    });
     expect(decodedMp.header.mode).toBe("mp");
-    expect(decodedMp.header.turnHashChain).toHaveLength(4);
-    expect(canonicalStringify(decodedMp.header.turnHashChain)).toBe(
+    expect(decodedMp.header.genesisChainHash).toBe(alphaSnap.turnHashChain[0]!.chainHash);
+    expect(decodedMp.header.finalChainHash).toBe(
+      alphaSnap.turnHashChain[alphaSnap.turnHashChain.length - 1]!.chainHash
+    );
+    expect(decodedMp.header.chainLength).toBe(4);
+    expect(decodedMp.turnHashChain).toHaveLength(4);
+    expect(canonicalStringify(decodedMp.turnHashChain)).toBe(
       canonicalStringify(alphaSnap.turnHashChain)
     );
     expect(computeStateHash(decodedMp.state)).toBe(alphaSnap.stateHash);
 
-    // 2. SP save remains 100% backward compatible (no turnHashChain in header)
+    // 2. SP save remains 100% backward compatible (no chain fields in header or decoded output)
     const sealedSp = encodeSaveFile(sim, alphaSnap.state, { mode: "sp", salt, nonce });
-    const decodedSp = decodeSaveFile(sim, sealedSp);
+    const decodedSp = decodeSaveFile(sim, sealedSp, { expectedMode: "sp" });
     expect(decodedSp.header.mode).toBe("sp");
-    expect(decodedSp.header.turnHashChain).toBeUndefined();
+    expect(decodedSp.header.genesisChainHash).toBeUndefined();
+    expect(decodedSp.turnHashChain).toBeUndefined();
 
-    // 3. Passing turnHashChain to an SP save is rejected
+    // 3. Omitting turnHashChain on MP save OR passing turnHashChain to SP save is rejected
+    expect(() =>
+      encodeSaveFile(sim, alphaSnap.state, { mode: "mp", salt, nonce })
+    ).toThrow(/turnHashChain/i);
     expect(() =>
       encodeSaveFile(sim, alphaSnap.state, {
         mode: "sp",
@@ -849,8 +868,23 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       })
     ).toThrow(/mp|multiplayer/i);
 
-    // 4. Tampered turnHashChain encrypted inside a valid AES-GCM container is rejected by decodeSaveFile
+    // 4. expectedMode & expectedGenesisChainHash mismatches are rejected
+    expect(() => decodeSaveFile(sim, sealedSp, { expectedMode: "mp" })).toThrow(/mode/i);
+    expect(() => decodeSaveFile(sim, sealedMp, { expectedMode: "sp" })).toThrow(/mode/i);
+    expect(() =>
+      decodeSaveFile(sim, sealedMp, {
+        expectedMode: "mp",
+        expectedGenesisChainHash: "f".repeat(64)
+      })
+    ).toThrow(/genesisChainHash/i);
+
+    // 5. Tampered turnHashChain encrypted inside a valid AES-GCM container is rejected by decodeSaveFile
     const enc = new TextEncoder();
+    const tamperedChain = alphaSnap.turnHashChain.map((entry, idx) =>
+      idx === alphaSnap.turnHashChain.length - 1
+        ? { ...entry, commitsHash: "9".repeat(64) }
+        : entry
+    );
     const tamperedHeader: SaveFileHeader = {
       formatVersion: 1,
       gameVersion: "0.3.0",
@@ -860,18 +894,654 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       mapId: alphaSnap.state.mapId,
       stateHash: alphaSnap.stateHash,
       mode: "mp",
-      turnHashChain: alphaSnap.turnHashChain.map((entry, idx) =>
-        idx === alphaSnap.turnHashChain.length - 1
-          ? { ...entry, commitsHash: "9".repeat(64) }
-          : entry
-      )
+      genesisChainHash: tamperedChain[0]!.chainHash,
+      finalChainHash: tamperedChain[tamperedChain.length - 1]!.chainHash,
+      chainLength: tamperedChain.length
     };
     const sealedTamperedChain = sim.encryptSave(
       enc.encode(canonicalStringify(tamperedHeader)),
-      enc.encode(canonicalStringify(alphaSnap.state)),
+      enc.encode(canonicalStringify({ state: alphaSnap.state, turnHashChain: tamperedChain })),
       salt,
       nonce
     );
     expect(() => decodeSaveFile(sim, sealedTamperedChain)).toThrow(/corrupted or tampered|hash chain/i);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Carbon M9 Sync & Security Audit Regression Tests
+  // ---------------------------------------------------------------------------
+
+  it("Carbon MAJOR #1: rejects forged RECORD_DEED deltas, duplicate RECORD_DEED, and client-authored battle commands in MP", () => {
+    const { sessions } = make4PeerSessions();
+    const alpha = sessions.get("peer-alpha")!;
+    const bravo = sessions.get("peer-bravo")!;
+
+    // 1. Local submitLocalTurn rejects forged renownDelta, duplicate RECORD_DEED, APPLY_WARBAND_BATTLE, RESOLVE_SIEGE_ASSAULT
+    expect(
+      alpha.submitLocalTurn(
+        [{ type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 9999 }],
+        deterministicNonce("peer-alpha", 1)
+      ).violation?.code
+    ).toBe("UNAUTHORIZED_COMMAND");
+
+    expect(
+      alpha.submitLocalTurn(
+        [
+          { type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 },
+          { type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 }
+        ],
+        deterministicNonce("peer-alpha", 1)
+      ).violation?.code
+    ).toBe("UNAUTHORIZED_COMMAND");
+
+    const fakeBattleResult = {
+      winner: "ATTACKER" as const,
+      ticks: 10,
+      attackerCasualties: 0,
+      defenderCasualties: 100,
+      skippedOpeningVolley: false,
+      attackers: [],
+      defenders: [],
+      frames: []
+    };
+
+    expect(
+      alpha.submitLocalTurn(
+        [
+          {
+            type: "APPLY_WARBAND_BATTLE",
+            factionId: "clan-alf",
+            attackerWarbandId: "clan-alf-hird",
+            defenderWarbandId: "clan-bjorn-hird",
+            result: fakeBattleResult
+          }
+        ],
+        deterministicNonce("peer-alpha", 1)
+      ).violation?.code
+    ).toBe("UNAUTHORIZED_COMMAND");
+
+    expect(
+      alpha.submitLocalTurn(
+        [
+          {
+            type: "RESOLVE_SIEGE_ASSAULT",
+            factionId: "clan-alf",
+            siegeId: "siege-1",
+            result: fakeBattleResult
+          }
+        ],
+        deterministicNonce("peer-alpha", 1)
+      ).violation?.code
+    ).toBe("UNAUTHORIZED_COMMAND");
+
+    // 2. Remote TURN_REVEAL with honestly committed forged commands MUST be rejected with UNAUTHORIZED_COMMAND
+    const forgedCases: Array<{ peerId: PeerId; factionId: string; commands: GameCommand[] }> = [
+      {
+        peerId: "peer-bravo",
+        factionId: "clan-bjorn",
+        commands: [{ type: "RECORD_DEED", factionId: "clan-bjorn", renownDelta: 9999 }]
+      },
+      {
+        peerId: "peer-charlie",
+        factionId: "clan-cormac",
+        commands: [
+          { type: "RECORD_DEED", factionId: "clan-cormac", renownDelta: 5 },
+          { type: "RECORD_DEED", factionId: "clan-cormac", renownDelta: 5 }
+        ]
+      },
+      {
+        peerId: "peer-delta",
+        factionId: "clan-dag",
+        commands: [
+          {
+            type: "APPLY_WARBAND_BATTLE",
+            factionId: "clan-dag",
+            attackerWarbandId: "clan-dag-hird",
+            defenderWarbandId: "clan-alf-hird",
+            result: fakeBattleResult
+          }
+        ]
+      }
+    ];
+
+    for (const tc of forgedCases) {
+      const nonce = deterministicNonce(tc.peerId, 1);
+      const commitHash = computeTurnCommitHash(ROOM_ID, 1, tc.peerId, tc.factionId, tc.commands, nonce);
+      expect(
+        alpha.handleMessage(tc.peerId, {
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: ROOM_ID,
+          type: "TURN_COMMIT",
+          turn: 1,
+          peerId: tc.peerId,
+          factionId: tc.factionId,
+          commitHash
+        }).violation
+      ).toBeUndefined();
+
+      const revealRes = alpha.handleMessage(tc.peerId, {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: tc.peerId,
+        factionId: tc.factionId,
+        commands: tc.commands,
+        nonce
+      });
+      expect(revealRes.violation?.code).toBe("UNAUTHORIZED_COMMAND");
+    }
+
+    // Also verify remote RESOLVE_SIEGE_ASSAULT rejection on bravo
+    const siegeCmds: GameCommand[] = [
+      {
+        type: "RESOLVE_SIEGE_ASSAULT",
+        factionId: "clan-alf",
+        siegeId: "siege-fake",
+        result: fakeBattleResult
+      }
+    ];
+    const alphaNonce = deterministicNonce("peer-alpha", 1);
+    const siegeCommitHash = computeTurnCommitHash(
+      ROOM_ID,
+      1,
+      "peer-alpha",
+      "clan-alf",
+      siegeCmds,
+      alphaNonce
+    );
+    expect(
+      bravo.handleMessage("peer-alpha", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "TURN_COMMIT",
+        turn: 1,
+        peerId: "peer-alpha",
+        factionId: "clan-alf",
+        commitHash: siegeCommitHash
+      }).violation
+    ).toBeUndefined();
+    expect(
+      bravo.handleMessage("peer-alpha", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-alpha",
+        factionId: "clan-alf",
+        commands: siegeCmds,
+        nonce: alphaNonce
+      }).violation?.code
+    ).toBe("UNAUTHORIZED_COMMAND");
+  });
+
+  it("Carbon MAJOR #2: deterministically skips invalid reducer commands in MP TURN_REVEAL without deadlocking REVEALING", () => {
+    const { sessions, slots } = make4PeerSessions(79322);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+
+    const queue: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const slot of slots) {
+      const peerId = slot.peerId!;
+      const s = sessions.get(peerId)!;
+      // Alpha submits a structurally valid command that fails reducer execution (unknown settlementId)
+      const cmds: GameCommand[] =
+        peerId === "peer-alpha"
+          ? [
+              {
+                type: "START_CONSTRUCTION",
+                factionId: "clan-alf",
+                settlementId: "non-existent-settlement",
+                action: "UPGRADE_HALL"
+              },
+              { type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 }
+            ]
+          : [{ type: "RECORD_DEED", factionId: slot.factionId, renownDelta: 5 }];
+      const step = s.submitLocalTurn(cmds, deterministicNonce(peerId, 1));
+      expect(step.violation).toBeUndefined();
+      for (const m of step.outbound) queue.push({ from: peerId, msg: m });
+    }
+
+    let sawSkippedEvent = false;
+    const pending = [...queue];
+    while (pending.length > 0) {
+      const { from, msg } = pending.shift()!;
+      for (const targetPeerId of activePeers) {
+        if (targetPeerId === from) continue;
+        const res = sessions.get(targetPeerId)!.handleMessage(from, msg);
+        expect(res.violation).toBeUndefined();
+        if (res.turnResolved?.events.some((e) => e.kind === "COMMAND_SKIPPED")) {
+          sawSkippedEvent = true;
+        }
+        for (const out of res.outbound) pending.push({ from: targetPeerId, msg: out });
+      }
+    }
+
+    expect(sawSkippedEvent).toBe(true);
+    const hashes = new Set<string>();
+    for (const peerId of activePeers) {
+      const snap = sessions.get(peerId)!.getSnapshot();
+      expect(snap.turn).toBe(2);
+      expect(snap.phase).toBe("PLANNING");
+      expect(snap.desyncInfo).toBeNull();
+      // The valid RECORD_DEED alongside the skipped invalid command STILL executed cleanly!
+      expect(snap.state.factions.find((f) => f.id === "clan-alf")!.renown).toBeGreaterThanOrEqual(5);
+      hashes.add(snap.stateHash);
+    }
+    expect(hashes.size).toBe(1);
+  });
+
+  it("Carbon MAJOR #3 & #7: allows bot takeover of unresponsive CONNECTED peer bound to turn and prevents asymmetric disconnect quorum split", () => {
+    const { sessions, slots } = make4PeerSessions(79333);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+
+    // All 4 peers are CONNECTED; Alpha stalls in PLANNING without committing.
+    // Bravo, Charlie, Delta commit Turn 1.
+    const q: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const peerId of ["peer-bravo", "peer-charlie", "peer-delta"] as const) {
+      const s = sessions.get(peerId)!;
+      const step = s.submitLocalTurn(
+        [{ type: "RECORD_DEED", factionId: s.getSnapshot().localFactionId, renownDelta: 5 }],
+        deterministicNonce(peerId, 1)
+      );
+      for (const m of step.outbound) q.push({ from: peerId, msg: m });
+    }
+    pumpMesh(sessions, activePeers, q);
+
+    // Asymmetric disconnect: ONLY Bravo locally observes peer-delta as DISCONNECTED!
+    sessions.get("peer-bravo")!.handlePeerDisconnected("peer-delta");
+
+    // Bravo votes to bot-takeover unresponsive CONNECTED peer-alpha (1 of 3 non-target humans).
+    // Even though Bravo thinks only 2 non-target peers are connected (B, C), deterministic quorum
+    // counts nonTargetHumanCount = 3 (B, C, D), so 1 vote MUST NOT trigger takeover on Bravo!
+    const voteB = sessions.get("peer-bravo")!.voteBotTakeover("clan-alf");
+    expect(voteB.violation).toBeUndefined();
+    const voteBMsg = voteB.outbound[0] as VoteBotTakeoverMessage;
+    expect(voteBMsg.type).toBe("VOTE_BOT_TAKEOVER");
+    expect(voteBMsg.turn).toBe(1);
+
+    expect(
+      sessions.get("peer-bravo")!.getSnapshot().slots.find((s) => s.factionId === "clan-alf")!
+        .controller
+    ).toBe("HUMAN");
+
+    // Stale / far-future turn votes are rejected with STALE_TURN
+    expect(
+      sessions.get("peer-charlie")!.handleMessage("peer-bravo", {
+        ...voteBMsg,
+        turn: 5
+      }).violation?.code
+    ).toBe("STALE_TURN");
+
+    // Deliver Bravo's vote, then Charlie votes too (2 of 3 > 1.5 -> strict majority on ALL peers!)
+    const voteQueue: Array<{ from: PeerId; msg: P2PWireMessage }> = [
+      { from: "peer-bravo", msg: voteBMsg }
+    ];
+    const voteC = sessions.get("peer-charlie")!.voteBotTakeover("clan-alf");
+    expect(voteC.violation).toBeUndefined();
+    for (const m of voteC.outbound) voteQueue.push({ from: "peer-charlie", msg: m });
+
+    // Deliver votes among B, C, D (alpha stays unresponsive)
+    const activeBCD = new Set<PeerId>(["peer-bravo", "peer-charlie", "peer-delta"]);
+    pumpMesh(sessions, activeBCD, voteQueue);
+
+    const hashes = new Set<string>();
+    for (const peerId of activeBCD) {
+      const snap = sessions.get(peerId)!.getSnapshot();
+      expect(snap.turn).toBe(2);
+      expect(snap.phase).toBe("PLANNING");
+      expect(snap.slots.find((s) => s.factionId === "clan-alf")!.controller).toBe("BOT");
+      hashes.add(snap.stateHash);
+    }
+    expect(hashes.size).toBe(1);
+
+    // Stale turn-1 vote arriving at turn 2 (with no held reveal) is rejected with STALE_TURN
+    expect(
+      sessions.get("peer-delta")!.handleMessage("peer-charlie", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "VOTE_BOT_TAKEOVER",
+        turn: 1,
+        targetFactionId: "clan-bjorn",
+        voterPeerId: "peer-charlie"
+      }).violation?.code
+    ).toBe("STALE_TURN");
+  });
+
+  it("Carbon MAJOR #4: recovers partial reveal split via verified reveal gossip without desyncing commitsHash", () => {
+    const { sessions, slots } = make4PeerSessions(79344);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+
+    // All 4 peers commit Turn 1 and exchange commits so all enter REVEALING
+    const commitMsgs: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const slot of slots) {
+      const peerId = slot.peerId!;
+      const step = sessions
+        .get(peerId)!
+        .submitLocalTurn(
+          [{ type: "RECORD_DEED", factionId: slot.factionId, renownDelta: 5 }],
+          deterministicNonce(peerId, 1)
+        );
+      for (const m of step.outbound) commitMsgs.push({ from: peerId, msg: m });
+    }
+
+    // Deliver commits manually and collect reveals WITHOUT auto-pumping yet
+    const revealMsgs: Array<{ from: PeerId; msg: TurnRevealMessage }> = [];
+    for (const { from, msg } of commitMsgs) {
+      for (const target of activePeers) {
+        if (target === from) continue;
+        const r = sessions.get(target)!.handleMessage(from, msg);
+        expect(r.violation).toBeUndefined();
+        for (const out of r.outbound) {
+          if (out.type === "TURN_REVEAL") {
+            revealMsgs.push({ from: target, msg: out });
+          }
+        }
+      }
+    }
+
+    // Deliver B, C, D reveals to everyone, but deliver Alpha's reveal ONLY to Bravo!
+    const alphaReveal = revealMsgs.find((r) => r.from === "peer-alpha")!;
+    const gossipQueue: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+
+    for (const r of revealMsgs) {
+      if (r.from === "peer-alpha") continue;
+      for (const target of activePeers) {
+        if (target === r.from) continue;
+        const res = sessions.get(target)!.handleMessage(r.from, r.msg);
+        expect(res.violation).toBeUndefined();
+      }
+    }
+
+    // Now Alpha sends its reveal ONLY to Bravo; Bravo MUST verify and gossip it in outbound!
+    const bravoRes = sessions.get("peer-bravo")!.handleMessage("peer-alpha", alphaReveal.msg);
+    expect(bravoRes.violation).toBeUndefined();
+    const gossipedAlphaReveal = bravoRes.outbound.find(
+      (m): m is TurnRevealMessage => m.type === "TURN_REVEAL" && m.peerId === "peer-alpha"
+    );
+    expect(gossipedAlphaReveal).toBeDefined();
+
+    // Deliver Bravo's outbound (containing gossiped Alpha reveal + Bravo's ack) to Charlie & Delta
+    for (const m of bravoRes.outbound) gossipQueue.push({ from: "peer-bravo", msg: m });
+    pumpMesh(sessions, activePeers, gossipQueue);
+
+    // Also deliver remaining reveals to Alpha so Alpha finishes too
+    expect(sessions.get("peer-alpha")!.getSnapshot().turn).toBe(2);
+    const hashes = new Set<string>();
+    const chains = new Set<string>();
+    for (const peerId of activePeers) {
+      const snap = sessions.get(peerId)!.getSnapshot();
+      expect(snap.turn).toBe(2);
+      expect(snap.phase).toBe("PLANNING");
+      expect(snap.desyncInfo).toBeNull();
+      hashes.add(snap.stateHash);
+      chains.add(canonicalStringify(snap.turnHashChain));
+    }
+    expect(hashes.size).toBe(1);
+    expect(chains.size).toBe(1);
+
+    // Relayed TURN_REVEAL from unknown peer or without matching commit MUST be rejected
+    const { sessions: s2 } = make4PeerSessions(79345);
+    const c2 = s2.get("peer-charlie")!;
+    expect(
+      c2.handleMessage("peer-intruder", alphaReveal.msg).violation?.code
+    ).toBe("UNKNOWN_PEER");
+    expect(
+      c2.handleMessage("peer-bravo", alphaReveal.msg).violation?.code
+    ).toBe("SPOOFED_SENDER");
+
+    // Also test VOTE_BOT_TAKEOVER triggering verified reveal gossip from a peer that holds the reveal
+    const { sessions: s3, slots: slots3 } = make4PeerSessions(79346);
+    const active3 = new Set<PeerId>(slots3.map((s) => s.peerId!));
+    const c3: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const slot of slots3) {
+      const step = s3
+        .get(slot.peerId!)!
+        .submitLocalTurn(
+          [{ type: "RECORD_DEED", factionId: slot.factionId, renownDelta: 5 }],
+          deterministicNonce(slot.peerId!, 1)
+        );
+      for (const m of step.outbound) c3.push({ from: slot.peerId!, msg: m });
+    }
+    const r3: Array<{ from: PeerId; msg: TurnRevealMessage }> = [];
+    for (const { from, msg } of c3) {
+      for (const target of active3) {
+        if (target === from) continue;
+        const res = s3.get(target)!.handleMessage(from, msg);
+        for (const out of res.outbound) {
+          if (out.type === "TURN_REVEAL") r3.push({ from: target, msg: out });
+        }
+      }
+    }
+    // Deliver Alpha's reveal ONLY to Bravo (and drop Bravo's initial gossip); Charlie still lacks Alpha's reveal
+    const aRev3 = r3.find((r) => r.from === "peer-alpha")!;
+    s3.get("peer-bravo")!.handleMessage("peer-alpha", aRev3.msg);
+    const charlieVote = s3.get("peer-charlie")!.voteBotTakeover("clan-alf");
+    const bravoVoteResp = s3
+      .get("peer-bravo")!
+      .handleMessage("peer-charlie", charlieVote.outbound[0]!);
+    expect(bravoVoteResp.violation).toBeUndefined();
+    expect(
+      bravoVoteResp.outbound.some(
+        (m) => m.type === "TURN_REVEAL" && m.peerId === "peer-alpha" && m.factionId === "clan-alf"
+      )
+    ).toBe(true);
+  });
+
+  it("Carbon MAJOR #5 & MINOR #1: rejects unsolicited/forged SNAPSHOT_SYNC, immutable slot tampering, and mismatched RECONNECT_REQUEST chainHash", () => {
+    const { sessions, slots } = make4PeerSessions(79356);
+    const activePeers = new Set<PeerId>(slots.map((s) => s.peerId!));
+
+    expect(electCoordinatorExcluding(slots, "peer-alpha")).toBe("peer-bravo");
+
+    // Advance Turn 1 -> Turn 2
+    const q1: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const slot of slots) {
+      const step = sessions
+        .get(slot.peerId!)!
+        .submitLocalTurn([], deterministicNonce(slot.peerId!, 1));
+      for (const m of step.outbound) q1.push({ from: slot.peerId!, msg: m });
+    }
+    pumpMesh(sessions, activePeers, q1);
+
+    const alpha = sessions.get("peer-alpha")!;
+    const bravo = sessions.get("peer-bravo")!;
+    const bravoSnap = bravo.getSnapshot();
+
+    // 1. Unsolicited SNAPSHOT_SYNC (before requestReconnect()) MUST be rejected even from real coordinator!
+    const validSnapshot: SnapshotSyncMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "SNAPSHOT_SYNC",
+      fromCoordinatorId: "peer-bravo",
+      targetPeerId: "peer-alpha",
+      state: bravoSnap.state,
+      mapDefinition: TWIN_FJORDS_MAP,
+      slots: bravoSnap.slots,
+      turnHashChain: bravoSnap.turnHashChain,
+      pendingBotTakeoverVotes: {}
+    };
+    expect(alpha.handleMessage("peer-bravo", validSnapshot).violation?.code).toBe("INVALID_SNAPSHOT");
+
+    // 2. Request reconnect -> awaitingReconnectSync becomes true
+    alpha.requestReconnect();
+
+    // 3. Forged SNAPSHOT_SYNC from peer-delta claiming bravo & charlie are DISCONNECTED in msg.slots
+    // MUST still be rejected because expectedCoordinator is elected from trusted local this.slots!
+    const forgedCoordSlots: PeerSlot[] = bravoSnap.slots.map((s) =>
+      s.peerId === "peer-bravo" || s.peerId === "peer-charlie"
+        ? { ...s, connectionState: "DISCONNECTED" }
+        : s
+    );
+    expect(
+      alpha.handleMessage("peer-delta", {
+        ...validSnapshot,
+        fromCoordinatorId: "peer-delta",
+        slots: forgedCoordSlots
+      }).violation?.code
+    ).toBe("INVALID_SNAPSHOT");
+
+    // 4. Immutable slot tampering (changed originalPeerId or wrong botPersonality) MUST be rejected
+    const forgedOriginalPeerSlots: PeerSlot[] = bravoSnap.slots.map((s) =>
+      s.slot === 2 ? { ...s, originalPeerId: "peer-attacker", peerId: "peer-attacker" } : s
+    );
+    expect(
+      alpha.handleMessage("peer-bravo", {
+        ...validSnapshot,
+        slots: forgedOriginalPeerSlots
+      }).violation?.code
+    ).toBe("INVALID_SNAPSHOT");
+
+    const forgedPersonalitySlots: PeerSlot[] = bravoSnap.slots.map((s) =>
+      s.slot === 2
+        ? {
+            ...s,
+            controller: "BOT",
+            peerId: null,
+            connectionState: "DISCONNECTED",
+            botPersonality: "FAITH_ZEALOT" // slot 2 % 5 === 2 => MERCHANT_JARL, not FAITH_ZEALOT!
+          }
+        : s
+    );
+    expect(
+      alpha.handleMessage("peer-bravo", {
+        ...validSnapshot,
+        slots: forgedPersonalitySlots
+      }).violation?.code
+    ).toBe("INVALID_SNAPSHOT");
+
+    // 5. RECONNECT_REQUEST with wrong lastChainHash or out-of-range lastTurn rejected
+    const badHashReq: ReconnectRequestMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "RECONNECT_REQUEST",
+      peerId: "peer-alpha",
+      factionId: "clan-alf",
+      lastTurn: 2,
+      lastChainHash: "a".repeat(64)
+    };
+    expect(bravo.handleMessage("peer-alpha", badHashReq).violation?.code).toBe("INVALID_SNAPSHOT");
+
+    const badTurnReq: ReconnectRequestMessage = {
+      ...badHashReq,
+      lastTurn: 99
+    };
+    expect(bravo.handleMessage("peer-alpha", badTurnReq).violation?.code).toBe("STALE_TURN");
+
+    // 6. Valid SNAPSHOT_SYNC succeeds and clears awaitingReconnectSync so a second unsolicited one fails
+    expect(alpha.handleMessage("peer-bravo", validSnapshot).violation).toBeUndefined();
+    expect(alpha.handleMessage("peer-bravo", validSnapshot).violation?.code).toBe("INVALID_SNAPSHOT");
+  });
+
+  it("Carbon MAJOR #9: rejects 12,000-level nested payloads cleanly without stack overflow", () => {
+    const { sessions } = make4PeerSessions();
+    const alpha = sessions.get("peer-alpha")!;
+
+    const root: Record<string, unknown> = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "SNAPSHOT_SYNC"
+    };
+    let cursor: Record<string, unknown> = root;
+    for (let i = 0; i < 12_000; i++) {
+      const next: Record<string, unknown> = {};
+      cursor.nested = next;
+      cursor = next;
+    }
+
+    expect(validateWireMessage(root)).toBeNull();
+    expect(alpha.handleMessage("peer-bravo", root).violation?.code).toBe("INVALID_MESSAGE");
+    expect(() => canonicalStringify(root)).toThrow(RangeError);
+    expect(() => canonicalStringify(root)).toThrow(/nesting depth/i);
+  });
+
+  it("Carbon NECESSARY #4, #5 & MINOR #1: rejects unknown extra keys, binds peerId in commit hash, and bounds violations to 128 entries", () => {
+    const { sessions, initialState } = make4PeerSessions();
+    const alpha = sessions.get("peer-alpha")!;
+
+    // 1. computeTurnCommitHash binds peerId
+    const cmds: GameCommand[] = [{ type: "NOOP", factionId: "clan-alf" }];
+    const h1 = computeTurnCommitHash(ROOM_ID, 1, "peer-alpha", "clan-alf", cmds, deterministicNonce("peer-alpha", 1));
+    const h2 = computeTurnCommitHash(ROOM_ID, 1, "peer-bravo", "clan-alf", cmds, deterministicNonce("peer-alpha", 1));
+    expect(h1).not.toBe(h2);
+
+    // 2. Extra unknown keys rejected on TurnHashChainEntry
+    const genesis = createGenesisHashChainEntry(initialState);
+    expect(
+      verifyTurnHashChain([{ ...genesis, extraField: 123 } as unknown as TurnHashChainEntry]).valid
+    ).toBe(false);
+
+    // 3. Extra unknown keys rejected on GameCommand inside TURN_REVEAL
+    expect(
+      validateWireMessage({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-bravo",
+        factionId: "clan-bjorn",
+        nonce: deterministicNonce("peer-bravo", 1),
+        commands: [{ type: "NOOP", factionId: "clan-bjorn", smuggled: true }]
+      })
+    ).toBeNull();
+
+    // 4. Extra unknown keys rejected on PeerSlot inside LOBBY_START
+    const baseSlots = make4PeerSlots();
+    expect(
+      validateWireMessage({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "LOBBY_START",
+        seed: 42,
+        mapId: TWIN_FJORDS_MAP.id,
+        initialStateHash: computeStateHash(initialState),
+        slots: [{ ...baseSlots[0]!, smuggled: true }, ...baseSlots.slice(1)]
+      })
+    ).toBeNull();
+
+    // 5. Violations ring buffer bounded to 128 entries
+    for (let i = 0; i < 200; i++) {
+      alpha.handleMessage("peer-bravo", { bad: i });
+    }
+    expect(alpha.getSnapshot().violations).toHaveLength(128);
+  });
+
+  it("Carbon MAJOR #11: compresses a 250-turn MP turnHashChain cleanly under MAX_HEADER_BYTES and round-trips bit-identically", async () => {
+    const sim = await loadSimWasm(readFileSync(wasmPath));
+    const { initialState } = make4PeerSessions(79366);
+    const salt = new Uint8Array(16).fill(0x21);
+    const nonce = new Uint8Array(12).fill(0x32);
+
+    // Construct a valid 250-turn TurnHashChain
+    let state: GameState = initialState;
+    const chain: TurnHashChainEntry[] = [createGenesisHashChainEntry(state)];
+    for (let t = 2; t <= 250; t++) {
+      state = { ...state, turn: t };
+      const commitsHash = computeCommitsRootHash([
+        { factionId: "clan-alf", commitHash: t.toString(16).padStart(64, "0") }
+      ]);
+      chain.push(appendTurnHashChainEntry(chain, state, commitsHash));
+    }
+    expect(chain).toHaveLength(250);
+
+    const sealed = encodeSaveFile(sim, state, {
+      mode: "mp",
+      turnHashChain: chain,
+      salt,
+      nonce
+    });
+    const rawDecrypted = sim.decryptSave(sealed);
+    // Fixed-size AAD header stays tiny (< 1 KB, well under MAX_HEADER_BYTES = 64 KB)
+    expect(rawDecrypted.headerBytes.byteLength).toBeLessThan(1024);
+    expect(rawDecrypted.headerBytes.byteLength).toBeLessThan(MAX_HEADER_BYTES);
+
+    const decoded = decodeSaveFile(sim, sealed, {
+      expectedMode: "mp",
+      expectedGenesisChainHash: chain[0]!.chainHash
+    });
+    expect(decoded.header.chainLength).toBe(250);
+    expect(decoded.header.genesisChainHash).toBe(chain[0]!.chainHash);
+    expect(decoded.header.finalChainHash).toBe(chain[249]!.chainHash);
+    expect(decoded.turnHashChain).toHaveLength(250);
+    expect(canonicalStringify(decoded.turnHashChain)).toBe(canonicalStringify(chain));
   });
 });

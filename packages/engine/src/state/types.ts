@@ -288,7 +288,8 @@ export interface TurnEvent {
     | "TREATY_TRIGGERED"
     | "COVERT_OP_SUCCEEDED"
     | "COVERT_OP_FAILED"
-    | "COVERT_OP_DETECTED";
+    | "COVERT_OP_DETECTED"
+    | "COMMAND_SKIPPED";
   readonly message: string;
 }
 

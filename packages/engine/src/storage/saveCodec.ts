@@ -82,7 +82,9 @@ export interface SaveFileHeader {
   readonly mapId: string;
   readonly stateHash: string;
   readonly mode: "sp" | "mp";
-  readonly turnHashChain?: readonly TurnHashChainEntry[];
+  readonly genesisChainHash?: string;
+  readonly finalChainHash?: string;
+  readonly chainLength?: number;
 }
 
 export interface EncodeSaveOptions {
@@ -92,10 +94,39 @@ export interface EncodeSaveOptions {
   readonly nonce?: Uint8Array;
 }
 
+export interface DecodeSaveOptions {
+  readonly expectedMode?: "sp" | "mp";
+  readonly expectedGenesisChainHash?: string;
+}
+
+export interface DecodedSaveFile {
+  readonly header: SaveFileHeader;
+  readonly state: GameState;
+  readonly turnHashChain?: readonly TurnHashChainEntry[];
+}
+
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
+const MAX_SAVE_JSON_DEPTH = 64;
+const SP_HEADER_KEYS = new Set<string>([
+  "formatVersion",
+  "gameVersion",
+  "turn",
+  "year",
+  "season",
+  "mapId",
+  "stateHash",
+  "mode"
+]);
+const MP_HEADER_KEYS = new Set<string>([
+  ...SP_HEADER_KEYS,
+  "genesisChainHash",
+  "finalChainHash",
+  "chainLength"
+]);
+const MP_PAYLOAD_KEYS = new Set<string>(["state", "turnHashChain"]);
 const MIN_COMMANDER_BONUS_MP = -100;
 const MAX_COMMANDER_BONUS_MP = 200;
 const MIN_COMMANDER_BONUS_VISION = 0;
@@ -122,29 +153,54 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-function hasForbiddenKeys(value: unknown): boolean {
+function hasForbiddenKeys(value: unknown, maxDepth = MAX_SAVE_JSON_DEPTH): boolean {
   if (value === null || typeof value !== "object") {
     return false;
   }
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (hasForbiddenKeys(value[i])) {
-        return true;
+  const stack: Array<{ readonly node: unknown; readonly depth: number }> = [
+    { node: value, depth: 0 }
+  ];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const node = current.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (current.depth > maxDepth) {
+      return true;
+    }
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const child = node[i];
+        if (child !== null && typeof child === "object") {
+          if (current.depth + 1 > maxDepth) return true;
+          stack.push({ node: child, depth: current.depth + 1 });
+        }
       }
-    }
-    return false;
-  }
-  for (const key of FORBIDDEN_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(value, key)) {
-      return true;
-    }
-  }
-  for (const key of Object.keys(value)) {
-    if (hasForbiddenKeys((value as Record<string, unknown>)[key])) {
-      return true;
+    } else {
+      for (const key of FORBIDDEN_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(node, key)) {
+          return true;
+        }
+      }
+      const rec = node as Record<string, unknown>;
+      for (const key of Object.keys(rec)) {
+        const child = rec[key];
+        if (child !== null && typeof child === "object") {
+          if (current.depth + 1 > maxDepth) return true;
+          stack.push({ node: child, depth: current.depth + 1 });
+        }
+      }
     }
   }
   return false;
+}
+
+function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) return false;
+  }
+  return true;
 }
 
 function isValidCoord(value: unknown): boolean {
@@ -177,9 +233,26 @@ function isValidSaveHeader(header: unknown): header is SaveFileHeader {
   if (!isNonEmptyString(header.mapId)) return false;
   if (typeof header.stateHash !== "string" || !HEX_64_RE.test(header.stateHash)) return false;
   if (header.mode !== "sp" && header.mode !== "mp") return false;
-  if (header.turnHashChain !== undefined) {
-    if (header.mode !== "mp") return false;
-    if (!Array.isArray(header.turnHashChain)) return false;
+  if (header.mode === "sp") {
+    if (!hasOnlyAllowedKeys(header, SP_HEADER_KEYS)) return false;
+    if (
+      header.genesisChainHash !== undefined ||
+      header.finalChainHash !== undefined ||
+      header.chainLength !== undefined
+    ) {
+      return false;
+    }
+  } else {
+    if (!hasOnlyAllowedKeys(header, MP_HEADER_KEYS)) return false;
+    if (typeof header.genesisChainHash !== "string" || !HEX_64_RE.test(header.genesisChainHash)) {
+      return false;
+    }
+    if (typeof header.finalChainHash !== "string" || !HEX_64_RE.test(header.finalChainHash)) {
+      return false;
+    }
+    if (!isSafeInt(header.chainLength) || header.chainLength < 1) {
+      return false;
+    }
   }
   return true;
 }
@@ -756,9 +829,12 @@ export function encodeSaveFile(
   const mode = options.mode ?? "sp";
   const stateHash = computeStateHash(state);
 
-  if (options.turnHashChain !== undefined) {
-    if (mode !== "mp") {
-      throw new Error("turnHashChain is only supported for multiplayer ('mp') saves");
+  let header: SaveFileHeader;
+  let payloadJson: string;
+
+  if (mode === "mp") {
+    if (options.turnHashChain === undefined) {
+      throw new Error("Multiplayer ('mp') saves require a valid turnHashChain");
     }
     const chainCheck = verifyTurnHashChain(options.turnHashChain, stateHash, state.turn);
     if (!chainCheck.valid) {
@@ -766,34 +842,42 @@ export function encodeSaveFile(
         `Invalid turnHashChain for MP save: ${chainCheck.error ?? "verification failed"}`
       );
     }
+    header = {
+      formatVersion: SAVE_FORMAT_VERSION,
+      gameVersion: GAME_VERSION,
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      mapId: state.mapId,
+      stateHash,
+      mode,
+      genesisChainHash: options.turnHashChain[0]!.chainHash,
+      finalChainHash: options.turnHashChain[options.turnHashChain.length - 1]!.chainHash,
+      chainLength: options.turnHashChain.length
+    };
+    payloadJson = canonicalStringify({
+      state,
+      turnHashChain: options.turnHashChain
+    });
+  } else {
+    if (options.turnHashChain !== undefined) {
+      throw new Error("turnHashChain is only supported for multiplayer ('mp') saves");
+    }
+    header = {
+      formatVersion: SAVE_FORMAT_VERSION,
+      gameVersion: GAME_VERSION,
+      turn: state.turn,
+      year: state.year,
+      season: state.season,
+      mapId: state.mapId,
+      stateHash,
+      mode
+    };
+    payloadJson = canonicalStringify(state);
   }
 
-  const header: SaveFileHeader =
-    options.turnHashChain !== undefined
-      ? {
-          formatVersion: SAVE_FORMAT_VERSION,
-          gameVersion: GAME_VERSION,
-          turn: state.turn,
-          year: state.year,
-          season: state.season,
-          mapId: state.mapId,
-          stateHash,
-          mode,
-          turnHashChain: options.turnHashChain
-        }
-      : {
-          formatVersion: SAVE_FORMAT_VERSION,
-          gameVersion: GAME_VERSION,
-          turn: state.turn,
-          year: state.year,
-          season: state.season,
-          mapId: state.mapId,
-          stateHash,
-          mode
-        };
-
   const headerBytes = utf8Encoder.encode(canonicalStringify(header));
-  const payloadBytes = utf8Encoder.encode(canonicalStringify(state));
+  const payloadBytes = utf8Encoder.encode(payloadJson);
   const salt = options.salt ?? getRandomBytes(16);
   const nonce = options.nonce ?? getRandomBytes(12);
 
@@ -809,20 +893,21 @@ export function encodeSaveFile(
 
 export function decodeSaveFile(
   sim: ISimEngine,
-  saveBytes: Uint8Array
-): { readonly header: SaveFileHeader; readonly state: GameState } {
+  saveBytes: Uint8Array,
+  options?: DecodeSaveOptions
+): DecodedSaveFile {
   const { headerBytes, payloadBytes } = sim.decryptSave(saveBytes);
 
   let parsedHeader: unknown;
-  let parsedState: unknown;
+  let parsedPayload: unknown;
   try {
     parsedHeader = JSON.parse(utf8Decoder.decode(headerBytes));
-    parsedState = JSON.parse(utf8Decoder.decode(payloadBytes));
+    parsedPayload = JSON.parse(utf8Decoder.decode(payloadBytes));
   } catch {
     throw new Error("Save file corrupted or tampered: invalid UTF-8 or JSON structure");
   }
 
-  if (hasForbiddenKeys(parsedHeader) || hasForbiddenKeys(parsedState)) {
+  if (hasForbiddenKeys(parsedHeader) || hasForbiddenKeys(parsedPayload)) {
     throw new Error("Save file corrupted or tampered: forbidden prototype key detected");
   }
 
@@ -830,39 +915,93 @@ export function decodeSaveFile(
     throw new Error("Save file corrupted or tampered: unsupported save header");
   }
 
-  if (!isValidGameState(parsedState)) {
-    throw new Error("Save file corrupted or tampered: unsupported game state schema");
-  }
-
-  if (
-    parsedHeader.turn !== parsedState.turn ||
-    parsedHeader.year !== parsedState.year ||
-    parsedHeader.season !== parsedState.season ||
-    parsedHeader.mapId !== parsedState.mapId
-  ) {
-    throw new Error("Save file corrupted or tampered: header metadata mismatch");
-  }
-
-  const computedHash = computeStateHash(parsedState);
-  if (computedHash !== parsedHeader.stateHash) {
-    throw new Error("Save file corrupted or tampered: state hash verification mismatch");
-  }
-
-  if (parsedHeader.turnHashChain !== undefined) {
-    if (parsedHeader.mode !== "mp") {
-      throw new Error("Save file corrupted or tampered: turnHashChain present in non-MP save");
-    }
-    const chainCheck = verifyTurnHashChain(
-      parsedHeader.turnHashChain,
-      computedHash,
-      parsedState.turn
+  if (options?.expectedMode !== undefined && parsedHeader.mode !== options.expectedMode) {
+    throw new Error(
+      `Save file mode mismatch: expected '${options.expectedMode}', got '${parsedHeader.mode}'`
     );
+  }
+
+  if (parsedHeader.mode === "mp") {
+    if (!isPlainObject(parsedPayload) || !hasOnlyAllowedKeys(parsedPayload, MP_PAYLOAD_KEYS)) {
+      throw new Error("Save file corrupted or tampered: invalid MP payload envelope");
+    }
+    const parsedState = parsedPayload.state;
+    const rawChain = parsedPayload.turnHashChain;
+
+    if (!isValidGameState(parsedState)) {
+      throw new Error("Save file corrupted or tampered: unsupported game state schema");
+    }
+
+    if (
+      parsedHeader.turn !== parsedState.turn ||
+      parsedHeader.year !== parsedState.year ||
+      parsedHeader.season !== parsedState.season ||
+      parsedHeader.mapId !== parsedState.mapId
+    ) {
+      throw new Error("Save file corrupted or tampered: header metadata mismatch");
+    }
+
+    const computedHash = computeStateHash(parsedState);
+    if (computedHash !== parsedHeader.stateHash) {
+      throw new Error("Save file corrupted or tampered: state hash verification mismatch");
+    }
+
+    if (!Array.isArray(rawChain)) {
+      throw new Error("Save file corrupted or tampered: missing MP turnHashChain");
+    }
+    const chain = rawChain as readonly TurnHashChainEntry[];
+    const chainCheck = verifyTurnHashChain(chain, computedHash, parsedState.turn);
     if (!chainCheck.valid) {
       throw new Error(
         `Save file corrupted or tampered: invalid MP turn hash chain (${chainCheck.error ?? "verification failed"})`
       );
     }
+
+    if (
+      chain.length !== parsedHeader.chainLength ||
+      chain[0]!.chainHash !== parsedHeader.genesisChainHash ||
+      chain[chain.length - 1]!.chainHash !== parsedHeader.finalChainHash
+    ) {
+      throw new Error(
+        "Save file corrupted or tampered: MP header chain commitments do not match payload turnHashChain"
+      );
+    }
+
+    if (
+      options?.expectedGenesisChainHash !== undefined &&
+      parsedHeader.genesisChainHash !== options.expectedGenesisChainHash
+    ) {
+      throw new Error(
+        `Save file corrupted or tampered: genesisChainHash mismatch (expected '${options.expectedGenesisChainHash}', got '${parsedHeader.genesisChainHash}')`
+      );
+    }
+
+    return { header: parsedHeader, state: parsedState, turnHashChain: chain };
   }
 
-  return { header: parsedHeader, state: parsedState };
+  if (options?.expectedGenesisChainHash !== undefined) {
+    throw new Error(
+      "Save file mode mismatch: expectedGenesisChainHash requires a multiplayer ('mp') save"
+    );
+  }
+
+  if (!isValidGameState(parsedPayload)) {
+    throw new Error("Save file corrupted or tampered: unsupported game state schema");
+  }
+
+  if (
+    parsedHeader.turn !== parsedPayload.turn ||
+    parsedHeader.year !== parsedPayload.year ||
+    parsedHeader.season !== parsedPayload.season ||
+    parsedHeader.mapId !== parsedPayload.mapId
+  ) {
+    throw new Error("Save file corrupted or tampered: header metadata mismatch");
+  }
+
+  const computedHash = computeStateHash(parsedPayload);
+  if (computedHash !== parsedHeader.stateHash) {
+    throw new Error("Save file corrupted or tampered: state hash verification mismatch");
+  }
+
+  return { header: parsedHeader, state: parsedPayload };
 }

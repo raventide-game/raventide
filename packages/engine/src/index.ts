@@ -1,5 +1,5 @@
 export { Xoshiro128StarStar, type PrngState } from "./prng.js";
-export { canonicalStringify, computeStateHash, sha256Hex } from "./hash.js";
+export { MAX_CANONICAL_DEPTH, canonicalStringify, computeStateHash, sha256Hex } from "./hash.js";
 export {
   BOT_PERSONALITIES,
   SEASONS,
@@ -20,7 +20,12 @@ export {
   type IBotPlanner,
   type IMapGenerator
 } from "./state/types.js";
-export { applyCommand, applyTurnBatch, createInitialState } from "./state/reducer.js";
+export {
+  applyCommand,
+  applyTurnBatch,
+  createInitialState,
+  type ApplyTurnBatchOptions
+} from "./state/reducer.js";
 export { loadSimWasm } from "./wasm/simWasmBridge.js";
 export {
   GAME_VERSION,
@@ -30,6 +35,8 @@ export {
   SAVE_FORMAT_VERSION,
   decodeSaveFile,
   encodeSaveFile,
+  type DecodeSaveOptions,
+  type DecodedSaveFile,
   type EncodeSaveOptions,
   type SaveFileHeader
 } from "./storage/saveCodec.js";
@@ -474,6 +481,7 @@ export {
   MAX_PEER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_ROOM_ID_LENGTH,
+  MAX_VIOLATION_HISTORY,
   MIN_COMMIT_NONCE_LENGTH,
   MIN_MP_PLAYERS,
   MP_PROTOCOL_VERSION,
@@ -510,6 +518,7 @@ export {
   computeTurnCommitHash,
   createGenesisHashChainEntry,
   electCoordinator,
+  electCoordinatorExcluding,
   electLowestPeerId,
   isValidPeerId,
   isValidRoomId,

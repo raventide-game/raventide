@@ -685,13 +685,14 @@ export function mountWorldScene(
     };
 
     const onResize = (): void => {
-      if (!renderer) return;
+      if (!renderer || disposed || contextLost) return;
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
+      wakeRenderLoop();
     };
 
     let lastTime = performance.now();
@@ -764,6 +765,7 @@ export function mountWorldScene(
 
     const onVisibilityChange = (): void => {
       if (document.hidden) {
+        onInteractionReset();
         if (throttleTimerId !== 0) {
           window.clearTimeout(throttleTimerId);
           throttleTimerId = 0;
@@ -792,10 +794,8 @@ export function mountWorldScene(
 
     const onContextRestored = (): void => {
       contextLost = false;
-      if (!disposed && !document.hidden && frameId === 0 && throttleTimerId === 0) {
-        lastTime = performance.now();
-        frameId = requestAnimationFrame(renderLoop);
-      }
+      onResize();
+      wakeRenderLoop();
     };
 
     dom.addEventListener("pointerdown", onPointerDown);

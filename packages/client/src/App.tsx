@@ -40,6 +40,7 @@ import {
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   loadSimWasm,
+  MAX_COMMANDS_PER_REVEAL,
   MAX_REGIMENT_XP,
   MOVE_COST_SCALE,
   REGIMENT_SPECS,
@@ -270,7 +271,10 @@ export function App() {
   const botWorkerRef = useRef<BotWorkerClient | null>(null);
   const mpControllerRef = useRef<MultiplayerController | null>(null);
   const lastMpSyncKeyRef = useRef<string>("");
-  const prevMpModeRef = useRef<MpControllerSnapshot["mode"]>("idle");
+  const wasInMpMatchRef = useRef<boolean>(false);
+  const isMpMatchRef = useRef<boolean>(false);
+  const pendingFocusCoordRef = useRef<AxialCoord | null>(null);
+  const mpQueuedCommandsRef = useRef<readonly GameCommand[]>([]);
   const stateGenRef = useRef<number>(0);
   const advancingTurnRef = useRef<boolean>(false);
 
@@ -279,9 +283,15 @@ export function App() {
   const [mpQueuedCommands, setMpQueuedCommands] = useState<readonly GameCommand[]>([]);
 
   const isMpMatch = mpSnapshot.mode === "in_match" && mpSnapshot.session !== null;
+  isMpMatchRef.current = isMpMatch;
   const activeFactionId: FactionId = isMpMatch
     ? mpSnapshot.session!.localFactionId
     : HUMAN_FACTION_ID;
+
+  const setMpQueuedCommandsSynced = useCallback((next: readonly GameCommand[]) => {
+    mpQueuedCommandsRef.current = next;
+    setMpQueuedCommands(next);
+  }, []);
 
   const [activeMapDef, setActiveMapDef] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
   const [matchNonce, setMatchNonce] = useState<number>(0);
@@ -525,6 +535,83 @@ export function App() {
     );
   }, [activeWarband, pathResult, visibleWarbands, hostileSettlements]);
 
+  const closeAllOverlays = useCallback(() => {
+    setOpenSettlementId(null);
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionModalOpen(false);
+    setProgressionStatus({ kind: "", message: "" });
+    setReligionModalOpen(false);
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaModalOpen(false);
+    setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyModalOpen(false);
+    setDiplomacyStatus({ kind: "", message: "" });
+    setMapSelectModalOpen(false);
+    setMapEditorModalOpen(false);
+    setMultiplayerModalOpen(false);
+    setBattleModalOpen(false);
+    setBattleModalLandInput(null);
+    setBattleModalSiegeMeta(null);
+    setBattleModalLocked(false);
+  }, []);
+
+  const validateAndQueueMpCommand = useCallback(
+    (command: GameCommand): { readonly ok: boolean; readonly message: string } => {
+      if (!isMpMatch || !mpSnapshot.session) {
+        return { ok: false, message: "Not in a multiplayer match" };
+      }
+      if (mpSnapshot.localCommittedThisTurn) {
+        return {
+          ok: false,
+          message: `Already committed for Turn ${mpSnapshot.session.turn} — wait for peers`
+        };
+      }
+      if (mpSnapshot.session.phase === "DESYNCED") {
+        return {
+          ok: false,
+          message: "Match is DESYNCED — request a resync from the coordinator"
+        };
+      }
+      if (
+        command.type === "APPLY_WARBAND_BATTLE" ||
+        command.type === "RESOLVE_SIEGE_ASSAULT"
+      ) {
+        return {
+          ok: false,
+          message: "Tactical siege/warband battles are disabled in P2P multiplayer"
+        };
+      }
+      if (mpQueuedCommandsRef.current.length >= MAX_COMMANDS_PER_REVEAL - 1) {
+        return {
+          ok: false,
+          message: "Maximum queued orders reached for this turn"
+        };
+      }
+      const nextQueue = [...mpQueuedCommandsRef.current, command];
+      let simState = gameState;
+      try {
+        for (const c of nextQueue) {
+          simState = applyCommand(simState, c, hexMap).state;
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : String(err)
+        };
+      }
+      setMpQueuedCommandsSynced(nextQueue);
+      return { ok: true, message: "Queued for simultaneous turn commit" };
+    },
+    [
+      isMpMatch,
+      mpSnapshot.localCommittedThisTurn,
+      mpSnapshot.session,
+      gameState,
+      hexMap,
+      setMpQueuedCommandsSynced
+    ]
+  );
+
   const queueMpCommand = useCallback(
     (
       command: GameCommand,
@@ -533,23 +620,24 @@ export function App() {
       if (!isMpMatch || !mpSnapshot.session) {
         return false;
       }
-      if (mpSnapshot.localCommittedThisTurn) {
-        onFeedback(
-          "err",
-          `Already committed for Turn ${mpSnapshot.session.turn} — wait for peers`
-        );
-        return true;
-      }
-      if (mpSnapshot.session.phase === "DESYNCED") {
-        onFeedback("err", "Match is DESYNCED — request a resync from the coordinator");
-        return true;
-      }
-      setMpQueuedCommands((prev) => [...prev, command]);
-      onFeedback("ok", "Queued for simultaneous turn commit");
+      const outcome = validateAndQueueMpCommand(command);
+      onFeedback(outcome.ok ? "ok" : "err", outcome.message);
       return true;
     },
-    [isMpMatch, mpSnapshot.localCommittedThisTurn, mpSnapshot.session]
+    [isMpMatch, mpSnapshot.session, validateAndQueueMpCommand]
   );
+
+  const handleClearMpQueuedCommands = useCallback(() => {
+    if (!isMpMatch || mpSnapshot.localCommittedThisTurn) return;
+    setMpQueuedCommandsSynced([]);
+    setMoveFeedback("");
+    setSiegeFeedback({ kind: "", message: "" });
+    setConstructionMessage({ kind: "", message: "" });
+    setProgressionStatus({ kind: "", message: "" });
+    setReligionStatus({ kind: "", message: "" });
+    setDilemmaStatus({ kind: "", message: "" });
+    setDiplomacyStatus({ kind: "", message: "" });
+  }, [isMpMatch, mpSnapshot.localCommittedThisTurn, setMpQueuedCommandsSynced]);
 
   const executeWarbandMove = useCallback(
     (warband: Warband, destTile: MapTile): boolean => {
@@ -600,20 +688,13 @@ export function App() {
         path: route.path
       };
       if (isMpMatch && mpSnapshot.session) {
-        if (mpSnapshot.localCommittedThisTurn) {
-          setMoveFeedback(
-            `Already committed for Turn ${mpSnapshot.session.turn} — wait for peers`
-          );
-          return false;
+        const outcome = validateAndQueueMpCommand(moveCmd);
+        setMoveFeedback(outcome.message);
+        if (outcome.ok) {
+          setTargetTile(null);
+          return true;
         }
-        if (mpSnapshot.session.phase === "DESYNCED") {
-          setMoveFeedback("Match is DESYNCED — request a resync from the coordinator");
-          return false;
-        }
-        setMpQueuedCommands((prev) => [...prev, moveCmd]);
-        setTargetTile(null);
-        setMoveFeedback("Queued for simultaneous turn commit");
-        return true;
+        return false;
       }
       try {
         const res = applyCommand(gameState, moveCmd, hexMap);
@@ -646,8 +727,8 @@ export function App() {
       hostileSettlementTileIndices,
       activeFactionId,
       isMpMatch,
-      mpSnapshot.localCommittedThisTurn,
-      mpSnapshot.session
+      mpSnapshot.session,
+      validateAndQueueMpCommand
     ]
   );
 
@@ -786,11 +867,18 @@ export function App() {
       window.__RAVENTIDE_DEBUG__ = {
         getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord)
       };
-      const start0 = hexMap.starts[0];
-      if (start0) {
-        handle.selectHex(start0);
-        if (hexMap.id !== TWIN_FJORDS_MAP.id) {
-          handle.focusHex(start0);
+      const pendingFocus = pendingFocusCoordRef.current;
+      if (pendingFocus) {
+        pendingFocusCoordRef.current = null;
+        handle.selectHex(pendingFocus);
+        handle.focusHex(pendingFocus);
+      } else {
+        const start0 = hexMap.starts[0];
+        if (start0) {
+          handle.selectHex(start0);
+          if (hexMap.id !== TWIN_FJORDS_MAP.id) {
+            handle.focusHex(start0);
+          }
         }
       }
       setWebglStatus("ready");
@@ -861,18 +949,53 @@ export function App() {
   }, [mpQueuedCommands.length]);
 
   useEffect(() => {
-    const prevMode = prevMpModeRef.current;
-    prevMpModeRef.current = mpSnapshot.mode;
-
     if (mpSnapshot.mode !== "in_match" || mpSnapshot.session === null) {
-      if (prevMode === "in_match") {
+      if (wasInMpMatchRef.current) {
+        wasInMpMatchRef.current = false;
         lastMpSyncKeyRef.current = "";
-        setMpQueuedCommands([]);
+        setMpQueuedCommandsSynced([]);
+        closeAllOverlays();
+        const resetHexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+        const resetState = createInitialState(INITIAL_CONFIG, resetHexMap);
+        const mapChanging = activeMapDef !== TWIN_FJORDS_MAP;
+        stateGenRef.current += 1;
+        autoSaveSeqRef.current += 1;
+        setAutoSaveMeta(null);
+        setMatchNonce((n) => n + 1);
+        setActiveMapDef(TWIN_FJORDS_MAP);
+        setGameState(resetState);
+        const start0 = resetHexMap.starts[0];
+        setSelectedTile(start0 ? (resetHexMap.getTile(start0) ?? null) : null);
+        const firstUnit = resetState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
+        setSelectedWarbandId(firstUnit ? firstUnit.id : null);
+        setTargetTile(null);
+        setHoveredTile(null);
+        setMoveFeedback("");
+        setSiegeFeedback({ kind: "", message: "" });
+        setSaveStatus({ kind: "", message: "" });
+        if (start0) {
+          if (mapChanging) {
+            pendingFocusCoordRef.current = start0;
+          } else {
+            pendingFocusCoordRef.current = null;
+            sceneRef.current?.focusHex(start0);
+          }
+        }
       }
       return;
     }
 
     const session = mpSnapshot.session;
+    const enteringMatch = !wasInMpMatchRef.current;
+    wasInMpMatchRef.current = true;
+
+    if (session.phase === "DESYNCED") {
+      setBattleModalOpen(false);
+      setBattleModalLocked(false);
+      setBattleModalLandInput(null);
+      setBattleModalSiegeMeta(null);
+    }
+
     const sessionMapId = session.mapDefinition?.id ?? session.state.mapId;
     const syncKey = `${mpSnapshot.mode}:${session.roomId}:${session.turn}:${session.stateHash}:${sessionMapId}`;
 
@@ -894,7 +1017,7 @@ export function App() {
 
     stateGenRef.current += 1;
     setGameState(session.state);
-    setMpQueuedCommands([]);
+    setMpQueuedCommandsSynced([]);
     setTargetTile(null);
     setMoveFeedback("");
     setSiegeFeedback({ kind: "", message: "" });
@@ -905,7 +1028,15 @@ export function App() {
     setDilemmaStatus({ kind: "", message: "" });
     setDiplomacyStatus({ kind: "", message: "" });
 
-    const enteringMatch = prevMode !== "in_match";
+    if (enteringMatch) {
+      closeAllOverlays();
+    } else {
+      setBattleModalOpen(false);
+      setBattleModalLocked(false);
+      setBattleModalLandInput(null);
+      setBattleModalSiegeMeta(null);
+    }
+
     const currentSelectedStillOwned =
       selectedWarbandId !== null &&
       session.state.warbands.some(
@@ -918,14 +1049,23 @@ export function App() {
       setSelectedWarbandId(firstUnit ? firstUnit.id : null);
       setSelectedTile(firstUnit ? (effectiveHexMap.getTile(firstUnit.coord) ?? null) : null);
       if (firstUnit) {
-        sceneRef.current?.focusHex(firstUnit.coord);
+        if (mapChanged) {
+          pendingFocusCoordRef.current = firstUnit.coord;
+        } else {
+          pendingFocusCoordRef.current = null;
+          sceneRef.current?.focusHex(firstUnit.coord);
+        }
       }
     }
-
-    if (enteringMatch) {
-      setMultiplayerModalOpen(false);
-    }
-  }, [mpSnapshot, activeMapDef, activeMapFingerprint, hexMap, selectedWarbandId]);
+  }, [
+    mpSnapshot,
+    activeMapDef,
+    activeMapFingerprint,
+    hexMap,
+    selectedWarbandId,
+    closeAllOverlays,
+    setMpQueuedCommandsSynced
+  ]);
 
   const humanFaction = useMemo(
     () => gameState.factions.find((f) => f.id === activeFactionId) ?? null,
@@ -958,9 +1098,11 @@ export function App() {
   const openSettlement = useMemo(
     () =>
       openSettlementId
-        ? (gameState.settlements.find((s) => s.id === openSettlementId) ?? null)
+        ? (gameState.settlements.find(
+            (s) => s.id === openSettlementId && s.factionId === activeFactionId
+          ) ?? null)
         : null,
-    [gameState.settlements, openSettlementId]
+    [gameState.settlements, openSettlementId, activeFactionId]
   );
 
   const openSettlementSiege = useMemo(
@@ -1009,6 +1151,7 @@ export function App() {
 
   const persistAutoSave = useCallback(
     (stateToSave: GameState, preSealed?: Uint8Array): void => {
+      if (isMpMatchRef.current) return;
       const sim = simRef.current;
       if (!sim) return;
       try {
@@ -1050,17 +1193,19 @@ export function App() {
 
   const handleMpCommitTurn = useCallback(() => {
     if (!isMpMatch || !mpSnapshot.session) return;
+    if (battleModalOpen && battleModalLocked) return;
     if (mpSnapshot.localCommittedThisTurn || mpSnapshot.session.phase === "DESYNCED") return;
     mpControllerRef.current?.commitTurn([
       { type: "RECORD_DEED", factionId: activeFactionId, renownDelta: 5 },
-      ...mpQueuedCommands
+      ...mpQueuedCommandsRef.current
     ]);
   }, [
     isMpMatch,
     mpSnapshot.localCommittedThisTurn,
     mpSnapshot.session,
-    activeFactionId,
-    mpQueuedCommands
+    battleModalOpen,
+    battleModalLocked,
+    activeFactionId
   ]);
 
   const handleAdvanceSeason = async () => {
@@ -1112,26 +1257,6 @@ export function App() {
     }
   };
 
-  const closeAllOverlays = () => {
-    setOpenSettlementId(null);
-    setConstructionMessage({ kind: "", message: "" });
-    setProgressionModalOpen(false);
-    setProgressionStatus({ kind: "", message: "" });
-    setReligionModalOpen(false);
-    setReligionStatus({ kind: "", message: "" });
-    setDilemmaModalOpen(false);
-    setDilemmaStatus({ kind: "", message: "" });
-    setDiplomacyModalOpen(false);
-    setDiplomacyStatus({ kind: "", message: "" });
-    setMapSelectModalOpen(false);
-    setMapEditorModalOpen(false);
-    setMultiplayerModalOpen(false);
-    setBattleModalOpen(false);
-    setBattleModalLandInput(null);
-    setBattleModalSiegeMeta(null);
-    setBattleModalLocked(false);
-  };
-
   const openMultiplayerModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     closeAllOverlays();
@@ -1170,6 +1295,9 @@ export function App() {
   ) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     if (mpSnapshot.mode !== "idle") {
+      wasInMpMatchRef.current = false;
+      lastMpSyncKeyRef.current = "";
+      setMpQueuedCommandsSynced([]);
       mpControllerRef.current?.leaveRoom();
     }
     const nextHexMap = HexMap.fromDefinition(definition);
@@ -1843,6 +1971,12 @@ export function App() {
 
   const handleOpenSiegeAssault = (siege: SiegeState) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    if (isMpMatch) {
+      const msg = "Live tactical siege battles are disabled in P2P multiplayer";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
+      return;
+    }
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       if (!hasSiegeDefenders(gameState, siege)) {
@@ -1923,6 +2057,12 @@ export function App() {
 
   const handleOpenSiegeSallyOut = (siege: SiegeState) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    if (isMpMatch) {
+      const msg = "Live tactical siege battles are disabled in P2P multiplayer";
+      setConstructionMessage({ kind: "err", message: msg });
+      setSiegeFeedback({ kind: "err", message: msg });
+      return;
+    }
     try {
       const target = gameState.settlements.find((s) => s.id === siege.settlementId);
       const input = buildSiegeSallyOutInput(
@@ -1967,25 +2107,9 @@ export function App() {
         isSallyOut: battleModalSiegeMeta.isSallyOut
       };
       if (isMpMatch && mpSnapshot.session) {
-        if (mpSnapshot.localCommittedThisTurn) {
-          const msg = `Already committed for Turn ${mpSnapshot.session.turn} — wait for peers`;
-          setSiegeFeedback({ kind: "err", message: msg });
-          return { ok: false, message: msg };
-        }
-        if (mpSnapshot.session.phase === "DESYNCED") {
-          const msg = "Match is DESYNCED — request a resync from the coordinator";
-          setSiegeFeedback({ kind: "err", message: msg });
-          return { ok: false, message: msg };
-        }
-        setMpQueuedCommands((prev) => [...prev, assaultCmd]);
-        const msg = "Queued for simultaneous turn commit";
-        setMoveFeedback(msg);
-        setSiegeFeedback({ kind: "ok", message: msg });
-        setBattleModalOpen(false);
-        setBattleModalLandInput(null);
-        setBattleModalSiegeMeta(null);
-        setBattleModalLocked(false);
-        return { ok: true, message: msg };
+        const outcome = validateAndQueueMpCommand(assaultCmd);
+        setSiegeFeedback({ kind: outcome.ok ? "ok" : "err", message: outcome.message });
+        return outcome;
       }
       const res = applyCommand(gameState, assaultCmd, hexMap);
       stateGenRef.current += 1;
@@ -2124,7 +2248,7 @@ export function App() {
     try {
       const bytes = await readUploadedFileBytes(file);
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
-      const decoded = decodeSaveFile(sim, bytes);
+      const decoded = decodeSaveFile(sim, bytes, { expectedMode: "sp" });
       applyLoadedState(decoded.state, file.name, decoded.header.mapId);
     } catch (err) {
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
@@ -2171,7 +2295,7 @@ export function App() {
         });
         return;
       }
-      const decoded = decodeSaveFile(sim, stored.bytes);
+      const decoded = decodeSaveFile(sim, stored.bytes, { expectedMode: "sp" });
       applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId);
     } catch (err) {
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
@@ -2735,6 +2859,11 @@ export function App() {
         {isMpMatch && mpSnapshot.session && (() => {
           const mpSession = mpSnapshot.session;
           const localSlot = mpSession.slots.find((s) => s.factionId === activeFactionId);
+          const localIsConnectedHuman =
+            localSlot !== undefined &&
+            localSlot.controller === "HUMAN" &&
+            localSlot.connectionState === "CONNECTED" &&
+            localSlot.peerId === mpSession.localPeerId;
           const humanSlots = mpSession.slots.filter((s) => s.controller === "HUMAN");
           const connectedHumans = humanSlots.filter((s) => s.connectionState === "CONNECTED");
           const disconnectedHumans = humanSlots.filter(
@@ -2800,13 +2929,28 @@ export function App() {
                 type="button"
                 className="hud-btn mp-hud-commit-btn"
                 data-testid="mp-commit-turn-btn"
-                disabled={mpSnapshot.localCommittedThisTurn || isDesynced}
+                disabled={
+                  mpSnapshot.localCommittedThisTurn ||
+                  isDesynced ||
+                  (battleModalOpen && battleModalLocked)
+                }
                 onClick={handleMpCommitTurn}
               >
                 {mpSnapshot.localCommittedThisTurn
                   ? `Committed Turn ${mpSession.turn}`
                   : `Commit Turn (MP)${mpQueuedCommands.length > 0 ? ` · ${mpQueuedCommands.length} queued` : ""}`}
               </button>
+              {mpQueuedCommands.length > 0 && !mpSnapshot.localCommittedThisTurn && (
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="mp-hud-clear-queue-btn"
+                  disabled={battleModalOpen && battleModalLocked}
+                  onClick={handleClearMpQueuedCommands}
+                >
+                  Clear Queued Orders ({mpQueuedCommands.length})
+                </button>
+              )}
               {disconnectedHumans.length > 0 && (
                 <div className="mp-hud-votes">
                   {disconnectedHumans.map((slot) => {
@@ -2819,6 +2963,7 @@ export function App() {
                         className="cam-btn mp-vote-bot-btn mp-hud-vote-btn"
                         data-testid={`mp-hud-vote-bot-${slot.factionId}`}
                         disabled={
+                          !localIsConnectedHuman ||
                           alreadyVoted ||
                           isDesynced ||
                           slot.factionId === mpSession.localFactionId
@@ -2837,27 +2982,17 @@ export function App() {
           );
         })()}
 
-        <button
-          type="button"
-          className="hud-btn"
-          data-testid="advance-season-btn"
-          disabled={
-            advancingTurn ||
-            (battleModalOpen && battleModalLocked) ||
-            (isMpMatch &&
-              (mpSnapshot.localCommittedThisTurn ||
-                mpSnapshot.session?.phase === "DESYNCED"))
-          }
-          onClick={() => void handleAdvanceSeason()}
-        >
-          {isMpMatch
-            ? mpSnapshot.localCommittedThisTurn
-              ? "Waiting for Peers..."
-              : "Commit Turn (MP)"
-            : advancingTurn
-              ? "Resolving Bots..."
-              : "Advance Season"}
-        </button>
+        {!isMpMatch && (
+          <button
+            type="button"
+            className="hud-btn"
+            data-testid="advance-season-btn"
+            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+            onClick={() => void handleAdvanceSeason()}
+          >
+            {advancingTurn ? "Resolving Bots..." : "Advance Season"}
+          </button>
+        )}
 
         <div className="hud-section-label">Encrypted Saves (.raventide)</div>
         <div className="hud-chip-row">
@@ -3541,17 +3676,18 @@ export function App() {
         onLeaveRoom={() => {
           mpControllerRef.current?.leaveRoom();
         }}
-        onCreateManualOffer={async () => {
+        onClearQueuedCommands={handleClearMpQueuedCommands}
+        onCreateManualOffer={async (roomCode, playerName) => {
           if (!mpControllerRef.current) {
             throw new Error("Multiplayer controller not ready");
           }
-          return mpControllerRef.current.createManualOffer();
+          return mpControllerRef.current.createManualOffer(roomCode, playerName);
         }}
-        onAcceptManualOffer={async (token) => {
+        onAcceptManualOffer={async (token, playerName) => {
           if (!mpControllerRef.current) {
             throw new Error("Multiplayer controller not ready");
           }
-          return mpControllerRef.current.acceptManualOffer(token);
+          return mpControllerRef.current.acceptManualOffer(token, playerName);
         }}
         onAcceptManualAnswer={async (token) => {
           if (!mpControllerRef.current) {

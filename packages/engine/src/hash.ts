@@ -91,7 +91,9 @@ export function sha256Hex(input: string | Uint8Array): string {
     .join("");
 }
 
-export function canonicalStringify(value: unknown): string {
+export const MAX_CANONICAL_DEPTH = 64;
+
+function canonicalStringifyInternal(value: unknown, depth: number): string {
   if (value === null) {
     return "null";
   }
@@ -105,13 +107,16 @@ export function canonicalStringify(value: unknown): string {
   if (type === "boolean" || type === "string") {
     return JSON.stringify(value);
   }
+  if (depth >= MAX_CANONICAL_DEPTH) {
+    throw new RangeError("Maximum JSON nesting depth exceeded");
+  }
   if (Array.isArray(value)) {
     const parts: string[] = new Array<string>(value.length);
     for (let i = 0; i < value.length; i++) {
       if (!(i in value)) {
         throw new Error(`Sparse array hole at index ${i} in canonical state`);
       }
-      parts[i] = canonicalStringify(value[i]);
+      parts[i] = canonicalStringifyInternal(value[i], depth + 1);
     }
     return `[${parts.join(",")}]`;
   }
@@ -126,10 +131,16 @@ export function canonicalStringify(value: unknown): string {
     const keys = Object.keys(obj)
       .filter((k) => obj[k] !== undefined)
       .sort();
-    const pairs = keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(obj[k])}`);
+    const pairs = keys.map(
+      (k) => `${JSON.stringify(k)}:${canonicalStringifyInternal(obj[k], depth + 1)}`
+    );
     return `{${pairs.join(",")}}`;
   }
   throw new Error(`Unsupported value type in canonical state: ${type}`);
+}
+
+export function canonicalStringify(value: unknown): string {
+  return canonicalStringifyInternal(value, 0);
 }
 
 export function computeStateHash(state: unknown): string {
