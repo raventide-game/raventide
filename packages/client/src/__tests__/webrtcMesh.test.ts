@@ -500,7 +500,14 @@ describe("M9 WebRtcMeshTransport", () => {
     await peerC.connect();
     await peerB.connect();
     await peerA.connect();
-    await flushAsync();
+    await vi.waitFor(
+      () => {
+        for (const peer of [peerA, peerB, peerC]) {
+          expect(peer.transport.getConnectedPeers()).toHaveLength(2);
+        }
+      },
+      { timeout: 5_000, interval: 5 }
+    );
 
     expect(peerA.transport.roomId).toBe("TWIN-FJORDS");
     expect(peerA.statuses).toContain("connected");
