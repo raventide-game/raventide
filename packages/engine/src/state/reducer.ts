@@ -49,14 +49,20 @@ import {
 import {
   BUILDING_SPECS,
   cancelDisallowedFaithConstructions,
+  cancelRecruitment,
   cancelSettlementConstruction,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
+  countPendingBuilds,
   createStartingSettlement,
+  getBuildingTrack,
+  getTrackConstruction,
   HALL_TIER_SPECS,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
   resolveEconomyAndSeasonTurn,
+  resolveRecruitmentForTurn,
+  startRecruitment,
   startSettlementConstruction,
   type BuildingKind,
   type HallTier,
@@ -541,7 +547,11 @@ function getValidConstructionCost(
   action: "UPGRADE_HALL" | "BUILD" | "UPGRADE_BUILDING",
   buildingKind?: BuildingKind
 ): ResourceBundle | null {
-  if (settlement.factionId !== faction.id || settlement.activeConstruction !== null) {
+  if (settlement.factionId !== faction.id) {
+    return null;
+  }
+  const track = action === "UPGRADE_HALL" ? "CIVIL" : getBuildingTrack(buildingKind);
+  if (getTrackConstruction(settlement, track) !== null) {
     return null;
   }
   if (action === "UPGRADE_HALL") {
@@ -558,7 +568,7 @@ function getValidConstructionCost(
   if (action === "BUILD") {
     if (existing) return null;
     const cap = computeSettlementCapacity(settlement);
-    if (settlement.buildings.length >= cap.maxSlots) return null;
+    if (settlement.buildings.length + countPendingBuilds(settlement) >= cap.maxSlots) return null;
     if (!canBuildFaithBuilding(faction.religion, buildingKind, 1).allowed) return null;
     return chain.tiers[0]!.cost;
   }
@@ -681,7 +691,8 @@ function executeCommandInPlace(
       faction,
       settlement,
       cmd.action,
-      cmd.buildingKind
+      cmd.buildingKind,
+      state.turn
     );
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
@@ -705,13 +716,45 @@ function executeCommandInPlace(
         return false;
       }
     }
-    const result = cancelSettlementConstruction(faction, settlement);
+    const result = cancelSettlementConstruction(faction, settlement, cmd.track ?? "CIVIL", state.turn);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({
       turn: state.turn,
       kind: "CONSTRUCTION_CANCELLED",
-      message: `${result.settlement.name} cancelled construction (50% refunded)`
+      message: `${result.settlement.name} cancelled construction (${result.fullRefund ? "full refund" : "50% refunded"})`
+    });
+    return false;
+  }
+
+  if (cmd.type === "RECRUIT_REGIMENT") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in RECRUIT_REGIMENT: ${cmd.settlementId}`);
+    }
+    const result = startRecruitment(faction, settlementList[sIdx]!, cmd.regimentType, state.turn);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "RECRUITMENT_STARTED",
+      message: `${result.settlement.name} began recruiting ${result.label}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "CANCEL_RECRUITMENT") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in CANCEL_RECRUITMENT: ${cmd.settlementId}`);
+    }
+    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.regimentType);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "RECRUITMENT_CANCELLED",
+      message: `${result.settlement.name} cancelled recruiting ${result.label} (refunded)`
     });
     return false;
   }
@@ -2192,8 +2235,16 @@ export function applyTurnBatch(
     siegeResult.sieges
   );
 
+  const recruitResult = resolveRecruitmentForTurn(
+    state.turn,
+    factionMap,
+    siegeResult.settlements,
+    experiencedWarbands,
+    events
+  );
+
   const nextTurn = state.turn + 1;
-  const mutableSettlements: Settlement[] = [...siegeResult.settlements];
+  const mutableSettlements: Settlement[] = [...recruitResult.settlements];
   const remainingDelayed = resolveDelayedConsequencesForTurn(
     nextTurn,
     factionMap,
@@ -2251,7 +2302,7 @@ export function applyTurnBatch(
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = mutableSettlements.sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextWarbands = experiencedWarbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = recruitResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)

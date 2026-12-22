@@ -80,6 +80,54 @@ export const REGIMENT_SPECS: Readonly<Record<RegimentKind, RegimentSpec>> = {
   }
 };
 
+export const RECRUITABLE_REGIMENT_KINDS = ["SPEARMEN", "ARCHERS", "HUSKARLS"] as const;
+
+export type RecruitableRegimentKind = (typeof RECRUITABLE_REGIMENT_KINDS)[number];
+
+export interface RegimentRecruitSpec {
+  readonly regiment: RecruitableRegimentKind;
+  readonly buildingKind: "TRAINING_YARD" | "ARCHERY_RANGE";
+  readonly buildingMinTier: number;
+  readonly karls: number;
+  readonly food: number;
+  readonly silver: number;
+  readonly iron: number;
+  readonly turns: number;
+}
+
+export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, RegimentRecruitSpec>> = {
+  SPEARMEN: {
+    regiment: "SPEARMEN",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 1,
+    karls: 20,
+    food: 30,
+    silver: 40,
+    iron: 0,
+    turns: 6
+  },
+  ARCHERS: {
+    regiment: "ARCHERS",
+    buildingKind: "ARCHERY_RANGE",
+    buildingMinTier: 1,
+    karls: 15,
+    food: 25,
+    silver: 60,
+    iron: 10,
+    turns: 6
+  },
+  HUSKARLS: {
+    regiment: "HUSKARLS",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 2,
+    karls: 15,
+    food: 40,
+    silver: 120,
+    iron: 30,
+    turns: 9
+  }
+};
+
 export interface Regiment {
   readonly id: string;
   readonly kind: RegimentKind;

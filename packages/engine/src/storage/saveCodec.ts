@@ -33,7 +33,9 @@ import {
 import {
   BUILDING_SPECS,
   computeSettlementCapacity,
+  getBuildingTrack,
   type BuildingKind,
+  type ConstructionTrack,
   type Settlement,
   type SettlementBuilding
 } from "../systems/economy.js";
@@ -62,7 +64,9 @@ import {
 import {
   MAX_REGIMENTS_PER_WARBAND,
   MAX_REGIMENT_XP,
+  REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
+  type RecruitableRegimentKind,
   type Regiment,
   type Warband
 } from "../systems/warbands.js";
@@ -285,6 +289,7 @@ function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
 
 function isValidActiveConstruction(
   value: unknown,
+  track: ConstructionTrack,
   hallTier: number,
   buildingTiers: ReadonlyMap<BuildingKind, number>,
   maxSlots: number
@@ -300,9 +305,10 @@ function isValidActiveConstruction(
   }
   if (!isSafeInt(value.turnsRemaining) || value.turnsRemaining < 1) return false;
   if (!isValidResourceBundle(value.costPaid)) return false;
+  if (!isSafeInt(value.startedTurn) || value.startedTurn < 0) return false;
 
   if (value.action === "UPGRADE_HALL") {
-    if (value.buildingKind !== undefined) return false;
+    if (track !== "CIVIL" || value.buildingKind !== undefined) return false;
     return isSafeInt(value.targetTier) && value.targetTier === hallTier + 1 && value.targetTier <= 5;
   }
 
@@ -310,6 +316,7 @@ function isValidActiveConstruction(
     return false;
   }
   const kind = value.buildingKind as BuildingKind;
+  if (getBuildingTrack(kind) !== track) return false;
   const chain = BUILDING_SPECS[kind];
   if (!isSafeInt(value.targetTier) || value.targetTier < 1 || value.targetTier > chain.tiers.length) {
     return false;
@@ -321,6 +328,40 @@ function isValidActiveConstruction(
 
   const existingTier = buildingTiers.get(kind);
   return existingTier !== undefined && value.targetTier === existingTier + 1;
+}
+
+function isValidRecruitments(
+  value: unknown,
+  buildingTiers: ReadonlyMap<BuildingKind, number>
+): boolean {
+  if (!Array.isArray(value)) return false;
+  const usedBuildings = new Set<BuildingKind>();
+  for (const entry of value) {
+    if (!isPlainObject(entry)) return false;
+    if (typeof entry.regimentKind !== "string" || !Object.hasOwn(REGIMENT_RECRUIT_SPECS, entry.regimentKind)) {
+      return false;
+    }
+    const spec = REGIMENT_RECRUIT_SPECS[entry.regimentKind as RecruitableRegimentKind];
+    if (entry.buildingKind !== spec.buildingKind || usedBuildings.has(spec.buildingKind)) return false;
+    usedBuildings.add(spec.buildingKind);
+    const tier = buildingTiers.get(spec.buildingKind);
+    if (tier === undefined || tier < spec.buildingMinTier) return false;
+    if (!isSafeInt(entry.startedTurn) || entry.startedTurn < 0) return false;
+    if (!isSafeInt(entry.turnsRemaining) || entry.turnsRemaining < 1 || entry.turnsRemaining > spec.turns) {
+      return false;
+    }
+    const paid = entry.costPaid;
+    if (
+      !isPlainObject(paid) ||
+      paid.karls !== spec.karls ||
+      paid.food !== spec.food ||
+      paid.silver !== spec.silver ||
+      paid.iron !== spec.iron
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isValidSettlement(value: unknown): boolean {
@@ -348,9 +389,17 @@ function isValidSettlement(value: unknown): boolean {
   const cap = computeSettlementCapacity(value as unknown as Settlement);
   if (value.buildings.length > cap.maxSlots) return false;
 
-  if (!isValidActiveConstruction(value.activeConstruction, value.hallTier, buildingTiers, cap.maxSlots)) {
+  if (!isValidActiveConstruction(value.activeConstruction, "CIVIL", value.hallTier, buildingTiers, cap.maxSlots)) {
     return false;
   }
+  if (!isValidActiveConstruction(value.militaryConstruction, "MILITARY", value.hallTier, buildingTiers, cap.maxSlots)) {
+    return false;
+  }
+  const pendingBuilds = [value.activeConstruction, value.militaryConstruction].filter(
+    (active) => isPlainObject(active) && active.action === "BUILD"
+  ).length;
+  if (buildingTiers.size + pendingBuilds > cap.maxSlots) return false;
+  if (!isValidRecruitments(value.recruitments, buildingTiers)) return false;
   const maxIntrinsicGarrison = Math.max(20, Math.floor(cap.garrisonCap / 2));
   if (
     !isSafeInt(value.garrisonCasualties) ||

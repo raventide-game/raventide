@@ -647,7 +647,8 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
         buildingKind: "SHRINE",
         targetTier: 1,
         turnsRemaining: 1,
-        costPaid: shrineCost
+        costPaid: shrineCost,
+        startedTurn: 0
       }
     };
     const fMap = new Map<string, FactionState>([[chrFaction.id, chrFaction]]);
@@ -860,7 +861,8 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
                 buildingKind: "CHURCH",
                 targetTier: 1,
                 turnsRemaining: 1,
-                costPaid: BUILDING_SPECS.CHURCH.tiers[0]!.cost
+                costPaid: BUILDING_SPECS.CHURCH.tiers[0]!.cost,
+                startedTurn: 0
               }
             }
           : s
@@ -888,7 +890,8 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
                 buildingKind: "SHRINE",
                 targetTier: 1,
                 turnsRemaining: 1,
-                costPaid: BUILDING_SPECS.SHRINE.tiers[0]!.cost
+                costPaid: BUILDING_SPECS.SHRINE.tiers[0]!.cost,
+                startedTurn: 0
               }
             }
           : s

@@ -49,8 +49,12 @@ import {
   canAfford,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
+  countPendingBuilds,
+  getBuildingTrack,
+  getTrackConstruction,
   HALL_TIER_SPECS,
   type BuildingKind,
+  type ConstructionTrack,
   type FactionTreasury,
   type HallTier,
   type ResourceBundle,
@@ -86,6 +90,8 @@ import {
   computeWarbandMaxMp,
   getWarbandMovementMode,
   isScoutWarband,
+  REGIMENT_RECRUIT_SPECS,
+  type RecruitableRegimentKind,
   type Warband
 } from "../systems/warbands.js";
 
@@ -128,11 +134,16 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
   }
 };
 
+const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
+const RECRUIT_FOOD_FLOOR = 80;
+
 interface PersonalityProfile {
   readonly traditionPriority: readonly TraditionBranch[];
   readonly sciencePriority: readonly ScienceBranch[];
   readonly buildingPriority: readonly BuildingKind[];
   readonly hallUpgradePriority: boolean;
+  readonly recruitOrder: readonly RecruitableRegimentKind[];
+  readonly recruitSilverReserve: number;
   readonly covertMinSilver: number;
   readonly maxSimultaneousWars: number;
 }
@@ -143,6 +154,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     sciencePriority: ["METALLURGY", "SHIPBUILDING", "ENGINEERING", "AGRICULTURE"],
     buildingPriority: [
       "TRAINING_YARD",
+      "ARCHERY_RANGE",
       "IRON_MINE",
       "LUMBER_CAMP",
       "PALISADE",
@@ -152,6 +164,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "RUNESTONE"
     ],
     hallUpgradePriority: false,
+    recruitOrder: ["HUSKARLS", "ARCHERS", "SPEARMEN"],
+    recruitSilverReserve: 0,
     covertMinSilver: 120,
     maxSimultaneousWars: 2
   },
@@ -166,9 +180,12 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "LUMBER_CAMP",
       "IRON_MINE",
       "GRANARY",
-      "TRAINING_YARD"
+      "TRAINING_YARD",
+      "ARCHERY_RANGE"
     ],
     hallUpgradePriority: false,
+    recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS"],
+    recruitSilverReserve: 60,
     covertMinSilver: 65,
     maxSimultaneousWars: 1
   },
@@ -183,9 +200,12 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "LUMBER_CAMP",
       "RUNESTONE",
       "PALISADE",
-      "IRON_MINE"
+      "IRON_MINE",
+      "SHIPYARD"
     ],
     hallUpgradePriority: false,
+    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS"],
+    recruitSilverReserve: 240,
     covertMinSilver: 220,
     maxSimultaneousWars: 0
   },
@@ -197,12 +217,15 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "GRANARY",
       "FARMSTEAD",
       "TRAINING_YARD",
+      "ARCHERY_RANGE",
       "LUMBER_CAMP",
       "IRON_MINE",
       "RUNESTONE",
       "TRADING_POST"
     ],
     hallUpgradePriority: true,
+    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS"],
+    recruitSilverReserve: 120,
     covertMinSilver: 220,
     maxSimultaneousWars: 0
   },
@@ -220,6 +243,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "GRANARY"
     ],
     hallUpgradePriority: false,
+    recruitOrder: ["SPEARMEN", "HUSKARLS", "ARCHERS"],
+    recruitSilverReserve: 80,
     covertMinSilver: 100,
     maxSimultaneousWars: 1
   }
@@ -1538,18 +1563,29 @@ export class TsBotPlanner implements IBotPlanner {
     };
 
     for (const s of ownedSettlements) {
-      if (s.activeConstruction !== null) continue;
-      const buildCmd = this.planSettlementConstruction(
-        s,
-        shadowFactionForCap,
-        personality,
-        desiredFaith,
-        profile,
-        remainingTreasury
-      );
-      if (buildCmd) {
-        commands.push(buildCmd);
+      let occupiedSlots = s.buildings.length + countPendingBuilds(s);
+      for (const track of CONSTRUCTION_TRACKS) {
+        if (getTrackConstruction(s, track) !== null) continue;
+        const buildCmd = this.planSettlementConstruction(
+          s,
+          shadowFactionForCap,
+          personality,
+          desiredFaith,
+          profile,
+          remainingTreasury,
+          track,
+          occupiedSlots
+        );
+        if (buildCmd) {
+          commands.push(buildCmd);
+          if (buildCmd.type === "START_CONSTRUCTION" && buildCmd.action === "BUILD") {
+            occupiedSlots += 1;
+          }
+        }
       }
+      commands.push(
+        ...this.planSettlementRecruitment(s, faction.id, profile, remainingTreasury)
+      );
     }
 
     // -----------------------------------------------------------------------
@@ -2233,19 +2269,59 @@ export class TsBotPlanner implements IBotPlanner {
     return null;
   }
 
+  private planSettlementRecruitment(
+    settlement: Settlement,
+    factionId: FactionId,
+    profile: PersonalityProfile,
+    treasury: MutableTreasury
+  ): GameCommand[] {
+    const commands: GameCommand[] = [];
+    let karls = settlement.karls;
+    let food = settlement.food;
+    for (const building of settlement.buildings) {
+      if (settlement.recruitments.some((r) => r.buildingKind === building.kind)) continue;
+      const regimentKind = profile.recruitOrder.find((kind) => {
+        const spec = REGIMENT_RECRUIT_SPECS[kind];
+        return (
+          spec.buildingKind === building.kind &&
+          building.tier >= spec.buildingMinTier &&
+          karls >= spec.karls &&
+          food - spec.food >= RECRUIT_FOOD_FLOOR &&
+          treasury.silver - spec.silver >= profile.recruitSilverReserve &&
+          treasury.iron >= spec.iron
+        );
+      });
+      if (!regimentKind) continue;
+      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+      subtractCost(treasury, { timber: 0, iron: spec.iron, stone: 0, silver: spec.silver });
+      karls -= spec.karls;
+      food -= spec.food;
+      commands.push({
+        type: "RECRUIT_REGIMENT",
+        factionId,
+        settlementId: settlement.id,
+        regimentType: regimentKind
+      });
+    }
+    return commands;
+  }
+
   private planSettlementConstruction(
     settlement: Settlement,
     faction: FactionState,
     personality: BotPersonality,
     desiredFaith: ChosenFaithPath,
     profile: PersonalityProfile,
-    treasury: MutableTreasury
+    treasury: MutableTreasury,
+    track: ConstructionTrack,
+    occupiedSlots: number
   ): GameCommand | null {
     const cap = computeSettlementCapacity(settlement, faction);
-    const hasFreeSlot = settlement.buildings.length < cap.maxSlots;
+    const hasFreeSlot = occupiedSlots < cap.maxSlots;
+    const isCivil = track === "CIVIL";
 
     // 1. Emergency food security when granary is running low
-    if (settlement.food < 65 && hasFreeSlot) {
+    if (isCivil && settlement.food < 65 && hasFreeSlot) {
       for (const emergencyKind of ["FARMSTEAD", "GRANARY"] as const) {
         if (settlement.buildings.some((b) => b.kind === emergencyKind)) continue;
         const cost = BUILDING_SPECS[emergencyKind].tiers[0]!.cost;
@@ -2264,6 +2340,7 @@ export class TsBotPlanner implements IBotPlanner {
 
     // 2. Hall tier upgrade (high priority for STEADFAST_BUILDER, or when slots fill up)
     const wantsHallUpgrade =
+      isCivil &&
       settlement.hallTier < 5 &&
       (profile.hallUpgradePriority
         ? settlement.buildings.length >= 2 || !hasFreeSlot
@@ -2308,10 +2385,11 @@ export class TsBotPlanner implements IBotPlanner {
               "LUMBER_CAMP"
             ]
         : profile.buildingPriority;
+    const trackBuildOrder = buildOrder.filter((kind) => getBuildingTrack(kind) === track);
 
     // 3. Construct a new preferred building if slots are available
     if (hasFreeSlot) {
-      for (const kind of buildOrder) {
+      for (const kind of trackBuildOrder) {
         if (settlement.buildings.some((b) => b.kind === kind)) continue;
         const chain = BUILDING_SPECS[kind];
         if (chain.requiresHarbor && !settlement.hasHarbor) continue;
@@ -2330,7 +2408,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // 4. Upgrade an existing building in priority order
-    for (const kind of buildOrder) {
+    for (const kind of trackBuildOrder) {
       const existing = settlement.buildings.find((b) => b.kind === kind);
       if (!existing) continue;
       const chain = BUILDING_SPECS[kind];
@@ -2350,7 +2428,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // 5. Fallback: upgrade Hall if affordable
-    if (settlement.hallTier < 5) {
+    if (isCivil && settlement.hallTier < 5) {
       const nextTier = (settlement.hallTier + 1) as HallTier;
       const upgradeCost = HALL_TIER_SPECS[nextTier].upgradeCost;
       if (canAfford(treasury, upgradeCost)) {

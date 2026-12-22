@@ -21,7 +21,12 @@ import type {
   DiplomaticRelation,
   ProposalTreatyKind
 } from "../systems/diplomacy.js";
-import type { BuildingKind, FactionTreasury, Settlement } from "../systems/economy.js";
+import type {
+  BuildingKind,
+  ConstructionTrack,
+  FactionTreasury,
+  Settlement
+} from "../systems/economy.js";
 import type {
   DilemmaHistoryEntry,
   PendingDilemma,
@@ -34,7 +39,7 @@ import type {
   NorseCultFocus
 } from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
-import type { Warband } from "../systems/warbands.js";
+import type { RecruitableRegimentKind, Warband } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
 export type { IVisibilityEngine } from "../hex/visibility.js";
 
@@ -133,6 +138,19 @@ export type GameCommand =
       readonly type: "CANCEL_CONSTRUCTION";
       readonly factionId: FactionId;
       readonly settlementId: string;
+      readonly track?: ConstructionTrack;
+    }
+  | {
+      readonly type: "RECRUIT_REGIMENT";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly regimentType: RecruitableRegimentKind;
+    }
+  | {
+      readonly type: "CANCEL_RECRUITMENT";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly regimentType: RecruitableRegimentKind;
     }
   | {
       readonly type: "START_SIEGE";
@@ -256,6 +274,9 @@ export interface TurnEvent {
     | "CONSTRUCTION_STARTED"
     | "CONSTRUCTION_CANCELLED"
     | "CONSTRUCTION_COMPLETED"
+    | "RECRUITMENT_STARTED"
+    | "RECRUITMENT_CANCELLED"
+    | "RECRUITMENT_COMPLETED"
     | "FAMINE"
     | "WINTER_ATTRITION"
     | "SIEGE_STARTED"

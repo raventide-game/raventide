@@ -80,7 +80,9 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   RECORD_DEED: new Set(["type", "factionId", "renownDelta"]),
   MOVE_WARBAND: new Set(["type", "factionId", "warbandId", "path"]),
   START_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "action", "buildingKind"]),
-  CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId"]),
+  CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "track"]),
+  RECRUIT_REGIMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
+  CANCEL_RECRUITMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
   START_SIEGE: new Set(["type", "factionId", "warbandId", "settlementId"]),
   SET_SIEGE_RATIONS: new Set(["type", "factionId", "settlementId", "policy"]),
   BUILD_SIEGE_EQUIPMENT: new Set(["type", "factionId", "siegeId", "equipment"]),
@@ -607,7 +609,13 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
         (raw.buildingKind === undefined || isSafeString(raw.buildingKind, 64))
       );
     case "CANCEL_CONSTRUCTION":
-      return isSafeString(raw.settlementId, 128);
+      return (
+        isSafeString(raw.settlementId, 128) &&
+        (raw.track === undefined || raw.track === "CIVIL" || raw.track === "MILITARY")
+      );
+    case "RECRUIT_REGIMENT":
+    case "CANCEL_RECRUITMENT":
+      return isSafeString(raw.settlementId, 128) && isSafeString(raw.regimentType, 64);
     case "START_SIEGE":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);
     case "SET_SIEGE_RATIONS":

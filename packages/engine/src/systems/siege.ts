@@ -847,6 +847,8 @@ function transferSettlementOwnership(
     isCapital: nextIsCapital,
     buildings: nextBuildings,
     activeConstruction: null,
+    militaryConstruction: null,
+    recruitments: [],
     food: mode === "starve" ? 0 : settlement.food,
     cohesion: mode === "starve" ? 25 : Math.max(25, Math.floor(settlement.cohesion / 2)),
     garrisonCasualties: 0,

@@ -960,7 +960,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
             action: "UPGRADE_HALL",
             targetTier: 2,
             turnsRemaining: 1,
-            costPaid: zeroCost
+            costPaid: zeroCost,
+            startedTurn: 0
           }
         }
       ]
@@ -979,7 +980,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
             buildingKind: "FARMSTEAD",
             targetTier: 1,
             turnsRemaining: 1,
-            costPaid: zeroCost
+            costPaid: zeroCost,
+            startedTurn: 0
           }
         }
       ]
@@ -1003,7 +1005,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
             buildingKind: "PALISADE",
             targetTier: 1,
             turnsRemaining: 1,
-            costPaid: zeroCost
+            costPaid: zeroCost,
+            startedTurn: 0
           }
         }
       ]
@@ -1022,7 +1025,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
             buildingKind: "FARMSTEAD",
             targetTier: 2,
             turnsRemaining: 1,
-            costPaid: zeroCost
+            costPaid: zeroCost,
+            startedTurn: 0
           }
         }
       ]

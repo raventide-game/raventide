@@ -903,7 +903,8 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       buildingKind: "PALISADE" as const,
       targetTier: 1,
       turnsRemaining: 2,
-      costPaid: { timber: 40, iron: 0, stone: 10, silver: 30 }
+      costPaid: { timber: 40, iron: 0, stone: 10, silver: 30 },
+      startedTurn: 0
     };
 
     const makeStaged = (cohesion: number): GameState => ({
