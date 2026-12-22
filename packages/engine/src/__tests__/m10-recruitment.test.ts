@@ -370,6 +370,25 @@ describe("M10 regiment recruitment", () => {
     expect(recruitsFor("MERCHANT_JARL")).toHaveLength(0);
   });
 
+  it("issues more recruitment orders over a 30-turn run for Berserker raiders than for merchants", () => {
+    const planner = new TsBotPlanner();
+    const recruitOrdersFor = (personality: "BERSERKER_RAIDER" | "MERCHANT_JARL"): number => {
+      let state = newState(personality);
+      let orders = 0;
+      for (let turn = 0; turn < 30; turn++) {
+        const commands = planner.planAllBotsTurn(state, twinFjords);
+        orders += commands.filter((cmd) => cmd.type === "RECRUIT_REGIMENT").length;
+        state = applyTurnBatch(state, { turn: state.turn, commands }, twinFjords, {
+          skipInvalidCommands: true
+        }).state;
+      }
+      return orders;
+    };
+    const berserker = recruitOrdersFor("BERSERKER_RAIDER");
+    const merchant = recruitOrdersFor("MERCHANT_JARL");
+    expect(berserker).toBeGreaterThan(merchant);
+  });
+
   it("keeps bot construction and recruitment commands free of rejected starts", () => {
     const planner = new TsBotPlanner();
     let state = newState("BERSERKER_RAIDER");
