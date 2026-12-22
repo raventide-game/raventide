@@ -348,8 +348,9 @@ export function resolveExpeditionsForTurn(input: {
       }
       settlements[target] = result.settlement;
       warbands[i] = withoutExpedition({ ...result.warband, coord: option.landing, embarked: true });
-      const thralls = RAID_THRALLS_RANGE.min + rng.nextInt(RAID_THRALLS_RANGE.max - RAID_THRALLS_RANGE.min + 1);
+      const rolledThralls = RAID_THRALLS_RANGE.min + rng.nextInt(RAID_THRALLS_RANGE.max - RAID_THRALLS_RANGE.min + 1);
       const capitalIndex = settlements.findIndex((s) => s.factionId === faction.id && s.isCapital);
+      const thralls = capitalIndex === -1 ? 0 : rolledThralls;
       if (capitalIndex !== -1) {
         const capital = settlements[capitalIndex]!;
         settlements[capitalIndex] = { ...capital, thralls: capital.thralls + thralls };

@@ -307,6 +307,16 @@ describe("M10 naval expeditions: raids", () => {
     expect(result.events.map((e) => e.kind)).toContain("EXPEDITION_RESOLVED");
   });
 
+  it("reports no thralls when the raider's faction has no capital to receive them", () => {
+    const { state, targetId } = raidSetup();
+    const capital = state.settlements.find((s) => s.factionId === BJORN && s.isCapital)!;
+    const noCapital = patchSettlement(state, capital.id, { isCapital: false });
+    const result = resolveTurn(startRaid(noCapital, targetId));
+    const raided = result.events.find((e) => e.kind === "EXPEDITION_RESOLVED" && e.message.includes("raided"));
+    expect(raided?.message).toMatch(/ and 0 thralls$/);
+    expect(result.state.settlements.find((s) => s.id === capital.id)!.thralls).toBe(capital.thralls);
+  });
+
   it("repels a raid against a strong garrison with losses for the raider", () => {
     let repelled = 0;
     for (let seed = 1; seed <= 10; seed++) {
