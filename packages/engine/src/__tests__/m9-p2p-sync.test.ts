@@ -19264,5 +19264,76 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       };
       expect(decide(unconfirmed)).toEqual(decide(confirmed));
     });
+
+    const make3PeerSessions = (seed: number) => {
+      const slots3 = make4PeerSlots().slice(0, 3);
+      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+      const initialState = createInitialState(
+        {
+          seed,
+          mapId: TWIN_FJORDS_MAP.id,
+          factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+        },
+        hexMap
+      );
+      const sessions = new Map<PeerId, P2PTurnSyncSession>();
+      for (const s of slots3) {
+        sessions.set(
+          s.peerId!,
+          new P2PTurnSyncSession({
+            roomId: ROOM_ID,
+            localPeerId: s.peerId!,
+            mapDefinition: TWIN_FJORDS_MAP,
+            hexMap,
+            slots: slots3,
+            initialState
+          })
+        );
+      }
+      const a = sessions.get("peer-alpha")!;
+      const b = sessions.get("peer-bravo")!;
+      pumpMesh(sessions, new Set<PeerId>(["peer-alpha", "peer-bravo"]), [
+        { from: "peer-alpha", msg: a.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-bravo", msg: b.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-alpha", msg: a.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]! },
+        { from: "peer-bravo", msg: b.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]! }
+      ]);
+      expect(a.getSnapshot().turn).toBe(2);
+      expect(a.getSnapshot().slots[2]!.controller).toBe("BOT");
+      expect(a.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+      return { sessions, a, b };
+    };
+
+    it("bot takeover quorum ignores a peer evicted on the previous turn, so a sole remaining human can take over", () => {
+      const { a } = make3PeerSessions(80310);
+      expect(a.voteBotTakeover("clan-bjorn").violation).toBeUndefined();
+      expect(a.getSnapshot().slots[1]!.controller).toBe("BOT");
+    });
+
+    it("snapshot takeover-vote validation uses the same quorum, so a vote that already meets it is rejected", () => {
+      const { a, b } = make3PeerSessions(80311);
+      const req = b.requestReconnect().outbound[0]!;
+      const validSnap = a
+        .handleMessage("peer-bravo", req)
+        .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+      const res = b.handleMessage("peer-alpha", {
+        ...validSnap,
+        pendingBotTakeoverVotes: { "clan-bjorn": ["peer-alpha"] }
+      });
+      expect(res.violation?.code).toBe("INVALID_SNAPSHOT");
+      expect(res.snapshotApplied).toBeUndefined();
+    });
+
+    it("ahead-turn attestation counts only the roster of the requested turn", () => {
+      const { d } = evictCharlieOnTurn1(80303, false);
+      const rival = "9".repeat(64);
+      expect(d.handleMessage("peer-alpha", makeAck("peer-alpha", 3, rival)).violation).toBeUndefined();
+      expect(d.handleMessage("peer-charlie", makeAck("peer-charlie", 3, rival)).violation).toBeUndefined();
+      expect(d.getMajorityAheadAttestationForTurn(3)).toBeNull();
+
+      expect(d.handleMessage("peer-bravo", makeAck("peer-bravo", 3, rival)).violation).toBeUndefined();
+      const maj = d.getMajorityAheadAttestationForTurn(3);
+      expect(maj?.attestors).toEqual(["peer-alpha", "peer-bravo"]);
+    });
   });
 });
