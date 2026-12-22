@@ -237,6 +237,17 @@ function firstLegalMove(state: GameState): GameCommand {
 }
 
 describe("undo past replayable commands", () => {
+  it("reopens the track when undoing a construction start", () => {
+    const s0 = newState();
+    const build = buildCommand("FARMSTEAD", s0);
+    const s1 = apply(s0, build);
+    const log = recordCommand(null, s0, build, s1);
+
+    const undone = undoOnce(log);
+    expect(hashOf(undone.state)).toBe(hashOf(s0));
+    expect(() => apply(undone.state, buildCommand("FARMSTEAD", undone.state))).not.toThrow();
+  });
+
   it("removes an earlier construction and keeps a later move", () => {
     const s0 = newState();
     const build = buildCommand("FARMSTEAD", s0);

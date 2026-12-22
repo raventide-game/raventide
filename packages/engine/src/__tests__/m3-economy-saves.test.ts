@@ -166,9 +166,10 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const timberAfterCancel = cancelled.state.factions.find((f) => f.id === "clan-bjorn")!.treasury.timber;
     expect(timberAfterCancel).toBeGreaterThan(timberAfterQueue);
 
-    // Re-queue and advance turns until Lumber Camp completes
+    // Re-queue on the next turn and advance turns until Lumber Camp completes
+    const nextTurn = applyTurnBatch(cancelled.state, { turn: cancelled.state.turn, commands: [] }, twinFjords).state;
     let cur = applyCommand(
-      cancelled.state,
+      nextTurn,
       {
         type: "START_CONSTRUCTION",
         factionId: "clan-bjorn",
@@ -695,17 +696,20 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const capId = initial.settlements[0]!.id;
 
     // Queue LUMBER_CAMP first
-    const queued = applyCommand(
-      initial,
-      {
-        type: "START_CONSTRUCTION",
-        factionId: "clan-bjorn",
-        settlementId: capId,
-        action: "BUILD",
-        buildingKind: "LUMBER_CAMP"
-      },
-      twinFjords
-    ).state;
+    const queued = advanceMonths(
+      applyCommand(
+        initial,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: capId,
+          action: "BUILD",
+          buildingKind: "LUMBER_CAMP"
+        },
+        twinFjords
+      ).state,
+      1
+    );
 
     // Submitting START_CONSTRUCTION + CANCEL_CONSTRUCTION in either array order resolves identically:
     // canonical sort executes CANCEL_CONSTRUCTION before START_CONSTRUCTION

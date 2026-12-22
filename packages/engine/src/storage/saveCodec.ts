@@ -422,6 +422,8 @@ function isValidSettlement(value: unknown): boolean {
   if (!isSafeInt(value.lastSalliedTurn) || value.lastSalliedTurn < 0) return false;
   if (!isSafeInt(value.lastPillagedTurn) || value.lastPillagedTurn < 0) return false;
   if (!isSafeInt(value.gateSabotagedUntilTurn) || value.gateSabotagedUntilTurn < 0) return false;
+  if (!isSafeInt(value.lastCivilStartTurn) || value.lastCivilStartTurn < 0) return false;
+  if (!isSafeInt(value.lastMilitaryStartTurn) || value.lastMilitaryStartTurn < 0) return false;
   return true;
 }
 
@@ -684,6 +686,8 @@ export function isValidGameState(state: unknown): state is GameState {
       s.lastAssaultedTurn > state.turn ||
       s.lastSalliedTurn > state.turn ||
       s.lastPillagedTurn > state.turn ||
+      s.lastCivilStartTurn > state.turn ||
+      s.lastMilitaryStartTurn > state.turn ||
       (s.gateSabotagedUntilTurn !== 0 &&
         s.gateSabotagedUntilTurn > state.turn + GATE_SABOTAGE_DURATION_TURNS)
     ) {

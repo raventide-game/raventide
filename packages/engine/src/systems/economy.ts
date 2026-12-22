@@ -827,6 +827,8 @@ export interface Settlement {
   readonly lastSalliedTurn: number;
   readonly lastPillagedTurn: number;
   readonly gateSabotagedUntilTurn: number;
+  readonly lastCivilStartTurn: number;
+  readonly lastMilitaryStartTurn: number;
 }
 
 export interface SeasonModifier {
@@ -1117,7 +1119,9 @@ export function createStartingSettlement(
     lastAssaultedTurn: 0,
     lastSalliedTurn: 0,
     lastPillagedTurn: 0,
-    gateSabotagedUntilTurn: 0
+    gateSabotagedUntilTurn: 0,
+    lastCivilStartTurn: 0,
+    lastMilitaryStartTurn: 0
   };
 }
 
@@ -1162,14 +1166,12 @@ function addResources(treasury: FactionTreasury, delta: ResourceBundle): Faction
   };
 }
 
-export function getTrackStartedThisTurn(
+export function hasTrackStartedThisTurn(
   settlement: Settlement,
   track: ConstructionTrack,
   turn: number
-): ActiveConstruction | undefined {
-  return settlement.constructions.find(
-    (c) => getBuildingTrack(c.buildingKind) === track && c.startedTurn === turn
-  );
+): boolean {
+  return (track === "CIVIL" ? settlement.lastCivilStartTurn : settlement.lastMilitaryStartTurn) === turn;
 }
 
 export function countPendingBuilds(settlement: Settlement): number {
@@ -1187,7 +1189,7 @@ export function startSettlementConstruction(
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   const track = action === "UPGRADE_HALL" ? "CIVIL" : getBuildingTrack(buildingKind);
-  if (getTrackStartedThisTurn(settlement, track, turn)) {
+  if (hasTrackStartedThisTurn(settlement, track, turn)) {
     throw new Error(`${settlement.name} already started a ${track} construction this turn`);
   }
   if (settlement.constructions.some((c) => c.buildingKind === buildingKind)) {
@@ -1283,7 +1285,8 @@ export function startSettlementConstruction(
   };
   const nextSettlement: Settlement = {
     ...settlement,
-    constructions: [...settlement.constructions, construction]
+    constructions: [...settlement.constructions, construction],
+    ...(track === "CIVIL" ? { lastCivilStartTurn: turn } : { lastMilitaryStartTurn: turn })
   };
 
   return { faction: nextFaction, settlement: nextSettlement, label };

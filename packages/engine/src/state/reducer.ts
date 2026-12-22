@@ -56,7 +56,7 @@ import {
   countPendingBuilds,
   createStartingSettlement,
   getBuildingTrack,
-  getTrackStartedThisTurn,
+  hasTrackStartedThisTurn,
   HALL_TIER_SPECS,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
@@ -558,7 +558,7 @@ function getValidConstructionCost(
     return null;
   }
   const track = action === "UPGRADE_HALL" ? "CIVIL" : getBuildingTrack(buildingKind);
-  if (getTrackStartedThisTurn(settlement, track, turn)) {
+  if (hasTrackStartedThisTurn(settlement, track, turn)) {
     return null;
   }
   if (settlement.constructions.some((c) => c.buildingKind === buildingKind)) {

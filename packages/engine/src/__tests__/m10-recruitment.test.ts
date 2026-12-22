@@ -229,7 +229,25 @@ describe("M10 construction tracks", () => {
     ).toThrow(/already has a Hall upgrade under construction/);
   });
 
-  it("refunds a same-turn cancel fully and frees the track for this turn", () => {
+  it("keeps the track closed for the turn after a same-turn cancel", () => {
+    const queued = start(newState(), "FARMSTEAD");
+    const cancelled = applyCommand(
+      queued,
+      {
+        type: "CANCEL_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: capitalOf(queued).id,
+        buildingKind: "FARMSTEAD"
+      },
+      twinFjords
+    ).state;
+    expect(() => start(cancelled, "GRANARY")).toThrow(/already started a CIVIL construction this turn/);
+    expect(() => start(advance(cancelled, 1), "GRANARY")).not.toThrow();
+    expect(isValidGameState(cancelled)).toBe(true);
+    expect(isValidGameState(withSettlement(cancelled, capitalOf(cancelled).id, { lastCivilStartTurn: cancelled.turn + 1 }))).toBe(false);
+  });
+
+  it("refunds a same-turn cancel fully and keeps the track closed this turn", () => {
     const initial = newState();
     const before = treasuryOf(initial).timber;
     const queued = start(initial, "LUMBER_CAMP");
@@ -247,8 +265,7 @@ describe("M10 construction tracks", () => {
     expect(treasuryOf(cancelled).timber).toBe(before);
     expect(capitalOf(cancelled).constructions).toEqual([]);
 
-    const restarted = start(cancelled, "GRANARY");
-    expect(capitalOf(restarted).constructions.map((c) => c.buildingKind)).toEqual(["GRANARY"]);
+    expect(() => start(cancelled, "GRANARY")).toThrow(/already started a CIVIL construction this turn/);
   });
 
   it("refunds half when cancelling a build started in an earlier turn", () => {
