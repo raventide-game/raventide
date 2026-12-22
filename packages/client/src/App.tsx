@@ -287,6 +287,14 @@ export function App() {
   const activeFactionId: FactionId = isMpMatch
     ? mpSnapshot.session!.localFactionId
     : HUMAN_FACTION_ID;
+  const localMpSlot = isMpMatch
+    ? (mpSnapshot.session!.slots.find((s) => s.factionId === activeFactionId) ?? null)
+    : null;
+  const localIsConnectedHuman =
+    localMpSlot !== null &&
+    localMpSlot.controller === "HUMAN" &&
+    localMpSlot.connectionState === "CONNECTED" &&
+    localMpSlot.peerId === mpSnapshot.session!.localPeerId;
 
   const setMpQueuedCommandsSynced = useCallback((next: readonly GameCommand[]) => {
     mpQueuedCommandsRef.current = next;
@@ -560,6 +568,12 @@ export function App() {
       if (!isMpMatch || !mpSnapshot.session) {
         return { ok: false, message: "Not in a multiplayer match" };
       }
+      if (!localIsConnectedHuman) {
+        return {
+          ok: false,
+          message: "Your faction is no longer controlled by a connected human peer"
+        };
+      }
       if (mpSnapshot.localCommittedThisTurn) {
         return {
           ok: false,
@@ -604,6 +618,7 @@ export function App() {
     },
     [
       isMpMatch,
+      localIsConnectedHuman,
       mpSnapshot.localCommittedThisTurn,
       mpSnapshot.session,
       gameState,
@@ -1194,13 +1209,20 @@ export function App() {
   const handleMpCommitTurn = useCallback(() => {
     if (!isMpMatch || !mpSnapshot.session) return;
     if (battleModalOpen && battleModalLocked) return;
-    if (mpSnapshot.localCommittedThisTurn || mpSnapshot.session.phase === "DESYNCED") return;
+    if (
+      !localIsConnectedHuman ||
+      mpSnapshot.localCommittedThisTurn ||
+      mpSnapshot.session.phase === "DESYNCED"
+    ) {
+      return;
+    }
     mpControllerRef.current?.commitTurn([
       { type: "RECORD_DEED", factionId: activeFactionId, renownDelta: 5 },
       ...mpQueuedCommandsRef.current
     ]);
   }, [
     isMpMatch,
+    localIsConnectedHuman,
     mpSnapshot.localCommittedThisTurn,
     mpSnapshot.session,
     battleModalOpen,
@@ -2012,14 +2034,6 @@ export function App() {
           result: unopposedResult,
           isSallyOut: false
         };
-        if (
-          queueMpCommand(assaultCmd, (kind, message) => {
-            setMoveFeedback(message);
-            setSiegeFeedback({ kind, message });
-          })
-        ) {
-          return;
-        }
         const res = applyCommand(gameState, assaultCmd, hexMap);
         stateGenRef.current += 1;
         setGameState(res.state);
@@ -2858,18 +2872,23 @@ export function App() {
 
         {isMpMatch && mpSnapshot.session && (() => {
           const mpSession = mpSnapshot.session;
-          const localSlot = mpSession.slots.find((s) => s.factionId === activeFactionId);
-          const localIsConnectedHuman =
-            localSlot !== undefined &&
-            localSlot.controller === "HUMAN" &&
-            localSlot.connectionState === "CONNECTED" &&
-            localSlot.peerId === mpSession.localPeerId;
           const humanSlots = mpSession.slots.filter((s) => s.controller === "HUMAN");
-          const connectedHumans = humanSlots.filter((s) => s.connectionState === "CONNECTED");
-          const disconnectedHumans = humanSlots.filter(
-            (s) => s.connectionState === "DISCONNECTED"
-          );
-          const votesNeeded = Math.floor(connectedHumans.length / 2) + 1;
+          const totalHumanSlots = humanSlots.length;
+          const nonTargetHumanCount = Math.max(1, totalHumanSlots - 1);
+          const votesNeeded = Math.floor(nonTargetHumanCount / 2) + 1;
+          const hasSecurityViolation = mpSession.violations.length > 0;
+          const votableHumans = humanSlots.filter((slot) => {
+            if (slot.factionId === activeFactionId) return false;
+            if (slot.connectionState === "DISCONNECTED") return true;
+            const hasCommitted = mpSession.committedFactions.includes(slot.factionId);
+            const hasRevealed = mpSession.revealedFactions.includes(slot.factionId);
+            const hasVotes = (mpSession.botTakeoverVotes[slot.factionId]?.length ?? 0) > 0;
+            return (
+              hasSecurityViolation ||
+              hasVotes ||
+              (mpSnapshot.localCommittedThisTurn && (!hasCommitted || !hasRevealed))
+            );
+          });
           const isDesynced = mpSession.phase === "DESYNCED";
           return (
             <div
@@ -2885,7 +2904,7 @@ export function App() {
                   className="mp-hud-clan"
                   data-testid="mp-hud-local-faction"
                 >
-                  {localSlot?.factionName ?? activeFactionId}
+                  {localMpSlot?.factionName ?? activeFactionId}
                 </span>
               </div>
               <div className="hud-row">
@@ -2925,20 +2944,32 @@ export function App() {
                     : `Chain T${mpSession.turnHashChain.length} · Synced`}
                 </span>
               </div>
+              {mpSnapshot.errorMessage && (
+                <div
+                  className="hud-save-status err"
+                  role="alert"
+                  data-testid="mp-hud-error"
+                >
+                  {mpSnapshot.errorMessage}
+                </div>
+              )}
               <button
                 type="button"
                 className="hud-btn mp-hud-commit-btn"
                 data-testid="mp-commit-turn-btn"
                 disabled={
+                  !localIsConnectedHuman ||
                   mpSnapshot.localCommittedThisTurn ||
                   isDesynced ||
                   (battleModalOpen && battleModalLocked)
                 }
                 onClick={handleMpCommitTurn}
               >
-                {mpSnapshot.localCommittedThisTurn
-                  ? `Committed Turn ${mpSession.turn}`
-                  : `Commit Turn (MP)${mpQueuedCommands.length > 0 ? ` · ${mpQueuedCommands.length} queued` : ""}`}
+                {!localIsConnectedHuman
+                  ? "Bot / Disconnected"
+                  : mpSnapshot.localCommittedThisTurn
+                    ? `Committed Turn ${mpSession.turn}`
+                    : `Commit Turn (MP)${mpQueuedCommands.length > 0 ? ` · ${mpQueuedCommands.length} queued` : ""}`}
               </button>
               {mpQueuedCommands.length > 0 && !mpSnapshot.localCommittedThisTurn && (
                 <button
@@ -2951,9 +2982,9 @@ export function App() {
                   Clear Queued Orders ({mpQueuedCommands.length})
                 </button>
               )}
-              {disconnectedHumans.length > 0 && (
+              {votableHumans.length > 0 && (
                 <div className="mp-hud-votes">
-                  {disconnectedHumans.map((slot) => {
+                  {votableHumans.map((slot) => {
                     const votes = mpSession.botTakeoverVotes[slot.factionId] ?? [];
                     const alreadyVoted = votes.includes(mpSession.localPeerId);
                     return (

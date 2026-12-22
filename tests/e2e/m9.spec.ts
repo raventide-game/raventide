@@ -208,6 +208,13 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         await expect(survivorA.getByTestId("open-religion-btn")).toContainText("Cult of Odin");
         await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
         await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
+
+        // Verify survivorB's queued Timber Granary (1-turn build) actually completed in synchronized state
+        await survivorB.getByTestId("open-settlement-btn").click();
+        await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
+        await expect(survivorB.getByTestId("built-GRANARY")).toBeVisible();
+        await survivorB.getByTestId("close-settlement-btn").click();
+        await expect(survivorB.getByTestId("settlement-drawer")).toHaveCount(0);
       }
 
       if (nextTurn === 5) {

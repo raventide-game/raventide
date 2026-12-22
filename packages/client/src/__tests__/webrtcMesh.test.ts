@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildLobbyStartMessage,
+  getBuiltinMap,
+  type PeerSlot
+} from "@raventide/engine";
+import {
   createSignedPeerIdentity,
   generatePeerId,
   generateTurnNonce,
@@ -15,13 +20,19 @@ import {
   type TransportStatus
 } from "../net/transport";
 import {
+  hasForbiddenKeys,
+  MAX_PENDING_SIG_VERIFICATIONS,
+  REQUIRED_SELF_CERT_PEER_ID_RE,
+  signManualSdpToken,
   signSignalEnvelope,
   WebRtcMeshTransport,
   type BroadcastChannelLike,
   type RTCDataChannelLike,
   type RTCPeerConnectionLike,
+  type WebRtcMeshOptions,
   type WebSocketLike
 } from "../net/webrtcMesh";
+import { MultiplayerController } from "../net/mpController";
 
 class FakeBroadcastBus {
   private readonly channels = new Map<string, Set<FakeBroadcastChannel>>();
@@ -1077,11 +1088,16 @@ describe("M9 WebRtcMeshTransport", () => {
     await flushAsync();
     expect(messagesOnB).toEqual([{ from: identityA.peerId, payload: { kind: "STILL_CONNECTED" } }]);
 
-    // Validly signed BYE over signaling alone (while DC is still open) disconnects cleanly
+    // Validly signed BYE over signaling alone (with active sessionNonce) disconnects cleanly
+    const peerASignalWithNonce = observedSignals.find(
+      (s) => s.from === identityA.peerId && typeof s.sessionNonce === "string"
+    );
+    expect(typeof peerASignalWithNonce?.sessionNonce).toBe("string");
     const validSignedBye = await signSignalEnvelope(identityA, {
       roomId: "AUTH-BYE",
       kind: "BYE",
-      from: identityA.peerId
+      from: identityA.peerId,
+      sessionNonce: peerASignalWithNonce!.sessionNonce as string
     });
     attackerChannel.postMessage(validSignedBye);
     await flushAsync(8);
@@ -1278,7 +1294,7 @@ describe("M9 WebRtcMeshTransport", () => {
     const host = new WebRtcMeshTransport({
       roomId: "CAP-ROOM",
       localPeerId: "z-host",
-      handshakeTimeoutMs: 60,
+      handshakeTimeoutMs: 400,
       createPeerConnection: (cfg) => {
         const pc = rtcNet.createPeerConnection(cfg);
         hostPcs.push(pc);
@@ -1300,7 +1316,9 @@ describe("M9 WebRtcMeshTransport", () => {
       remotes.push(remote);
       await remote.connect({});
     }
-    await flushAsync(20);
+    for (let attempt = 0; attempt < 40 && host.getConnectedPeers().length < MAX_PEERS_PER_ROOM - 1; attempt += 1) {
+      await flushAsync(4);
+    }
     expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 1);
 
     // 16th remote peer must be rejected by host (room has 1 local + 15 remotes = 16)
@@ -1370,8 +1388,8 @@ describe("M9 WebRtcMeshTransport", () => {
     const halfOpenPc = hostPcs[hostPcs.length - 1]!;
     expect(halfOpenPc.closed).toBe(false);
 
-    // Wait beyond handshakeTimeoutMs (60ms) -> half-open peer must be torn down
-    await new Promise<void>((resolve) => setTimeout(resolve, 110));
+    // Wait beyond handshakeTimeoutMs (400ms) -> half-open peer must be torn down
+    await new Promise<void>((resolve) => setTimeout(resolve, 480));
     expect(halfOpenPc.closed).toBe(true);
     // Established peers must NOT be affected by handshakeTimeoutMs
     expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 3);
@@ -1390,6 +1408,7 @@ describe("M9 WebRtcMeshTransport", () => {
     const wsHub = new FakeWebSocketHub();
     const errors: string[] = [];
 
+    const identityB = await createSignedPeerIdentity("peer");
     const peerA = new WebRtcMeshTransport({
       roomId: "SEC-SDP",
       localPeerId: "peer-a",
@@ -1400,7 +1419,7 @@ describe("M9 WebRtcMeshTransport", () => {
     });
     const peerB = new WebRtcMeshTransport({
       roomId: "SEC-SDP",
-      localPeerId: "peer-b",
+      identity: identityB,
       createPeerConnection: rtcNet.createPeerConnection,
       createBroadcastChannel: null
     });
@@ -1465,7 +1484,7 @@ describe("M9 WebRtcMeshTransport", () => {
       v: 1,
       kind: "answer",
       roomId: "SEC-SDP",
-      from: "peer-b",
+      from: identityB.peerId,
       to: "peer-a",
       offerId: "manual-nonexistent-id",
       sdp: { type: "answer", sdp: "v=0\r\n" }
@@ -1476,7 +1495,7 @@ describe("M9 WebRtcMeshTransport", () => {
       v: 1,
       kind: "answer",
       roomId: "SEC-SDP",
-      from: "peer-b",
+      from: identityB.peerId,
       to: "peer-a",
       sdp: { type: "answer", sdp: "v=0\r\n" }
     });
@@ -1485,7 +1504,7 @@ describe("M9 WebRtcMeshTransport", () => {
     // Valid answer1 completes peerA <-> peerB connection
     await peerA.acceptManualAnswer(answer1.token);
     await flushAsync();
-    expect(peerA.getConnectedPeers()).toEqual(["peer-b"]);
+    expect(peerA.getConnectedPeers()).toEqual([identityB.peerId]);
 
     // 7. Failed setRemoteDescription in acceptManualAnswer must NOT tear down existing peer-b
     const offer2Decoded = JSON.parse(globalThis.atob(offer2.token)) as { offerId: string };
@@ -1494,11 +1513,11 @@ describe("M9 WebRtcMeshTransport", () => {
     pendingPcForOffer2.setRemoteDescription = async () => {
       throw new Error("Simulated invalid SDP failure");
     };
-    const failingAnswerForExistingPeer = encodeRaw({
+    const failingAnswerForExistingPeer = await signManualSdpToken(identityB, {
       v: 1,
       kind: "answer",
       roomId: "SEC-SDP",
-      from: "peer-b",
+      from: identityB.peerId,
       to: "peer-a",
       offerId: offer2Decoded.offerId,
       sdp: { type: "answer", sdp: "v=0\r\na=bad\r\n" }
@@ -1507,7 +1526,7 @@ describe("M9 WebRtcMeshTransport", () => {
       /Simulated invalid SDP failure/
     );
     // Existing peer-b connection must remain alive!
-    expect(peerA.getConnectedPeers()).toEqual(["peer-b"]);
+    expect(peerA.getConnectedPeers()).toEqual([identityB.peerId]);
 
     rogueBc.close();
     rogueWs.close();
@@ -1584,15 +1603,898 @@ describe("M9 WebRtcMeshTransport", () => {
     expect(disconnectedOnB).toEqual([]);
     expect(peerB.getConnectedPeers()).toEqual(["peer-a"]);
 
-    // 3. Persistent ICE disconnected -> tears down after grace window expires
+    // 3. Persistent ICE disconnected -> tears down after grace window expires and re-announces PRESENCE
+    // First, verify when remote is genuinely offline (no signaling), peer stays torn down
+    const offlineBus = new FakeBroadcastBus();
+    const offlineNet = new FakeRtcNetwork();
+    const offlinePcsB: FakeRTCPeerConnection[] = [];
+    const offlineDisconnectedB: string[] = [];
+    let offlineChannelA: FakeBroadcastChannel | null = null;
+    const offlinePeerA = new WebRtcMeshTransport({
+      roomId: "ICE-OFFLINE",
+      localPeerId: "peer-a",
+      createPeerConnection: offlineNet.createPeerConnection,
+      createBroadcastChannel: (name) => {
+        offlineChannelA = new FakeBroadcastChannel(name, offlineBus);
+        return offlineChannelA;
+      }
+    });
+    const offlinePeerB = new WebRtcMeshTransport({
+      roomId: "ICE-OFFLINE",
+      localPeerId: "peer-b",
+      iceDisconnectGraceMs: 60,
+      createPeerConnection: (cfg) => {
+        const pc = offlineNet.createPeerConnection(cfg);
+        offlinePcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, offlineBus)
+    });
+    await offlinePeerA.connect({});
+    await offlinePeerB.connect({
+      onPeerDisconnected: (id) => offlineDisconnectedB.push(id)
+    });
+    await flushAsync();
+    expect(offlinePeerB.getConnectedPeers()).toEqual(["peer-a"]);
+
+    // Sever peerA's signaling channel to simulate peerA completely dropping offline
+    offlineChannelA!.close();
+    const offlinePcB = offlinePcsB[0]!;
+    offlinePcB.iceConnectionState = "disconnected";
+    offlinePcB.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
+    expect(offlinePeerB.getConnectedPeers()).toEqual(["peer-a"]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(offlineDisconnectedB).toEqual(["peer-a"]);
+    expect(offlinePeerB.getConnectedPeers()).toEqual([]);
+    offlinePeerA.disconnect();
+    offlinePeerB.disconnect();
+
+    // Now on the live bus where peerA is still reachable, grace expiry tears down AND re-announces PRESENCE to auto-re-establish
     pcB.iceConnectionState = "disconnected";
     pcB.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
     expect(peerB.getConnectedPeers()).toEqual(["peer-a"]);
-    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    await new Promise<void>((resolve) => setTimeout(resolve, 120));
+    await flushAsync(12);
     expect(disconnectedOnB).toEqual(["peer-a"]);
-    expect(peerB.getConnectedPeers()).toEqual([]);
+    expect(peerB.getConnectedPeers()).toEqual(["peer-a"]);
+    expect(pcsB.length).toBeGreaterThanOrEqual(2);
 
     peerA.disconnect();
     peerB.disconnect();
+  });
+
+  it("signs and verifies Manual SDP tokens and rejects forged/unsigned tokens claiming a victim peerId without tearing down the victim", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const victimId = await createSignedPeerIdentity("jarl");
+    const hostId = await createSignedPeerIdentity("jarl");
+    const attackerId = await createSignedPeerIdentity("jarl");
+
+    const host = new WebRtcMeshTransport({
+      roomId: "MAN-SIG",
+      identity: hostId,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    const victim = new WebRtcMeshTransport({
+      roomId: "MAN-SIG",
+      identity: victimId,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+
+    await host.connect({});
+    await victim.connect({});
+
+    const legitOffer = await host.createManualOffer();
+    const decodedLegitOffer = JSON.parse(globalThis.atob(legitOffer.token)) as Record<string, unknown>;
+    expect(decodedLegitOffer.pubKey).toEqual(hostId.publicKeyJwk);
+    expect(typeof decodedLegitOffer.sig).toBe("string");
+
+    const legitAnswer = await victim.acceptManualOffer(legitOffer.token);
+    const decodedLegitAnswer = JSON.parse(globalThis.atob(legitAnswer.token)) as Record<string, unknown>;
+    expect(decodedLegitAnswer.pubKey).toEqual(victimId.publicKeyJwk);
+    expect(typeof decodedLegitAnswer.sig).toBe("string");
+
+    await host.acceptManualAnswer(legitAnswer.token);
+    await flushAsync();
+    expect(host.getConnectedPeers()).toEqual([victimId.peerId]);
+    expect(victim.getConnectedPeers()).toEqual([hostId.peerId]);
+
+    const pcCountBeforeAttacks = rtcNet.createdPcs.length;
+
+    // 1. Unsigned Manual SDP offer claiming victim's jarl-pk- ID must be rejected without touching victim
+    const unsignedOfferToken = globalThis.btoa(
+      JSON.stringify({
+        v: 1,
+        kind: "offer",
+        roomId: "MAN-SIG",
+        from: victimId.peerId,
+        offerId: "manual-unsigned-1",
+        sdp: { type: "offer", sdp: "v=0\r\na=forged\r\n" }
+      })
+    );
+    await expect(host.acceptManualOffer(unsignedOfferToken)).rejects.toThrow(/signature|invalid/i);
+    expect(rtcNet.createdPcs.length).toBe(pcCountBeforeAttacks);
+    expect(host.getConnectedPeers()).toEqual([victimId.peerId]);
+
+    // 2. Manual SDP offer signed by attacker's key claiming victim's jarl-pk- ID must be rejected
+    const forgedOfferToken = await signManualSdpToken(attackerId, {
+      v: 1,
+      kind: "offer",
+      roomId: "MAN-SIG",
+      from: victimId.peerId,
+      offerId: "manual-forged-1",
+      sdp: { type: "offer", sdp: "v=0\r\na=forged\r\n" }
+    });
+    await expect(host.acceptManualOffer(forgedOfferToken)).rejects.toThrow(/fingerprint|key|signature/i);
+    expect(rtcNet.createdPcs.length).toBe(pcCountBeforeAttacks);
+    expect(host.getConnectedPeers()).toEqual([victimId.peerId]);
+
+    // 3. Forged/unsigned Manual SDP answer for a pending offer must be rejected BEFORE setRemoteDescription
+    const pendingOffer = await host.createManualOffer();
+    const pendingOfferDecoded = JSON.parse(globalThis.atob(pendingOffer.token)) as { offerId: string };
+    const pendingPc = rtcNet.createdPcs[rtcNet.createdPcs.length - 1]!;
+    const setRemoteSpy = vi.spyOn(pendingPc, "setRemoteDescription");
+
+    const unsignedAnswerToken = globalThis.btoa(
+      JSON.stringify({
+        v: 1,
+        kind: "answer",
+        roomId: "MAN-SIG",
+        from: victimId.peerId,
+        to: hostId.peerId,
+        offerId: pendingOfferDecoded.offerId,
+        sdp: { type: "answer", sdp: "v=0\r\na=forged\r\n" }
+      })
+    );
+    await expect(host.acceptManualAnswer(unsignedAnswerToken)).rejects.toThrow(/signature|invalid/i);
+    expect(setRemoteSpy).not.toHaveBeenCalled();
+    expect(host.getConnectedPeers()).toEqual([victimId.peerId]);
+
+    const forgedAnswerToken = await signManualSdpToken(attackerId, {
+      v: 1,
+      kind: "answer",
+      roomId: "MAN-SIG",
+      from: victimId.peerId,
+      to: hostId.peerId,
+      offerId: pendingOfferDecoded.offerId,
+      sdp: { type: "answer", sdp: "v=0\r\na=forged\r\n" }
+    });
+    await expect(host.acceptManualAnswer(forgedAnswerToken)).rejects.toThrow(/fingerprint|key|signature/i);
+    expect(setRemoteSpy).not.toHaveBeenCalled();
+    expect(host.getConnectedPeers()).toEqual([victimId.peerId]);
+
+    host.disconnect();
+    victim.disconnect();
+
+    // 4. Clean fallback when crypto.subtle is absent (non-WebCrypto environment)
+    const realCrypto = globalThis.crypto;
+    const cryptoWithoutSubtle = {
+      getRandomValues: realCrypto.getRandomValues.bind(realCrypto)
+    };
+    vi.stubGlobal("crypto", cryptoWithoutSubtle);
+    try {
+      const noCryptoA = new WebRtcMeshTransport({
+        roomId: "NO-CRYPTO-MAN",
+        localPeerId: "peer-nc-a",
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: null
+      });
+      const noCryptoB = new WebRtcMeshTransport({
+        roomId: "NO-CRYPTO-MAN",
+        localPeerId: "peer-nc-b",
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: null
+      });
+      await noCryptoA.connect({});
+      await noCryptoB.connect({});
+      const ncOffer = await noCryptoA.createManualOffer();
+      const ncAnswer = await noCryptoB.acceptManualOffer(ncOffer.token);
+      await noCryptoA.acceptManualAnswer(ncAnswer.token);
+      await flushAsync();
+      expect(noCryptoA.getConnectedPeers()).toEqual(["peer-nc-b"]);
+      expect(noCryptoB.getConnectedPeers()).toEqual(["peer-nc-a"]);
+      noCryptoA.disconnect();
+      noCryptoB.disconnect();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects replayed BYE with stale sessionNonce after peer reconnects", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const observedSignals: Array<Record<string, unknown>> = [];
+    const observer = new FakeBroadcastChannel("raventide-signal-v1:NONCE-BYE", bus);
+    observer.onmessage = (ev: MessageEvent) => {
+      if (ev.data && typeof ev.data === "object") {
+        observedSignals.push(ev.data as Record<string, unknown>);
+      }
+    };
+
+    const identityA = await createSignedPeerIdentity("jarl");
+    const identityB = await createSignedPeerIdentity("jarl");
+    const disconnectedOnB: string[] = [];
+
+    const peerA = new WebRtcMeshTransport({
+      roomId: "NONCE-BYE",
+      identity: identityA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    const peerB = new WebRtcMeshTransport({
+      roomId: "NONCE-BYE",
+      identity: identityB,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+
+    await peerA.connect({});
+    await peerB.connect({
+      onPeerDisconnected: (id) => disconnectedOnB.push(id)
+    });
+    await flushAsync();
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+
+    // Disconnect peerA cleanly -> capture its signed epoch-1 BYE envelope
+    peerA.disconnect();
+    await flushAsync(8);
+    expect(disconnectedOnB).toEqual([identityA.peerId]);
+    const epoch1Bye = observedSignals.find(
+      (s) => s.kind === "BYE" && s.from === identityA.peerId
+    );
+    expect(epoch1Bye).toBeTruthy();
+    expect(typeof epoch1Bye?.sessionNonce).toBe("string");
+    expect(epoch1Bye?.sessionNonce).toMatch(/^[0-9a-f]{16}$/);
+
+    // Reconnect peerA with the SAME identity (new connect() epoch -> fresh sessionNonce)
+    const signalsBeforeReconnect = observedSignals.length;
+    await peerA.connect({});
+    await flushAsync();
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+
+    const epoch2Signal = observedSignals
+      .slice(signalsBeforeReconnect)
+      .find((s) => s.from === identityA.peerId && typeof s.sessionNonce === "string");
+    expect(epoch2Signal?.sessionNonce).toMatch(/^[0-9a-f]{16}$/);
+    expect(epoch2Signal?.sessionNonce).not.toBe(epoch1Bye?.sessionNonce);
+
+    // Replay the validly-signed epoch-1 BYE -> MUST be rejected!
+    const replayer = new FakeBroadcastChannel("raventide-signal-v1:NONCE-BYE", bus);
+    replayer.postMessage(epoch1Bye);
+    await flushAsync(8);
+    expect(disconnectedOnB).toEqual([identityA.peerId]);
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+
+    // Also reject a freshly signed BYE missing sessionNonce
+    const noNonceBye = await signSignalEnvelope(identityA, {
+      roomId: "NONCE-BYE",
+      kind: "BYE",
+      from: identityA.peerId
+    });
+    replayer.postMessage(noNonceBye);
+    await flushAsync(8);
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+
+    replayer.close();
+    observer.close();
+    peerA.disconnect();
+    peerB.disconnect();
+  });
+
+  it("rejects ICE candidates with extra unsigned properties or invalid types and sanitizes valid candidates", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const pcsB: FakeRTCPeerConnection[] = [];
+    const identityA = await createSignedPeerIdentity("jarl");
+    const identityB = await createSignedPeerIdentity("jarl");
+
+    const peerB = new WebRtcMeshTransport({
+      roomId: "ICE-SAN",
+      identity: identityB,
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        pcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerB.connect({});
+
+    const injector = new FakeBroadcastChannel("raventide-signal-v1:ICE-SAN", bus);
+
+    // 1. ICE envelope with extra unknown property attached after signing (unsigned smuggling)
+    const validBase = await signSignalEnvelope(identityA, {
+      roomId: "ICE-SAN",
+      kind: "ICE",
+      from: identityA.peerId,
+      to: identityB.peerId,
+      candidate: {
+        candidate: "candidate:smuggled 1 udp 1 127.0.0.1 4000 typ host",
+        sdpMid: "0",
+        sdpMLineIndex: 0
+      }
+    });
+    const smuggledEnvelope = {
+      ...validBase,
+      candidate: {
+        ...(validBase.candidate as Record<string, unknown>),
+        evilExtra: "injected-unsigned-prop"
+      }
+    };
+    injector.postMessage(smuggledEnvelope);
+
+    // 2. ICE envelope with non-string candidate field
+    const nonStringCand = await signSignalEnvelope(identityA, {
+      roomId: "ICE-SAN",
+      kind: "ICE",
+      from: identityA.peerId,
+      to: identityB.peerId,
+      candidate: {
+        candidate: "candidate:placeholder 1 udp 1 127.0.0.1 4001 typ host",
+        sdpMid: "0"
+      }
+    });
+    injector.postMessage({
+      ...nonStringCand,
+      candidate: { candidate: 12345, sdpMid: "0" }
+    });
+
+    // 3. Valid ICE candidate with allowed keys only -> MUST be accepted and sanitized
+    const cleanIce = await signSignalEnvelope(identityA, {
+      roomId: "ICE-SAN",
+      kind: "ICE",
+      from: identityA.peerId,
+      to: identityB.peerId,
+      candidate: {
+        candidate: "candidate:clean 1 udp 1 127.0.0.1 4002 typ host",
+        sdpMid: "0",
+        sdpMLineIndex: 0,
+        usernameFragment: "ufrag1"
+      }
+    });
+    injector.postMessage(cleanIce);
+    await flushAsync(8);
+
+    // Connect peerA so buffered early ICE candidates flush into peerB's pc
+    const peerA = new WebRtcMeshTransport({
+      roomId: "ICE-SAN",
+      identity: identityA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerA.connect({});
+    await flushAsync();
+
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+    const added = pcsB[0]!.addedIceCandidates;
+    expect(added.some((c) => c.candidate?.includes("candidate:smuggled"))).toBe(false);
+    expect(added.some((c) => c.candidate?.includes("candidate:clean"))).toBe(true);
+    const cleanEntry = added.find((c) => c.candidate?.includes("candidate:clean"))!;
+    expect(Object.keys(cleanEntry).sort()).toEqual([
+      "candidate",
+      "sdpMLineIndex",
+      "sdpMid",
+      "usernameFragment"
+    ]);
+
+    injector.close();
+    peerA.disconnect();
+    peerB.disconnect();
+  });
+
+  it("enforces REQUIRED_SELF_CERT_PEER_ID_RE rejecting crafted low-ASCII prefixes like 0-pk- and plain peer IDs", async () => {
+    expect(REQUIRED_SELF_CERT_PEER_ID_RE.test("jarl-pk-" + "a".repeat(32))).toBe(true);
+    expect(REQUIRED_SELF_CERT_PEER_ID_RE.test("0-pk-" + "a".repeat(32))).toBe(false);
+    expect(REQUIRED_SELF_CERT_PEER_ID_RE.test("peer-x")).toBe(false);
+
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const hostId = await createSignedPeerIdentity("jarl");
+    const lowPrefixId = await createSignedPeerIdentity("0");
+    const legitPeerId = await createSignedPeerIdentity("jarl");
+
+    // Host uses jarl-pk- identity -> requireSelfCertifyingPeerIds defaults to true
+    const host = new WebRtcMeshTransport({
+      roomId: "PREFIX-LOCK",
+      identity: hostId,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await host.connect({});
+
+    // 1. Crafted low-ASCII self-certifying prefix `0-pk-...` attempting to force-win coordinator election
+    const craftedPeer = new WebRtcMeshTransport({
+      roomId: "PREFIX-LOCK",
+      identity: lowPrefixId,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    // 2. Plain non-self-certifying ID `peer-x`
+    const plainPeer = new WebRtcMeshTransport({
+      roomId: "PREFIX-LOCK",
+      localPeerId: "peer-x",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await craftedPeer.connect({});
+    await plainPeer.connect({});
+    await flushAsync();
+
+    expect(host.getConnectedPeers()).toEqual([]);
+
+    // Also rejected over Manual SDP
+    const craftedManualOffer = await craftedPeer.createManualOffer();
+    await expect(host.acceptManualOffer(craftedManualOffer.token)).rejects.toThrow(/peer|prefix|self-certifying/i);
+    const plainManualOffer = await plainPeer.createManualOffer();
+    await expect(host.acceptManualOffer(plainManualOffer.token)).rejects.toThrow(/peer|prefix|self-certifying/i);
+
+    // 3. Legitimate `jarl-pk-...` peer connects cleanly
+    const legitPeer = new WebRtcMeshTransport({
+      roomId: "PREFIX-LOCK",
+      identity: legitPeerId,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await legitPeer.connect({});
+    await flushAsync();
+    expect(host.getConnectedPeers()).toEqual([legitPeerId.peerId]);
+
+    host.disconnect();
+    craftedPeer.disconnect();
+    plainPeer.disconnect();
+    legitPeer.disconnect();
+  });
+
+  it("caps per-peer pending signature verifications at MAX_PENDING_SIG_VERIFICATIONS (64)", async () => {
+    expect(MAX_PENDING_SIG_VERIFICATIONS).toBe(64);
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const hostId = await createSignedPeerIdentity("jarl");
+    const floodId = await createSignedPeerIdentity("jarl");
+
+    const verifySpy = vi.spyOn(globalThis.crypto.subtle, "verify");
+    try {
+      const host = new WebRtcMeshTransport({
+        roomId: "FLOOD-CAP",
+        identity: hostId,
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+      });
+      await host.connect({});
+
+      const floodEnvelope = await signSignalEnvelope(floodId, {
+        roomId: "FLOOD-CAP",
+        kind: "ICE",
+        from: floodId.peerId,
+        to: hostId.peerId,
+        candidate: { candidate: "candidate:flood 1 udp 1 127.0.0.1 9000 typ host", sdpMid: "0" }
+      });
+
+      const hostBc = new FakeBroadcastChannel("raventide-signal-v1:FLOOD-CAP", bus);
+      verifySpy.mockClear();
+
+      // Synchronously flood 150 signed envelopes before microtasks drain
+      for (let i = 0; i < 150; i += 1) {
+        hostBc.postMessage(floodEnvelope);
+      }
+      await flushAsync(20);
+
+      expect(verifySpy.mock.calls.length).toBeLessThanOrEqual(MAX_PENDING_SIG_VERIFICATIONS);
+      expect(verifySpy.mock.calls.length).toBeGreaterThan(0);
+
+      hostBc.close();
+      host.disconnect();
+    } finally {
+      verifySpy.mockRestore();
+    }
+  });
+
+  it("replaces a dying connection during ICE disconnect grace window upon verified PRESENCE/OFFER with a new sessionNonce", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const pcsB: FakeRTCPeerConnection[] = [];
+    const identityA = await createSignedPeerIdentity("jarl");
+    const identityB = await createSignedPeerIdentity("jarl");
+
+    let channelA: FakeBroadcastChannel | null = null;
+    const peerA = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLACE",
+      identity: identityA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => {
+        channelA = new FakeBroadcastChannel(name, bus);
+        return channelA;
+      }
+    });
+    const peerB = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLACE",
+      identity: identityB,
+      iceDisconnectGraceMs: 5_000, // Long grace window to prove immediate replacement
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        pcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+
+    await peerA.connect({});
+    await peerB.connect({});
+    await flushAsync();
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+    const oldPcB = pcsB[0]!;
+
+    // Simulate peerA abruptly dropping (close channel without notifying peerB cleanly)
+    // and peerB entering the 5-second ICE disconnect grace window
+    channelA!.close();
+    oldPcB.iceConnectionState = "disconnected";
+    oldPcB.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
+    expect(oldPcB.closed).toBe(false);
+
+    // PeerA reconnects with a fresh connect() epoch (new sessionNonce) on a new transport instance
+    const peerAReconnected = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLACE",
+      identity: identityA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerAReconnected.connect({});
+    await flushAsync(16);
+
+    // Old dying connection MUST be replaced immediately without waiting 5 seconds
+    expect(oldPcB.closed).toBe(true);
+    expect(pcsB.length).toBeGreaterThanOrEqual(2);
+    expect(peerB.getConnectedPeers()).toEqual([identityA.peerId]);
+    expect(peerAReconnected.getConnectedPeers()).toEqual([identityB.peerId]);
+
+    peerA.disconnect();
+    peerAReconnected.disconnect();
+    peerB.disconnect();
+  });
+
+  it("uses iterative fail-closed hasForbiddenKeys rejecting depth > 16 and cyclic graphs", () => {
+    // Depth 16 nested object (0..16) -> allowed
+    let okObj: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 16; i += 1) {
+      okObj = { nested: okObj };
+    }
+    expect(hasForbiddenKeys(okObj)).toBe(false);
+
+    // Depth 17 nested object -> fail-closed (returns true)
+    const tooDeep = { nested: okObj };
+    expect(hasForbiddenKeys(tooDeep)).toBe(true);
+
+    // Very deep object (2000 levels) -> iterative, no stack overflow, returns true
+    let veryDeep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 2000; i += 1) {
+      veryDeep = { n: veryDeep };
+    }
+    expect(hasForbiddenKeys(veryDeep)).toBe(true);
+
+    // Cyclic graph -> returns true without infinite loop
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    expect(hasForbiddenKeys(cyclic)).toBe(true);
+
+    // Prototype pollution key at shallow depth -> returns true
+    expect(hasForbiddenKeys(JSON.parse('{"a":{"__proto__":{"x":1}}}'))).toBe(true);
+    expect(hasForbiddenKeys({ constructor: {} })).toBe(true);
+    expect(hasForbiddenKeys({ prototype: {} })).toBe(true);
+  });
+
+  it("aborts createManualOffer, acceptManualOffer, and acceptManualAnswer cleanly after disconnect() without leaking pc/dc", async () => {
+    const rtcNet = new FakeRtcNetwork();
+
+    // 1. createManualOffer aborted mid-await by disconnect()
+    let resolveOffer!: (v: RTCSessionDescriptionInit) => void;
+    const controlledPc1 = rtcNet.createPeerConnection({});
+    controlledPc1.createOffer = () =>
+      new Promise<RTCSessionDescriptionInit>((resolve) => {
+        resolveOffer = resolve;
+      });
+    const t1 = new WebRtcMeshTransport({
+      roomId: "ABORT-1",
+      localPeerId: "peer-a",
+      createPeerConnection: () => controlledPc1,
+      createBroadcastChannel: null
+    });
+    await t1.connect({});
+    const offerPromise = t1.createManualOffer();
+    await flushAsync(4);
+    t1.disconnect();
+    resolveOffer({ type: "offer", sdp: "v=0\r\na=late\r\n" });
+    await expect(offerPromise).rejects.toThrow(/disconnect/i);
+    expect(controlledPc1.closed).toBe(true);
+    expect(controlledPc1.localChannel?.readyState).toBe("closed");
+
+    // 2. acceptManualOffer aborted mid-await by disconnect()
+    const sender = new WebRtcMeshTransport({
+      roomId: "ABORT-2",
+      localPeerId: "peer-sender",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    await sender.connect({});
+    const validOffer = await sender.createManualOffer();
+
+    let resolveSetRemote!: () => void;
+    const controlledPc2 = rtcNet.createPeerConnection({});
+    controlledPc2.setRemoteDescription = () =>
+      new Promise<void>((resolve) => {
+        resolveSetRemote = resolve;
+      });
+    const receiver = new WebRtcMeshTransport({
+      roomId: "ABORT-2",
+      localPeerId: "peer-receiver",
+      createPeerConnection: () => controlledPc2,
+      createBroadcastChannel: null
+    });
+    await receiver.connect({});
+    const acceptOfferPromise = receiver.acceptManualOffer(validOffer.token);
+    await flushAsync(4);
+    receiver.disconnect();
+    resolveSetRemote();
+    await expect(acceptOfferPromise).rejects.toThrow(/disconnect/i);
+    expect(controlledPc2.closed).toBe(true);
+    expect(receiver.getConnectedPeers()).toEqual([]);
+
+    // 3. acceptManualAnswer aborted mid-await by disconnect()
+    const offerer3 = new WebRtcMeshTransport({
+      roomId: "ABORT-3",
+      localPeerId: "peer-offerer",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    const answerer3 = new WebRtcMeshTransport({
+      roomId: "ABORT-3",
+      localPeerId: "peer-answerer",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    await offerer3.connect({});
+    await answerer3.connect({});
+    const offer3 = await offerer3.createManualOffer();
+    const pendingPc3 = rtcNet.createdPcs[rtcNet.createdPcs.length - 1]!;
+    const answer3 = await answerer3.acceptManualOffer(offer3.token);
+
+    let resolveAnswerSetRemote!: () => void;
+    pendingPc3.setRemoteDescription = () =>
+      new Promise<void>((resolve) => {
+        resolveAnswerSetRemote = resolve;
+      });
+    const acceptAnswerPromise = offerer3.acceptManualAnswer(answer3.token);
+    await flushAsync(4);
+    offerer3.disconnect();
+    resolveAnswerSetRemote();
+    await expect(acceptAnswerPromise).rejects.toThrow(/disconnect/i);
+    expect(pendingPc3.closed).toBe(true);
+    expect(offerer3.getConnectedPeers()).toEqual([]);
+
+    sender.disconnect();
+    answerer3.disconnect();
+  });
+});
+
+describe("M9 MultiplayerController security and reconnect fixes", () => {
+  it("enables requireSelfCertifyingPeerIds by default when WebCrypto is available", async () => {
+    const capturedOptions: WebRtcMeshOptions[] = [];
+    const rtcNet = new FakeRtcNetwork();
+    const controller = new MultiplayerController({
+      createTransport: (opts) => {
+        capturedOptions.push(opts);
+        return new WebRtcMeshTransport({
+          ...opts,
+          createPeerConnection: rtcNet.createPeerConnection,
+          createBroadcastChannel: null
+        });
+      }
+    });
+
+    await controller.joinRoom({ roomCode: "CERT-CHECK", playerName: "Bjorn" });
+    expect(capturedOptions).toHaveLength(1);
+    expect(capturedOptions[0]?.requireSelfCertifyingPeerIds).toBe(true);
+    expect(capturedOptions[0]?.localPeerId).toMatch(REQUIRED_SELF_CERT_PEER_ID_RE);
+    controller.dispose();
+  });
+
+  it("restores reconnecting peer connectionState on ALL online peers (including non-coordinators) for unanimous coordinator election", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const mapDef = getBuiltinMap("twin-fjords")!;
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "RECON-3P", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "RECON-3P", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "RECON-3P", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await flushAsync(16);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(16);
+    expect(ctrlA.getSnapshot().mode).toBe("in_match");
+    expect(ctrlB.getSnapshot().mode).toBe("in_match");
+    expect(ctrlC.getSnapshot().mode).toBe("in_match");
+    expect(ctrlB.getSnapshot().coordinatorPeerId).toBe("peer-a");
+    expect(ctrlC.getSnapshot().coordinatorPeerId).toBe("peer-a");
+
+    // Simulate peer-a disconnecting from peer-b and peer-c (coordinator migrates to peer-b),
+    // then peer-a reconnecting to both online peers (peer-b and peer-c both have localIsReconnecting === false!)
+    const bInternal = ctrlB as unknown as {
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+    const cInternal = ctrlC as unknown as {
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+
+    bInternal.handlePeerDisconnected("peer-a");
+    cInternal.handlePeerDisconnected("peer-a");
+    expect(ctrlB.getSnapshot().coordinatorPeerId).toBe("peer-b");
+    expect(ctrlC.getSnapshot().coordinatorPeerId).toBe("peer-b");
+
+    // peer-a reconnects to BOTH peer-b and peer-c (neither B nor C is locally reconnecting)
+    bInternal.handlePeerConnected("peer-a");
+    cInternal.handlePeerConnected("peer-a");
+
+    const bSlotA = ctrlB.getSnapshot().session!.slots.find((s) => s.peerId === "peer-a")!;
+    const cSlotA = ctrlC.getSnapshot().session!.slots.find((s) => s.peerId === "peer-a")!;
+    expect(bSlotA.connectionState).toBe("CONNECTED");
+    expect(cSlotA.connectionState).toBe("CONNECTED");
+    expect(ctrlB.getSnapshot().coordinatorPeerId).toBe("peer-a");
+    expect(ctrlC.getSnapshot().coordinatorPeerId).toBe("peer-a");
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+  });
+
+  it("rejects LOBBY_START with mismatched HUMAN originalPeerId/botPersonality or slot count exceeding map capacity", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const mapDef = getBuiltinMap("twin-fjords")!; // maxPlayers: 4, starts.length: 4
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    await ctrlA.joinRoom({ roomCode: "START-VAL", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "START-VAL", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await flushAsync(16);
+
+    const bInternal = ctrlB as unknown as {
+      handleLobbyStart: (from: string, msg: unknown) => void;
+    };
+
+    const validBaseSlots: PeerSlot[] = [
+      {
+        slot: 0,
+        factionId: "clan-bjorn",
+        factionName: "Alpha",
+        controller: "HUMAN",
+        peerId: "peer-a",
+        originalPeerId: "peer-a",
+        connectionState: "CONNECTED",
+        botPersonality: null
+      },
+      {
+        slot: 1,
+        factionId: "clan-astrid",
+        factionName: "Bravo",
+        controller: "HUMAN",
+        peerId: "peer-b",
+        originalPeerId: "peer-b",
+        connectionState: "CONNECTED",
+        botPersonality: null
+      }
+    ];
+    const validBaseMsg = buildLobbyStartMessage({
+      roomId: "START-VAL",
+      seed: 1000,
+      mapId: mapDef.id,
+      mapDefinition: mapDef,
+      slots: validBaseSlots
+    }).message;
+
+    // 1. HUMAN slot with originalPeerId !== peerId
+    const badOrigSlots: PeerSlot[] = [
+      {
+        slot: 0,
+        factionId: "clan-bjorn",
+        factionName: "Alpha",
+        controller: "HUMAN",
+        peerId: "peer-a",
+        originalPeerId: "peer-other",
+        connectionState: "CONNECTED",
+        botPersonality: null
+      },
+      validBaseSlots[1]!
+    ];
+    bInternal.handleLobbyStart("peer-a", { ...validBaseMsg, slots: badOrigSlots });
+    expect(ctrlB.getSnapshot().mode).toBe("lobby");
+    expect(ctrlB.getSnapshot().errorMessage).toMatch(/originalPeerId|botPersonality/i);
+
+    // 2. HUMAN slot with non-null botPersonality
+    const badBotPersSlots: PeerSlot[] = [
+      {
+        slot: 0,
+        factionId: "clan-bjorn",
+        factionName: "Alpha",
+        controller: "HUMAN",
+        peerId: "peer-a",
+        originalPeerId: "peer-a",
+        connectionState: "CONNECTED",
+        botPersonality: "BERSERKER_RAIDER"
+      },
+      validBaseSlots[1]!
+    ];
+    bInternal.handleLobbyStart("peer-a", { ...validBaseMsg, slots: badBotPersSlots });
+    expect(ctrlB.getSnapshot().mode).toBe("lobby");
+    expect(ctrlB.getSnapshot().errorMessage).toMatch(/originalPeerId|botPersonality/i);
+
+    // 3. Slot count exceeding map capacity (5 slots on 4-player twin-fjords)
+    const tooManySlots: PeerSlot[] = [
+      validBaseSlots[0]!,
+      validBaseSlots[1]!,
+      {
+        slot: 2,
+        factionId: "clan-sigurd",
+        factionName: "Bot 1",
+        controller: "BOT",
+        peerId: null,
+        originalPeerId: null,
+        connectionState: "CONNECTED",
+        botPersonality: "BERSERKER_RAIDER"
+      },
+      {
+        slot: 3,
+        factionId: "clan-freya",
+        factionName: "Bot 2",
+        controller: "BOT",
+        peerId: null,
+        originalPeerId: null,
+        connectionState: "CONNECTED",
+        botPersonality: "STEADFAST_BUILDER"
+      },
+      {
+        slot: 4,
+        factionId: "clan-harald",
+        factionName: "Bot 3",
+        controller: "BOT",
+        peerId: null,
+        originalPeerId: null,
+        connectionState: "CONNECTED",
+        botPersonality: "MERCHANT_JARL"
+      }
+    ];
+    bInternal.handleLobbyStart("peer-a", { ...validBaseMsg, slots: tooManySlots });
+    expect(ctrlB.getSnapshot().mode).toBe("lobby");
+    expect(ctrlB.getSnapshot().errorMessage).toMatch(/capacity|slots|maxPlayers/i);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
   });
 });

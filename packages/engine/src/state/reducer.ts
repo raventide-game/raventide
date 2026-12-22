@@ -443,6 +443,32 @@ function createBatchConflictTracker(): BatchConflictTracker {
   };
 }
 
+function cloneBatchConflictTracker(tracker: BatchConflictTracker): BatchConflictTracker {
+  const acceptedTreatiesByPair = new Map<string, Map<ActiveTreatyKind, FactionId>>();
+  for (const [k, inner] of tracker.acceptedTreatiesByPair.entries()) {
+    acceptedTreatiesByPair.set(k, new Map(inner));
+  }
+  const brokenTreatiesByPair = new Map<string, Map<BreakableTreatyKind, FactionId>>();
+  for (const [k, inner] of tracker.brokenTreatiesByPair.entries()) {
+    brokenTreatiesByPair.set(k, new Map(inner));
+  }
+  return {
+    warDeclaredByPair: new Map(tracker.warDeclaredByPair),
+    peaceSignedByPair: new Map(tracker.peaceSignedByPair),
+    prunedProposals: new Map(tracker.prunedProposals),
+    acceptedTreatiesByPair,
+    vassalageChangedByFaction: new Map(tracker.vassalageChangedByFaction),
+    vassalageAcceptedByPair: new Map(tracker.vassalageAcceptedByPair),
+    brokenTreatiesByPair,
+    liftedSiegesById: new Map(tracker.liftedSiegesById),
+    liftedSiegesBySettlement: new Map(tracker.liftedSiegesBySettlement),
+    siegedSettlements: new Map(tracker.siegedSettlements),
+    pillagedSettlements: new Map(tracker.pillagedSettlements),
+    capturedSettlements: new Map(tracker.capturedSettlements),
+    silverPillagedByVictim: new Map(tracker.silverPillagedByVictim)
+  };
+}
+
 function recordProposalPrunes(
   tracker: BatchConflictTracker | undefined,
   before: readonly DiplomaticProposal[],
@@ -1977,7 +2003,7 @@ export function applyTurnBatch(
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
   const sortedCommands = [...batch.commands].sort(compareCommands);
-  const batchTracker = createBatchConflictTracker();
+  let batchTracker = createBatchConflictTracker();
   const skipInvalidCommands = options?.skipInvalidCommands === true;
   let ownershipChanged = false;
   for (const cmd of sortedCommands) {
@@ -2016,6 +2042,7 @@ export function applyTurnBatch(
     const snapRngState = m7.rng.state();
     const snapExplored = { ...exploredMap };
     const snapEventsLen = events.length;
+    const snapBatchTracker = cloneBatchConflictTracker(batchTracker);
 
     try {
       if (
@@ -2062,6 +2089,7 @@ export function applyTurnBatch(
         exploredMap[k] = v;
       }
       events.length = snapEventsLen;
+      batchTracker = snapBatchTracker;
       events.push({
         turn: state.turn,
         kind: "COMMAND_SKIPPED",

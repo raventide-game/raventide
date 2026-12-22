@@ -170,6 +170,10 @@ export function generateTurnNonce(): string {
   return randomHex(16);
 }
 
+export function generateSessionNonce(): string {
+  return randomHex(8);
+}
+
 export function sanitizeRoomCode(raw: string): string {
   return raw
     .trim()

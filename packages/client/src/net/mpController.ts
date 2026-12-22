@@ -7,6 +7,7 @@ import {
   buildLobbyStartMessage,
   electCoordinatorExcluding,
   electLowestPeerId,
+  getBuiltinMap,
   isValidPeerId,
   validateWireMessage,
   verifyAndConstructLobbyStart,
@@ -294,7 +295,13 @@ export class MultiplayerController {
     const meshOptions: WebRtcMeshOptions = {
       roomId: cleanRoom,
       localPeerId,
-      ...(identity !== undefined ? { identity } : {}),
+      ...(identity !== undefined
+        ? {
+            identity,
+            requireSelfCertifyingPeerIds: true,
+            requiredPeerIdPrefix: "jarl"
+          }
+        : {}),
       ...(cleanRelayUrl !== undefined ? { relayUrl: cleanRelayUrl } : {})
     };
 
@@ -737,11 +744,17 @@ export class MultiplayerController {
         localSlot?.connectionState === "DISCONNECTED" ||
         localSlot?.controller !== "HUMAN";
 
-      if (localIsReconnecting && remoteSlot) {
-        if (remoteSlot.controller === "HUMAN" && remoteSlot.connectionState === "DISCONNECTED") {
-          this.session.handlePeerReconnected(remotePeerId);
-        }
+      let reconnectMigration: PeerId | null | undefined;
+      if (
+        remoteSlot &&
+        remoteSlot.controller === "HUMAN" &&
+        remoteSlot.connectionState === "DISCONNECTED"
+      ) {
+        const reconnectRes = this.session.handlePeerReconnected(remotePeerId);
+        reconnectMigration = reconnectRes.migratedCoordinator;
+      }
 
+      if (localIsReconnecting && remoteSlot) {
         if (!this.reconnectRequestedPeers.has(remotePeerId)) {
           this.needsReconnectSync = true;
           this.reconnectRequestedPeers.add(remotePeerId);
@@ -769,7 +782,12 @@ export class MultiplayerController {
         }
       }
 
-      this.statusMessage = `Peer ${remotePeerId} connected`;
+      if (reconnectMigration !== undefined) {
+        const nextCoord = reconnectMigration ?? "none";
+        this.statusMessage = `Peer ${remotePeerId} reconnected · Coordinator migrated to ${nextCoord}`;
+      } else {
+        this.statusMessage = `Peer ${remotePeerId} connected`;
+      }
       this.notify();
     }
   }
@@ -932,6 +950,11 @@ export class MultiplayerController {
           this.notify();
           return;
         }
+        if (slot.originalPeerId !== slot.peerId || slot.botPersonality !== null) {
+          this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': HUMAN slot '${slot.factionId}' must have originalPeerId === peerId and botPersonality === null`;
+          this.notify();
+          return;
+        }
         if (slot.peerId !== this.localPeerId && !connectedPeerIds.has(slot.peerId)) {
           this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': HUMAN slot peer '${slot.peerId}' is not a connected lobby peer`;
           this.notify();
@@ -956,9 +979,35 @@ export class MultiplayerController {
       return;
     }
 
+    const preMapDef = msg.mapDefinition ?? getBuiltinMap(msg.mapId);
+    if (
+      preMapDef &&
+      typeof preMapDef.maxPlayers === "number" &&
+      Array.isArray(preMapDef.starts) &&
+      msg.slots.length > Math.min(preMapDef.maxPlayers, preMapDef.starts.length)
+    ) {
+      const preMax = Math.min(preMapDef.maxPlayers, preMapDef.starts.length);
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': slot count (${msg.slots.length}) exceeds map capacity (${preMax})`;
+      this.notify();
+      return;
+    }
+
     const verified = verifyAndConstructLobbyStart(msg);
     if (!verified.valid) {
       this.errorMessage = `Invalid LOBBY_START from ${fromPeerId}: ${verified.error}`;
+      this.notify();
+      return;
+    }
+
+    const mapDef = verified.mapDefinition ?? getBuiltinMap(msg.mapId);
+    if (!mapDef) {
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': unknown map '${msg.mapId}'`;
+      this.notify();
+      return;
+    }
+    const maxMapSlots = Math.min(mapDef.maxPlayers, mapDef.starts.length);
+    if (msg.slots.length > maxMapSlots) {
+      this.errorMessage = `Rejected LOBBY_START from '${fromPeerId}': slot count (${msg.slots.length}) exceeds map capacity (${maxMapSlots})`;
       this.notify();
       return;
     }

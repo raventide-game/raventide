@@ -827,6 +827,9 @@ export function encodeSaveFile(
   options: EncodeSaveOptions = {}
 ): Uint8Array {
   const mode = options.mode ?? "sp";
+  if (mode !== "sp" && mode !== "mp") {
+    throw new Error(`Invalid save mode '${String(mode)}': expected 'sp' or 'mp'`);
+  }
   const stateHash = computeStateHash(state);
 
   let header: SaveFileHeader;

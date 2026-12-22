@@ -160,10 +160,30 @@ export function MultiplayerModal({
     }
   }, [open, defaultSeed, snapshot.mode]);
 
+  const prevSnapshotMsgRef = useRef<{
+    readonly mode: MpControllerSnapshot["mode"];
+    readonly errorMessage: string;
+  }>({
+    mode: snapshot.mode,
+    errorMessage: snapshot.errorMessage
+  });
+
   useEffect(() => {
-    setLocalError("");
-    setLocalStatus("");
-  }, [snapshot.errorMessage, snapshot.statusMessage]);
+    const prev = prevSnapshotMsgRef.current;
+    const modeChanged = prev.mode !== snapshot.mode;
+    const newError =
+      snapshot.errorMessage.length > 0 && snapshot.errorMessage !== prev.errorMessage;
+    prevSnapshotMsgRef.current = {
+      mode: snapshot.mode,
+      errorMessage: snapshot.errorMessage
+    };
+    const isManualSdpBootstrap =
+      prev.mode === "idle" && snapshot.mode === "lobby" && activeTab === "manual-sdp";
+    if ((modeChanged && !isManualSdpBootstrap) || newError) {
+      setLocalError("");
+      setLocalStatus("");
+    }
+  }, [snapshot.mode, snapshot.errorMessage, activeTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -405,9 +425,17 @@ export function MultiplayerModal({
       ? session.turnHashChain[session.turnHashChain.length - 1]!.chainHash
       : "";
 
-  const connectedHumanCount = session
-    ? session.slots.filter((s) => s.controller === "HUMAN" && s.connectionState === "CONNECTED")
-        .length
+  const totalHumanSlots = session
+    ? session.slots.filter((s) => s.controller === "HUMAN").length
+    : 0;
+  const nonTargetHumanCount = Math.max(1, totalHumanSlots - 1);
+  const connectedRemotePeers = session
+    ? session.slots.filter(
+        (s) =>
+          s.peerId !== null &&
+          s.peerId !== session.localPeerId &&
+          s.connectionState === "CONNECTED"
+      ).length
     : 0;
   const localIsConnectedHuman = session
     ? session.slots.some(
@@ -418,7 +446,7 @@ export function MultiplayerModal({
           s.peerId === session.localPeerId
       )
     : false;
-  const botTakeoverVotesNeeded = Math.floor(connectedHumanCount / 2) + 1;
+  const botTakeoverVotesNeeded = Math.floor(nonTargetHumanCount / 2) + 1;
 
   const bannerError = localError || snapshot.errorMessage;
   const bannerStatus = bannerError ? "" : localStatus || snapshot.statusMessage;
@@ -778,12 +806,10 @@ export function MultiplayerModal({
                       const revealed = session.revealedFactions.includes(slot.factionId);
                       const votes = session.botTakeoverVotes[slot.factionId] ?? [];
                       const localAlreadyVoted = votes.includes(session.localPeerId);
-                      const showBotVote =
-                        slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED";
+                      const showBotVote = slot.controller === "HUMAN" && !isLocal;
                       const canVoteBot =
                         showBotVote &&
                         localIsConnectedHuman &&
-                        !isLocal &&
                         !localAlreadyVoted &&
                         session.phase !== "DESYNCED";
 
@@ -850,12 +876,18 @@ export function MultiplayerModal({
                       type="button"
                       className="hud-btn"
                       data-testid="mp-modal-commit-btn"
-                      disabled={snapshot.localCommittedThisTurn || session.phase === "DESYNCED"}
+                      disabled={
+                        !localIsConnectedHuman ||
+                        snapshot.localCommittedThisTurn ||
+                        session.phase === "DESYNCED"
+                      }
                       onClick={handleCommitTurn}
                     >
-                      {snapshot.localCommittedThisTurn
-                        ? "Turn Committed"
-                        : `Commit / Ready Turn${snapshot.queuedCommandCount > 0 ? ` (${snapshot.queuedCommandCount})` : ""}`}
+                      {!localIsConnectedHuman
+                        ? "Bot / Disconnected"
+                        : snapshot.localCommittedThisTurn
+                          ? "Turn Committed"
+                          : `Commit / Ready Turn${snapshot.queuedCommandCount > 0 ? ` (${snapshot.queuedCommandCount})` : ""}`}
                     </button>
                     {snapshot.queuedCommandCount > 0 &&
                       !snapshot.localCommittedThisTurn &&
@@ -873,7 +905,13 @@ export function MultiplayerModal({
                       type="button"
                       className="hud-btn-secondary"
                       data-testid="mp-resync-btn"
-                      disabled={!snapshot.coordinatorPeerId || snapshot.isLocalCoordinator}
+                      disabled={
+                        !(
+                          session.phase === "DESYNCED" ||
+                          connectedRemotePeers > 0 ||
+                          (Boolean(snapshot.coordinatorPeerId) && !snapshot.isLocalCoordinator)
+                        )
+                      }
                       onClick={handleRequestResync}
                     >
                       Request Resync
