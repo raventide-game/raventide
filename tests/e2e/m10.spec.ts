@@ -64,3 +64,60 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+test("M10 embarked warband starts and cancels an explore expedition that resolves at end of turn", async ({
+  page
+}) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await expect(page.getByTestId("expedition-section")).toHaveCount(0);
+
+  await page.getByTestId("focus-start-0").click();
+  const coastPos = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __RAVENTIDE_DEBUG__?: {
+            getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
+          };
+        }
+      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition({ q: 3, r: 4 }) ?? null
+  );
+  expect(coastPos).not.toBeNull();
+  await page.mouse.click(coastPos!.x, coastPos!.y, { button: "right" });
+  await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
+
+  await expect(page.getByTestId("expedition-section")).toBeVisible();
+  await expect(page.getByTestId("expedition-target-select")).toBeDisabled();
+  await expect(page.getByTestId("start-raid-btn")).toBeDisabled();
+
+  await page.getByTestId("start-explore-btn").click();
+  await expect(page.getByTestId("expedition-status")).toContainText("Explore the coast");
+  await expect(page.getByTestId("expedition-feedback")).toContainText("resolves at end of turn");
+
+  await page.getByTestId("cancel-expedition-btn").click();
+  await expect(page.getByTestId("expedition-status")).toHaveCount(0);
+
+  await page.getByTestId("start-explore-btn").click();
+  await expect(page.getByTestId("expedition-status")).toContainText("Explore the coast");
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("expedition-status")).toHaveCount(0);
+  await expect(page.getByTestId("expedition-feedback")).toContainText("Clan Bjorn Hird");
+  await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});

@@ -26,6 +26,7 @@ import {
   FAITH_PATH_SPECS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
   getBuiltinMap,
+  getExpeditionRange,
   getFactionObservers,
   getRegimentRank,
   getWarbandMovementMode,
@@ -39,6 +40,7 @@ import {
   isTileValidForMode,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
+  listRaidOptions,
   loadSimWasm,
   MAX_COMMANDS_PER_REVEAL,
   MAX_REGIMENT_XP,
@@ -349,6 +351,11 @@ export function App() {
     kind: "",
     message: ""
   });
+  const [expeditionTargetId, setExpeditionTargetId] = useState<string>("");
+  const [expeditionFeedback, setExpeditionFeedback] = useState<{
+    kind: "ok" | "err" | "";
+    message: string;
+  }>({ kind: "", message: "" });
   const [constructionMessage, setConstructionMessage] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -1138,6 +1145,13 @@ export function App() {
     [gameState.sieges, openSettlement]
   );
 
+  const raidOptions = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== activeFactionId || !activeWarband.embarked) {
+      return [];
+    }
+    return listRaidOptions(gameState, hexMap, activeWarband);
+  }, [activeWarband, activeFactionId, gameState, hexMap]);
+
   const adjacentBesiegeableSettlement = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId || activeWarband.embarked) {
       return null;
@@ -1280,6 +1294,13 @@ export function App() {
       setGameState(res.state);
       setMoveFeedback("");
       setSiegeFeedback({ kind: "", message: "" });
+      setExpeditionFeedback({
+        kind: "ok",
+        message: res.events
+          .filter((e) => e.kind.startsWith("EXPEDITION_"))
+          .map((e) => e.message)
+          .join(" · ")
+      });
       setSaveStatus({ kind: "", message: "" });
       setConstructionMessage({ kind: "", message: "" });
       setProgressionStatus({ kind: "", message: "" });
@@ -1687,6 +1708,56 @@ export function App() {
       const msg = err instanceof Error ? err.message : String(err);
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handleStartExpedition = (
+    warbandId: string,
+    kind: "RAID" | "EXPLORE",
+    targetSettlementId?: string
+  ) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "START_EXPEDITION",
+      factionId: activeFactionId,
+      warbandId,
+      kind,
+      ...(kind === "RAID" && targetSettlementId !== undefined ? { targetSettlementId } : {})
+    };
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setExpeditionFeedback({ kind, message });
+      })
+    ) {
+      return;
+    }
+    try {
+      const res = applyCommand(gameState, cmd, hexMap);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setExpeditionFeedback({ kind: "ok", message: "Expedition set. It resolves at end of turn." });
+    } catch (err) {
+      setExpeditionFeedback({ kind: "err", message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleCancelExpedition = (warbandId: string) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = { type: "CANCEL_EXPEDITION", factionId: activeFactionId, warbandId };
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setExpeditionFeedback({ kind, message });
+      })
+    ) {
+      return;
+    }
+    try {
+      const res = applyCommand(gameState, cmd, hexMap);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setExpeditionFeedback({ kind: "ok", message: "Expedition cancelled." });
+    } catch (err) {
+      setExpeditionFeedback({ kind: "err", message: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -3466,6 +3537,94 @@ export function App() {
                 >
                   Pillage {adjacentBesiegeableSettlement.name}
                 </button>
+              );
+            })()}
+            {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
+              const expedition = activeWarband.expedition;
+              const selectedRaid = raidOptions.find((o) => o.settlementId === expeditionTargetId);
+              const raidTargetName = (id: string | undefined) =>
+                gameState.settlements.find((s) => s.id === id)?.name ?? "unknown";
+              const seaRange = humanFaction ? getExpeditionRange(humanFaction, gameState.season) : 0;
+              return (
+                <div className="hud-expedition" data-testid="expedition-section">
+                  <div className="hud-section-label">Expedition</div>
+                  {expedition ? (
+                    <>
+                      <div className="hud-row" data-testid="expedition-status">
+                        <span>
+                          {expedition.kind === "RAID"
+                            ? `Raid on ${raidTargetName(expedition.targetSettlementId)}`
+                            : "Explore the coast"}{" "}
+                          (resolves at end of turn)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="hud-btn-secondary"
+                        data-testid="cancel-expedition-btn"
+                        disabled={advancingTurn}
+                        onClick={() => handleCancelExpedition(activeWarband.id)}
+                      >
+                        Cancel expedition
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="hud-muted">Sea range {seaRange} hexes (less in winter).</div>
+                      <select
+                        className="hud-select"
+                        data-testid="expedition-target-select"
+                        value={expeditionTargetId}
+                        disabled={advancingTurn || raidOptions.length === 0}
+                        onChange={(e) => setExpeditionTargetId(e.target.value)}
+                      >
+                        <option value="">
+                          {raidOptions.length > 0 ? "Choose a raid target" : "No raid target in range"}
+                        </option>
+                        {raidOptions.map((o) => (
+                          <option key={o.settlementId} value={o.settlementId}>
+                            {`${raidTargetName(o.settlementId)} · ${o.seaDistance} sea hex(es)`}
+                          </option>
+                        ))}
+                      </select>
+                      {selectedRaid && (
+                        <div className="hud-muted" data-testid="raid-hint">
+                          {`Expected loot ~${selectedRaid.lootEstimate} Silver · repel risk ${selectedRaid.repelPct}%`}
+                        </div>
+                      )}
+                      <div className="hud-chip-row">
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-raid-btn"
+                          disabled={advancingTurn || !selectedRaid}
+                          onClick={() =>
+                            handleStartExpedition(activeWarband.id, "RAID", selectedRaid?.settlementId)
+                          }
+                        >
+                          Raid
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-explore-btn"
+                          disabled={advancingTurn}
+                          onClick={() => handleStartExpedition(activeWarband.id, "EXPLORE")}
+                        >
+                          Explore
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  {expeditionFeedback.message && (
+                    <div
+                      className={`hud-save-status ${expeditionFeedback.kind}`}
+                      data-testid="expedition-feedback"
+                    >
+                      {expeditionFeedback.message}
+                    </div>
+                  )}
+                </div>
               );
             })()}
           </div>
