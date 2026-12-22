@@ -5493,6 +5493,7 @@ export class P2PTurnSyncSession {
     return !(
       sameTurn !== null &&
       localEntry !== undefined &&
+      localEntry.turn === this.state.turn &&
       sameTurn.stateHash === localEntry.stateHash &&
       sameTurn.chainHash === localEntry.chainHash &&
       sameTurn.slotsHash === localSlotsHash
