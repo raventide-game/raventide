@@ -111,6 +111,7 @@ export interface StateHashAckMessage {
   readonly peerId: PeerId;
   readonly stateHash: string;
   readonly chainHash: string;
+  readonly slotsHash: string;
 }
 
 export interface VoteBotTakeoverMessage {

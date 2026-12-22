@@ -852,16 +852,9 @@ export class MultiplayerController {
     }
 
     if (this.mode === "in_match" && this.session) {
-      const prevSnap = this.session.getSnapshot();
-      const prevRemoteCoord = electCoordinatorExcluding(prevSnap.slots, this.localPeerId);
-      const prevMajorityCoord =
-        this.session.getMajorityAheadAttestation()?.coordinatorPeerId ?? null;
       const result = this.session.handlePeerDisconnected(remotePeerId);
       this.reconnectRequestedPeers.delete(remotePeerId);
       const snap = this.session.getSnapshot();
-      const nextRemoteCoord = electCoordinatorExcluding(snap.slots, this.localPeerId);
-      const nextMajorityCoord =
-        this.session.getMajorityAheadAttestation()?.coordinatorPeerId ?? null;
       const hasOtherHumanSlot = snap.slots.some(
         (s) => s.controller === "HUMAN" && s.peerId !== null && s.peerId !== this.localPeerId
       );
@@ -882,15 +875,13 @@ export class MultiplayerController {
         this.statusMessage = `Peer ${remotePeerId} disconnected`;
       }
       this.applyStepResult(result, true);
-      const wasMajorityCoordinator =
-        prevMajorityCoord !== null &&
-        (remotePeerId === prevMajorityCoord || prevMajorityCoord !== nextMajorityCoord);
-      const remoteCoordChanged = prevRemoteCoord !== nextRemoteCoord && nextRemoteCoord !== null;
-      if (this.needsReconnectSync && (wasMajorityCoordinator || remoteCoordChanged)) {
+      if (
+        this.needsReconnectSync &&
+        this.transport &&
+        this.transport.getConnectedPeers().some((peerId) => peerId !== remotePeerId)
+      ) {
         this.reconnectRequestedPeers.clear();
-        if ((this.transport?.getConnectedPeers().length ?? 0) > 0) {
-          this.requestReconnectSnapshot();
-        }
+        this.requestReconnectSnapshot();
       }
     }
   }

@@ -515,6 +515,7 @@ export {
   appendTurnHashChainEntry,
   buildLobbyStartMessage,
   computeCommitsRootHash,
+  computeSlotsHash,
   computeTurnCommitHash,
   createGenesisHashChainEntry,
   electCoordinator,

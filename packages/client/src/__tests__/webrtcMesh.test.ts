@@ -5435,6 +5435,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // Single minority peer (1 of 2 remote humans) attesting Turn 3 via STATE_HASH_ACK MUST NOT trigger auto-resync!
     const aheadStateHash = "3".repeat(64);
     const aheadChainHash = "4".repeat(64);
+    const aheadSlotsHash = "5".repeat(64);
     pCInternal.handleIncomingMessage("peer-a", {
       protocolVersion: 1,
       roomId: "MP-PARTIAL-LAG",
@@ -5442,12 +5443,13 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 3,
       peerId: "peer-a",
       stateHash: aheadStateHash,
-      chainHash: aheadChainHash
+      chainHash: aheadChainHash,
+      slotsHash: aheadSlotsHash
     });
     expect(pCInternal.needsReconnectSync).toBe(false);
     expect(pCBroadcasts).toHaveLength(0);
 
-    // Second remote human (2 of 2 = strict majority) attesting exact same (turn, stateHash, chainHash) -> MUST auto-trigger RECONNECT_REQUEST once!
+    // Second remote human (2 of 2 = strict majority) attesting exact same (turn, stateHash, chainHash, slotsHash) -> MUST auto-trigger RECONNECT_REQUEST once!
     pCInternal.handleIncomingMessage("peer-b", {
       protocolVersion: 1,
       roomId: "MP-PARTIAL-LAG",
@@ -5455,7 +5457,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 3,
       peerId: "peer-b",
       stateHash: aheadStateHash,
-      chainHash: aheadChainHash
+      chainHash: aheadChainHash,
+      slotsHash: aheadSlotsHash
     });
     expect(pCInternal.needsReconnectSync).toBe(true);
     const reconnAfterFirst = pCBroadcasts.filter(
@@ -5471,7 +5474,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 3,
       peerId: "peer-a",
       stateHash: aheadStateHash,
-      chainHash: aheadChainHash
+      chainHash: aheadChainHash,
+      slotsHash: aheadSlotsHash
     });
     const reconnAfterSecond = pCBroadcasts.filter(
       (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
@@ -5985,6 +5989,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // Minority peer-b STATE_HASH_ACK(50) alone MUST NOT trigger RECONNECT_REQUEST!
     const h50 = "5".repeat(64);
     const c50 = "6".repeat(64);
+    const s50 = "7".repeat(64);
     aInternal.handleIncomingMessage("peer-b", {
       protocolVersion: 1,
       roomId: "P8-MP-MAJ",
@@ -5992,13 +5997,14 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 50,
       peerId: "peer-b",
       stateHash: h50,
-      chainHash: c50
+      chainHash: c50,
+      slotsHash: s50
     });
     expect(aInternal.needsReconnectSync).toBe(false);
     expect(reqReconSpy).not.toHaveBeenCalled();
     expect(aBroadcasts).toHaveLength(0);
 
-    // Second remote human peer-c attesting identical (50, h50, c50) -> strict majority (2/2) MUST trigger session.requestReconnect()!
+    // Second remote human peer-c attesting identical (50, h50, c50, s50) -> strict majority (2/2) MUST trigger session.requestReconnect()!
     aInternal.handleIncomingMessage("peer-c", {
       protocolVersion: 1,
       roomId: "P8-MP-MAJ",
@@ -6006,7 +6012,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 50,
       peerId: "peer-c",
       stateHash: h50,
-      chainHash: c50
+      chainHash: c50,
+      slotsHash: s50
     });
     expect(aInternal.needsReconnectSync).toBe(true);
     expect(reqReconSpy).toHaveBeenCalledTimes(1);
@@ -6472,7 +6479,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 99,
       peerId: "peer-a",
       stateHash: "d".repeat(64),
-      chainHash: "e".repeat(64)
+      chainHash: "e".repeat(64),
+      slotsHash: "f".repeat(64)
     });
     cInternal.handleIncomingMessage("peer-b", {
       protocolVersion: 1,
@@ -6481,7 +6489,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 2,
       peerId: "peer-b",
       stateHash: "1".repeat(64),
-      chainHash: "2".repeat(64)
+      chainHash: "2".repeat(64),
+      slotsHash: "3".repeat(64)
     });
     // Disagreeing stateHash from peer-d -> NO strict majority!
     cInternal.handleIncomingMessage("peer-d", {
@@ -6491,12 +6500,13 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 2,
       peerId: "peer-d",
       stateHash: "9".repeat(64),
-      chainHash: "8".repeat(64)
+      chainHash: "8".repeat(64),
+      slotsHash: "7".repeat(64)
     });
     expect(cInternal.needsReconnectSync).toBe(false);
     expect(countReconnectReqs()).toBe(0);
 
-    // 3. Strict majority (peer-b + peer-d = 2/3 remote humans) attesting exact same (turn: 2, stateHash, chainHash) at Turn T + 1!
+    // 3. Strict majority (peer-b + peer-d = 2/3 remote humans) attesting exact same (turn: 2, stateHash, chainHash, slotsHash) at Turn T + 1!
     cInternal.handleIncomingMessage("peer-d", {
       protocolVersion: 1,
       roomId: "P9-BFT-MP",
@@ -6504,7 +6514,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 2,
       peerId: "peer-d",
       stateHash: "1".repeat(64),
-      chainHash: "2".repeat(64)
+      chainHash: "2".repeat(64),
+      slotsHash: "3".repeat(64)
     });
     expect(cInternal.needsReconnectSync).toBe(true);
     expect(cInternal.session.hasMajorityAheadAck()).toBe(true);
@@ -6520,7 +6531,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 2,
       peerId: "peer-b",
       stateHash: "1".repeat(64),
-      chainHash: "2".repeat(64)
+      chainHash: "2".repeat(64),
+      slotsHash: "3".repeat(64)
     });
     expect(countReconnectReqs()).toBe(1);
 
@@ -6540,7 +6552,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 3,
       peerId: "peer-b",
       stateHash: "3".repeat(64),
-      chainHash: "4".repeat(64)
+      chainHash: "4".repeat(64),
+      slotsHash: "5".repeat(64)
     });
     // Still only 1 peer at Turn 3 -> no extra request yet
     expect(countReconnectReqs()).toBe(2);
@@ -6551,7 +6564,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       turn: 3,
       peerId: "peer-d",
       stateHash: "3".repeat(64),
-      chainHash: "4".repeat(64)
+      chainHash: "4".repeat(64),
+      slotsHash: "5".repeat(64)
     });
     expect(cInternal.session.hasMajorityAheadAck()).toBe(true);
     expect(cInternal.session.getMajorityAheadTurn()).toBe(3);
@@ -6736,5 +6750,106 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     peerA.disconnect();
     peerB.disconnect();
+  });
+
+  it("Carbon Pass 11 NECESSARY #1: when evicted peer-a echoes {B, D} STATE_HASH_ACK, disconnecting honest peer-b STILL re-triggers RECONNECT_REQUEST and recovers from failover coordinator peer-d", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P11-FAILOVER", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P11-FAILOVER", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P11-FAILOVER", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P11-FAILOVER", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(28);
+    expect(ctrlC.getSnapshot().session!.turn).toBe(1);
+
+    const cInternal = ctrlC as unknown as {
+      needsReconnectSync: boolean;
+      reconnectRequestedPeers: Set<string>;
+      session: {
+        getMajorityAheadAttestation: () => {
+          coordinatorPeerId: string;
+          turn: number;
+          slotsHash: string;
+        } | null;
+      };
+      transport: {
+        broadcast: (payload: unknown) => number;
+        getConnectedPeers: () => readonly string[];
+      };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+      handlePeerDisconnected: (peerId: string) => void;
+    };
+
+    const cBroadcasts: unknown[] = [];
+    cInternal.transport.broadcast = (payload: unknown) => {
+      cBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      cBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    const t2StateHash = "1".repeat(64);
+    const t2ChainHash = "2".repeat(64);
+    const t2SlotsHash = "3".repeat(64);
+
+    // Honest {peer-b, peer-d} attest Turn 2, AND evicted peer-a echoes the EXACT same Turn 2 STATE_HASH_ACK!
+    for (const pid of ["peer-a", "peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P11-FAILOVER",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2StateHash,
+        chainHash: t2ChainHash,
+        slotsHash: t2SlotsHash
+      });
+    }
+
+    expect(cInternal.needsReconnectSync).toBe(true);
+    // Because evicted peer-a echoed the ACK and is still locally connected, both local and majority coordinator read "peer-a"!
+    expect(cInternal.session.getMajorityAheadAttestation()?.coordinatorPeerId).toBe("peer-a");
+    const beforeDisconnectCount = countReconnectReqs();
+    expect(beforeDisconnectCount).toBe(1);
+
+    // Honest peer-b disconnects mid-resync while peer-a and peer-d remain connected!
+    // Even though prevMajorityCoord === nextMajorityCoord === "peer-a" and prevRemoteCoord === nextRemoteCoord === "peer-a",
+    // mpController MUST clear reconnectRequestedPeers and immediately re-trigger RECONNECT_REQUEST so failover coordinator peer-d responds!
+    cInternal.reconnectRequestedPeers.add("peer-a");
+    cInternal.reconnectRequestedPeers.add("peer-b");
+    cInternal.reconnectRequestedPeers.add("peer-d");
+    cInternal.transport.getConnectedPeers = () => ["peer-a", "peer-d"];
+    cInternal.handlePeerDisconnected("peer-b");
+
+    expect(countReconnectReqs()).toBe(beforeDisconnectCount + 1);
+    expect(cInternal.needsReconnectSync).toBe(true);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
   });
 });
