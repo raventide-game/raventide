@@ -1798,7 +1798,16 @@ export class P2PTurnSyncSession {
     if (eligiblePeers.size === 0) {
       return null;
     }
-    const evictedPeers = this.getEvictedRosterPeers(quorumTurn);
+    const prevTurnEvictedPeers = new Set<PeerId>();
+    for (const s of this.slots) {
+      if (
+        s.controller === "BOT" &&
+        s.originalPeerId !== null &&
+        s.evictedAtTurn === this.state.turn - 1
+      ) {
+        prevTurnEvictedPeers.add(s.originalPeerId);
+      }
+    }
 
     const localSlotsHash = computeSlotsHash(this.slots);
     const groups = new Map<
@@ -1814,7 +1823,7 @@ export class P2PTurnSyncSession {
       if (!eligiblePeers.has(peerId)) continue;
       const entry = peerMap.get(turn);
       if (!entry) continue;
-      if (evictedPeers.has(peerId) && entry.slotsHash === localSlotsHash) {
+      if (prevTurnEvictedPeers.has(peerId) && entry.slotsHash === localSlotsHash) {
         continue;
       }
       if (
@@ -2727,7 +2736,6 @@ export class P2PTurnSyncSession {
       if (evictedSlot) {
         if (
           this.isEvictedRosterPeer(authenticatedSenderPeerId) &&
-          msg.slotsHash !== computeSlotsHash(this.slots) &&
           (msg.turn >= this.state.turn || isDivergentHistorical)
         ) {
           this.recordAheadAck(authenticatedSenderPeerId, msg);
@@ -5447,8 +5455,8 @@ export class P2PTurnSyncSession {
     return roster;
   }
 
-  private getEvictedRosterPeers(turn = this.state.turn): Set<PeerId> {
-    const evicted = this.getRemoteTurnRoster(turn);
+  private getEvictedRosterPeers(): Set<PeerId> {
+    const evicted = this.getRemoteTurnRoster();
     for (const s of this.slots) {
       if (s.controller === "HUMAN" && s.peerId !== null) evicted.delete(s.peerId);
     }
