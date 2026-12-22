@@ -1289,11 +1289,15 @@ export function App() {
     gameState.monthIndex
   ]);
 
-  const undoPlan = isMpMatch
-    ? planUndo(gameState, mpQueuedCommands, hexMap)
-    : undoLog !== null && undoLog.state === gameState
-      ? planUndo(undoLog.base, undoLog.commands, hexMap)
-      : null;
+  const undoPlan = useMemo(
+    () =>
+      isMpMatch
+        ? planUndo(gameState, mpQueuedCommands, hexMap)
+        : undoLog !== null && undoLog.state === gameState
+          ? planUndo(undoLog.base, undoLog.commands, hexMap)
+          : null,
+    [isMpMatch, gameState, mpQueuedCommands, hexMap, undoLog]
+  );
   const undoTopCommand: GameCommand | undefined = undoPlan?.removed;
   const canUndo =
     undoPlan !== null &&
