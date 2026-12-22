@@ -2439,7 +2439,7 @@ export function applyTurnBatch(
     };
     events.push({
       turn: nextState.turn,
-      kind: "SEASON_ADVANCED",
+      kind: "MONTH_ADVANCED",
       message: nextLabel
     });
     return {
@@ -2451,7 +2451,7 @@ export function applyTurnBatch(
 
   events.push({
     turn: draftNext.turn,
-    kind: "SEASON_ADVANCED",
+    kind: "MONTH_ADVANCED",
     message: nextLabel
   });
 

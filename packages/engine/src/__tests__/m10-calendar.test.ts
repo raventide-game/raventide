@@ -86,7 +86,7 @@ describe("M10 monthly calendar", () => {
 
   it("reports the new month label when a turn resolves", () => {
     const result = applyTurnBatch(newState(), { turn: 1, commands: [] }, twinFjords);
-    const advanced = result.events.filter((e) => e.kind === "SEASON_ADVANCED");
+    const advanced = result.events.filter((e) => e.kind === "MONTH_ADVANCED");
     expect(advanced).toHaveLength(1);
     expect(advanced[0]!.message).toBe(formatCalendarLabel("Spring", 1, newState().year));
   });
