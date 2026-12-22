@@ -1,4 +1,16 @@
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  createInitialState,
+  encodeSaveFile,
+  hexNeighbors,
+  HexMap,
+  isWaterTerrain,
+  loadSimWasm,
+  TWIN_FJORDS_MAP,
+  type GameState
+} from "@raventide/engine";
 
 test("M10 two construction tracks and regiment recruitment from a Training Yard", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -182,6 +194,89 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await page.getByTestId("close-settlement-btn").click();
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("undo-btn")).toBeDisabled();
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test("M10 staged embarked warband starts a raid that resolves at end of turn", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+  const baseState = createInitialState(
+    {
+      seed: 79301,
+      mapId: "twin-fjords",
+      factions: [
+        { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+        {
+          id: "clan-astrid",
+          name: "Clan Astrid",
+          isHuman: false,
+          botPersonality: "BERSERKER_RAIDER"
+        }
+      ]
+    },
+    hexMap
+  );
+  const target = baseState.settlements.find(
+    (s) =>
+      s.factionId === "clan-astrid" &&
+      hexNeighbors(s.coord).some((c) => {
+        const tile = hexMap.getTile(c);
+        return tile !== undefined && isWaterTerrain(tile.terrain);
+      })
+  )!;
+  const landing = hexNeighbors(target.coord).find((c) => {
+    const tile = hexMap.getTile(c);
+    return tile !== undefined && isWaterTerrain(tile.terrain);
+  })!;
+  const stagedState: GameState = {
+    ...baseState,
+    settlements: baseState.settlements.map((s) =>
+      s.id === target.id ? { ...s, hasHarbor: true } : s
+    ),
+    warbands: baseState.warbands.map((w) =>
+      w.id === "clan-bjorn-hird"
+        ? { ...w, coord: landing, embarked: true, fleetMode: "naval_shallow" }
+        : w
+    )
+  };
+  const wasmBytes = readFileSync(path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm"));
+  const sim = await loadSimWasm(wasmBytes);
+  const stagedPath = "test-results/m10-staged-raid.raventide";
+  writeFileSync(stagedPath, encodeSaveFile(sim, stagedState, { mode: "sp" }));
+
+  try {
+    await page.goto("/");
+    await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+    await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+
+    await page.getByTestId("load-file-input").setInputFiles(stagedPath);
+    await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+    await expect(page.getByTestId("expedition-section")).toBeVisible();
+
+    await page.getByTestId("expedition-target-select").selectOption(target.id);
+    await page.getByTestId("start-raid-btn").click();
+    await expect(page.getByTestId("expedition-status")).toContainText("Raid");
+    await expect(page.getByTestId("expedition-feedback")).toContainText("resolves at end of turn");
+
+    await page.getByTestId("advance-season-btn").click();
+    await expect(page.getByTestId("expedition-status")).toHaveCount(0);
+    await expect(page.getByTestId("expedition-feedback")).toContainText("Clan Bjorn Hird");
+  } finally {
+    unlinkSync(stagedPath);
+  }
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
