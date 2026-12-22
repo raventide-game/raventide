@@ -27,6 +27,14 @@ export {
   type ApplyTurnBatchOptions
 } from "./state/reducer.js";
 export {
+  canUndoLastCommand,
+  isUndoableCommand,
+  recordCommand,
+  replayCommands,
+  undoLastCommand,
+  type UndoLog
+} from "./state/undo.js";
+export {
   MONTHS_PER_SEASON,
   MONTHS_PER_YEAR,
   formatCalendarLabel,
