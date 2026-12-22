@@ -3183,7 +3183,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       "VOTE_BOT_TAKEOVER"
     ]);
 
-    // Once clan-dag is evicted by a second vote, clan-dag vote is cleared and no longer returned
+    // Once clan-dag is evicted on the current turn, alpha preserves its current-turn vote in getCurrentTurnMessages() (Pass 26 M3) so peers that missed it can still converge on the same turn
     const evictStep = alpha.handleMessage("peer-charlie", {
       protocolVersion: MP_PROTOCOL_VERSION,
       roomId: ROOM_ID,
@@ -3197,7 +3197,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       .getCurrentTurnMessages()
       .filter((m): m is VoteBotTakeoverMessage => m.type === "VOTE_BOT_TAKEOVER")
       .map((m) => m.targetFactionId);
-    expect(voteTargetsAfterEvict).toEqual(["clan-bjorn"]);
+    expect(voteTargetsAfterEvict).toEqual(["clan-bjorn", "clan-dag"]);
   });
 
   it("Carbon Pass 4 NECESSARY #4: resolveCurrentTurn produces identical eviction outcomes regardless of nextTurnVoteBuffer arrival order", () => {
@@ -17232,5 +17232,739 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(bR.turn).toBe(1);
       expect(cR.turn).toBe(1);
     }
+  });
+
+  it("Carbon Pass 26 M1 (Repro A & B): unattested same-turn and T+1 snapshots preserve eviction sets (no BFT quorum shrink) AND majority snapshots reconstruct currentTurnEvictedPeers from evictedAtTurn === turn for honest BOT->HUMAN restoration", () => {
+    const make5Sessions = (seed: number) => {
+      const slots5: PeerSlot[] = [
+        ...make4PeerSlots(),
+        {
+          slot: 4,
+          factionId: "clan-erik",
+          factionName: "Clan Erik",
+          controller: "HUMAN",
+          peerId: "peer-echo",
+          originalPeerId: "peer-echo",
+          connectionState: "CONNECTED",
+          botPersonality: null
+        }
+      ];
+      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+      const initialState = createInitialState(
+        {
+          seed,
+          mapId: TWIN_FJORDS_MAP.id,
+          factions: slots5.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+        },
+        hexMap
+      );
+      const sessions = new Map<PeerId, P2PTurnSyncSession>();
+      for (const s of slots5) {
+        sessions.set(
+          s.peerId!,
+          new P2PTurnSyncSession({
+            roomId: ROOM_ID,
+            localPeerId: s.peerId!,
+            mapDefinition: TWIN_FJORDS_MAP,
+            hexMap,
+            slots: slots5,
+            initialState
+          })
+        );
+      }
+      return { sessions, slots5 };
+    };
+
+    const make3Sessions = (seed: number) => {
+      const slots3 = make4PeerSlots().slice(0, 3);
+      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+      const initialState = createInitialState(
+        {
+          seed,
+          mapId: TWIN_FJORDS_MAP.id,
+          factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+        },
+        hexMap
+      );
+      const sessions = new Map<PeerId, P2PTurnSyncSession>();
+      for (const s of slots3) {
+        sessions.set(
+          s.peerId!,
+          new P2PTurnSyncSession({
+            roomId: ROOM_ID,
+            localPeerId: s.peerId!,
+            mapDefinition: TWIN_FJORDS_MAP,
+            hexMap,
+            slots: slots3,
+            initialState
+          })
+        );
+      }
+      return { sessions, slots3 };
+    };
+
+    // Repro A1: N=5, f=2 unattested same-turn snapshot on Turn 2 MUST preserve prevTurnEvictedPeers so 2 Byzantine peers cannot form a Turn 3 majority!
+    {
+      const { sessions } = make5Sessions(80261);
+      const alpha = sessions.get("peer-alpha")!;
+      const bravo = sessions.get("peer-bravo")!;
+      const charlie = sessions.get("peer-charlie")!;
+      const delta = sessions.get("peer-delta")!;
+      const echo = sessions.get("peer-echo")!;
+      const active4 = [alpha, bravo, delta, echo];
+
+      // Disconnect & evict charlie on Turn 1 across {alpha, bravo, delta, echo}
+      for (const p of active4) p.handlePeerDisconnected("peer-charlie");
+      const votes = [alpha, bravo, delta].map((p) => ({
+        from: p.getSnapshot().localPeerId,
+        msg: p.voteBotTakeover("clan-cormac").outbound[0]!
+      }));
+      for (const p of active4) {
+        for (const v of votes) {
+          if (v.from === p.getSnapshot().localPeerId) continue;
+          p.handleMessage(v.from, v.msg);
+        }
+      }
+      expect(echo.getSnapshot().slots[2]!.controller).toBe("BOT");
+      expect(echo.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+
+      // Advance Turn 1 -> Turn 2 without confirming Turn 2 ACKs (so charlie is in prevTurnEvictedPeers on echo!)
+      const commits = active4.map((p) => ({
+        from: p.getSnapshot().localPeerId,
+        msg: p.submitLocalTurn([], deterministicNonce(p.getSnapshot().localPeerId, 1)).outbound[0]!
+      }));
+      const reveals: Array<{ from: PeerId; msg: TurnRevealMessage }> = [];
+      for (const p of active4) {
+        const pid = p.getSnapshot().localPeerId;
+        for (const c of commits) {
+          if (c.from === pid) continue;
+          const rev = p.handleMessage(c.from, c.msg).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL");
+          if (rev && rev.peerId === pid) reveals.push({ from: pid, msg: rev });
+        }
+      }
+      for (const p of active4) {
+        const pid = p.getSnapshot().localPeerId;
+        for (const r of reveals) {
+          if (r.from === pid) continue;
+          p.handleMessage(r.from, r.msg);
+        }
+      }
+      expect(alpha.getSnapshot().turn).toBe(2);
+      expect(echo.getSnapshot().turn).toBe(2);
+      expect(charlie.getSnapshot().turn).toBe(1);
+
+      // Echo requests reconnect on Turn 2 and receives an UNATTESTED same-turn Turn 2 snapshot from alpha
+      const req = echo.requestReconnect().outbound[0]!;
+      const alphaSnap2 = alpha
+        .handleMessage("peer-echo", req)
+        .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+      expect(alphaSnap2).toBeDefined();
+      const adopt = echo.handleMessage("peer-alpha", alphaSnap2);
+      expect(adopt.violation).toBeUndefined();
+      expect(adopt.snapshotApplied).toBe(true);
+
+      // Now 2 Byzantine peers (alpha, bravo) send forged Turn 3 ACKs -> MUST NOT form majority (eligible remote count MUST still be 4, needing 3/4)!
+      const fakeState = "a".repeat(64);
+      const fakeChain = "b".repeat(64);
+      const fakeSlots = computeSlotsHash(echo.getSnapshot().slots);
+      for (const pid of ["peer-alpha", "peer-bravo"] as const) {
+        echo.handleMessage(pid, {
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: ROOM_ID,
+          type: "STATE_HASH_ACK",
+          turn: 3,
+          peerId: pid,
+          stateHash: fakeState,
+          chainHash: fakeChain,
+          slotsHash: fakeSlots
+        });
+      }
+      expect(echo.getMajorityAheadAttestation()).toBeNull();
+    }
+
+    // Repro A2: N=4 unattested isLocallyVerifiedNextTurn (T -> T+1) snapshot MUST promote currentTurnEvictedPeers to prevTurnEvictedPeers!
+    {
+      const { sessions } = make4PeerSessions(80263);
+      const alpha = sessions.get("peer-alpha")!;
+      const bravo = sessions.get("peer-bravo")!;
+      const charlie = sessions.get("peer-charlie")!;
+      const active3 = [alpha, bravo, charlie];
+
+      // Disconnect & evict delta on Turn 1 across {alpha, bravo, charlie}
+      for (const p of active3) p.handlePeerDisconnected("peer-delta");
+      const vDelta = [alpha, bravo].map((p) => ({
+        from: p.getSnapshot().localPeerId,
+        msg: p.voteBotTakeover("clan-dag").outbound[0]!
+      }));
+      for (const p of active3) {
+        for (const v of vDelta) {
+          if (v.from === p.getSnapshot().localPeerId) continue;
+          p.handleMessage(v.from, v.msg);
+        }
+      }
+      expect(bravo.getSnapshot().slots[3]!.controller).toBe("BOT");
+      expect(bravo.getSnapshot().slots[3]!.evictedAtTurn).toBe(1);
+
+      // All 3 commit Turn 1; charlie poisons bravo into DESYNCED so bravo doesn't auto-resolve when receiving reveals
+      const commits3 = active3.map((p) => ({
+        from: p.getSnapshot().localPeerId,
+        msg: p.submitLocalTurn([], deterministicNonce(p.getSnapshot().localPeerId, 1)).outbound[0]!
+      }));
+      const reveals3 = new Map<PeerId, TurnRevealMessage>();
+      for (const p of [alpha, charlie]) {
+        const pid = p.getSnapshot().localPeerId;
+        for (const c of commits3) {
+          if (c.from === pid) continue;
+          const rev = p.handleMessage(c.from, c.msg).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL");
+          if (rev && rev.peerId === pid) reveals3.set(pid, rev);
+        }
+      }
+      bravo.handleMessage("peer-charlie", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "STATE_HASH_ACK",
+        turn: 1,
+        peerId: "peer-charlie",
+        stateHash: "d".repeat(64),
+        chainHash: "c".repeat(64),
+        slotsHash: computeSlotsHash(bravo.getSnapshot().slots)
+      });
+      for (const c of commits3) {
+        if (c.from !== "peer-bravo") bravo.handleMessage(c.from, c.msg);
+      }
+      const bR: TurnRevealMessage = {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-bravo",
+        factionId: "clan-bjorn",
+        commands: [],
+        nonce: deterministicNonce("peer-bravo", 1)
+      };
+      // Alpha resolves Turn 1 -> Turn 2; bravo holds all verified Turn 1 reveals while DESYNCED (no Turn 2 ACKs yet!)
+      alpha.handleMessage("peer-bravo", bR);
+      alpha.handleMessage("peer-charlie", reveals3.get("peer-charlie")!);
+      bravo.handleMessage("peer-alpha", reveals3.get("peer-alpha")!);
+      bravo.handleMessage("peer-charlie", reveals3.get("peer-charlie")!);
+      expect(alpha.getSnapshot().turn).toBe(2);
+      expect(bravo.getSnapshot().phase).toBe("DESYNCED");
+
+      // Bravo requests reconnect and adopts alpha's unattested isLocallyVerifiedNextTurn Turn 2 snapshot!
+      const req = bravo.requestReconnect().outbound[0]!;
+      const alphaSnap2 = alpha
+        .handleMessage("peer-bravo", req)
+        .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+      expect(alphaSnap2).toBeDefined();
+      const adopt = bravo.handleMessage("peer-alpha", alphaSnap2);
+      expect(adopt.violation).toBeUndefined();
+      expect(adopt.snapshotApplied).toBe(true);
+      expect(bravo.getSnapshot().turn).toBe(2);
+
+      // Delta MUST have been promoted to prevTurnEvictedPeers so eligibleRemoteCount is STILL 3 (alpha, charlie, delta)!
+      //Wait: in N=4 (3 eligible remote peers), majority is floor(3/2)+1 = 2; check that delta is STILL accepted as eligible evicted peer for Turn 2 ACK (and in N=3, 1 ACK cannot form majority).
+      // Better: verify via N=5 or directly verify that delta's Turn 2 ACK is NOT dropped by aheadAckByPeer, OR verify in N=5 where 2 Byzantine peers cannot form majority!
+      // Let's also verify directly that delta's BOT->HUMAN restoration works via majority Turn 2 snapshot (proving prevTurnEvictedPeers contains peer-delta)!
+      expect(bravo.getSnapshot().slots[3]!.controller).toBe("BOT");
+      const fakeT3State = "9".repeat(64);
+      const fakeT3Chain = "8".repeat(64);
+      const fakeT3Slots = computeSlotsHash(bravo.getSnapshot().slots);
+      bravo.handleMessage("peer-alpha", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "STATE_HASH_ACK",
+        turn: 3,
+        peerId: "peer-alpha",
+        stateHash: fakeT3State,
+        chainHash: fakeT3Chain,
+        slotsHash: fakeT3Slots
+      });
+      // Delta (promoted into prevTurnEvictedPeers!) sending matching Turn 3 ACK MUST be counted as 2/3 majority!
+      bravo.handleMessage("peer-delta", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "STATE_HASH_ACK",
+        turn: 3,
+        peerId: "peer-delta",
+        stateHash: fakeT3State,
+        chainHash: fakeT3Chain,
+        slotsHash: fakeT3Slots
+      });
+      expect(bravo.getMajorityAheadAttestation()?.turn).toBe(3);
+    }
+
+    // Repro B: Honest BOT -> HUMAN restoration after adopting a majority Turn 1 snapshot with evictedAtTurn: 1
+    {
+      const { sessions } = make4PeerSessions(80264);
+      const alpha = sessions.get("peer-alpha")!;
+      const bravo = sessions.get("peer-bravo")!;
+      const charlie = sessions.get("peer-charlie")!;
+      const delta = sessions.get("peer-delta")!;
+
+      // Save an un-evicted Turn 1 snapshot (with charlie HUMAN) to represent a later majority restoration
+      const req0 = delta.requestReconnect().outbound[0]!;
+      const restoredSnap1 = alpha
+        .handleMessage("peer-delta", req0)
+        .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+
+      // {alpha, bravo, charlie} evict charlie? No, {alpha, bravo, delta}? Evict charlie via alpha + bravo (2/3 of non-target {alpha, bravo, delta})!
+      const aV = alpha.voteBotTakeover("clan-cormac").outbound[0]!;
+      const bV = bravo.voteBotTakeover("clan-cormac").outbound[0]!;
+      alpha.handleMessage("peer-bravo", bV);
+      bravo.handleMessage("peer-alpha", aV);
+      expect(alpha.getSnapshot().slots[2]!.controller).toBe("BOT");
+      expect(alpha.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+
+      // Delta receives majority Turn 1 ACKs from {alpha, bravo} with charlie evicted (evictedAtTurn: 1) and adopts alpha's Turn 1 snapshot
+      const aAckEvicted = alpha.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+      const bAckEvicted = bravo.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+      delta.handleMessage("peer-alpha", aAckEvicted);
+      delta.handleMessage("peer-bravo", bAckEvicted);
+      const req1 = delta.requestReconnect().outbound[0]!;
+      const evictedSnap1 = alpha
+        .handleMessage("peer-delta", req1)
+        .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+      const adoptEvicted = delta.handleMessage("peer-alpha", evictedSnap1);
+      expect(adoptEvicted.violation).toBeUndefined();
+      expect(adoptEvicted.snapshotApplied).toBe(true);
+      expect(delta.getSnapshot().slots[2]!.controller).toBe("BOT");
+      expect(delta.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+
+      // Now a new majority ({bravo, charlie}) attests the restored Turn 1 slotsHash (where charlie is HUMAN!)
+      const restoredSlotsHash = computeSlotsHash(restoredSnap1.slots);
+      const genesisEntry = charlie.getSnapshot().turnHashChain[0]!;
+      for (const pid of ["peer-bravo", "peer-charlie"] as const) {
+        delta.handleMessage(pid, {
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: ROOM_ID,
+          type: "STATE_HASH_ACK",
+          turn: 1,
+          peerId: pid,
+          stateHash: genesisEntry.stateHash,
+          chainHash: genesisEntry.chainHash,
+          slotsHash: restoredSlotsHash
+        });
+      }
+      delta.requestReconnect();
+      const restoredFromBravo: SnapshotSyncMessage = {
+        ...restoredSnap1,
+        fromCoordinatorId: "peer-bravo"
+      };
+      const adoptRestored = delta.handleMessage("peer-bravo", restoredFromBravo);
+      expect(adoptRestored.violation).toBeUndefined();
+      expect(adoptRestored.snapshotApplied).toBe(true);
+      expect(delta.getSnapshot().slots[2]!.controller).toBe("HUMAN");
+    }
+  });
+
+  it("Carbon Pass 26 M2: handleReconnectRequest emits lastResolvedTurnReveals when msg.lastTurn <= this.state.turn - 1 (anchored at genesis on Turn 2)", () => {
+    const slots3 = make4PeerSlots().slice(0, 3);
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const initialState = createInitialState(
+      {
+        seed: 80265,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+      },
+      hexMap
+    );
+    const make3 = (pid: PeerId) =>
+      new P2PTurnSyncSession({
+        roomId: ROOM_ID,
+        localPeerId: pid,
+        mapDefinition: TWIN_FJORDS_MAP,
+        hexMap,
+        slots: slots3,
+        initialState
+      });
+    const alpha = make3("peer-alpha");
+    const bravo = make3("peer-bravo");
+    const charlie = make3("peer-charlie");
+    const sessions = new Map<PeerId, P2PTurnSyncSession>([
+      ["peer-alpha", alpha],
+      ["peer-bravo", bravo],
+      ["peer-charlie", charlie]
+    ]);
+
+    // Advance all 3 peers from Turn 1 -> Turn 2 cleanly
+    const q1: Array<{ from: PeerId; msg: P2PWireMessage }> = [];
+    for (const pid of ["peer-alpha", "peer-bravo", "peer-charlie"] as const) {
+      for (const m of sessions.get(pid)!.submitLocalTurn([], deterministicNonce(pid, 1)).outbound) {
+        q1.push({ from: pid, msg: m });
+      }
+    }
+    pumpMesh(sessions, new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-charlie"]), q1);
+    expect(alpha.getSnapshot().turn).toBe(2);
+    expect(bravo.getSnapshot().turn).toBe(2);
+
+    // On Turn 2, charlie crashes; alpha and bravo evict charlie (currentTurnEvictedPeers has charlie)
+    alpha.handlePeerDisconnected("peer-charlie");
+    bravo.handlePeerDisconnected("peer-charlie");
+    const aV = alpha.voteBotTakeover("clan-cormac").outbound[0]!;
+    const bV = bravo.voteBotTakeover("clan-cormac").outbound[0]!;
+    alpha.handleMessage("peer-bravo", bV);
+    bravo.handleMessage("peer-alpha", aV);
+
+    // Both commit Turn 2; alpha receives bravo's Turn 2 reveal and advances to Turn 3, while bravo misses alpha's Turn 2 reveal
+    const aC2 = alpha.submitLocalTurn([], deterministicNonce("peer-alpha", 2)).outbound[0]!;
+    const bC2 = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 2)).outbound[0]!;
+    alpha.handleMessage("peer-bravo", bC2);
+    const bR2 = bravo.handleMessage("peer-alpha", aC2).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+    alpha.handleMessage("peer-bravo", bR2);
+    expect(alpha.getSnapshot().turn).toBe(3);
+    expect(bravo.getSnapshot().turn).toBe(2);
+
+    // Bravo calls requestReconnect() -> anchored at genesis (lastTurn: 1) because currentTurnEvictedPeers.size > 0!
+    const req = bravo.requestReconnect().outbound[0]!;
+    expect(req.type).toBe("RECONNECT_REQUEST");
+    if (req.type === "RECONNECT_REQUEST") {
+      expect(req.lastTurn).toBe(1);
+    }
+
+    // Alpha responds -> MUST include Turn 2 lastResolvedTurnReveals!
+    const alphaReplies = alpha.handleMessage("peer-bravo", req).outbound;
+    const turn2Reveals = alphaReplies.filter(
+      (m): m is TurnRevealMessage => m.type === "TURN_REVEAL" && m.turn === 2
+    );
+    expect(turn2Reveals.length).toBeGreaterThanOrEqual(1);
+
+    // Delivering alpha's replies to bravo MUST resolve bravo from Turn 2 -> Turn 3!
+    for (const m of alphaReplies) {
+      bravo.handleMessage("peer-alpha", m);
+    }
+    expect(bravo.getSnapshot().turn).toBe(3);
+    expect(bravo.getSnapshot().stateHash).toBe(alpha.getSnapshot().stateHash);
+  });
+
+  it("Carbon Pass 26 M3: getCurrentTurnMessages preserves local peer's current-turn takeover votes even after local eviction clears botTakeoverVotes", () => {
+    const slots3 = make4PeerSlots().slice(0, 3);
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const initialState = createInitialState(
+      {
+        seed: 80266,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+      },
+      hexMap
+    );
+    const make3 = (pid: PeerId) =>
+      new P2PTurnSyncSession({
+        roomId: ROOM_ID,
+        localPeerId: pid,
+        mapDefinition: TWIN_FJORDS_MAP,
+        hexMap,
+        slots: slots3,
+        initialState
+      });
+    const alpha = make3("peer-alpha");
+    const bravo = make3("peer-bravo");
+
+    // Charlie crashes on Turn 1; alpha & bravo commit Turn 1 and vote to evict charlie,
+    // EXCEPT bravo drops alpha's VOTE_BOT_TAKEOVER packet!
+    alpha.handlePeerDisconnected("peer-charlie");
+    bravo.handlePeerDisconnected("peer-charlie");
+    const aC1 = alpha.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]!;
+    const bC1 = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]!;
+    alpha.handleMessage("peer-bravo", bC1);
+    bravo.handleMessage("peer-alpha", aC1);
+
+    alpha.voteBotTakeover("clan-cormac"); // Dropped before reaching bravo!
+    const bV = bravo.voteBotTakeover("clan-cormac").outbound[0]!;
+    // Alpha receives bravo's vote -> evicts charlie on Turn 1 (clearing botTakeoverVotes.get("clan-cormac")!) and reveals Turn 1
+    const aAfterVote = alpha.handleMessage("peer-bravo", bV);
+    expect(alpha.getSnapshot().slots[2]!.controller).toBe("BOT");
+    expect(alpha.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+    expect(bravo.getSnapshot().slots[2]!.controller).toBe("HUMAN");
+
+    // Alpha's getCurrentTurnMessages() MUST still include VOTE_BOT_TAKEOVER(1, "clan-cormac", "peer-alpha")!
+    const alphaMsgs = alpha.getCurrentTurnMessages();
+    expect(
+      alphaMsgs.some(
+        (m) =>
+          m.type === "VOTE_BOT_TAKEOVER" &&
+          m.turn === 1 &&
+          m.targetFactionId === "clan-cormac" &&
+          m.voterPeerId === "peer-alpha"
+      )
+    ).toBe(true);
+
+    // Bravo calls requestReconnect() -> receives alpha's re-emitted VOTE_BOT_TAKEOVER & reveal -> evicts charlie & both advance Turn 1 -> Turn 2!
+    const req = bravo.requestReconnect().outbound[0]!;
+    const alphaReply = alpha.handleMessage("peer-bravo", req).outbound;
+    const bravoOutbound: P2PWireMessage[] = [];
+    for (const m of alphaReply) {
+      if (m.type === "SNAPSHOT_SYNC") continue;
+      bravoOutbound.push(...bravo.handleMessage("peer-alpha", m).outbound);
+    }
+    for (const m of aAfterVote.outbound) {
+      if (m.type === "TURN_REVEAL") {
+        bravoOutbound.push(...bravo.handleMessage("peer-alpha", m).outbound);
+      }
+    }
+    for (const m of bravoOutbound) {
+      alpha.handleMessage("peer-bravo", m);
+    }
+
+    expect(bravo.getSnapshot().slots[2]!.controller).toBe("BOT");
+    expect(bravo.getSnapshot().turn).toBe(2);
+    expect(alpha.getSnapshot().turn).toBe(2);
+    expect(bravo.getSnapshot().stateHash).toBe(alpha.getSnapshot().stateHash);
+
+    // On Turn 2, Turn 1's takeover vote MUST be cleared from getCurrentTurnMessages()
+    expect(alpha.getCurrentTurnMessages().some((m) => m.type === "VOTE_BOT_TAKEOVER")).toBe(false);
+  });
+
+  it("Carbon Pass 26 N2: handleSnapshotSync derives HUMAN slot connectionState strictly from local connectivity (never trusts unhashed msg.slots CONNECTED for locally-DISCONNECTED third parties)", () => {
+    const slots5: PeerSlot[] = [
+      ...make4PeerSlots(),
+      {
+        slot: 4,
+        factionId: "clan-erik",
+        factionName: "Clan Erik",
+        controller: "HUMAN",
+        peerId: "peer-echo",
+        originalPeerId: "peer-echo",
+        connectionState: "CONNECTED",
+        botPersonality: null
+      }
+    ];
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const initialState = createInitialState(
+      {
+        seed: 80267,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: slots5.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+      },
+      hexMap
+    );
+    const sessions = new Map<PeerId, P2PTurnSyncSession>();
+    for (const s of slots5) {
+      sessions.set(
+        s.peerId!,
+        new P2PTurnSyncSession({
+          roomId: ROOM_ID,
+          localPeerId: s.peerId!,
+          mapDefinition: TWIN_FJORDS_MAP,
+          hexMap,
+          slots: slots5,
+          initialState
+        })
+      );
+    }
+    const alpha = sessions.get("peer-alpha")!;
+    const bravo = sessions.get("peer-bravo")!;
+    const charlie = sessions.get("peer-charlie")!;
+    const delta = sessions.get("peer-delta")!;
+    const echo = sessions.get("peer-echo")!;
+
+    // Advance {alpha, bravo, charlie, delta} to Turn 2 while echo stays on Turn 1
+    const eNonce = deterministicNonce("peer-echo", 1);
+    const eCommit = echo.submitLocalTurn([], eNonce).outbound[0]!;
+    const eReveal: TurnRevealMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "TURN_REVEAL",
+      turn: 1,
+      peerId: "peer-echo",
+      factionId: "clan-erik",
+      commands: [],
+      nonce: eNonce
+    };
+    const q: Array<{ from: PeerId; msg: P2PWireMessage }> = [
+      { from: "peer-echo", msg: eCommit },
+      { from: "peer-echo", msg: eReveal }
+    ];
+    for (const pid of ["peer-alpha", "peer-bravo", "peer-charlie", "peer-delta"] as const) {
+      for (const m of sessions.get(pid)!.submitLocalTurn([], deterministicNonce(pid, 1)).outbound) {
+        q.push({ from: pid, msg: m });
+      }
+    }
+    pumpMesh(sessions, new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-charlie", "peer-delta"]), q);
+    expect(bravo.getSnapshot().turn).toBe(2);
+    expect(echo.getSnapshot().turn).toBe(1);
+
+    // Alpha crashes locally on echo (DISCONNECTED) -> echo's coordinator is now peer-bravo!
+    echo.handlePeerDisconnected("peer-alpha");
+    expect(echo.getSnapshot().coordinatorPeerId).toBe("peer-bravo");
+
+    // Majority {bravo, charlie, delta} attest Turn 2 (3/4 remote peers)
+    for (const p of [bravo, charlie, delta]) {
+      const ack = p.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+      echo.handleMessage(p.getSnapshot().localPeerId, ack);
+    }
+    const req = echo.requestReconnect().outbound[0]!;
+    // Bravo's Turn 2 snapshot still claims peer-alpha is CONNECTED in unhashed msg.slots!
+    const bravoSnap2 = bravo
+      .handleMessage("peer-echo", req)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+    expect(bravoSnap2.slots.find((s) => s.peerId === "peer-alpha")?.connectionState).toBe("CONNECTED");
+
+    // Echo adopts bravo's Turn 2 snapshot -> peer-alpha MUST stay DISCONNECTED, coordinatorPeerId MUST stay peer-bravo, and NO bogus migratedCoordinator: "peer-alpha"!
+    const res = echo.handleMessage("peer-bravo", bravoSnap2);
+    expect(res.violation).toBeUndefined();
+    expect(res.snapshotApplied).toBe(true);
+    expect(echo.getSnapshot().slots.find((s) => s.peerId === "peer-alpha")?.connectionState).toBe("DISCONNECTED");
+    expect(echo.getSnapshot().coordinatorPeerId).toBe("peer-bravo");
+    expect(res.migratedCoordinator).not.toBe("peer-alpha");
+    expect(alpha.getSnapshot().turn).toBe(2);
+  });
+
+  it("Carbon Pass 26 N3: tryResolveVerifiedNextTurnFromDesync flushes ungossiped verified reveals before resolveCurrentTurn", () => {
+    const slots3 = make4PeerSlots().slice(0, 3);
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const initialState = createInitialState(
+      {
+        seed: 80268,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+      },
+      hexMap
+    );
+    const make3 = (pid: PeerId) =>
+      new P2PTurnSyncSession({
+        roomId: ROOM_ID,
+        localPeerId: pid,
+        mapDefinition: TWIN_FJORDS_MAP,
+        hexMap,
+        slots: slots3,
+        initialState
+      });
+    const alpha = make3("peer-alpha");
+    const bravo = make3("peer-bravo");
+    const charlie = make3("peer-charlie");
+
+    const aC = alpha.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]!;
+    const bC = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]!;
+    const cC = charlie.submitLocalTurn([], deterministicNonce("peer-charlie", 1)).outbound[0]!;
+
+    // Alpha poisons bravo into DESYNCED BEFORE bravo receives commits/reveals so bravo does NOT gossip remote reveals while DESYNCED
+    bravo.handleMessage("peer-alpha", {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "STATE_HASH_ACK",
+      turn: 1,
+      peerId: "peer-alpha",
+      stateHash: "1".repeat(64),
+      chainHash: "2".repeat(64),
+      slotsHash: computeSlotsHash(bravo.getSnapshot().slots)
+    });
+    expect(bravo.getSnapshot().phase).toBe("DESYNCED");
+
+    // Alpha & charlie exchange commits and emit reveals
+    const aR = alpha
+      .handleMessage("peer-bravo", bC)
+      .outbound.concat(alpha.handleMessage("peer-charlie", cC).outbound)
+      .find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+    const cR = charlie
+      .handleMessage("peer-alpha", aC)
+      .outbound.concat(charlie.handleMessage("peer-bravo", bC).outbound)
+      .find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+
+    // Bravo receives commits & reveals while DESYNCED (so neither aR nor cR is gossiped yet!)
+    bravo.handleMessage("peer-alpha", aC);
+    bravo.handleMessage("peer-charlie", cC);
+    const bOutOnAR = bravo.handleMessage("peer-alpha", aR).outbound;
+    const bOutOnCR = bravo.handleMessage("peer-charlie", cR).outbound;
+    expect(bOutOnAR.some((m) => m.type === "TURN_REVEAL" && m.peerId === "peer-alpha")).toBe(false);
+    expect(bOutOnCR.some((m) => m.type === "TURN_REVEAL" && m.peerId === "peer-charlie")).toBe(false);
+
+    // Charlie resolves Turn 1 -> Turn 2 using bravo's reveal (construct bravo's reveal deterministically)
+    const bR: TurnRevealMessage = {
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "TURN_REVEAL",
+      turn: 1,
+      peerId: "peer-bravo",
+      factionId: "clan-bjorn",
+      commands: [],
+      nonce: deterministicNonce("peer-bravo", 1)
+    };
+    charlie.handleMessage("peer-alpha", aR);
+    charlie.handleMessage("peer-bravo", bR);
+    expect(charlie.getSnapshot().turn).toBe(2);
+
+    // Charlie sends Turn 2 STATE_HASH_ACK to bravo -> triggers tryResolveVerifiedNextTurnFromDesync!
+    const cAck2 = charlie.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+    const resolveRes = bravo.handleMessage("peer-charlie", cAck2);
+    expect(resolveRes.violation).toBeUndefined();
+    expect(bravo.getSnapshot().turn).toBe(2);
+
+    // Outbound MUST flush ungossiped verified reveals (alpha & charlie) as well as bravo's own reveal!
+    const flushedReveals = resolveRes.outbound.filter(
+      (m): m is TurnRevealMessage => m.type === "TURN_REVEAL" && m.turn === 1
+    );
+    expect(flushedReveals.map((r) => r.peerId).sort()).toEqual(["peer-alpha", "peer-bravo", "peer-charlie"]);
+  });
+
+  it("Carbon Pass 26 m1: areSnapshotSlotsImmutableCompatible pins evictedAtTurn on BOT -> BOT slots when !hasTurnMajority", () => {
+    const slots3 = make4PeerSlots().slice(0, 3);
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const initialState = createInitialState(
+      {
+        seed: 80269,
+        mapId: TWIN_FJORDS_MAP.id,
+        factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+      },
+      hexMap
+    );
+    const make3 = (pid: PeerId) =>
+      new P2PTurnSyncSession({
+        roomId: ROOM_ID,
+        localPeerId: pid,
+        mapDefinition: TWIN_FJORDS_MAP,
+        hexMap,
+        slots: slots3,
+        initialState
+      });
+    const alpha = make3("peer-alpha");
+    const bravo = make3("peer-bravo");
+
+    // Evict charlie on Turn 1 across alpha & bravo (evictedAtTurn: 1), advance to Turn 2, and exchange Turn 2 ACKs so charlie's eviction is confirmed (remoteHumanCount === 1)
+    alpha.handlePeerDisconnected("peer-charlie");
+    bravo.handlePeerDisconnected("peer-charlie");
+    const aV = alpha.voteBotTakeover("clan-cormac").outbound[0]!;
+    const bV = bravo.voteBotTakeover("clan-cormac").outbound[0]!;
+    alpha.handleMessage("peer-bravo", bV);
+    bravo.handleMessage("peer-alpha", aV);
+
+    const aC1 = alpha.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]!;
+    const bC1 = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]!;
+    const aR1 = alpha.handleMessage("peer-bravo", bC1).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+    const bR1 = bravo.handleMessage("peer-alpha", aC1).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+    const aT2Out = alpha.handleMessage("peer-bravo", bR1).outbound;
+    const bT2Out = bravo.handleMessage("peer-alpha", aR1).outbound;
+    for (const m of aT2Out) {
+      if (m.type === "STATE_HASH_ACK") bravo.handleMessage("peer-alpha", m);
+    }
+    for (const m of bT2Out) {
+      if (m.type === "STATE_HASH_ACK") alpha.handleMessage("peer-bravo", m);
+    }
+    expect(alpha.getSnapshot().turn).toBe(2);
+    expect(bravo.getSnapshot().turn).toBe(2);
+    expect(bravo.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+
+    // Alpha advances Turn 2 -> Turn 3 while bravo stays on Turn 2
+    const aC2 = alpha.submitLocalTurn([], deterministicNonce("peer-alpha", 2)).outbound[0]!;
+    const bC2 = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 2)).outbound[0]!;
+    alpha.handleMessage("peer-bravo", bC2);
+    const bR2 = bravo.handleMessage("peer-alpha", aC2).outbound.find((m): m is TurnRevealMessage => m.type === "TURN_REVEAL")!;
+    alpha.handleMessage("peer-bravo", bR2);
+    expect(alpha.getSnapshot().turn).toBe(3);
+
+    // Bravo requests reconnect and receives an unattested Turn 3 snapshot (remoteHumanCount === 1, !hasTurnMajority) where alpha tampers charlie's BOT slot evictedAtTurn from 1 -> 3!
+    const req = bravo.requestReconnect().outbound[0]!;
+    const alphaSnap3 = alpha
+      .handleMessage("peer-bravo", req)
+      .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
+    const tamperedSnap3: SnapshotSyncMessage = {
+      ...alphaSnap3,
+      slots: alphaSnap3.slots.map((s) =>
+        s.factionId === "clan-cormac" ? { ...s, evictedAtTurn: 3 } : s
+      )
+    };
+    const res = bravo.handleMessage("peer-alpha", tamperedSnap3);
+    expect(res.violation?.code).toBe("INVALID_SNAPSHOT");
+    expect(bravo.getSnapshot().turn).toBe(2);
+    expect(bravo.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
   });
 });

@@ -188,8 +188,8 @@ export class MultiplayerController {
   private lastAutoResyncKey = "";
   private readonly seenAutoResyncKeys = new Set<string>();
   private lastStaleResyncBaseKey = "";
-  private readonly staleSnapshotPeersForResync = new Set<PeerId>();
-  private readonly retriedStaleResyncPeers = new Set<PeerId>();
+  private readonly staleSnapshotPeersForResync = new Set<string>();
+  private readonly retriedStaleResyncPeers = new Set<string>();
 
   private queuedCommandCount = 0;
   private statusMessage = "";
@@ -921,7 +921,12 @@ export class MultiplayerController {
     if (this.mode === "in_match" && this.session) {
       const result = this.session.handlePeerDisconnected(remotePeerId);
       this.reconnectRequestedPeers.delete(remotePeerId);
-      this.staleSnapshotPeersForResync.delete(remotePeerId);
+      const peerSuffix = `:${remotePeerId}`;
+      for (const staleKey of this.staleSnapshotPeersForResync) {
+        if (staleKey.endsWith(peerSuffix)) {
+          this.staleSnapshotPeersForResync.delete(staleKey);
+        }
+      }
       const snap = this.session.getSnapshot();
       const hasOtherHumanSlot = snap.slots.some(
         (s) => s.controller === "HUMAN" && s.peerId !== null && s.peerId !== this.localPeerId
@@ -1047,14 +1052,23 @@ export class MultiplayerController {
       result.violation?.code === "INVALID_SNAPSHOT"
     ) {
       const att = this.session.getMajorityAheadAttestation();
-      const localExpectedCoordinator = electCoordinatorExcluding(nextSnap.slots, this.localPeerId);
-      if (
-        att !== null &&
-        msg.state.turn < att.turn &&
-        (fromPeerId === localExpectedCoordinator || fromPeerId === att.coordinatorPeerId) &&
-        !this.retriedStaleResyncPeers.has(fromPeerId)
-      ) {
-        this.staleSnapshotPeersForResync.add(fromPeerId);
+      const isEligibleRemotePeer =
+        fromPeerId !== this.localPeerId &&
+        nextSnap.slots.some(
+          (s) =>
+            (s.controller === "HUMAN" && s.peerId === fromPeerId) ||
+            (s.controller === "BOT" && s.originalPeerId === fromPeerId)
+        );
+      if (att !== null && msg.state.turn < att.turn && isEligibleRemotePeer) {
+        const staleBaseKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
+        const stalePeerKey = `${staleBaseKey}:${fromPeerId}`;
+        if (
+          !this.retriedStaleResyncPeers.has(stalePeerKey) &&
+          this.retriedStaleResyncPeers.size < MAX_MP_PLAYERS * 4 &&
+          this.staleSnapshotPeersForResync.size < MAX_MP_PLAYERS * 4
+        ) {
+          this.staleSnapshotPeersForResync.add(stalePeerKey);
+        }
       }
     }
 
@@ -1140,13 +1154,14 @@ export class MultiplayerController {
       const attKey = `${staleBaseKey}:${att.coordinatorPeerId}`;
       if (staleBaseKey !== this.lastStaleResyncBaseKey) {
         this.lastStaleResyncBaseKey = staleBaseKey;
-        this.staleSnapshotPeersForResync.clear();
-        this.retriedStaleResyncPeers.clear();
       }
+      const stalePeerKey =
+        incomingAck !== undefined ? `${staleBaseKey}:${incomingAck.peerId}` : "";
       const stalePeerCaughtUp =
         incomingAck !== undefined &&
-        this.staleSnapshotPeersForResync.has(incomingAck.peerId) &&
-        !this.retriedStaleResyncPeers.has(incomingAck.peerId) &&
+        this.staleSnapshotPeersForResync.has(stalePeerKey) &&
+        !this.retriedStaleResyncPeers.has(stalePeerKey) &&
+        this.retriedStaleResyncPeers.size < MAX_MP_PLAYERS * 4 &&
         incomingAck.turn === att.turn &&
         incomingAck.stateHash === att.stateHash &&
         incomingAck.chainHash === att.chainHash &&
@@ -1155,8 +1170,8 @@ export class MultiplayerController {
         attKey !== this.lastAutoResyncKey && !this.seenAutoResyncKeys.has(attKey);
       if (!this.needsReconnectSync || isNewUnseenAttKey || stalePeerCaughtUp) {
         if (stalePeerCaughtUp) {
-          this.staleSnapshotPeersForResync.delete(incomingAck.peerId);
-          this.retriedStaleResyncPeers.add(incomingAck.peerId);
+          this.staleSnapshotPeersForResync.delete(stalePeerKey);
+          this.retriedStaleResyncPeers.add(stalePeerKey);
         }
         this.needsReconnectSync = true;
         this.lastAutoResyncKey = attKey;

@@ -1162,6 +1162,7 @@ export class P2PTurnSyncSession {
     >
   >();
   private readonly botTakeoverVotes = new Map<FactionId, Set<PeerId>>();
+  private readonly localCurrentTurnTakeoverTargets = new Set<FactionId>();
   private readonly nextTurnCommitBuffer = new Map<PeerId, TurnCommitMessage>();
   private readonly nextTurnAckBuffer = new Map<PeerId, StateHashAckMessage>();
   private readonly nextTurnVoteBuffer = new Map<string, VoteBotTakeoverMessage>();
@@ -1355,18 +1356,30 @@ export class P2PTurnSyncSession {
         });
       }
     }
-    for (const targetFactionId of [...this.botTakeoverVotes.keys()].sort(compareCodeUnits)) {
-      const voters = this.botTakeoverVotes.get(targetFactionId);
-      if (voters !== undefined && voters.has(this.localPeerId)) {
-        messages.push({
-          protocolVersion: MP_PROTOCOL_VERSION,
-          roomId: this.roomId,
-          type: "VOTE_BOT_TAKEOVER",
-          turn: this.state.turn,
-          targetFactionId,
-          voterPeerId: this.localPeerId
-        });
+    const localTakeoverTargets = new Set<FactionId>();
+    for (const [targetFactionId, voters] of this.botTakeoverVotes.entries()) {
+      if (voters.has(this.localPeerId)) {
+        localTakeoverTargets.add(targetFactionId);
       }
+    }
+    for (const slot of this.slots) {
+      if (
+        slot.controller === "BOT" &&
+        slot.evictedAtTurn === this.state.turn &&
+        this.localCurrentTurnTakeoverTargets.has(slot.factionId)
+      ) {
+        localTakeoverTargets.add(slot.factionId);
+      }
+    }
+    for (const targetFactionId of [...localTakeoverTargets].sort(compareCodeUnits)) {
+      messages.push({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: this.roomId,
+        type: "VOTE_BOT_TAKEOVER",
+        turn: this.state.turn,
+        targetFactionId,
+        voterPeerId: this.localPeerId
+      });
     }
     return messages;
   }
@@ -1587,6 +1600,7 @@ export class P2PTurnSyncSession {
     const voteTurn = this.state.turn;
     const prevCoordinator = this.coordinatorPeerId;
     const wasDesynced = this.phase === "DESYNCED";
+    this.localCurrentTurnTakeoverTargets.add(targetFactionId);
     this.recordBotTakeoverVote(targetFactionId, this.localPeerId);
     const evicted = this.tryApplyBotTakeover(targetFactionId);
     const desyncAutoCleared = wasDesynced && this.phase !== "DESYNCED";
@@ -3124,9 +3138,9 @@ export class P2PTurnSyncSession {
         this.aheadAckByPeer.get(msg.peerId)?.has(this.state.turn) === true;
       if (
         !peerAlreadyAtCurrentTurn &&
-        msg.lastTurn === this.state.turn - 1 &&
+        msg.lastTurn <= this.state.turn - 1 &&
         this.lastResolvedTurnReveals !== null &&
-        this.lastResolvedTurnReveals.turn === msg.lastTurn
+        this.lastResolvedTurnReveals.turn === this.state.turn - 1
       ) {
         for (const rev of this.lastResolvedTurnReveals.reveals) {
           if (rev.peerId === msg.peerId) continue;
@@ -4046,6 +4060,11 @@ export class P2PTurnSyncSession {
     const prevNextTurnCommitBuffer = new Map(this.nextTurnCommitBuffer);
     const prevNextTurnAckBuffer = new Map(this.nextTurnAckBuffer);
     const prevNextTurnVoteBuffer = new Map(this.nextTurnVoteBuffer);
+    const prevCurrentTurnEvictedPeers = new Set(this.currentTurnEvictedPeers);
+    const prevCurrentTurnEvictedConnectedPeers = new Set(this.currentTurnEvictedConnectedPeers);
+    const prevPrevTurnEvictedPeers = new Set(this.prevTurnEvictedPeers);
+    const prevPrevTurnEvictedConnectedPeers = new Set(this.prevTurnEvictedConnectedPeers);
+    const hasTurnMajorityConfirmation = highestMajority !== null || hasMatchingSameTurnMajority;
 
     const locallyConnectedRemotePeers = new Set<PeerId>();
     for (const s of this.slots) {
@@ -4071,10 +4090,16 @@ export class P2PTurnSyncSession {
     this.state = msg.state;
     this.stateHash = computedStateHash;
     this.slots = msg.slots.map((s) =>
-      s.controller === "HUMAN" &&
-      s.peerId !== null &&
-      (s.peerId === this.localPeerId || locallyConnectedRemotePeers.has(s.peerId))
-        ? { ...s, connectionState: "CONNECTED" }
+      s.controller === "HUMAN" && s.peerId !== null
+        ? {
+            ...s,
+            connectionState:
+              s.peerId === this.localPeerId ||
+              s.peerId === msg.fromCoordinatorId ||
+              locallyConnectedRemotePeers.has(s.peerId)
+                ? "CONNECTED"
+                : "DISCONNECTED"
+          }
         : { ...s }
     );
     this.turnHashChain = msg.turnHashChain.map((e) => ({ ...e }));
@@ -4103,6 +4128,59 @@ export class P2PTurnSyncSession {
     this.desyncEvictedConnectedPeers.clear();
     this.currentTurnEvictedConnectedPeers.clear();
     this.prevTurnEvictedConnectedPeers.clear();
+    for (const s of this.slots) {
+      if (s.controller === "BOT" && s.originalPeerId !== null) {
+        if (s.evictedAtTurn === this.state.turn) {
+          this.currentTurnEvictedPeers.add(s.originalPeerId);
+          if (
+            s.originalPeerId !== this.localPeerId &&
+            (locallyConnectedRemotePeers.has(s.originalPeerId) ||
+              prevCurrentTurnEvictedConnectedPeers.has(s.originalPeerId))
+          ) {
+            this.currentTurnEvictedConnectedPeers.add(s.originalPeerId);
+          }
+        }
+        if (!hasTurnMajorityConfirmation) {
+          if (msg.state.turn === prevTurn) {
+            if (prevPrevTurnEvictedPeers.has(s.originalPeerId)) {
+              this.prevTurnEvictedPeers.add(s.originalPeerId);
+              if (
+                s.originalPeerId !== this.localPeerId &&
+                (locallyConnectedRemotePeers.has(s.originalPeerId) ||
+                  prevPrevTurnEvictedConnectedPeers.has(s.originalPeerId))
+              ) {
+                this.prevTurnEvictedConnectedPeers.add(s.originalPeerId);
+              }
+            }
+            if (prevCurrentTurnEvictedPeers.has(s.originalPeerId)) {
+              this.currentTurnEvictedPeers.add(s.originalPeerId);
+              if (
+                s.originalPeerId !== this.localPeerId &&
+                (locallyConnectedRemotePeers.has(s.originalPeerId) ||
+                  prevCurrentTurnEvictedConnectedPeers.has(s.originalPeerId))
+              ) {
+                this.currentTurnEvictedConnectedPeers.add(s.originalPeerId);
+              }
+            }
+          } else if (msg.state.turn === prevTurn + 1) {
+            if (
+              prevCurrentTurnEvictedPeers.has(s.originalPeerId) ||
+              prevPrevTurnEvictedPeers.has(s.originalPeerId)
+            ) {
+              this.prevTurnEvictedPeers.add(s.originalPeerId);
+              if (
+                s.originalPeerId !== this.localPeerId &&
+                (locallyConnectedRemotePeers.has(s.originalPeerId) ||
+                  prevCurrentTurnEvictedConnectedPeers.has(s.originalPeerId) ||
+                  prevPrevTurnEvictedConnectedPeers.has(s.originalPeerId))
+              ) {
+                this.prevTurnEvictedConnectedPeers.add(s.originalPeerId);
+              }
+            }
+          }
+        }
+      }
+    }
     this.pruneAheadAcks(this.state.turn);
     this.localPendingReveal = null;
     this.localRevealEmitted = false;
@@ -4485,6 +4563,22 @@ export class P2PTurnSyncSession {
     for (const factionId of [...this.botTakeoverVotes.keys()].sort(compareCodeUnits)) {
       this.tryApplyBotTakeover(factionId);
     }
+    if (msg.state.turn !== prevTurn) {
+      this.localCurrentTurnTakeoverTargets.clear();
+    } else {
+      for (const targetFactionId of [...this.localCurrentTurnTakeoverTargets]) {
+        const slot = this.slots.find((s) => s.factionId === targetFactionId);
+        const hasActiveLocalVote =
+          this.botTakeoverVotes.get(targetFactionId)?.has(this.localPeerId) === true;
+        const isEvictedThisTurn =
+          slot !== undefined &&
+          slot.controller === "BOT" &&
+          slot.evictedAtTurn === this.state.turn;
+        if (!hasActiveLocalVote && !isEvictedThisTurn) {
+          this.localCurrentTurnTakeoverTargets.delete(targetFactionId);
+        }
+      }
+    }
 
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
@@ -4661,6 +4755,13 @@ export class P2PTurnSyncSession {
             ? cur.botPersonality
             : BOT_PERSONALITIES[inc.slot % BOT_PERSONALITIES.length]!;
         if (inc.botPersonality !== expectedPersonality) return false;
+        if (
+          !hasTurnMajority &&
+          cur.controller === "BOT" &&
+          (inc.evictedAtTurn ?? null) !== (cur.evictedAtTurn ?? null)
+        ) {
+          return false;
+        }
       } else {
         if (cur.originalPeerId === null) return false;
         if (cur.controller === "BOT") {
@@ -5270,6 +5371,10 @@ export class P2PTurnSyncSession {
       }
     }
 
+    if (this.isLocalActiveHuman()) {
+      this.flushUngossipedVerifiedReveals(outbound);
+    }
+
     return this.resolveCurrentTurn(outbound);
   }
 
@@ -5321,6 +5426,7 @@ export class P2PTurnSyncSession {
     this.verifiedRevealsByFaction.clear();
     this.gossipedReveals.clear();
     this.botTakeoverVotes.clear();
+    this.localCurrentTurnTakeoverTargets.clear();
     this.mismatchingAckPeers.clear();
     this.emittedReconnectMajKeys.clear();
     this.desyncInfo = null;
