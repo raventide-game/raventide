@@ -2020,7 +2020,7 @@ export class P2PTurnSyncSession {
               `Conflicting pending resync TURN_COMMIT from '${msg.peerId}' for turn ${msg.turn}`
             );
           }
-          this.recordPendingResyncCommit(msg, msg.turn === this.state.turn);
+          this.recordPendingResyncCommit(msg, true);
           this.promoteUnverifiedRelayedReveals(msg.peerId, msg.factionId, msg.turn, msg.commitHash);
         }
         return { outbound: [] };
@@ -2186,7 +2186,7 @@ export class P2PTurnSyncSession {
                 `TURN_REVEAL from '${msg.factionId}' rejected: ${mpAuthErr}`
               );
             }
-            this.recordPendingResyncReveal(msg, msg.turn === this.state.turn);
+            this.recordPendingResyncReveal(msg, true);
           }
           return { outbound: [] };
         }
@@ -2256,12 +2256,15 @@ export class P2PTurnSyncSession {
         );
       }
 
+      const allowEvictedArchive =
+        this.isEligibleEvictedPeer(authenticatedSenderPeerId) ||
+        this.isEligibleEvictedPeer(msg.peerId);
       const minResyncTurn = Math.min(
-        this.getMinResyncTurn(false, authenticatedSenderPeerId),
-        this.getMinResyncTurn(false, msg.peerId)
+        this.getMinResyncTurn(allowEvictedArchive, authenticatedSenderPeerId),
+        this.getMinResyncTurn(allowEvictedArchive, msg.peerId)
       );
       if (
-        (this.awaitingReconnectSync || this.phase === "DESYNCED") &&
+        (this.awaitingReconnectSync || this.phase === "DESYNCED" || allowEvictedArchive) &&
         msg.turn >= minResyncTurn
       ) {
         const eligibleSlots = this.getEligibleRemotePeerSlots();
@@ -2349,7 +2352,11 @@ export class P2PTurnSyncSession {
               `Relayed TURN_REVEAL hash mismatch for '${msg.factionId}' on turn ${msg.turn}`
             );
           }
-          this.recordPendingResyncReveal(msg, msg.turn === this.state.turn);
+          this.recordPendingResyncReveal(
+            msg,
+            allowEvictedArchive || msg.turn === this.state.turn,
+            authenticatedSenderPeerId
+          );
           this.deleteUnverifiedRelayedRevealsFor(msg.peerId, msg.turn);
           if (
             this.phase === "DESYNCED" &&
@@ -2372,7 +2379,11 @@ export class P2PTurnSyncSession {
             this.verifiedRevealsByFaction.set(msg.factionId, verifiedCopy);
           }
         } else {
-          this.recordPendingUnverifiedRelayedReveal(authenticatedSenderPeerId, msg);
+          this.recordPendingUnverifiedRelayedReveal(
+            authenticatedSenderPeerId,
+            msg,
+            allowEvictedArchive
+          );
         }
         return { outbound: [] };
       }
@@ -2508,7 +2519,11 @@ export class P2PTurnSyncSession {
 
     const outbound: P2PWireMessage[] = [];
     const gossipKey = `${msg.turn}\0${msg.factionId}`;
-    if (this.isLocalActiveHuman() && !this.gossipedReveals.has(gossipKey)) {
+    if (
+      this.isLocalActiveHuman() &&
+      this.allHumanSlotsCommitted() &&
+      !this.gossipedReveals.has(gossipKey)
+    ) {
       this.gossipedReveals.add(gossipKey);
       outbound.push(verifiedReveal);
     }
@@ -2522,7 +2537,75 @@ export class P2PTurnSyncSession {
     );
   }
 
+  private formatMajorityAttestationKey(
+    att: {
+      readonly turn: number;
+      readonly stateHash: string;
+      readonly chainHash: string;
+      readonly slotsHash: string;
+    } | null
+  ): string | null {
+    return att === null
+      ? null
+      : `${att.turn}\0${att.stateHash}\0${att.chainHash}\0${att.slotsHash}`;
+  }
+
+  private getSameTurnDiffSlotsMajorityKey(): string | null {
+    if (this.phase === "DESYNCED") {
+      return null;
+    }
+    const st = this.getMajorityAttestationForTurn(this.state.turn);
+    return st !== null && st.slotsHash !== computeSlotsHash(this.slots)
+      ? `${st.turn}\0${st.stateHash}\0${st.chainHash}\0${st.slotsHash}`
+      : null;
+  }
+
   private handleStateHashAck(
+    authenticatedSenderPeerId: PeerId,
+    msg: StateHashAckMessage
+  ): P2PStepResult {
+    const wasAwaitingReconnect = this.awaitingReconnectSync;
+    const prevMajKey = this.formatMajorityAttestationKey(this.getMajorityAheadAttestation());
+    const prevSameTurnDiffSlotsKey = this.getSameTurnDiffSlotsMajorityKey();
+
+    const result = this.processStateHashAck(authenticatedSenderPeerId, msg);
+    if (
+      wasAwaitingReconnect &&
+      this.awaitingReconnectSync &&
+      !result.outbound.some((m) => m.type === "RECONNECT_REQUEST")
+    ) {
+      const nextMaj = this.getMajorityAheadAttestation();
+      const nextMajKey = this.formatMajorityAttestationKey(nextMaj);
+      const nextSameTurnDiffSlotsKey = this.getSameTurnDiffSlotsMajorityKey();
+      if (
+        (nextMajKey !== null && nextMajKey !== prevMajKey) ||
+        (nextSameTurnDiffSlotsKey !== null &&
+          nextSameTurnDiffSlotsKey !== prevSameTurnDiffSlotsKey)
+      ) {
+        const anchor =
+          this.phase === "DESYNCED" || (nextMaj !== null && nextMaj.turn < this.state.turn)
+            ? this.turnHashChain[0]!
+            : this.turnHashChain[this.turnHashChain.length - 1]!;
+        this.awaitingReconnectRequestTurn = anchor.turn;
+        const req: ReconnectRequestMessage = {
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: this.roomId,
+          type: "RECONNECT_REQUEST",
+          peerId: this.localPeerId,
+          factionId: this.localFactionId,
+          lastTurn: anchor.turn,
+          lastChainHash: anchor.chainHash
+        };
+        return {
+          ...result,
+          outbound: [...result.outbound, req]
+        };
+      }
+    }
+    return result;
+  }
+
+  private processStateHashAck(
     authenticatedSenderPeerId: PeerId,
     msg: StateHashAckMessage
   ): P2PStepResult {
@@ -2683,7 +2766,7 @@ export class P2PTurnSyncSession {
           authenticatedSenderPeerId !== this.localPeerId &&
           msg.turn >= this.getMinResyncTurn(true, authenticatedSenderPeerId)
         ) {
-          this.recordPendingResyncVote(msg, msg.turn === this.state.turn);
+          this.recordPendingResyncVote(msg, true);
         }
         return { outbound: [] };
       }
@@ -3257,12 +3340,14 @@ export class P2PTurnSyncSession {
       this.phase === "DESYNCED" &&
       remoteHumanCount >= 2 &&
       highestMajority === null &&
-      msg.state.turn < this.state.turn
+      msg.state.turn !== this.state.turn
     ) {
       return this.fail(
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
-        "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+        msg.state.turn < this.state.turn
+          ? "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+          : "Ahead-turn SNAPSHOT_SYNC in DESYNCED requires strict-majority attestation"
       );
     }
 
@@ -3412,11 +3497,13 @@ export class P2PTurnSyncSession {
         );
       }
     } else if (this.phase === "DESYNCED" && remoteHumanCount >= 2) {
-      if (msg.state.turn < this.state.turn) {
+      if (msg.state.turn !== this.state.turn) {
         return this.fail(
           "INVALID_SNAPSHOT",
           authenticatedSenderPeerId,
-          "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+          msg.state.turn < this.state.turn
+            ? "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+            : "Ahead-turn SNAPSHOT_SYNC in DESYNCED requires strict-majority attestation"
         );
       }
       if (incomingSlotsHash !== localSlotsHash) {
@@ -3832,9 +3919,6 @@ export class P2PTurnSyncSession {
           const gossipKey = `${copy.turn}\0${copy.factionId}`;
           if (msg.state.turn === prevTurn && prevGossipedReveals.has(gossipKey)) {
             this.gossipedReveals.add(gossipKey);
-          } else if (this.isLocalActiveHuman()) {
-            this.gossipedReveals.add(gossipKey);
-            deferredOutbound.push(copy);
           }
         }
       }
@@ -3897,9 +3981,6 @@ export class P2PTurnSyncSession {
             const gossipKey = `${prevReveal.turn}\0${prevReveal.factionId}`;
             if (prevGossipedReveals.has(gossipKey)) {
               this.gossipedReveals.add(gossipKey);
-            } else if (this.isLocalActiveHuman()) {
-              this.gossipedReveals.add(gossipKey);
-              deferredOutbound.push(prevReveal);
             }
           }
         }
@@ -3973,11 +4054,6 @@ export class P2PTurnSyncSession {
           };
           this.revealsByFaction.set(factionId, copy.commands);
           this.verifiedRevealsByFaction.set(factionId, copy);
-          const gossipKey = `${copy.turn}\0${copy.factionId}`;
-          if (this.isLocalActiveHuman() && !this.gossipedReveals.has(gossipKey)) {
-            this.gossipedReveals.add(gossipKey);
-            deferredOutbound.push(copy);
-          }
         } else {
           const incReveal = incomingRevealByFaction.get(factionId);
           if (
@@ -4919,6 +4995,22 @@ export class P2PTurnSyncSession {
     };
   }
 
+  private isEligibleEvictedPeer(peerId: PeerId): boolean {
+    if (peerId === this.localPeerId) {
+      return false;
+    }
+    const isTrackedEvicted =
+      this.currentTurnEvictedPeers.has(peerId) ||
+      this.prevTurnEvictedPeers.has(peerId) ||
+      (this.phase === "DESYNCED" && this.desyncEvictedPeers.has(peerId));
+    if (!isTrackedEvicted) {
+      return false;
+    }
+    return this.slots.some(
+      (s) => s.controller === "BOT" && s.originalPeerId === peerId
+    );
+  }
+
   private getEligibleRemotePeerSlots(): readonly PeerSlot[] {
     return this.slots.filter(
       (s) =>
@@ -5035,14 +5127,23 @@ export class P2PTurnSyncSession {
 
   private recordPendingResyncReveal(
     msg: TurnRevealMessage,
-    allowCurrentTurnArchive = false
+    allowCurrentTurnArchive = false,
+    secondaryPeerId?: PeerId
   ): void {
     let peerMap = this.pendingResyncReveals.get(msg.peerId);
     if (!peerMap) {
       peerMap = new Map();
       this.pendingResyncReveals.set(msg.peerId, peerMap);
     }
-    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive, msg.peerId)) {
+    if (
+      !this.preparePendingResyncTurnSlot(
+        peerMap,
+        msg.turn,
+        allowCurrentTurnArchive,
+        msg.peerId,
+        secondaryPeerId
+      )
+    ) {
       if (peerMap.size === 0) {
         this.pendingResyncReveals.delete(msg.peerId);
       }
@@ -5062,7 +5163,8 @@ export class P2PTurnSyncSession {
 
   private recordPendingUnverifiedRelayedReveal(
     senderPeerId: PeerId,
-    msg: TurnRevealMessage
+    msg: TurnRevealMessage,
+    allowCurrentTurnArchive = false
   ): void {
     let byTarget = this.pendingUnverifiedRelayedReveals.get(senderPeerId);
     if (!byTarget) {
@@ -5077,7 +5179,15 @@ export class P2PTurnSyncSession {
     if (targetMap.has(msg.turn)) {
       return;
     }
-    if (!this.preparePendingResyncTurnSlot(targetMap, msg.turn, false, senderPeerId, msg.peerId)) {
+    if (
+      !this.preparePendingResyncTurnSlot(
+        targetMap,
+        msg.turn,
+        allowCurrentTurnArchive,
+        senderPeerId,
+        msg.peerId
+      )
+    ) {
       if (targetMap.size === 0) {
         byTarget.delete(msg.peerId);
         if (byTarget.size === 0) {
@@ -5241,7 +5351,10 @@ export class P2PTurnSyncSession {
     if (matched === undefined) {
       return;
     }
-    this.recordPendingResyncReveal(matched, turn === this.state.turn);
+    this.recordPendingResyncReveal(
+      matched,
+      turn <= this.state.turn || this.isEligibleEvictedPeer(targetPeerId)
+    );
     this.adoptVerifiedRevealForCurrentTurn(matched, targetPeerId, factionId, commitHash);
   }
 

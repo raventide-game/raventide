@@ -507,7 +507,11 @@ export class MultiplayerController {
     this.handleDesyncEntryDisarm(prevSnap, nextSnap);
 
     this.applyStepResult(result, preserveStatus);
-    this.checkAndTriggerMajorityAutoResync(nextSnap);
+    this.checkAndTriggerMajorityAutoResync(
+      nextSnap,
+      undefined,
+      result.outbound.some((m) => m.type === "RECONNECT_REQUEST")
+    );
   }
 
   voteBotTakeover(targetFactionId: FactionId): void {
@@ -547,7 +551,11 @@ export class MultiplayerController {
     this.handleDesyncEntryDisarm(prevSnap, nextSnap);
 
     this.applyStepResult(result, preserveStatus);
-    this.checkAndTriggerMajorityAutoResync(nextSnap);
+    this.checkAndTriggerMajorityAutoResync(
+      nextSnap,
+      undefined,
+      result.outbound.some((m) => m.type === "RECONNECT_REQUEST")
+    );
   }
 
   requestReconnectSnapshot(excludedPeerId?: PeerId): void {
@@ -1047,7 +1055,8 @@ export class MultiplayerController {
             chainHash: msg.chainHash,
             slotsHash: msg.slotsHash
           }
-        : undefined
+        : undefined,
+      result.outbound.some((m) => m.type === "RECONNECT_REQUEST")
     );
   }
 
@@ -1097,7 +1106,8 @@ export class MultiplayerController {
       readonly stateHash: string;
       readonly chainHash: string;
       readonly slotsHash: string;
-    }
+    },
+    sessionEmittedReconnect = false
   ): void {
     if (!this.session) {
       return;
@@ -1125,7 +1135,20 @@ export class MultiplayerController {
         this.needsReconnectSync = true;
         this.lastAutoResyncKey = attKey;
         this.reconnectRequestedPeers.clear();
-        this.requestReconnectSnapshot();
+        if (sessionEmittedReconnect) {
+          const connectedPeers = this.transport?.getConnectedPeers() ?? [];
+          for (const peerId of connectedPeers) {
+            const slot = nextSnap.slots.find(
+              (s) => s.peerId === peerId || s.originalPeerId === peerId
+            );
+            if (slot && (slot.controller === "BOT" || slot.connectionState === "DISCONNECTED")) {
+              this.session.markRemotePeerConnected(peerId);
+            }
+            this.reconnectRequestedPeers.add(peerId);
+          }
+        } else {
+          this.requestReconnectSnapshot();
+        }
       }
     }
   }
