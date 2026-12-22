@@ -10,6 +10,7 @@ import {
   computeSettlementYield,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
+  seasonalShare,
   computeStateHash,
   createInitialState,
   decodeSaveFile,
@@ -232,15 +233,15 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     const siege = besieged.sieges[0]!;
 
     // Compare survival duration under FULL vs HALF vs STARVATION rationing (blockaded)
-    const fullTurns = computeSiegeSurvivalTurns(enemySettlement, "FULL", true, "Spring");
-    const halfTurns = computeSiegeSurvivalTurns(enemySettlement, "HALF", true, "Spring");
-    const starveTurns = computeSiegeSurvivalTurns(enemySettlement, "STARVATION", true, "Spring");
+    const fullTurns = computeSiegeSurvivalTurns(enemySettlement, "FULL", true, "Spring", 0);
+    const halfTurns = computeSiegeSurvivalTurns(enemySettlement, "HALF", true, "Spring", 0);
+    const starveTurns = computeSiegeSurvivalTurns(enemySettlement, "STARVATION", true, "Spring", 0);
 
     expect(halfTurns).toBeGreaterThan(fullTurns);
     expect(starveTurns).toBeGreaterThan(halfTurns);
 
     // Coastal smuggling without naval blockade extends survival compared to full blockade
-    const unblockedTurns = computeSiegeSurvivalTurns(enemySettlement, "FULL", false, "Spring");
+    const unblockedTurns = computeSiegeSurvivalTurns(enemySettlement, "FULL", false, "Spring", 0);
     expect(unblockedTurns).toBeGreaterThanOrEqual(fullTurns);
 
     // Compare actual WASM Wall Assault combat outcomes across rationing policies
@@ -361,11 +362,9 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     expect(siegeYield.silver).toBeLessThan(normalYield.silver);
 
     const astridBefore = halfRationState.factions.find((f) => f.id === "clan-astrid")!;
-    const expectedDrain = computeSiegeFoodDrain(
-      enemySettlement,
-      "HALF",
-      siege.coastalBlockaded,
-      halfRationState.season
+    const expectedDrain = seasonalShare(
+      computeSiegeFoodDrain(enemySettlement, "HALF", siege.coastalBlockaded, halfRationState.season),
+      0
     );
 
     const turnRes = applyTurnBatch(halfRationState, { turn: 1, commands: [] }, twinFjords);
@@ -377,14 +376,14 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     // Population growth must halt while under siege
     expect(afterSettlement.karls).toBe(enemySettlement.karls);
     // Worker output penalty must reduce treasury income
-    expect(astridAfter.treasury.timber - astridBefore.treasury.timber).toBe(siegeYield.timber);
-    expect(astridAfter.treasury.silver - astridBefore.treasury.silver).toBe(siegeYield.silver);
+    expect(astridAfter.treasury.timber - astridBefore.treasury.timber).toBe(seasonalShare(siegeYield.timber, 0));
+    expect(astridAfter.treasury.silver - astridBefore.treasury.silver).toBe(seasonalShare(siegeYield.silver, 0));
 
     // Starve Out: settlement at 0 food and low cohesion surrenders and transfers ownership
     const starvingState: GameState = {
       ...halfRationState,
       settlements: halfRationState.settlements.map((s) =>
-        s.id === enemySettlement.id ? { ...s, food: 0, cohesion: 5 } : s
+        s.id === enemySettlement.id ? { ...s, food: 0, cohesion: 2 } : s
       )
     };
     const starveRes = applyTurnBatch(starvingState, { turn: 1, commands: [] }, twinFjords);
@@ -976,7 +975,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
 
     // 2) Starve-out surrender path
     const starveBesieged = applyCommand(
-      makeStaged(5),
+      makeStaged(2),
       {
         type: "START_SIEGE",
         factionId: "clan-bjorn",
@@ -1507,7 +1506,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       ...baseState,
       settlements: baseState.settlements.map((s) =>
         s.id === bjornHold.id
-          ? { ...s, coord: adjacentBjornCoord, food: 0, cohesion: 5 }
+          ? { ...s, coord: adjacentBjornCoord, food: 0, cohesion: 2 }
           : s
       ),
       ownedSettlements: {
@@ -2247,11 +2246,10 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
       nextTurnUnderSiege.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
     ).toBe(12);
 
-    // When NOT under siege, advancing a turn recovers garrisonCasualties by 20 down to 0
     const nextTurnPeace = applyTurnBatch(lifted, { turn: 1, commands: [] }, twinFjords).state;
     expect(
       nextTurnPeace.settlements.find((s) => s.id === enemySettlement.id)!.garrisonCasualties
-    ).toBe(0);
+    ).toBe(12 - seasonalShare(20, 0));
 
     // saveCodec rejects invalid settlement garrisonCasualties / future lastAssaultedTurn
     const seal = (st: GameState) =>

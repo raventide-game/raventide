@@ -2,6 +2,7 @@ import { hexDistance, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import type { MapTile } from "../maps/schema.js";
+import { seasonalShare } from "../state/calendar.js";
 import type { FactionId, FactionState, Season, TurnEvent } from "../state/types.js";
 import {
   advanceBuildingMastery,
@@ -95,7 +96,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
     garrisonCap: 120,
     defenseBonusPct: 30,
     upgradeCost: { timber: 90, iron: 15, stone: 30, silver: 110 },
-    buildTurns: 2
+    buildTurns: 6
   },
   3: {
     tier: 3,
@@ -107,7 +108,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
     garrisonCap: 200,
     defenseBonusPct: 40,
     upgradeCost: { timber: 140, iron: 35, stone: 80, silver: 200 },
-    buildTurns: 2
+    buildTurns: 6
   },
   4: {
     tier: 4,
@@ -119,7 +120,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
     garrisonCap: 300,
     defenseBonusPct: 50,
     upgradeCost: { timber: 200, iron: 65, stone: 140, silver: 320 },
-    buildTurns: 3
+    buildTurns: 9
   },
   5: {
     tier: 5,
@@ -131,7 +132,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
     garrisonCap: 420,
     defenseBonusPct: 60,
     upgradeCost: { timber: 280, iron: 100, stone: 220, silver: 480 },
-    buildTurns: 3
+    buildTurns: 9
   }
 };
 
@@ -189,7 +190,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Farmstead",
         cost: { timber: 45, iron: 5, stone: 10, silver: 55 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 42,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -207,7 +208,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Rich Estates",
         cost: { timber: 80, iron: 15, stone: 30, silver: 110 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 78,
         fishingFood: 0,
         granaryCapBonus: 40,
@@ -232,7 +233,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Timber Granary",
         cost: { timber: 50, iron: 0, stone: 15, silver: 45 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 8,
         fishingFood: 0,
         granaryCapBonus: 160,
@@ -250,7 +251,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Stone Food Vault",
         cost: { timber: 65, iron: 10, stone: 55, silver: 95 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 16,
         fishingFood: 0,
         granaryCapBonus: 340,
@@ -275,7 +276,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Fishing Wharf",
         cost: { timber: 55, iron: 5, stone: 10, silver: 60 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 28,
         granaryCapBonus: 30,
@@ -293,7 +294,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Trade Harbor",
         cost: { timber: 95, iron: 15, stone: 40, silver: 130 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 48,
         granaryCapBonus: 60,
@@ -318,7 +319,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Lumber Camp",
         cost: { timber: 35, iron: 5, stone: 5, silver: 45 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -336,7 +337,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Timber Mill",
         cost: { timber: 70, iron: 15, stone: 25, silver: 90 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -361,7 +362,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Bog Iron Pit",
         cost: { timber: 50, iron: 0, stone: 15, silver: 65 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -379,7 +380,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Deep Iron Mine",
         cost: { timber: 85, iron: 15, stone: 40, silver: 125 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -404,7 +405,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Trading Post",
         cost: { timber: 50, iron: 5, stone: 15, silver: 60 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -422,7 +423,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Merchant Guild",
         cost: { timber: 85, iron: 15, stone: 40, silver: 130 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -447,7 +448,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Training Yard",
         cost: { timber: 55, iron: 15, stone: 15, silver: 70 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -465,7 +466,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Huskarl Mead Hall",
         cost: { timber: 95, iron: 30, stone: 45, silver: 145 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -490,7 +491,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Timber Palisade",
         cost: { timber: 65, iron: 5, stone: 20, silver: 55 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -508,7 +509,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Stone Rampart",
         cost: { timber: 75, iron: 20, stone: 85, silver: 130 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -533,7 +534,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Runestone",
         cost: { timber: 25, iron: 5, stone: 35, silver: 55 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -551,7 +552,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Skald Hall",
         cost: { timber: 70, iron: 10, stone: 50, silver: 120 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -576,7 +577,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Norse Hof",
         cost: { timber: 55, iron: 5, stone: 30, silver: 65 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -594,7 +595,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Great Hof",
         cost: { timber: 95, iron: 15, stone: 65, silver: 140 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -619,7 +620,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Stave Church",
         cost: { timber: 60, iron: 5, stone: 25, silver: 70 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -637,7 +638,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 2,
         label: "Monastery Abbey",
         cost: { timber: 80, iron: 10, stone: 85, silver: 155 },
-        buildTurns: 2,
+        buildTurns: 6,
         cropFood: 10,
         fishingFood: 0,
         granaryCapBonus: 40,
@@ -662,7 +663,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Thrall Quarters",
         cost: { timber: 45, iron: 10, stone: 10, silver: 40 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 14,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -687,7 +688,7 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         tier: 1,
         label: "Thing Assembly",
         cost: { timber: 60, iron: 5, stone: 40, silver: 80 },
-        buildTurns: 1,
+        buildTurns: 3,
         cropFood: 0,
         fishingFood: 0,
         granaryCapBonus: 0,
@@ -1273,7 +1274,7 @@ export function pillageSettlement(
   if (sieges.some((s) => s.besiegerWarbandId === warband.id)) {
     throw new Error("Besieging warbands cannot pillage while maintaining a siege");
   }
-  if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < 2) {
+  if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < 6) {
     throw new Error("Settlement was recently pillaged");
   }
   if (hexDistance(warband.coord, settlement.coord) !== 1) {
@@ -1350,9 +1351,30 @@ export function pillageSettlement(
   };
 }
 
+export function computeMonthlySettlementYield(
+  seasonYield: SettlementYieldPreview,
+  monthInSeason: number
+): SettlementYieldPreview {
+  const foodProduced = seasonalShare(seasonYield.foodProduced, monthInSeason);
+  const foodConsumed = seasonalShare(seasonYield.foodConsumed, monthInSeason);
+  return {
+    foodProduced,
+    foodConsumed,
+    netFood: foodProduced - foodConsumed,
+    timber: seasonalShare(seasonYield.timber, monthInSeason),
+    iron: seasonalShare(seasonYield.iron, monthInSeason),
+    stone: seasonalShare(seasonYield.stone, monthInSeason),
+    silver: seasonalShare(seasonYield.silver, monthInSeason),
+    renown: seasonalShare(seasonYield.renown, monthInSeason),
+    cohesionTarget: seasonYield.cohesionTarget,
+    slaveRevoltRiskPct: seasonYield.slaveRevoltRiskPct
+  };
+}
+
 export function resolveEconomyAndSeasonTurn(
   turn: number,
   resolvingSeason: Season,
+  resolvingMonthInSeason: number,
   nextSeason: Season,
   factionMap: Map<string, FactionState>,
   settlements: readonly Settlement[],
@@ -1372,18 +1394,21 @@ export function resolveEconomyAndSeasonTurn(
 
     const siegeMod = siegesBySettlement?.get(s.id) ?? null;
     const isBesieged = siegeMod !== null;
-    const yieldInfo = computeSettlementYield(
-      s,
-      resolvingSeason,
-      siegeMod,
-      currentFaction,
-      diplomaticRelations
+    const yieldInfo = computeMonthlySettlementYield(
+      computeSettlementYield(
+        s,
+        resolvingSeason,
+        siegeMod,
+        currentFaction,
+        diplomaticRelations
+      ),
+      resolvingMonthInSeason
     );
     let hallTier = s.hallTier;
     const masteryGainPct = getFactionMasteryGainPct(currentFaction);
     const activeProduction = !isBesieged && s.karls + s.thralls > 0;
     let buildings: SettlementBuilding[] = s.buildings.map((b) =>
-      advanceBuildingMastery(b, activeProduction, masteryGainPct)
+      advanceBuildingMastery(b, activeProduction, masteryGainPct, resolvingMonthInSeason)
     );
     let activeConstruction = s.activeConstruction;
 
@@ -1468,30 +1493,49 @@ export function resolveEconomyAndSeasonTurn(
       nextFood = Math.max(0, Math.min(effectiveGranaryCap, rawFood));
 
       if (famine) {
-        nextCohesion = Math.max(0, nextCohesion - 10);
+        nextCohesion = Math.max(0, nextCohesion - seasonalShare(10, resolvingMonthInSeason));
         events.push({
           turn,
           kind: "FAMINE",
           message: `${s.name} suffered famine (empty granary)`
         });
       } else if (nextCohesion < yieldInfo.cohesionTarget) {
-        nextCohesion = Math.min(yieldInfo.cohesionTarget, nextCohesion + 3);
+        nextCohesion = Math.min(
+          yieldInfo.cohesionTarget,
+          nextCohesion + seasonalShare(3, resolvingMonthInSeason)
+        );
       } else if (nextCohesion > yieldInfo.cohesionTarget) {
-        nextCohesion = Math.max(yieldInfo.cohesionTarget, nextCohesion - 3);
+        nextCohesion = Math.max(
+          yieldInfo.cohesionTarget,
+          nextCohesion - seasonalShare(3, resolvingMonthInSeason)
+        );
       }
 
       if (famine) {
-        nextKarls = Math.max(karlFloor, nextKarls - Math.max(2, Math.floor(nextKarls / 20)));
-        nextThralls = Math.max(0, nextThralls - Math.floor(nextThralls / 15));
+        nextKarls = Math.max(
+          karlFloor,
+          nextKarls -
+            seasonalShare(Math.max(2, Math.floor(nextKarls / 20)), resolvingMonthInSeason)
+        );
+        nextThralls = Math.max(
+          0,
+          nextThralls - seasonalShare(Math.floor(nextThralls / 15), resolvingMonthInSeason)
+        );
       } else if (nextFood > yieldInfo.foodConsumed && nextCohesion >= 45) {
         const freePopSpace = Math.max(0, cap.popCap - (nextKarls + nextThralls + nextRefugees));
-        const growth = Math.min(freePopSpace, Math.max(1, Math.floor(nextKarls / 30)));
+        const growth = Math.min(
+          freePopSpace,
+          seasonalShare(Math.max(1, Math.floor(nextKarls / 30)), resolvingMonthInSeason)
+        );
         nextKarls += growth;
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {
         const assimDiv = hasTradition(currentFaction, "THING_2") ? 2 : 4;
-        const assimilated = Math.min(nextRefugees, Math.max(1, Math.floor(nextRefugees / assimDiv)));
+        const assimilated = Math.min(
+          nextRefugees,
+          seasonalShare(Math.max(1, Math.floor(nextRefugees / assimDiv)), resolvingMonthInSeason)
+        );
         nextRefugees -= assimilated;
         nextKarls += assimilated;
       }
@@ -1526,7 +1570,10 @@ export function resolveEconomyAndSeasonTurn(
       })
     });
 
-    const recoveryPerTurn = computeFactionGarrisonRecoveryPerTurn(currentFaction);
+    const recoveryPerTurn = seasonalShare(
+      computeFactionGarrisonRecoveryPerTurn(currentFaction),
+      resolvingMonthInSeason
+    );
     const nextGarrisonCasualties = isBesieged
       ? s.garrisonCasualties
       : Math.max(0, s.garrisonCasualties - recoveryPerTurn);
@@ -1544,7 +1591,10 @@ export function resolveEconomyAndSeasonTurn(
 
   // Accumulate Scholar research points per faction
   for (const [fId, fState] of factionMap.entries()) {
-    const resGain = computeFactionResearchPerTurn(fState, nextSettlements);
+    const resGain = seasonalShare(
+      computeFactionResearchPerTurn(fState, nextSettlements),
+      resolvingMonthInSeason
+    );
     if (resGain > 0) {
       factionMap.set(fId, {
         ...fState,
@@ -1567,7 +1617,10 @@ export function resolveEconomyAndSeasonTurn(
     );
 
     const attritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
-    const scaledBp = resolvingMod.winterAttritionPct * attritionScale;
+    const scaledBp = seasonalShare(
+      resolvingMod.winterAttritionPct * attritionScale,
+      resolvingMonthInSeason
+    );
 
     let nextRegiments = wb.regiments;
     if (scaledBp > 0 && !sheltered) {

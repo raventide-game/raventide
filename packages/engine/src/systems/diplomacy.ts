@@ -1,4 +1,5 @@
 import type { FactionId, TurnEvent } from "../state/types.js";
+import { seasonalShare } from "../state/calendar.js";
 
 export const ACTIVE_TREATY_KINDS = [
   "NAP",
@@ -42,8 +43,8 @@ export const BREAKABLE_TREATY_KINDS: readonly BreakableTreatyKind[] = [
 export const DIPLOMATIC_STATUSES = ["NEUTRAL", "WAR", "PEACE"] as const;
 export type DiplomaticStatus = (typeof DIPLOMATIC_STATUSES)[number];
 
-export const PEACE_TRUCE_TURNS = 5;
-export const PROPOSAL_TTL_TURNS = 3;
+export const PEACE_TRUCE_TURNS = 15;
+export const PROPOSAL_TTL_TURNS = 9;
 export const TRADE_PACT_BONUS_PCT = 8;
 export const MAX_TRADE_PACT_BONUS_PCT = 24;
 export const ALLIANCE_TRADE_BONUS_PCT = 5;
@@ -61,31 +62,31 @@ export const TREATY_SPECS: Readonly<Record<TreatyKind, TreatySpec>> = {
     kind: "NAP",
     label: "Non-Aggression Pact",
     description:
-      "Forbids raids, sieges, and battles between both realms while active. Grants +1 trust per turn."
+      "Forbids raids, sieges, and battles between both realms while active. Grants +1 trust per season."
   },
   TRADE_PACT: {
     kind: "TRADE_PACT",
     label: "Trade Pact",
     description:
-      "Grants +8% silver trade output per active pact (up to +24%). Grants +2 trust per turn."
+      "Grants +8% silver trade output per active pact (up to +24%). Grants +2 trust per season."
   },
   DEFENSIVE_PACT: {
     kind: "DEFENSIVE_PACT",
     label: "Defensive Pact",
     description:
-      "Automatically calls the partner to war if either realm is attacked. Grants +2 trust per turn."
+      "Automatically calls the partner to war if either realm is attacked. Grants +2 trust per season."
   },
   ALLIANCE: {
     kind: "ALLIANCE",
     label: "Alliance",
     description:
-      "Binds both realms in mutual defense and non-aggression, granting +5% silver trade (up to +10%) and +3 trust per turn."
+      "Binds both realms in mutual defense and non-aggression, granting +5% silver trade (up to +10%) and +3 trust per season."
   },
   VASSALAGE: {
     kind: "VASSALAGE",
     label: "Vassalage",
     description:
-      "Binds the vassal to pay 15% silver tribute (min 5) each turn while the overlord defends them from attack."
+      "Binds the vassal to pay 15% silver tribute (min 5) each season while the overlord defends them from attack."
   },
   WAR: {
     kind: "WAR",
@@ -97,7 +98,7 @@ export const TREATY_SPECS: Readonly<Record<TreatyKind, TreatySpec>> = {
     kind: "PEACE_TREATY",
     label: "Peace Treaty",
     description:
-      "Ends an active war and enforces a 5-turn truce forbidding hostile actions between both realms."
+      "Ends an active war and enforces a 15-turn truce forbidding hostile actions between both realms."
   }
 };
 
@@ -1017,7 +1018,8 @@ export function resolveDiplomacyTurn(
   relations: readonly DiplomaticRelation[],
   proposals: readonly DiplomaticProposal[],
   factionSilverMap: FactionSilverLookup,
-  events: DiplomacyEventSink
+  events: DiplomacyEventSink,
+  monthInSeason: number
 ): ResolveDiplomacyTurnResult {
   assertValidTurn(nextTurn, "nextTurn");
 
@@ -1055,14 +1057,17 @@ export function resolveDiplomacyTurn(
       else if (rel.trust < 0) trustDelta = 1;
     }
 
-    const nextTrust = clampTrust(rel.trust + trustDelta);
+    const nextTrust = clampTrust(rel.trust + seasonalShare(trustDelta, monthInSeason));
 
     if (rel.vassalId !== null && rel.overlordId !== null && status !== "WAR") {
       const vassalSilver = getFactionSilver(factionSilverMap, rel.vassalId);
       if (vassalSilver > 0) {
-        const amount = Math.min(
-          vassalSilver,
-          Math.max(5, Math.floor((vassalSilver * VASSAL_TRIBUTE_PCT) / 100))
+        const amount = seasonalShare(
+          Math.min(
+            vassalSilver,
+            Math.max(5, Math.floor((vassalSilver * VASSAL_TRIBUTE_PCT) / 100))
+          ),
+          monthInSeason
         );
         if (amount > 0) {
           tributeTransfers.push({

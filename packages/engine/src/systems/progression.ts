@@ -26,7 +26,7 @@ export const TRAINING_CAP_FIELD_DRILL = 120;
 export const TRAINING_CAP_YARD = 200;
 export const TRAINING_CAP_MEAD_HALL = 260;
 export const TRAINING_CAP_MEAD_HALL_DOCTRINE = 300;
-export const INACTIVITY_GRACE_TURNS = 8;
+export const INACTIVITY_GRACE_TURNS = 24;
 export const FIELD_DRILL_SILVER_UPKEEP = 5;
 
 export type TraditionBranch = "SEA" | "AXE" | "THING" | "HEARTH";
@@ -208,7 +208,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 1,
     row: 1,
     label: "Shield-Brother Drill",
-    description: "+3 XP/turn training speed for drilling & yard units",
+    description: "+3 XP/season training speed for drilling & yard units",
     renownCost: 5,
     prereqs: [],
     isKeystone: false
@@ -219,7 +219,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 2,
     row: 0,
     label: "Marching Cadence",
-    description: "-1 silver Field Drill upkeep & +2 XP/turn training speed",
+    description: "-1 silver Field Drill upkeep & +2 XP/season training speed",
     renownCost: 8,
     prereqs: ["AXE_1"],
     isKeystone: false
@@ -274,7 +274,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 4,
     row: 0,
     label: "Veteran Conditioning",
-    description: "+2 turns XP decay grace period & -1 silver Field Drill upkeep",
+    description: "+6 turns XP decay grace period & -1 silver Field Drill upkeep",
     renownCost: 24,
     prereqs: ["AXE_SPEAR_WALL_DRILL", "AXE_2"],
     isKeystone: false
@@ -296,7 +296,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 5,
     row: 1,
     label: "Blood & Saga",
-    description: "+20% combat renown, +10% raid silver plunder & +3 XP/turn training",
+    description: "+20% combat renown, +10% raid silver plunder & +3 XP/season training",
     renownCost: 40,
     prereqs: ["AXE_VETERAN_MEMORY", "AXE_WERGILD_BOOTY"],
     isKeystone: true
@@ -320,7 +320,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 2,
     row: 0,
     label: "Oath-Rings",
-    description: "+3 cohesion target & +1 renown/turn in capital hold",
+    description: "+3 cohesion target & +1 renown/season in capital hold",
     renownCost: 8,
     prereqs: ["THING_1"],
     isKeystone: false
@@ -353,7 +353,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 3,
     row: 1,
     label: "Law-Speaker",
-    description: "Doubles refugee assimilation speed & +2 renown/turn per hold",
+    description: "Doubles refugee assimilation speed & +2 renown/season per hold",
     renownCost: 18,
     prereqs: ["THING_OATH_RINGS", "THING_FREEMAN_CHARTER"],
     isKeystone: true
@@ -375,7 +375,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 4,
     row: 0,
     label: "Saga Chronicles",
-    description: "+1 renown/turn per hold & +10% scholar research output",
+    description: "+1 renown/season per hold & +10% scholar research output",
     renownCost: 24,
     prereqs: ["THING_BOND_COURTS", "THING_2"],
     isKeystone: false
@@ -744,7 +744,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 3,
     row: 0,
     label: "Pattern Welding",
-    description: "+15% Workshop mastery XP gain & +2 XP/turn training speed",
+    description: "+15% Workshop mastery XP gain & +2 XP/season training speed",
     researchCost: 20,
     prereqs: ["METAL_BOG_IRON"],
     isKeystone: false
@@ -880,7 +880,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 4,
     row: 0,
     label: "Signal Beacons",
-    description: "+4% fortification defense & +5 garrison recovery/turn",
+    description: "+4% fortification defense & +5 garrison recovery/season",
     researchCost: 32,
     prereqs: ["ENG_GATEHOUSES", "ENG_SIEGE_CRAFT"],
     isKeystone: false
@@ -970,7 +970,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 3,
     row: 2,
     label: "Physic Gardens",
-    description: "+8 garrison recovery/turn & +10% scholar research output",
+    description: "+8 garrison recovery/season & +10% scholar research output",
     researchCost: 20,
     prereqs: ["AGRI_RUNIC_TALLIES"],
     isKeystone: false
@@ -992,7 +992,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 4,
     row: 2,
     label: "Lore-Keeper Halls",
-    description: "+15% scholar research output & +1 renown/turn per hold",
+    description: "+15% scholar research output & +1 renown/season per hold",
     researchCost: 32,
     prereqs: ["AGRI_SUNSTONE", "AGRI_HERB_GARDENS"],
     isKeystone: false
@@ -1003,7 +1003,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 5,
     row: 1,
     label: "Herbal Medicine",
-    description: "Halves winter attrition & +20 garrison recovery/turn",
+    description: "Halves winter attrition & +20 garrison recovery/season",
     researchCost: 50,
     prereqs: ["AGRI_BARN_CELLARS", "AGRI_SKALD_SCRIPTORIA"],
     isKeystone: true
@@ -1186,7 +1186,7 @@ export function computeFactionFieldDrillUpkeep(faction: FactionState): number {
 }
 
 export function computeFactionDecayGraceTurns(faction: FactionState): number {
-  return INACTIVITY_GRACE_TURNS + (hasTradition(faction, "AXE_VETERAN_MEMORY") ? 2 : 0);
+  return INACTIVITY_GRACE_TURNS + (hasTradition(faction, "AXE_VETERAN_MEMORY") ? 6 : 0);
 }
 
 export function computeFactionRaidLootBonusPct(faction: FactionState): number {

@@ -11,8 +11,8 @@ export const COVERT_MISSIONS = [
 ] as const;
 export type CovertMissionKind = (typeof COVERT_MISSIONS)[number];
 
-export const COVERT_COOLDOWN_TURNS = 2;
-export const GATE_SABOTAGE_DURATION_TURNS = 2;
+export const COVERT_COOLDOWN_TURNS = 6;
+export const GATE_SABOTAGE_DURATION_TURNS = 6;
 export const GATE_SABOTAGE_FORT_PENALTY_PCT = 20;
 export const MAX_COVERT_LOG_ENTRIES = 24;
 
@@ -71,7 +71,7 @@ export const COVERT_MISSION_SPECS: Readonly<Record<CovertMissionKind, CovertMiss
     kind: "BRIBE_GATEKEEPER",
     label: "Bribe Gatekeeper",
     description:
-      "Bribes gate watchmen (-20% fortification defense for 2 turns during siege assaults).",
+      "Bribes gate watchmen (-20% fortification defense for 6 turns during siege assaults).",
     silverCost: 60,
     baseSuccessPct: 55,
     detectionOnSuccessPct: 30,

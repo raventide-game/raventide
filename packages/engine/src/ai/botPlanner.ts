@@ -1087,7 +1087,7 @@ export class TsBotPlanner implements IBotPlanner {
     let activeWarIds = getActiveWarIds();
 
     if (
-      state.turn >= 2 &&
+      state.turn >= 6 &&
       profile.maxSimultaneousWars > 0 &&
       activeWarIds.size < profile.maxSimultaneousWars &&
       otherFactions.length > 0 &&
@@ -1115,7 +1115,7 @@ export class TsBotPlanner implements IBotPlanner {
             : 12;
 
         if (personality === "BERSERKER_RAIDER") {
-          if (myStrength < rivalStrength * 0.65 && state.turn < 6) continue;
+          if (myStrength < rivalStrength * 0.65 && state.turn < 18) continue;
           const weaknessScore = Math.max(-50, Math.min(80, Math.floor((myStrength - rivalStrength) / 5)));
           const distScore = Math.max(0, 40 - dist * 2);
           const jitter = rng.nextInt(12);
@@ -1125,7 +1125,7 @@ export class TsBotPlanner implements IBotPlanner {
             bestTarget = rival.id;
           }
         } else if (personality === "CUNNING_OPPORTUNIST") {
-          if (state.turn < 4) continue;
+          if (state.turn < 12) continue;
           const rivalAlreadyAtWar = shadow.relations.some(
             (r) => r.status === "WAR" && (r.factionA === rival.id || r.factionB === rival.id)
           );
@@ -1141,7 +1141,7 @@ export class TsBotPlanner implements IBotPlanner {
             bestTarget = rival.id;
           }
         } else if (personality === "FAITH_ZEALOT") {
-          if (state.turn < 4) continue;
+          if (state.turn < 12) continue;
           const rivalFaith = shadow.faithByFaction.get(rival.id) ?? rival.religion.faithPath;
           const faithClash = isFaithRival(effectiveFaith, rivalFaith);
           // Before Christian Arrival, zealots only skirmish if trust is sour; once faith is chosen, crusade against rival faiths
@@ -1623,7 +1623,7 @@ export class TsBotPlanner implements IBotPlanner {
         );
         if (adjEnemy) {
           const canPillage =
-            (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= 2) &&
+            (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= 6) &&
             !shadow.pillagedSettlementIds.has(adjEnemy.id) &&
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&
             !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id);
@@ -1637,7 +1637,7 @@ export class TsBotPlanner implements IBotPlanner {
             canPillage &&
             (personality === "CUNNING_OPPORTUNIST" ||
               (personality === "BERSERKER_RAIDER" &&
-                (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= 4) &&
+                (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= 12) &&
                 remainingTreasury.silver < 200));
 
           if (preferPillage) {
@@ -1972,28 +1972,28 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (rel.status === "WAR") {
         const warAge = state.turn - rel.warStartedTurn;
-        if (personality === "MERCHANT_JARL" && warAge >= 1) {
+        if (personality === "MERCHANT_JARL" && warAge >= 3) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "STEADFAST_BUILDER" &&
-          (warAge >= 3 || myStrength < targetStrength * 0.95)
+          (warAge >= 9 || myStrength < targetStrength * 0.95)
         ) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "CUNNING_OPPORTUNIST" &&
-          warAge >= 3 &&
+          warAge >= 9 &&
           myStrength < targetStrength * 0.8
         ) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "BERSERKER_RAIDER" &&
-          warAge >= 5 &&
+          warAge >= 15 &&
           myStrength < targetStrength * 0.55
         ) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "FAITH_ZEALOT" &&
-          warAge >= 5 &&
+          warAge >= 15 &&
           myStrength < targetStrength * 0.6
         ) {
           candidate = "PEACE_TREATY";
@@ -2040,7 +2040,7 @@ export class TsBotPlanner implements IBotPlanner {
         }
       } else if (personality === "BERSERKER_RAIDER") {
         if (
-          state.turn >= 4 &&
+          state.turn >= 12 &&
           myStrength >= targetStrength * 1.35 &&
           rel.vassalId === null &&
           !hasExistingOverlord(shadow.relations, target.id) &&
@@ -2081,7 +2081,7 @@ export class TsBotPlanner implements IBotPlanner {
         return true;
       }
       if (personality === "CUNNING_OPPORTUNIST") {
-        return myStrength <= proposerStrength * 1.1 || currentTurn - rel.warStartedTurn >= 3;
+        return myStrength <= proposerStrength * 1.1 || currentTurn - rel.warStartedTurn >= 9;
       }
       if (personality === "FAITH_ZEALOT") {
         return !faithRival || myStrength < proposerStrength * 0.8;

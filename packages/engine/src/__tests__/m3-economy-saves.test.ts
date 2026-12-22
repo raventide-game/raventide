@@ -65,6 +65,14 @@ function assertEconomyInvariants(state: GameState): void {
 describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
   const twinFjords = HexMap.fromDefinition(TWIN_FJORDS_MAP);
 
+  const advanceMonths = (state: GameState, months: number): GameState => {
+    let next = state;
+    for (let i = 0; i < months; i++) {
+      next = applyTurnBatch(next, { turn: next.turn, commands: [] }, twinFjords).state;
+    }
+    return next;
+  };
+
   it("initializes starting capital settlements with treasury, social strata, and Total War-style slots", () => {
     const state = createInitialState(
       {
@@ -217,24 +225,24 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       twinFjords
     );
 
-    // Advance Spring (1) -> Summer (2) -> Autumn (3) -> Winter (4)
-    state = applyTurnBatch(state, { turn: 1, commands: [] }, twinFjords).state; // Summer
+    // Advance three months per season: Spring -> Summer -> Autumn -> Winter
+    state = advanceMonths(state, 3); // Summer
     expect(state.season).toBe("Summer");
     const scoutSummer = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     expect(scoutSummer.remainingMp).toBe(scoutSummer.maxMp + SEASON_MODIFIERS.Summer.mpDelta);
 
-    state = applyTurnBatch(state, { turn: 2, commands: [] }, twinFjords).state; // Autumn
+    state = advanceMonths(state, 3); // Autumn
     expect(state.season).toBe("Autumn");
 
-    state = applyTurnBatch(state, { turn: 3, commands: [] }, twinFjords).state; // Winter
+    state = advanceMonths(state, 3); // Winter
     expect(state.season).toBe("Winter");
     const scoutWinterBefore = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     const hirdWinterBefore = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
     expect(scoutWinterBefore.remainingMp).toBe(scoutWinterBefore.maxMp + SEASON_MODIFIERS.Winter.mpDelta);
 
-    // Resolve Winter turn (Turn 4 -> Turn 5 Spring):
+    // Resolve one Winter month (Early Winter):
     // Scout is outside settlement -> suffers winter attrition; Hird is inside Hrafnsvik -> sheltered (0 attrition)
-    const afterWinter = applyTurnBatch(state, { turn: 4, commands: [] }, twinFjords);
+    const afterWinter = applyTurnBatch(state, { turn: state.turn, commands: [] }, twinFjords);
     const scoutAfter = afterWinter.state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     const hirdAfter = afterWinter.state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
     expect(scoutAfter.regiments[0]!.count).toBeLessThan(scoutWinterBefore.regiments[0]!.count);
@@ -293,7 +301,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const runA = runSim();
     const runB = runSim();
     expect(runA.turn).toBe(21);
-    expect(runA.year).toBe(798);
+    expect(runA.year).toBe(794);
     expect(computeStateHash(runA)).toBe(computeStateHash(runB));
   });
 
@@ -609,6 +617,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const winterFamineState: GameState = {
       ...base,
       turn: 4,
+      monthIndex: 11,
       seasonIndex: 3,
       season: "Winter",
       settlements: [
@@ -619,7 +628,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
           karls: 7,
           thralls: 10,
           refugees: 400, // huge burn -> guaranteed famine
-          cohesion: 55
+          cohesion: 40
         }
       ]
     };
@@ -716,9 +725,10 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const resBA = applyTurnBatch(queued, { turn: queued.turn, commands: [cmdCancel, cmdStart] }, twinFjords);
 
     expect(resAB.stateHash).toBe(resBA.stateHash);
-    // GRANARY is a 1-turn build so it finishes during the same turn resolution
-    expect(resAB.state.settlements[0]!.buildings.some((b) => b.kind === "GRANARY")).toBe(true);
-    expect(resAB.state.settlements[0]!.buildings.some((b) => b.kind === "LUMBER_CAMP")).toBe(false);
+    const granaryBuildTurns = BUILDING_SPECS.GRANARY.tiers[0]!.buildTurns;
+    const built = advanceMonths(resAB.state, granaryBuildTurns - 1);
+    expect(built.settlements[0]!.buildings.some((b) => b.kind === "GRANARY")).toBe(true);
+    expect(built.settlements[0]!.buildings.some((b) => b.kind === "LUMBER_CAMP")).toBe(false);
   });
 
   it("computes seasonal warband max MP consistently across all seasons", () => {

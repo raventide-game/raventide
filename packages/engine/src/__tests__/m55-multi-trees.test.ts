@@ -49,6 +49,7 @@ import {
   loadSimWasm,
   resolveEconomyAndSeasonTurn,
   resolveWarbandExperienceTurn,
+  seasonalShare,
   SCIENCE_IDS,
   SCIENCE_SPECS,
   SCIENCE_TREES,
@@ -262,7 +263,11 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
       },
       map
     ).state;
-    const f = afterT1.factions.find((x) => x.id === "clan-bjorn")!;
+    const afterSeason = [2, 3].reduce(
+      (cur, turn) => applyTurnBatch(cur, { turn, commands: [] }, map).state,
+      afterT1
+    );
+    const f = afterSeason.factions.find((x) => x.id === "clan-bjorn")!;
     expect(f.renown).toBeGreaterThanOrEqual(TRADITION_SPECS.SEA_1.renownCost);
     expect(f.research).toBeGreaterThanOrEqual(SCIENCE_SPECS.SHIP_CLINKER.researchCost);
 
@@ -280,7 +285,7 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     expect(computeFactionTrainingCap(empty, "TRAINING_YARD")).toBe(200);
     expect(computeFactionTrainingCap(empty, "MEAD_HALL")).toBe(260);
     expect(computeFactionFieldDrillUpkeep(empty)).toBe(5);
-    expect(computeFactionDecayGraceTurns(empty)).toBe(8);
+    expect(computeFactionDecayGraceTurns(empty)).toBe(24);
     expect(computeFactionRaidLootBonusPct(empty)).toBe(0);
     expect(computeFactionCombatRenownBonusPct(empty)).toBe(0);
     expect(computeFactionCaptureRenownBonus(empty)).toBe(0);
@@ -332,7 +337,7 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     expect(computeFactionTrainingCap(fullAxe, "FIELD_DRILL")).toBe(135);
     expect(computeFactionTrainingCap(fullAxe, "TRAINING_YARD")).toBe(215);
     expect(computeFactionTrainingCap(fullAxe, "MEAD_HALL")).toBe(300);
-    expect(computeFactionDecayGraceTurns(fullAxe)).toBe(10);
+    expect(computeFactionDecayGraceTurns(fullAxe)).toBe(30);
     expect(computeFactionRaidLootBonusPct(fullAxe)).toBe(25);
     expect(computeFactionCombatRenownBonusPct(fullAxe)).toBe(30);
     expect(computeFactionCaptureRenownBonus(fullAxe)).toBe(5);
@@ -711,7 +716,7 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
     const scout = state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
 
-    // 1. AXE_VETERAN_MEMORY extends grace to 10 turns: no decay on turns 9 & 10, decays on turn 11
+    // 1. AXE_VETERAN_MEMORY extends grace to 30 turns: no decay on turns 29 & 30, decays on turn 31
     const veteranMemoryFaction: FactionState = {
       ...baseFaction,
       unlockedTraditions: [
@@ -730,35 +735,27 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
         ...r,
         xp: 200,
         peakRank: 2 as const,
-        turnsSinceCombat: 8
+        turnsSinceCombat: 29
       }))
     };
 
-    // Turn 9 (turnsSinceCombat 8 -> 9): no decay
-    const events9: TurnEvent[] = [];
-    const fMap9 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
-    wb = resolveWarbandExperienceTurn(9, fMap9, state.settlements, [wb], events9)[0]!;
-    expect(wb.regiments[0]!.turnsSinceCombat).toBe(9);
+    // Turn 29 (turnsSinceCombat 29 -> 30): still within 30-turn grace, no decay
+    const events29: TurnEvent[] = [];
+    const fMap29 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
+    wb = resolveWarbandExperienceTurn(29, fMap29, state.settlements, [wb], events29, 0)[0]!;
+    expect(wb.regiments[0]!.turnsSinceCombat).toBe(30);
     expect(wb.regiments[0]!.xp).toBe(200);
-    expect(events9.some((e) => e.kind === "XP_DECAY")).toBe(false);
+    expect(events29.some((e) => e.kind === "XP_DECAY")).toBe(false);
 
-    // Turn 10 (turnsSinceCombat 9 -> 10): still within 10-turn grace, no decay
-    const events10: TurnEvent[] = [];
-    const fMap10 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
-    wb = resolveWarbandExperienceTurn(10, fMap10, state.settlements, [wb], events10)[0]!;
-    expect(wb.regiments[0]!.turnsSinceCombat).toBe(10);
-    expect(wb.regiments[0]!.xp).toBe(200);
-    expect(events10.some((e) => e.kind === "XP_DECAY")).toBe(false);
+    // Turn 30 (turnsSinceCombat 30 -> 31): exceeds 30-turn grace, decays by this month's share of 8
+    const events30: TurnEvent[] = [];
+    const fMap30 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
+    wb = resolveWarbandExperienceTurn(30, fMap30, state.settlements, [wb], events30, 0)[0]!;
+    expect(wb.regiments[0]!.turnsSinceCombat).toBe(31);
+    expect(wb.regiments[0]!.xp).toBe(200 - seasonalShare(8, 0));
+    expect(events30.some((e) => e.kind === "XP_DECAY")).toBe(true);
 
-    // Turn 11 (turnsSinceCombat 10 -> 11): exceeds 10-turn grace, decays by 8
-    const events11: TurnEvent[] = [];
-    const fMap11 = new Map([[veteranMemoryFaction.id, veteranMemoryFaction]]);
-    wb = resolveWarbandExperienceTurn(11, fMap11, state.settlements, [wb], events11)[0]!;
-    expect(wb.regiments[0]!.turnsSinceCombat).toBe(11);
-    expect(wb.regiments[0]!.xp).toBe(192);
-    expect(events11.some((e) => e.kind === "XP_DECAY")).toBe(true);
-
-    // 2. Field Drill upkeep: 4 silver with AXE_MARCH_CADENCE alone, 3 silver with AXE_MARCH_CADENCE + AXE_VETERAN_MEMORY
+    // 2. Field Drill upkeep over one season: 4 silver with AXE_MARCH_CADENCE alone, 3 silver with AXE_MARCH_CADENCE + AXE_VETERAN_MEMORY
     const cadenceFaction: FactionState = {
       ...baseFaction,
       treasury: { ...baseFaction.treasury, silver: 50 },
@@ -766,7 +763,9 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     };
     const drillingScout = { ...scout, fieldDrill: true };
     const fMapCadence = new Map([[cadenceFaction.id, cadenceFaction]]);
-    resolveWarbandExperienceTurn(1, fMapCadence, state.settlements, [drillingScout], []);
+    for (let m = 0; m < 3; m++) {
+      resolveWarbandExperienceTurn(1 + m, fMapCadence, state.settlements, [drillingScout], [], m);
+    }
     expect(fMapCadence.get(cadenceFaction.id)!.treasury.silver).toBe(46);
 
     const bothFaction: FactionState = {
@@ -774,7 +773,9 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
       treasury: { ...baseFaction.treasury, silver: 50 }
     };
     const fMapBoth = new Map([[bothFaction.id, bothFaction]]);
-    resolveWarbandExperienceTurn(1, fMapBoth, state.settlements, [drillingScout], []);
+    for (let m = 0; m < 3; m++) {
+      resolveWarbandExperienceTurn(1 + m, fMapBoth, state.settlements, [drillingScout], [], m);
+    }
     expect(fMapBoth.get(bothFaction.id)!.treasury.silver).toBe(47);
   });
 
@@ -829,6 +830,7 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     const resolved = resolveEconomyAndSeasonTurn(
       4,
       "Winter",
+      2,
       "Spring",
       fMap,
       [testHold],
@@ -840,15 +842,15 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     // Without popCap bonus, karls would be clamped down to 240; with +40 bonus (cap 280), karls grows above 255!
     expect(nextHold.karls).toBeGreaterThan(255);
     expect(nextHold.karls).toBeLessThanOrEqual(280);
-    // Garrison casualties reduced by 53 (60 -> 7)
-    expect(nextHold.garrisonCasualties).toBe(7);
+    // Garrison casualties reduced by the month-2 share of 53 (60 -> 42)
+    expect(nextHold.garrisonCasualties).toBe(42);
 
     // Stacked winter attrition still inflicts >= 1 casualty and emits WINTER_ATTRITION
     const nextScout = resolved.warbands[0]!;
     expect(nextScout.regiments[0]!.count).toBe(79);
     expect(events.some((e) => e.kind === "WINTER_ATTRITION")).toBe(true);
 
-    // HEARTH_PEAT_FIRES alone (scale = 75 -> 3.75%): on 120 count -> floor(120 * 375 / 10000) = 4 (not double-truncated 3)
+    // HEARTH_PEAT_FIRES alone (scale = 75 -> 3.75% per season): month 2 share 125 bp -> floor(120 * 125 / 10000) = 1
     const peatOnlyFaction: FactionState = {
       ...baseFaction,
       unlockedTraditions: ["HEARTH_1", "HEARTH_SALT_CURING", "HEARTH_PEAT_FIRES"]
@@ -861,13 +863,14 @@ describe("M5.5 Expanded Multi-Tree Progression System (72 nodes across 8 real tr
     const peatResolved = resolveEconomyAndSeasonTurn(
       4,
       "Winter",
+      2,
       "Spring",
       new Map([[peatOnlyFaction.id, peatOnlyFaction]]),
       [hold],
       [bigWb],
       peatEvents
     );
-    expect(peatResolved.warbands[0]!.regiments[0]!.count).toBe(116);
+    expect(peatResolved.warbands[0]!.regiments[0]!.count).toBe(119);
   });
 
   it("counts unlockable traditions and sciences per tree accurately", () => {

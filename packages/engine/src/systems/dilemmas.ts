@@ -1,4 +1,5 @@
 import type { Xoshiro128StarStar } from "../prng.js";
+import { seasonalShare } from "../state/calendar.js";
 import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
 import {
   DILEMMA_BY_ID,
@@ -43,7 +44,7 @@ export interface DilemmaHistoryEntry {
   readonly lastTriggeredTurn: number;
 }
 
-export const DILEMMA_TRIGGER_CHANCE_PCT = 42;
+export const DILEMMA_TRIGGER_CHANCE_PCT = 14;
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -443,6 +444,7 @@ function recordHistory(
 export function resolveReligionAndDilemmasForTurn(
   nextTurn: number,
   nextSeason: Season,
+  monthInSeason: number,
   rng: Xoshiro128StarStar,
   factionMap: Map<string, FactionState>,
   settlements: Settlement[],
@@ -467,7 +469,10 @@ export function resolveReligionAndDilemmasForTurn(
       for (let i = 0; i < settlements.length; i++) {
         const s = settlements[i]!;
         if (s.factionId !== factionId || s.thralls <= 0) continue;
-        const freed = computeThrallEmancipationCount(nextReligion, s.thralls);
+        const freed = seasonalShare(
+          computeThrallEmancipationCount(nextReligion, s.thralls),
+          monthInSeason
+        );
         if (freed > 0) {
           settlements[i] = {
             ...s,
@@ -534,7 +539,7 @@ export function resolveReligionAndDilemmasForTurn(
     };
 
     // 4. Weighted seeded-RNG dilemma roll when inbox is clear (Turn 2+)
-    if (nextTurn >= 2 && pendingDilemmas.length === 0 && primaryHold) {
+    if (nextTurn >= 6 && pendingDilemmas.length === 0 && primaryHold) {
       const roll = rng.nextInt(100);
       if (roll < DILEMMA_TRIGGER_CHANCE_PCT) {
         // Choose highest thrall-risk settlement if evaluating THRALL_UPRISING, otherwise capital/primary hold

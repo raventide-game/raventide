@@ -90,7 +90,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Longships from the south return with robed priests carrying gilded gospel books and iron crosses. They request leave to raise a timber chapel above the harbor and baptize your household. The godi and old-blood karls glare across the Thing-field as the settlement awaits your decree.",
     baseWeight: 0,
-    cooldownTurns: 12,
+    cooldownTurns: 36,
     unique: true,
     isCrisis: true,
     prereqs: {
@@ -102,11 +102,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "CONVERT",
         label: "Accept Baptism",
         summary:
-          "Adopt Christian faith; +12 Research. In 2 turns: +15 Research, +20 Silver.",
+          "Adopt Christian faith; +12 Research. In 6 turns: +15 Research, +20 Silver.",
         immediate: { setFaithPath: "CHRISTIAN", research: 12 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Foreign Bishops Send Illuminated Manuscripts",
             effects: { research: 15, silver: 20 }
           }
@@ -116,11 +116,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "RESIST",
         label: "Defend the Old Gods",
         summary:
-          "Resist as Norse faithful; +12 Renown. In 3 turns: +12 Renown, +5 Cohesion.",
+          "Resist as Norse faithful; +12 Renown. In 9 turns: +12 Renown, +5 Cohesion.",
         immediate: { setFaithPath: "RESIST_NORSE", renown: 12 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Skalds Sing of Your Defiance",
             effects: { renown: 12, cohesion: 5 }
           }
@@ -130,11 +130,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "SYNCRETIC",
         label: "Walk Both Paths",
         summary:
-          "Adopt Syncretic faith; +15 Silver, +4 Cohesion. In 3 turns: +25 Silver, +8 Research.",
+          "Adopt Syncretic faith; +15 Silver, +4 Cohesion. In 9 turns: +25 Silver, +8 Research.",
         immediate: { setFaithPath: "SYNCRETIC", silver: 15, cohesion: 4 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Twin-Faith Market Draws Merchants",
             effects: { silver: 25, research: 8 }
           }
@@ -149,17 +149,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Three low-riding knarrs drift through the fjord mist, packed with gaunt families fleeing a shattered jarldom across the sea. Their elder begs for hearth-ground and dried fish before the next squall breaks.",
     baseWeight: 18,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     options: [
       {
         id: "WELCOME",
         label: "Grant Hearth & Shelter",
         summary:
-          "+22 Refugees, -15 Food, -5 Cohesion, +6 Renown. In 3 turns: +20 Timber, +22 Silver, +4 Cohesion.",
+          "+22 Refugees, -15 Food, -5 Cohesion, +6 Renown. In 9 turns: +20 Timber, +22 Silver, +4 Cohesion.",
         immediate: { refugees: 22, food: -15, cohesion: -5, renown: 6 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Refugee Craftsmen Enrich the Hold",
             effects: { timber: 20, silver: 22, cohesion: 4 }
           }
@@ -169,12 +169,12 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "ENSLAVE",
         label: "Bind Them as Thralls",
         summary:
-          "+22 Thralls, +10 Silver, -3 Cohesion, -4 Renown. In 2 turns: -6 Cohesion.",
+          "+22 Thralls, +10 Silver, -3 Cohesion, -4 Renown. In 6 turns: -6 Cohesion.",
         requiresNonChristian: true,
         immediate: { thralls: 22, silver: 10, cohesion: -3, renown: -4 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Bitter Captives Whisper in the Quarters",
             effects: { cohesion: -6 }
           }
@@ -184,11 +184,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "TURN_AWAY",
         label: "Turn the Boats Back",
         summary:
-          "-8 Renown, +2 Cohesion. In 3 turns: -18 Food, -15 Silver, 6 Garrison casualties.",
+          "-8 Renown, +2 Cohesion. In 9 turns: -18 Food, -15 Silver, 6 Garrison casualties.",
         immediate: { renown: -8, cohesion: 2 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Desperate Exiles Raid Your Outskirts",
             effects: { food: -18, silver: -15, garrisonCasualties: 6 }
           }
@@ -203,7 +203,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "At dusk a torch flares inside the thrall longhouse. Bound laborers have broken the storehouse hinges and armed themselves with scythes and felling axes, shouting demands for freedom across the yard.",
     baseWeight: 26,
-    cooldownTurns: 6,
+    cooldownTurns: 18,
     isCrisis: true,
     prereqs: {
       requiresThralls: true,
@@ -214,7 +214,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "CRACK_DOWN",
         label: "Crush the Revolt",
         summary:
-          "-12 Thralls, 8 Garrison casualties, -6 Cohesion, +3 Renown. In 2 turns: +4 Cohesion.",
+          "-12 Thralls, 8 Garrison casualties, -6 Cohesion, +3 Renown. In 6 turns: +4 Cohesion.",
         immediate: {
           thralls: -12,
           garrisonCasualties: 8,
@@ -223,7 +223,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Iron Chains Restore Grim Order",
             effects: { cohesion: 4 }
           }
@@ -247,12 +247,12 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "APPEASE_OVERSEERS",
         label: "Bribe Overseers & Ease Rations",
         summary:
-          "Cost 20 Silver: -20 Silver, -12 Food, +3 Cohesion. In 3 turns: -15 Food, -4 Cohesion.",
+          "Cost 20 Silver: -20 Silver, -12 Food, +3 Cohesion. In 9 turns: -15 Food, -4 Cohesion.",
         costSilver: 20,
         immediate: { silver: -20, food: -12, cohesion: 3 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Unsettled Thralls Slow Harvests",
             effects: { food: -15, cohesion: -4 }
           }
@@ -267,7 +267,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Salt-frost seals the cellar doors and grain sacks scrape bare against the floorboards. Gaunt mothers line the timber porch while the hearth fires shrink to pale embers.",
     baseWeight: 24,
-    cooldownTurns: 6,
+    cooldownTurns: 18,
     isCrisis: true,
     prereqs: {
       seasons: ["Winter"]
@@ -284,11 +284,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
       {
         id: "STRICT_RATIONS",
         label: "Enforce Half-Rations",
-        summary: "+18 Food, -10 Cohesion. In 2 turns: -4 Cohesion.",
+        summary: "+18 Food, -10 Cohesion. In 6 turns: -4 Cohesion.",
         immediate: { food: 18, cohesion: -10 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Spring Thaw Finds Embittered Karls",
             effects: { cohesion: -4 }
           }
@@ -298,11 +298,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "RAID_NEIGHBORS",
         label: "Snow-Raid Neighboring Barns",
         summary:
-          "+35 Food, +4 Renown, +1 Foreign Contact. In 3 turns: -20 Silver, 5 Garrison casualties.",
+          "+35 Food, +4 Renown, +1 Foreign Contact. In 9 turns: -20 Silver, 5 Garrison casualties.",
         immediate: { food: 35, renown: 4, foreignContactDelta: 1 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Rival Clan Retaliates for Winter Plunder",
             effects: { silver: -20, garrisonCasualties: 5 }
           }
@@ -317,17 +317,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "A sharp-eyed Icelandic skald wraps his frost-dusted cloak around a scarred harp and offers to compose a drapa praising your lineage—if your hall pays him his due.",
     baseWeight: 16,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     options: [
       {
         id: "HOST_FEAST",
         label: "Host a Mead-Hall Feast",
         summary:
-          "-16 Food, +10 Renown, +5 Cohesion. In 2 turns: +8 Renown.",
+          "-16 Food, +10 Renown, +5 Cohesion. In 6 turns: +8 Renown.",
         immediate: { food: -16, renown: 10, cohesion: 5 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Saga Verses Spread Across the Fjord",
             effects: { renown: 8 }
           }
@@ -337,12 +337,12 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "COMMISSION_RUNES",
         label: "Commission Chronicle Staves",
         summary:
-          "Cost 22 Silver: -22 Silver, +14 Research, +6 Renown. In 3 turns: +10 Research.",
+          "Cost 22 Silver: -22 Silver, +14 Research, +6 Renown. In 9 turns: +10 Research.",
         costSilver: 22,
         immediate: { silver: -22, research: 14, renown: 6 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Recited Genealogies Steady Your Lore",
             effects: { research: 10 }
           }
@@ -363,9 +363,9 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "A lone tonsured brother arrives by mule along the coastal ridge, carrying a wooden cross and letters sealed by southern princes. He asks to preach in the commons before continuing north.",
     baseWeight: 20,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
-      minTurn: 3,
+      minTurn: 9,
       forbidChristianArrival: true
     },
     options: [
@@ -373,7 +373,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "HEAR_SERMON",
         label: "Hear His Sermon",
         summary:
-          "+10 Research, +6 Christian Standing, +1 Foreign Contact. In 3 turns: +8 Research, +10 Silver.",
+          "+10 Research, +6 Christian Standing, +1 Foreign Contact. In 9 turns: +8 Research, +10 Silver.",
         immediate: {
           research: 10,
           christianStanding: 6,
@@ -381,7 +381,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Literate Correspondents Reply from the South",
             effects: { research: 8, silver: 10 }
           }
@@ -397,7 +397,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "EXPEL_PRIEST",
         label: "Expel Him Beyond the Cairn",
         summary:
-          "+6 Renown, +6 Norse Standing, -8 Christian Standing. In 2 turns: +4 Cohesion.",
+          "+6 Renown, +6 Norse Standing, -8 Christian Standing. In 6 turns: +4 Cohesion.",
         immediate: {
           renown: 6,
           norseStanding: 6,
@@ -405,7 +405,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Godi Praise Your Guarded Borders",
             effects: { cohesion: 4 }
           }
@@ -420,20 +420,20 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Smoke drifts over the southern pine ridge after a rival jarl's scouts scatter two outlying sheep-folds. Your huskarls buckle their byrnies and demand orders before the raiders slip back across the creek.",
     baseWeight: 18,
-    cooldownTurns: 7,
+    cooldownTurns: 21,
     prereqs: {
-      minTurn: 3
+      minTurn: 9
     },
     options: [
       {
         id: "COUNTER_RAID",
         label: "Launch a Counter-Raid",
         summary:
-          "+26 Silver, +10 Renown, 5 Garrison casualties. In 3 turns: +12 Iron, -4 Cohesion.",
+          "+26 Silver, +10 Renown, 5 Garrison casualties. In 9 turns: +12 Iron, -4 Cohesion.",
         immediate: { silver: 26, renown: 10, garrisonCasualties: 5 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Captured Forge Gear Reaches Your Hold",
             effects: { iron: 12, cohesion: -4 }
           }
@@ -451,11 +451,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "FORTIFY_BORDER",
         label: "Raise Ridge Watch-Towers",
         summary:
-          "-20 Timber, -12 Stone, +4 Cohesion. In 2 turns: +6 Renown, +4 Cohesion.",
+          "-20 Timber, -12 Stone, +4 Cohesion. In 6 turns: +6 Renown, +4 Cohesion.",
         immediate: { timber: -20, stone: -12, cohesion: 4 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Completed Palings Deter Further Probes",
             effects: { renown: 6, cohesion: 4 }
           }
@@ -470,7 +470,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Low tide leaves a towering finback stranded across the harbor shingle. Fishermen argue whether to butcher the blubber immediately, render oil for foreign cogs, or sacrifice the first cuts to Njord.",
     baseWeight: 15,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     prereqs: {
       requiresHarbor: true
     },
@@ -485,11 +485,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "RENDER_OIL",
         label: "Render Lamp Oil for Trade",
         summary:
-          "+18 Food, +14 Silver. In 2 turns: +24 Silver.",
+          "+18 Food, +14 Silver. In 6 turns: +24 Silver.",
         immediate: { food: 18, silver: 14 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Harbor Brokers Sell Whale-Oil Casks",
             effects: { silver: 24 }
           }
@@ -511,17 +511,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Peat-cutters sink their spades into rust-bright nodules along the upper fen—a seam rich enough to keep your bloomeries roaring through next year's forging.",
     baseWeight: 15,
-    cooldownTurns: 10,
+    cooldownTurns: 30,
     options: [
       {
         id: "HEAVY_EXTRACTION",
         label: "Work the Bog Hard",
         summary:
-          "-14 Timber, +26 Iron. In 2 turns: +14 Iron, -4 Cohesion.",
+          "-14 Timber, +26 Iron. In 6 turns: +14 Iron, -4 Cohesion.",
         immediate: { timber: -14, iron: 26 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Second Smelt Clears the Peat Seam",
             effects: { iron: 14, cohesion: -4 }
           }
@@ -538,12 +538,12 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "CRAFT_STUDY",
         label: "Test Carbon-Steel Tempering",
         summary:
-          "Cost 18 Silver: -18 Silver, +12 Research, +8 Iron. In 3 turns: +10 Research, +6 Renown.",
+          "Cost 18 Silver: -18 Silver, +12 Research, +8 Iron. In 9 turns: +10 Research, +6 Renown.",
         costSilver: 18,
         immediate: { silver: -18, research: 12, iron: 8 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Renowned Blades Draw Buyers",
             effects: { research: 10, renown: 6 }
           }
@@ -558,7 +558,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "An autumn squall breaks a high-sided merchant cog on your outer skerries. Barrels of wine, coiled iron wire, and soaked ledgers bob between the rocks as the bruised captain begs for salvage hands.",
     baseWeight: 16,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
       requiresHarbor: true
     },
@@ -567,7 +567,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "RESCUE_AND_TRADE",
         label: "Rescue Crew & Share Salvage",
         summary:
-          "+18 Silver, +8 Timber, +5 Renown, +1 Foreign Contact. In 3 turns: +22 Silver, +8 Research.",
+          "+18 Silver, +8 Timber, +5 Renown, +1 Foreign Contact. In 9 turns: +22 Silver, +8 Research.",
         immediate: {
           silver: 18,
           timber: 8,
@@ -576,7 +576,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Grateful Merchant Opens a Sea Route",
             effects: { silver: 22, research: 8 }
           }
@@ -586,7 +586,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "CLAIM_WRECK_RIGHTS",
         label: "Seize the Whole Cargo",
         summary:
-          "+36 Silver, +12 Iron, -6 Renown, +1 Foreign Contact. In 3 turns: -16 Silver, -3 Cohesion.",
+          "+36 Silver, +12 Iron, -6 Renown, +1 Foreign Contact. In 9 turns: -16 Silver, -3 Cohesion.",
         immediate: {
           silver: 36,
           iron: 12,
@@ -595,7 +595,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Guild Merchants Shun Your Docks",
             effects: { silver: -16, cohesion: -3 }
           }
@@ -616,17 +616,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Two proud champions clash tongues over a disputed pasture boundary and throw down hazel rods for a holmgang duel. Stopping the blood risks looking weak; letting it play out may cost a veteran.",
     baseWeight: 14,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     options: [
       {
         id: "ALLOW_DUEL",
         label: "Sanction the Holmgang",
         summary:
-          "+10 Renown, 4 Garrison casualties, -3 Cohesion. In 2 turns: +6 Renown.",
+          "+10 Renown, 4 Garrison casualties, -3 Cohesion. In 6 turns: +6 Renown.",
         immediate: { renown: 10, garrisonCasualties: 4, cohesion: -3 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Warband Boasts Harden Resolve",
             effects: { renown: 6 }
           }
@@ -656,17 +656,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Quarrymen clearing moss from the northern knoll uncover a leaning slab carved with serpent-bands and older Futhark verses naming a forgotten king.",
     baseWeight: 14,
-    cooldownTurns: 10,
+    cooldownTurns: 30,
     options: [
       {
         id: "STUDY_INSCRIPTION",
         label: "Copy & Study the Runes",
         summary:
-          "+12 Research, +4 Renown. In 3 turns: +10 Research, +6 Cohesion.",
+          "+12 Research, +4 Renown. In 9 turns: +10 Research, +6 Cohesion.",
         immediate: { research: 12, renown: 4 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Decoded Lineage Inspires the Hold",
             effects: { research: 10, cohesion: 6 }
           }
@@ -694,9 +694,9 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Returning oarsmen whisper of an unguarded island abbey bristling with silver chalices, illuminated vellum, and lightly armed lay brothers. Your captains eye the wind toward the southern sea.",
     baseWeight: 16,
-    cooldownTurns: 10,
+    cooldownTurns: 30,
     prereqs: {
-      minTurn: 4,
+      minTurn: 12,
       faithPaths: ["NORSE_TRADITIONAL", "RESIST_NORSE", "SYNCRETIC"]
     },
     options: [
@@ -704,7 +704,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "FUND_RAID",
         label: "Sponsor a Swift Longship Raid",
         summary:
-          "+42 Silver, +10 Renown, 5 Garrison casualties, -6 Christian Standing, +1 Foreign Contact. In 3 turns: +14 Silver, -4 Christian Standing.",
+          "+42 Silver, +10 Renown, 5 Garrison casualties, -6 Christian Standing, +1 Foreign Contact. In 9 turns: +14 Silver, -4 Christian Standing.",
         immediate: {
           silver: 42,
           renown: 10,
@@ -714,7 +714,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Melt-Down Reliquaries Enter the Treasury",
             effects: { silver: 14, christianStanding: -4 }
           }
@@ -748,7 +748,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Red torches ring the sacred grove as the godi sharpens the offering knife. Clan elders press you to spare prize livestock for a great blót that will bind the settlement beneath the old gods' gaze.",
     baseWeight: 15,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
       faithPaths: ["NORSE_TRADITIONAL", "RESIST_NORSE"]
     },
@@ -757,7 +757,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "LAVISH_SACRIFICE",
         label: "Hold the Full Nine-Day Blót",
         summary:
-          "-24 Food, +10 Renown, +8 Cohesion, +8 Norse Standing. In 3 turns: +6 Renown, +4 Cohesion.",
+          "-24 Food, +10 Renown, +8 Cohesion, +8 Norse Standing. In 9 turns: +6 Renown, +4 Cohesion.",
         immediate: {
           food: -24,
           renown: 10,
@@ -766,7 +766,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Favored Clans Rally Behind Your Banner",
             effects: { renown: 6, cohesion: 4 }
           }
@@ -800,7 +800,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "The abbot presents a parchment charter proposing a stone scriptorium beside the chapel. Skilled brothers promise to preserve annals, farm-rolls, and foreign law codes—for a steep endowment.",
     baseWeight: 16,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
       faithPaths: ["CHRISTIAN"]
     },
@@ -809,7 +809,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "ENDOW_SCRIPTORIUM",
         label: "Fund the Stone Scriptorium",
         summary:
-          "Cost 32 Silver: -32 Silver, -14 Stone, +18 Research, +8 Christian Standing. In 3 turns: +16 Research, +8 Renown.",
+          "Cost 32 Silver: -32 Silver, -14 Stone, +18 Research, +8 Christian Standing. In 9 turns: +16 Research, +8 Renown.",
         costSilver: 32,
         immediate: {
           silver: -32,
@@ -819,7 +819,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Chroniclers Draw Scholars North",
             effects: { research: 16, renown: 8 }
           }
@@ -852,7 +852,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Masked carls overturn two boundary crosses at dawn and refuse to attend Sunday mass, swearing their ancestors built these halls by Thor's iron, not Latin parchment.",
     baseWeight: 20,
-    cooldownTurns: 7,
+    cooldownTurns: 21,
     isCrisis: true,
     prereqs: {
       faithPaths: ["CHRISTIAN"]
@@ -862,7 +862,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "SUPPRESS_DISCONTENT",
         label: "Arrest the Instigators",
         summary:
-          "4 Garrison casualties, -7 Cohesion, +6 Christian Standing, -8 Norse Standing. In 2 turns: +5 Cohesion.",
+          "4 Garrison casualties, -7 Cohesion, +6 Christian Standing, -8 Norse Standing. In 6 turns: +5 Cohesion.",
         immediate: {
           garrisonCasualties: 4,
           cohesion: -7,
@@ -871,7 +871,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Firm Law Quiets the Parish",
             effects: { cohesion: 5 }
           }
@@ -881,7 +881,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "ALLOW_HEARTH_CUSTOMS",
         label: "Tolerate Quiet Hearth Customs",
         summary:
-          "+6 Cohesion, +5 Norse Standing, -5 Christian Standing. In 3 turns: +8 Research.",
+          "+6 Cohesion, +5 Norse Standing, -5 Christian Standing. In 9 turns: +8 Research.",
         immediate: {
           cohesion: 6,
           norseStanding: 5,
@@ -889,7 +889,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Calmed Elders Share Old Lore",
             effects: { research: 8 }
           }
@@ -918,7 +918,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Mail-clad envoys ride up the track beneath white banners bearing scarlet crosses. They demand tribute and safe harbor for armed preachers—or threaten to close southern ports to your keels.",
     baseWeight: 20,
-    cooldownTurns: 7,
+    cooldownTurns: 21,
     isCrisis: true,
     prereqs: {
       faithPaths: ["RESIST_NORSE"]
@@ -928,7 +928,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "DEFY_ENVOYS",
         label: "Send Them Back With Iron",
         summary:
-          "+12 Renown, +8 Norse Standing, -10 Christian Standing, 4 Garrison casualties. In 3 turns: +8 Renown, -16 Silver.",
+          "+12 Renown, +8 Norse Standing, -10 Christian Standing, 4 Garrison casualties. In 9 turns: +8 Renown, -16 Silver.",
         immediate: {
           renown: 12,
           norseStanding: 8,
@@ -937,7 +937,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Southern Port Embargo Bites Trade",
             effects: { renown: 8, silver: -16 }
           }
@@ -960,11 +960,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "PARLEY_TRADE",
         label: "Out-Argue Them at the Thing",
         summary:
-          "+10 Research, +4 Renown, +1 Foreign Contact. In 2 turns: +18 Silver.",
+          "+10 Research, +4 Renown, +1 Foreign Contact. In 6 turns: +18 Silver.",
         immediate: { research: 10, renown: 4, foreignContactDelta: 1 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Wary Truce Keeps Merchant Lanes Open",
             effects: { silver: 18 }
           }
@@ -979,7 +979,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Boughs of spruce flank both the carved boar-head table and the beeswax altar candles. Priests and godi wait side by side to see which toast you raise first.",
     baseWeight: 16,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
       faithPaths: ["SYNCRETIC"]
     },
@@ -988,7 +988,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "DUAL_TOAST",
         label: "Raise the Horn to Both Traditions",
         summary:
-          "-18 Food, +8 Cohesion, +6 Renown, +4 Christian Standing, +4 Norse Standing. In 2 turns: +16 Silver.",
+          "-18 Food, +8 Cohesion, +6 Renown, +4 Christian Standing, +4 Norse Standing. In 6 turns: +16 Silver.",
         immediate: {
           food: -18,
           cohesion: 8,
@@ -998,7 +998,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Unified Hall Attracts Winter Traders",
             effects: { silver: 16 }
           }
@@ -1033,7 +1033,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Your soapstone carver holds up molds bearing Mjölnir on one face and a ringed cross on the other. Foreign clerics frown while local traders foresee brisk sales in both harbors.",
     baseWeight: 15,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     prereqs: {
       faithPaths: ["SYNCRETIC"]
     },
@@ -1042,11 +1042,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "BACK_ARTISANS",
         label: "Sponsor Twin-Symbol Smithing",
         summary:
-          "-10 Iron, +24 Silver, +8 Research. In 3 turns: +18 Silver, +6 Renown.",
+          "-10 Iron, +24 Silver, +8 Research. In 9 turns: +18 Silver, +6 Renown.",
         immediate: { iron: -10, silver: 24, research: 8 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Twin Amulets Become Sought-After Wares",
             effects: { silver: 18, renown: 6 }
           }
@@ -1076,7 +1076,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Six thralls slip their collars under heavy fog and vanish into the birch timberland. Hounds bark at the edge of the marsh while overseers wait for your word.",
     baseWeight: 16,
-    cooldownTurns: 7,
+    cooldownTurns: 21,
     prereqs: {
       requiresThralls: true
     },
@@ -1085,11 +1085,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "SEND_TRACKERS",
         label: "Send Hounds & Spears",
         summary:
-          "-4 Thralls, 2 Garrison casualties, +3 Renown. In 2 turns: +4 Cohesion.",
+          "-4 Thralls, 2 Garrison casualties, +3 Renown. In 6 turns: +4 Cohesion.",
         immediate: { thralls: -4, garrisonCasualties: 2, renown: 3 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Swift Pursuit Deters Copycats",
             effects: { cohesion: 4 }
           }
@@ -1118,7 +1118,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Warm rain snaps the mountain snowpack, swelling the river past its turf dikes. Low-lying grain pits and the sawmill causeway sit inches from swirling meltwater.",
     baseWeight: 16,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     prereqs: {
       seasons: ["Spring"]
     },
@@ -1127,11 +1127,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "REINFORCE_DIKES",
         label: "Shore Up Dikes With Timber & Stone",
         summary:
-          "-18 Timber, -12 Stone, +5 Cohesion. In 2 turns: +22 Food.",
+          "-18 Timber, -12 Stone, +5 Cohesion. In 6 turns: +22 Food.",
         immediate: { timber: -18, stone: -12, cohesion: 5 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Silt-Rich Fields Yield Fresh Greens",
             effects: { food: 22 }
           }
@@ -1147,11 +1147,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "RIDE_OUT_TIDE",
         label: "Hold Labor for Spring Sowing",
         summary:
-          "-22 Food, -5 Cohesion. In 3 turns: +18 Timber, +12 Stone.",
+          "-22 Food, -5 Cohesion. In 9 turns: +18 Timber, +12 Stone.",
         immediate: { food: -22, cohesion: -5 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Receding Floods Deposit Driftwood & River Stone",
             effects: { timber: 18, stone: 12 }
           }
@@ -1166,7 +1166,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Every barley terrace bows heavy under crisp October sun. Granaries groan at half-capacity already, and your bailiffs ask how best to turn surplus into lasting strength.",
     baseWeight: 16,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     prereqs: {
       seasons: ["Autumn"]
     },
@@ -1181,11 +1181,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "BREW_AND_SELL",
         label: "Brew Ale & Sell Surplus",
         summary:
-          "+20 Food, +24 Silver. In 2 turns: +6 Renown, +4 Cohesion.",
+          "+20 Food, +24 Silver. In 6 turns: +6 Renown, +4 Cohesion.",
         immediate: { food: 20, silver: 24 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Abundant Mead-Halls Bolster Morale",
             effects: { renown: 6, cohesion: 4 }
           }
@@ -1207,7 +1207,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Bright-sailed tents crown the shingle beach beneath the midnight sun as merchants weigh furs, amber, soapstone, and hacksilver on brass scales.",
     baseWeight: 16,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     prereqs: {
       seasons: ["Summer"]
     },
@@ -1222,12 +1222,12 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "BUY_IRON_AND_TOOLS",
         label: "Trade Silver for Foreign Iron",
         summary:
-          "Cost 24 Silver: -24 Silver, +22 Iron, +8 Research. In 2 turns: +10 Iron.",
+          "Cost 24 Silver: -24 Silver, +22 Iron, +8 Research. In 6 turns: +10 Iron.",
         costSilver: 24,
         immediate: { silver: -24, iron: 22, research: 8 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Final Caravan Delivers Forged Ingots",
             effects: { iron: 10 }
           }
@@ -1249,21 +1249,21 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "A wet cough sweeps through the crowded sleeping benches after dusk, leaving weavers and oarsmen shivering under thick wool hides. Elders argue over isolation versus herbal remedies.",
     baseWeight: 14,
-    cooldownTurns: 10,
+    cooldownTurns: 30,
     prereqs: {
-      minTurn: 4
+      minTurn: 12
     },
     options: [
       {
         id: "HERBAL_REMEDIES",
         label: "Buy Rare Herbs & Cleanse Halls",
         summary:
-          "Cost 22 Silver: -22 Silver, -10 Food, +5 Cohesion. In 2 turns: +4 Research.",
+          "Cost 22 Silver: -22 Silver, -10 Food, +5 Cohesion. In 6 turns: +4 Research.",
         costSilver: 22,
         immediate: { silver: -22, food: -10, cohesion: 5 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Healers Record Effective Poultices",
             effects: { research: 4 }
           }
@@ -1273,11 +1273,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "QUARANTINE_OUTPOST",
         label: "Isolate the Sick Beyond the Creek",
         summary:
-          "-12 Timber, -6 Cohesion, -4 Karls. In 2 turns: +4 Cohesion.",
+          "-12 Timber, -6 Cohesion, -4 Karls. In 6 turns: +4 Cohesion.",
         immediate: { timber: -12, cohesion: -6, karls: -4 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Fever Breaks Without Reaching the Garrison",
             effects: { cohesion: 4 }
           }
@@ -1299,22 +1299,22 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "An elderly builder with crooked adze-scarred hands inspects your slipway and offers to reshape your keel ribs for sharper ocean speed—if you meet his price in silver and seasoned oak.",
     baseWeight: 14,
-    cooldownTurns: 10,
+    cooldownTurns: 30,
     prereqs: {
       requiresHarbor: true,
-      minTurn: 3
+      minTurn: 9
     },
     options: [
       {
         id: "HIRE_SHIPWRIGHT",
         label: "Retain Him for the Season",
         summary:
-          "Cost 26 Silver: -26 Silver, -16 Timber, +14 Research. In 3 turns: +10 Renown, +20 Silver.",
+          "Cost 26 Silver: -26 Silver, -16 Timber, +14 Research. In 9 turns: +10 Renown, +20 Silver.",
         costSilver: 26,
         immediate: { silver: -26, timber: -16, research: 14 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Swift New Hulls Impress Foreign Buyers",
             effects: { renown: 10, silver: 20 }
           }
@@ -1343,9 +1343,9 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "A snapped plowshare uncovers a rotted bronze kettle packed with bent arm-rings, cut Arabic dirhams, and a tarnished brooch. Every freeman who watched waits to learn how the law divides it.",
     baseWeight: 12,
-    cooldownTurns: 12,
+    cooldownTurns: 36,
     prereqs: {
-      minTurn: 4
+      minTurn: 12
     },
     options: [
       {
@@ -1359,11 +1359,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "SPLIT_BY_LAW",
         label: "Share Half With the Plowman",
         summary:
-          "+26 Silver, +6 Cohesion, +6 Renown. In 2 turns: +10 Silver.",
+          "+26 Silver, +6 Cohesion, +6 Renown. In 6 turns: +10 Silver.",
         immediate: { silver: 26, cohesion: 6, renown: 6 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Honest Rule Spurs Reported Finds",
             effects: { silver: 10 }
           }
@@ -1385,17 +1385,17 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "A winter brawl over drifted timber ends with a farmer dead on the ice. Both families crowd the Thing-stones clutching spears, daring your law-speaker to fix the price of blood.",
     baseWeight: 15,
-    cooldownTurns: 8,
+    cooldownTurns: 24,
     options: [
       {
         id: "OUTLAW_KILLER",
         label: "Declare Full Outlawry",
         summary:
-          "-4 Karls, +8 Renown, +4 Cohesion. In 3 turns: +12 Silver.",
+          "-4 Karls, +8 Renown, +4 Cohesion. In 9 turns: +12 Silver.",
         immediate: { karls: -4, renown: 8, cohesion: 4 },
         delayed: [
           {
-            delayTurns: 3,
+            delayTurns: 9,
             headline: "Confiscated Stead Adds to the Hold",
             effects: { silver: 12 }
           }
@@ -1413,11 +1413,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "LET_KIN_SETTLE",
         label: "Leave Vengeance to Kin",
         summary:
-          "-8 Cohesion, -4 Renown. In 2 turns: -3 Karls, 2 Garrison casualties.",
+          "-8 Cohesion, -4 Renown. In 6 turns: -3 Karls, 2 Garrison casualties.",
         immediate: { cohesion: -8, renown: -4 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Retaliatory Ambush Splits Two Steads",
             effects: { karls: -3, garrisonCasualties: 2 }
           }
@@ -1432,7 +1432,7 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
     prompt:
       "Black plate-ice locks the harbor mouth from headland to headland. Herring boats sit trapped on the rollers while idle oarsmen restlessly sharpen axes around the boathouse stoves.",
     baseWeight: 16,
-    cooldownTurns: 9,
+    cooldownTurns: 27,
     prereqs: {
       seasons: ["Winter"],
       requiresHarbor: true
@@ -1442,11 +1442,11 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         id: "SAW_ICE_CHANNEL",
         label: "Saw an Open Lead to the Sea",
         summary:
-          "-14 Timber, +20 Food, 3 Garrison casualties. In 2 turns: +18 Silver.",
+          "-14 Timber, +20 Food, 3 Garrison casualties. In 6 turns: +18 Silver.",
         immediate: { timber: -14, food: 20, garrisonCasualties: 3 },
         delayed: [
           {
-            delayTurns: 2,
+            delayTurns: 6,
             headline: "Early Unfrozen Channel Lands Winter Catch",
             effects: { silver: 18 }
           }

@@ -276,14 +276,15 @@ describe("M0 Determinism & Rust/WASM Bridge", () => {
     const resB = applyTurnBatch(stateB, { turn: 1, commands: commandsOrderB });
 
     expect(resA.stateHash).toBe(resB.stateHash);
-    expect(resA.state.season).toBe("Summer");
+    expect(resA.state.season).toBe("Spring");
+    expect(resA.state.monthIndex).toBe(1);
     expect(resA.state.year).toBe(793);
 
     stateA = resA.state;
-    for (let t = 2; t <= 4; t++) {
+    for (let t = 2; t <= 12; t++) {
       stateA = applyTurnBatch(stateA, { turn: t, commands: [] }).state;
     }
-    expect(stateA.turn).toBe(5);
+    expect(stateA.turn).toBe(13);
     expect(stateA.year).toBe(794);
     expect(stateA.season).toBe("Spring");
   });

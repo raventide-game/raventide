@@ -1045,7 +1045,7 @@ describe("M7 Diplomacy & Covert Politics", () => {
     expect(findRelation(combined.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.status).toBe("WAR");
   });
 
-  it("expires BRIBE_GATEKEEPER after exactly 2 turns (T and T+1) and clears it on settlement capture", () => {
+  it("expires BRIBE_GATEKEEPER after exactly GATE_SABOTAGE_DURATION_TURNS turns and clears it on settlement capture", () => {
     const { state, map } = makeThreeFactionState(7206);
     const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
     const siegeState: GameState = {
@@ -1089,7 +1089,7 @@ describe("M7 Diplomacy & Covert Politics", () => {
     ).toBe(plainFort - GATE_SABOTAGE_FORT_PENALTY_PCT);
     expect(
       buildSiegeAssaultInput(
-        { ...siegeState, turn: 6 },
+        { ...siegeState, turn: 5 + GATE_SABOTAGE_DURATION_TURNS - 1 },
         siegeState.sieges[0]!,
         map,
         "SHIELD_WALL",
@@ -1100,7 +1100,7 @@ describe("M7 Diplomacy & Covert Politics", () => {
     // Expired on turn T+2 (7)
     expect(
       buildSiegeAssaultInput(
-        { ...siegeState, turn: 7 },
+        { ...siegeState, turn: 5 + GATE_SABOTAGE_DURATION_TURNS },
         siegeState.sieges[0]!,
         map,
         "SHIELD_WALL",

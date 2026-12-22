@@ -8,6 +8,7 @@ import {
   applySiegeAssaultOutcome,
   applyTurnBatch,
   BUILDING_SPECS,
+  seasonalShare,
   canBuildFaithBuilding,
   CHRISTIAN_ARRIVAL_TURN,
   CHRISTIAN_EARLY_CONTACT_TURN,
@@ -109,15 +110,15 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
           expect(opt.immediate.silver).toBe(-opt.costSilver);
         }
         for (const del of opt.delayed ?? []) {
-          expect(del.delayTurns).toBeGreaterThanOrEqual(1);
-          expect(del.delayTurns).toBeLessThanOrEqual(6);
+          expect(del.delayTurns).toBeGreaterThanOrEqual(3);
+          expect(del.delayTurns).toBeLessThanOrEqual(18);
         }
       }
     }
     expect(delayedCount).toBeGreaterThanOrEqual(18);
   });
 
-  it("applies early Norse Cult Focus (Odin/Thor/Freyr) bonuses and enforces 4-turn switch cooldown", () => {
+  it("applies early Norse Cult Focus (Odin/Thor/Freyr) bonuses and enforces 12-turn switch cooldown", () => {
     const { state, map } = makeBaseState();
     const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
     const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
@@ -187,7 +188,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       )
     ).toThrow(/not yet/i);
 
-    // Early arrival path: foreignContactCount >= 1 triggers at turn 6
+    // Early arrival path: foreignContactCount >= 1 triggers at turn 18
     const contacted = withFaction(state, {
       religion: { ...state.factions.find((f) => f.id === "clan-bjorn")!.religion, foreignContactCount: 1 }
     });
@@ -197,7 +198,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(bjornT6.religion.christianArrivalTriggered).toBe(true);
     expect(bjornT6.pendingDilemmas.some((d) => d.dilemmaId === "CHRISTIAN_ARRIVAL")).toBe(true);
 
-    // Default arrival path (no prior contact) triggers at CHRISTIAN_ARRIVAL_TURN (12)
+    // Default arrival path (no prior contact) triggers at CHRISTIAN_ARRIVAL_TURN (36)
     const turn12 = advanceTurns(state, CHRISTIAN_ARRIVAL_TURN - 1, map);
     const bjornT12 = turn12.factions.find((f) => f.id === "clan-bjorn")!;
     expect(bjornT12.religion.christianArrivalTriggered).toBe(true);
@@ -221,7 +222,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(chrFaction.religion.cultFocus).toBe("NONE");
     expect(chrFaction.religion.christianStanding).toBe(25);
     expect(chrFaction.religion.norseStanding).toBe(-20);
-    expect(chrFaction.religion.religiousUnrestTurns).toBe(4);
+    expect(chrFaction.religion.religiousUnrestTurns).toBe(CONVERSION_UNREST_TURNS);
     expect(chrHold.cohesion).toBe(holdBefore.cohesion - 10);
     expect(chrFaction.pendingDilemmas.some((d) => d.dilemmaId === "CHRISTIAN_ARRIVAL")).toBe(false);
 
@@ -258,7 +259,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       },
       map
     ).state;
-    const afterChurch = advanceTurns(buildChurch, 1, map);
+    const afterChurch = advanceTurns(buildChurch, BUILDING_SPECS.CHURCH.tiers[0]!.buildTurns, map);
     const chrAfterChurch = afterChurch.factions.find((f) => f.id === "clan-bjorn")!;
     const holdAfterChurch = afterChurch.settlements.find((s) => s.id === chrHold.id)!;
     expect(computeFactionScholars(chrAfterChurch, afterChurch.settlements)).toBe(2);
@@ -314,7 +315,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     };
     const staged = withFaction(state, { pendingDilemmas: [pendingRefugee] });
 
-    // Option A: WELCOME -> adds refugees, reduces food & cohesion, schedules delayed craftsmen boom in 3 turns
+    // Option A: WELCOME -> adds refugees, reduces food & cohesion, schedules delayed craftsmen boom in 9 turns
     const welcomed = applyCommand(
       staged,
       {
@@ -333,12 +334,12 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(wFaction.renown).toBe(6);
     expect(wFaction.pendingDilemmas).toHaveLength(0);
     expect(welcomed.state.delayedConsequences).toHaveLength(1);
-    expect(welcomed.state.delayedConsequences[0]!.triggerTurn).toBe(4);
+    expect(welcomed.state.delayedConsequences[0]!.triggerTurn).toBe(staged.turn + 9);
 
-    // Advance 3 turns so turn reaches 4 and delayed consequence fires deterministically
+    // Advance 9 turns so the delayed consequence fires deterministically
     let cur = welcomed.state;
     let delayedFired = false;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 9; i++) {
       const res = applyTurnBatch(cur, { turn: cur.turn, commands: [] }, map);
       if (res.events.some((e) => e.kind === "DELAYED_CONSEQUENCE")) {
         delayedFired = true;
@@ -428,7 +429,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
         map
       ).state;
       let lastHash = "";
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 38; i++) {
         const bjorn = cur.factions.find((f) => f.id === "clan-bjorn")!;
         const cmds = [];
         const pending = bjorn.pendingDilemmas[0];
@@ -655,6 +656,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     const econRes = resolveEconomyAndSeasonTurn(
       turn6.turn,
       "Spring",
+      0,
       "Summer",
       fMap,
       [forcedSettlement],
@@ -666,7 +668,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(econEvents.some((e) => e.kind === "CONSTRUCTION_CANCELLED")).toBe(true);
     expect(econEvents.some((e) => e.kind === "CONSTRUCTION_COMPLETED")).toBe(false);
     expect(fMap.get(chrFaction.id)!.treasury.timber).toBe(
-      chrFaction.treasury.timber + Math.floor(shrineCost.timber / 2) + econYield.timber
+      chrFaction.treasury.timber + Math.floor(shrineCost.timber / 2) + seasonalShare(econYield.timber, 0)
     );
   });
 
@@ -1066,6 +1068,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     const resB = resolveSiegesForTurn(
       2,
       "Spring",
+      0,
       map,
       [bjornHold, astridTargetB],
       [besiegerA],
@@ -1126,7 +1129,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(after.karls).toBe(102); // Only 2 freed, NOT +6!
   });
 
-  it("resolves all 3 CHRISTIAN_ARRIVAL options, clamps THOR naval MP on conversion, and ticks 4-turn unrest penalty", () => {
+  it("resolves all 3 CHRISTIAN_ARRIVAL options, clamps THOR naval MP on conversion, and ticks 12-turn unrest penalty", () => {
     const { state, map } = makeBaseState(6108);
     const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
     const baseRel = state.factions.find((f) => f.id === "clan-bjorn")!.religion;
@@ -1276,7 +1279,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       "CHRISTIAN"
     );
     expect(
-      batchRes.state.settlements
+      advanceTurns(batchRes.state, BUILDING_SPECS.CHURCH.tiers[0]!.buildTurns, map).settlements
         .find((s) => s.id === hold.id)!
         .buildings.some((b) => b.kind === "CHURCH")
     ).toBe(true);
@@ -1370,6 +1373,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       resolveReligionAndDilemmasForTurn(
         6,
         "Spring",
+        0,
         Xoshiro128StarStar.fromSeed(seed),
         fMap,
         sList,

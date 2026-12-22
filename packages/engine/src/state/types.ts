@@ -77,6 +77,7 @@ export interface GameState {
   readonly mapId: string;
   readonly turn: number;
   readonly year: number;
+  readonly monthIndex: number;
   readonly seasonIndex: number;
   readonly season: Season;
   readonly prngState: PrngState;

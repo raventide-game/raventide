@@ -10,10 +10,10 @@ export const FAITH_PATHS = [
 export type FaithPath = (typeof FAITH_PATHS)[number];
 export type ChosenFaithPath = Exclude<FaithPath, "NORSE_TRADITIONAL">;
 
-export const CULT_SWITCH_COOLDOWN_TURNS = 4;
-export const CHRISTIAN_ARRIVAL_TURN = 12;
-export const CHRISTIAN_EARLY_CONTACT_TURN = 6;
-export const CONVERSION_UNREST_TURNS = 4;
+export const CULT_SWITCH_COOLDOWN_TURNS = 12;
+export const CHRISTIAN_ARRIVAL_TURN = 36;
+export const CHRISTIAN_EARLY_CONTACT_TURN = 18;
+export const CONVERSION_UNREST_TURNS = 12;
 export const CONVERSION_COHESION_SHOCK = 10;
 export const CONVERSION_UNREST_COHESION_PENALTY = 8;
 
@@ -77,7 +77,7 @@ export const CULT_SPECS: Readonly<Record<NorseCultFocus, CultSpec>> = {
     bonuses: [
       "+10% scholar research",
       "+10% combat renown",
-      "+2 XP/turn training speed",
+      "+2 XP/season training speed",
       "+15% espionage effectiveness"
     ]
   },
@@ -132,8 +132,8 @@ export const FAITH_PATH_SPECS: Readonly<Record<FaithPath, FaithPathSpec>> = {
     ],
     cons: [
       "Forbids Norse cults, Shrines, new thralls, and Thrall Quarters",
-      "Emancipates 20% (min 2) thralls per turn into Karls",
-      "-10 immediate cohesion shock, 4 turns of -8 cohesion unrest, and -20 Norse standing"
+      "Emancipates 20% (min 2) thralls per season into Karls",
+      "-10 immediate cohesion shock, 12 turns of -8 cohesion unrest, and -20 Norse standing"
     ]
   },
   RESIST_NORSE: {
@@ -143,7 +143,7 @@ export const FAITH_PATH_SPECS: Readonly<Record<FaithPath, FaithPathSpec>> = {
     description: "Defy foreign missionaries, raise the Great Hof, and rally warriors and raiders under the ancestral banners.",
     pros: [
       "Unlocks Great Hof (SHRINE T2) while keeping Norse patron cults",
-      "+15% combat renown, +15% raid silver plunder, and +5 XP/turn training speed",
+      "+15% combat renown, +15% raid silver plunder, and +5 XP/season training speed",
       "+10% thrall output bonus and +20 Norse standing"
     ],
     cons: [

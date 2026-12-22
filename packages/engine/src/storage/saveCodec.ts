@@ -1,5 +1,6 @@
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
+import { MONTHS_PER_YEAR, seasonIndexForMonth } from "../state/calendar.js";
 import {
   BOT_PERSONALITIES,
   SEASONS,
@@ -459,9 +460,17 @@ export function isValidGameState(state: unknown): state is GameState {
   if (!isNonEmptyString(state.mapId)) return false;
   if (!isSafeInt(state.turn) || state.turn < 1) return false;
   if (!isSafeInt(state.year)) return false;
+  if (
+    !isSafeInt(state.monthIndex) ||
+    state.monthIndex < 0 ||
+    state.monthIndex >= MONTHS_PER_YEAR
+  ) {
+    return false;
+  }
   if (!isSafeInt(state.seasonIndex) || state.seasonIndex < 0 || state.seasonIndex >= SEASONS.length) {
     return false;
   }
+  if (state.seasonIndex !== seasonIndexForMonth(state.monthIndex)) return false;
   if (state.season !== SEASONS[state.seasonIndex]) return false;
 
   if (

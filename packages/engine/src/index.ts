@@ -26,6 +26,14 @@ export {
   createInitialState,
   type ApplyTurnBatchOptions
 } from "./state/reducer.js";
+export {
+  MONTHS_PER_SEASON,
+  MONTHS_PER_YEAR,
+  formatCalendarLabel,
+  monthInSeasonFor,
+  seasonIndexForMonth,
+  seasonalShare
+} from "./state/calendar.js";
 export { loadSimWasm } from "./wasm/simWasmBridge.js";
 export {
   GAME_VERSION,
@@ -35,6 +43,7 @@ export {
   SAVE_FORMAT_VERSION,
   decodeSaveFile,
   encodeSaveFile,
+  isValidGameState,
   type DecodeSaveOptions,
   type DecodedSaveFile,
   type EncodeSaveOptions,
@@ -130,6 +139,7 @@ export {
   cancelSettlementConstruction,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
+  computeMonthlySettlementYield,
   computeSettlementYield,
   computeSlaveRevoltRiskPct,
   createStartingSettlement,

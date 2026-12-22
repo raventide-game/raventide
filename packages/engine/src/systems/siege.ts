@@ -8,6 +8,7 @@ import {
 } from "../hex/coords.js";
 import { isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
+import { seasonalShare } from "../state/calendar.js";
 import type {
   BattleDoctrine,
   CombatRegimentInput,
@@ -223,17 +224,18 @@ export function computeSiegeSurvivalTurns(
   policy: RationingPolicy,
   coastalBlockaded: boolean,
   season: Season,
+  monthInSeason: number,
   defenderFaction?: FactionState
 ): number {
   if (settlement.food <= 0) {
     return 0;
   }
-  const drainPerTurn = computeSiegeFoodDrain(
-    settlement,
-    policy,
-    coastalBlockaded,
-    season,
-    defenderFaction
+  const drainPerTurn = Math.max(
+    1,
+    seasonalShare(
+      computeSiegeFoodDrain(settlement, policy, coastalBlockaded, season, defenderFaction),
+      monthInSeason
+    )
   );
   return Math.ceil(settlement.food / drainPerTurn);
 }
@@ -1345,6 +1347,7 @@ export function applyWarbandBattleOutcome(
 export function resolveSiegesForTurn(
   turn: number,
   season: Season,
+  monthInSeason: number,
   map: HexMap | null,
   settlements: Settlement[],
   warbands: Warband[],
@@ -1423,18 +1426,26 @@ export function resolveSiegesForTurn(
       ? isSettlementCoastalBlockaded(map, settlement, siege.besiegerFactionId, nextWarbands)
       : siege.coastalBlockaded;
 
-    const drain = computeSiegeFoodDrain(
-      settlement,
-      siege.rationing,
-      coastalBlockaded,
-      season,
-      factions?.get(settlement.factionId)
+    const drain = seasonalShare(
+      computeSiegeFoodDrain(
+        settlement,
+        siege.rationing,
+        coastalBlockaded,
+        season,
+        factions?.get(settlement.factionId)
+      ),
+      monthInSeason
     );
     const rationSpec = RATIONING_SPECS[siege.rationing];
     const nextFood = Math.max(0, settlement.food - drain);
     const nextCohesion = Math.max(
       0,
-      Math.min(100, settlement.cohesion + rationSpec.cohesionDeltaPerTurn - (nextFood === 0 ? 10 : 0))
+      Math.min(
+        100,
+        settlement.cohesion +
+          seasonalShare(rationSpec.cohesionDeltaPerTurn, monthInSeason) -
+          (nextFood === 0 ? seasonalShare(10, monthInSeason) : 0)
+      )
     );
 
     // Starve-out surrender when granary is empty AND cohesion collapses to 0
@@ -1471,8 +1482,11 @@ export function resolveSiegesForTurn(
     };
 
     // Apply starvation/ration attrition to any garrison warband inside the besieged settlement
-    const attritionPct = rationSpec.starvationAttritionPct + (nextFood === 0 ? 10 : 0);
-    if (attritionPct > 0) {
+    const attritionBp = seasonalShare(
+      (rationSpec.starvationAttritionPct + (nextFood === 0 ? 10 : 0)) * 100,
+      monthInSeason
+    );
+    if (attritionBp > 0) {
       for (let wi = 0; wi < nextWarbands.length; wi++) {
         const wb = nextWarbands[wi]!;
         if (
@@ -1484,7 +1498,7 @@ export function resolveSiegesForTurn(
             ...wb,
             regiments: wb.regiments.map((reg) => {
               if (reg.count <= 10) return reg;
-              const loss = Math.max(1, Math.floor((reg.count * attritionPct) / 100));
+              const loss = Math.max(1, Math.floor((reg.count * attritionBp) / 10_000));
               return { ...reg, count: Math.max(10, reg.count - loss) };
             })
           };

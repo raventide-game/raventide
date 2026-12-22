@@ -46,6 +46,7 @@ import {
   WORKSHOP_BUILDING_KINDS,
   WORKSHOP_IDLE_DECAY,
   WORKSHOP_IDLE_GRACE_TURNS,
+  seasonalShare,
   type FactionState,
   type GameState,
   type ISimEngine,
@@ -114,7 +115,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       twinFjords
     ).state;
 
-    drillState = advanceTurns(drillState, 12, twinFjords);
+    drillState = advanceTurns(drillState, 36, twinFjords);
     const drilledScout = drillState.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     expect(drilledScout.regiments[0]!.xp).toBe(TRAINING_CAP_FIELD_DRILL);
     expect(getRegimentRank(drilledScout.regiments[0]!.xp)).toBe(2);
@@ -134,7 +135,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
           : s
       )
     };
-    yardState = advanceTurns(yardState, 15, twinFjords);
+    yardState = advanceTurns(yardState, 45, twinFjords);
     const yardHird = yardState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
     expect(yardHird.regiments[0]!.xp).toBe(TRAINING_CAP_YARD);
     expect(getRegimentRank(yardHird.regiments[0]!.xp)).toBe(2);
@@ -154,7 +155,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
           : s
       )
     };
-    hallState = advanceTurns(hallState, 15, twinFjords);
+    hallState = advanceTurns(hallState, 45, twinFjords);
     const hallHird = hallState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
     expect(hallHird.regiments[0]!.xp).toBe(TRAINING_CAP_MEAD_HALL);
     expect(getRegimentRank(hallHird.regiments[0]!.xp)).toBe(3);
@@ -167,14 +168,14 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
           : f
       )
     };
-    const doctrineHallAfter = advanceTurns(doctrineHallBase, 10, twinFjords);
+    const doctrineHallAfter = advanceTurns(doctrineHallBase, 30, twinFjords);
     const doctrineHird = doctrineHallAfter.warbands.find((w) => w.id === "clan-bjorn-hird")!;
     expect(doctrineHird.regiments[0]!.xp).toBe(TRAINING_CAP_MEAD_HALL_DOCTRINE);
     expect(getRegimentRank(doctrineHird.regiments[0]!.xp)).toBe(3);
     expect(doctrineHird.regiments[0]!.xp).toBeLessThan(450);
   });
 
-  it("decays idle units after the 8-turn grace period and halts decay completely (delta == 0) for Rank 5 veterans while training", () => {
+  it("decays idle units after the 24-turn grace period and halts decay completely (delta == 0) for Rank 5 veterans while training", () => {
     const base = createInitialState(
       {
         seed: 50502,
@@ -215,10 +216,10 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(afterGrace.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(750);
     expect(afterGrace.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(300);
 
-    // Next turn (turn 9 idle): both decay (-12 for Rank 5, -9 for Rank 3)
+    // Next turn (first idle turn after grace): both decay by this month share (-4 for Rank 5, -3 for Rank 3)
     const afterDecay1 = advanceTurns(afterGrace, 1, twinFjords);
-    expect(afterDecay1.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(738);
-    expect(afterDecay1.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(291);
+    expect(afterDecay1.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(746);
+    expect(afterDecay1.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(297);
 
     // Now place Training Yard at Hrafnsvik (for Hird) and enable Field Drill (for Scout): decay halts (delta == 0)
     let protectedState: GameState = {
@@ -247,11 +248,11 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     ).state;
 
     const afterProtectedTurns = advanceTurns(protectedState, 6, twinFjords);
-    expect(afterProtectedTurns.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(738);
-    expect(afterProtectedTurns.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(291);
+    expect(afterProtectedTurns.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(746);
+    expect(afterProtectedTurns.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(297);
 
     // Muscle-memory floor: Rank 5 veteran decaying indefinitely stops at 50 XP, Rank 3 stops at 0 XP
-    const longIdle = advanceTurns(afterDecay1, 100, twinFjords);
+    const longIdle = advanceTurns(afterDecay1, 300, twinFjords);
     expect(longIdle.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments[0]!.xp).toBe(50);
     expect(longIdle.warbands.find((w) => w.id === "clan-bjorn-scout")!.regiments[0]!.xp).toBe(0);
   });
@@ -471,8 +472,8 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       "Spring"
     );
 
-    // Advance 10 peaceful turns -> Lumber Camp gains mastery XP & rank >= 3, increasing timber yield
-    state = advanceTurns(state, 10, twinFjords);
+    // Advance 30 peaceful turns -> Lumber Camp gains mastery XP & rank >= 3, increasing timber yield
+    state = advanceTurns(state, 30, twinFjords);
     const bjornSettlement = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
     const lumberCamp = bjornSettlement.buildings.find((b) => b.kind === "LUMBER_CAMP")!;
     expect(lumberCamp.masteryXp).toBeGreaterThanOrEqual(120);
@@ -606,7 +607,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     ).toThrow(/already unlocked/i);
   });
 
-  it("consumes silver upkeep & 100% MP during Field Drill, blocks MOVE_WARBAND, and halts with TRAINING_HALTED when silver < 5", () => {
+  it("consumes silver upkeep & 100% MP during Field Drill, blocks MOVE_WARBAND, and halts with TRAINING_HALTED when silver < the monthly upkeep", () => {
     const base = createInitialState(
       {
         seed: 50506,
@@ -657,7 +658,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       twinFjords
     );
     expect(afterDrillTurn.state.factions[0]!.treasury.silver).toBe(
-      silverBefore + yieldBefore.silver - FIELD_DRILL_SILVER_UPKEEP
+      silverBefore + seasonalShare(yieldBefore.silver, 0) - seasonalShare(FIELD_DRILL_SILVER_UPKEEP, 0)
     );
     const scoutAfterDrill = afterDrillTurn.state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     expect(scoutAfterDrill.remainingMp).toBe(0);
@@ -670,7 +671,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       ownedSettlements: { "clan-bjorn": [] },
       factions: base.factions.map((f) => ({
         ...f,
-        treasury: { ...f.treasury, silver: FIELD_DRILL_SILVER_UPKEEP - 1 }
+        treasury: { ...f.treasury, silver: seasonalShare(FIELD_DRILL_SILVER_UPKEEP, 0) - 1 }
       })),
       warbands: base.warbands
         .filter((w) => w.id === "clan-bjorn-scout")
@@ -688,7 +689,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const halted = applyTurnBatch(brokeState, { turn: brokeState.turn, commands: [] }, twinFjords);
     expect(halted.events.some((e) => e.kind === "TRAINING_HALTED")).toBe(true);
-    expect(halted.state.factions[0]!.treasury.silver).toBe(FIELD_DRILL_SILVER_UPKEEP - 1);
+    expect(halted.state.factions[0]!.treasury.silver).toBe(seasonalShare(FIELD_DRILL_SILVER_UPKEEP, 0) - 1);
     const haltedScout = halted.state.warbands.find((w) => w.id === "clan-bjorn-scout")!;
     expect(haltedScout.fieldDrill).toBe(false);
     // Because turnsSinceCombat crossed INACTIVITY_GRACE_TURNS on the halted turn, decay resumes immediately
@@ -873,7 +874,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     const campAfterDecay = besieged.settlements
       .find((s) => s.id === bjornHold.id)!
       .buildings.find((b) => b.kind === "LUMBER_CAMP")!;
-    expect(campAfterDecay.masteryXp).toBe(200 - WORKSHOP_IDLE_DECAY);
+    expect(campAfterDecay.masteryXp).toBe(200 - seasonalShare(WORKSHOP_IDLE_DECAY, 0));
     expect(campAfterDecay.idleTurns).toBe(WORKSHOP_IDLE_GRACE_TURNS + 1);
 
     // 2. HEARTH_2 (Master Guilds) accelerates mastery XP gain by +50%
@@ -896,7 +897,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     const xpWithout = withoutGuilds.settlements
       .find((s) => s.id === bjornHold.id)!
       .buildings.find((b) => b.kind === "LUMBER_CAMP")!.masteryXp;
-    expect(xpWithout).toBe(3 * WORKSHOP_BASE_MASTERY_GAIN);
+    expect(xpWithout).toBe(WORKSHOP_BASE_MASTERY_GAIN);
 
     let withGuildsState = applyCommand(
       peacefulBase,
@@ -923,7 +924,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       .find((s) => s.id === bjornHold.id)!
       .buildings.find((b) => b.kind === "LUMBER_CAMP")!.masteryXp;
     // HEARTH_APPRENTICE_BENCH (+20%) + HEARTH_2 (+50%) => 170% mastery XP gain
-    expect(xpWith).toBe(3 * Math.floor((WORKSHOP_BASE_MASTERY_GAIN * 170) / 100));
+    expect(xpWith).toBe(Math.floor((WORKSHOP_BASE_MASTERY_GAIN * 170) / 100));
   });
 
   it("rejects tampered saves with invalid M5 progression, regiment, or workshop mastery fields", async () => {
@@ -1774,7 +1775,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(hirdAfterForced.regiments[0]!.xp).toBe(0);
   });
 
-  it("MAJOR #7: enforces PILLAGE_SETTLEMENT 2-turn cooldown, active-siege exclusion, victim treasury deduction, and 0 loot on broke holds", () => {
+  it("MAJOR #7: enforces PILLAGE_SETTLEMENT 6-turn cooldown, active-siege exclusion, victim treasury deduction, and 0 loot on broke holds", () => {
     const base = createInitialState(
       {
         seed: 50515,
@@ -1845,11 +1846,11 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     );
     expect(afterPillage.settlements.find((s) => s.id === astridHold.id)!.lastPillagedTurn).toBe(1);
 
-    // 3. Cooldown: blocked on turn 2 (turn - lastPillagedTurn === 1 < 2), allowed on turn 3 (3 - 1 === 2)
-    const turn2 = applyTurnBatch(afterPillage, { turn: afterPillage.turn, commands: [] }, twinFjords).state;
+    // 3. Cooldown: blocked at turn 6 (6 - 1 === 5 < 6), allowed at turn 7 (7 - 1 === 6)
+    const turn6 = advanceTurns(afterPillage, 5, twinFjords);
     expect(() =>
       applyCommand(
-        turn2,
+        turn6,
         {
           type: "PILLAGE_SETTLEMENT",
           factionId: "clan-bjorn",
@@ -1860,9 +1861,9 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       )
     ).toThrow(/recently pillaged/i);
 
-    const turn3 = applyTurnBatch(turn2, { turn: turn2.turn, commands: [] }, twinFjords).state;
-    const pillagedTurn3 = applyCommand(
-      turn3,
+    const turn7 = applyTurnBatch(turn6, { turn: turn6.turn, commands: [] }, twinFjords).state;
+    const pillagedTurn7 = applyCommand(
+      turn7,
       {
         type: "PILLAGE_SETTLEMENT",
         factionId: "clan-bjorn",
@@ -1871,7 +1872,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       },
       twinFjords
     ).state;
-    expect(pillagedTurn3.settlements.find((s) => s.id === astridHold.id)!.lastPillagedTurn).toBe(3);
+    expect(pillagedTurn7.settlements.find((s) => s.id === astridHold.id)!.lastPillagedTurn).toBe(7);
 
     // 4. Broke settlement (0 victim silver, 0 food) yields 0 silver
     const brokeState: GameState = {
@@ -2596,6 +2597,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     })!;
     const summerBattleState: GameState = {
       ...base,
+      monthIndex: 3,
       seasonIndex: 1,
       season: "Summer",
       warbands: base.warbands.map((w) => {
@@ -2756,7 +2758,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(hirdAfterYard.remainingMp).toBe(
       computeSeasonalWarbandMaxMp(hirdAfterYard, afterYardTurn.season)
     );
-    expect(hirdAfterYard.regiments[0]!.xp).toBe(25);
+    expect(hirdAfterYard.regiments[0]!.xp).toBe(seasonalShare(25, 0));
   });
 
   it("Pass 3 MAJOR & MINOR #2: multi-command COAST -> LAND -> COAST -> LAND in one turn cannot exceed seasonalLandMaxMp", () => {

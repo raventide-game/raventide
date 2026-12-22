@@ -104,6 +104,12 @@ import {
   type Warband
 } from "../systems/warbands.js";
 import {
+  formatCalendarLabel,
+  MONTHS_PER_YEAR,
+  monthInSeasonFor,
+  seasonIndexForMonth
+} from "./calendar.js";
+import {
   BOT_PERSONALITIES,
   SEASONS,
   type FactionId,
@@ -291,6 +297,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     mapId: config.mapId,
     turn: 1,
     year: startYear,
+    monthIndex: 0,
     seasonIndex: 0,
     season: SEASONS[0],
     prngState: rng.state(),
@@ -2104,9 +2111,13 @@ export function applyTurnBatch(
   // Advance deterministic turn entropy once per resolved turn.
   rng.nextU32();
 
-  const nextSeasonIndex = (state.seasonIndex + 1) % SEASONS.length;
-  const nextYear = nextSeasonIndex === 0 ? state.year + 1 : state.year;
+  const nextMonthIndex = (state.monthIndex + 1) % MONTHS_PER_YEAR;
+  const nextSeasonIndex = seasonIndexForMonth(nextMonthIndex);
+  const nextYear = nextMonthIndex === 0 ? state.year + 1 : state.year;
   const nextSeason = SEASONS[nextSeasonIndex]!;
+  const resolvingMonthInSeason = monthInSeasonFor(state.monthIndex);
+  const nextMonthInSeason = monthInSeasonFor(nextMonthIndex);
+  const nextLabel = formatCalendarLabel(nextSeason, nextMonthInSeason, nextYear);
 
   // Compute active siege modifiers so besieged settlements have no harvest, worker output penalty, and no pop growth
   const siegesBySettlement = new Map<string, SiegeYieldModifier>();
@@ -2146,6 +2157,7 @@ export function applyTurnBatch(
   const econResult = resolveEconomyAndSeasonTurn(
     state.turn,
     state.season,
+    resolvingMonthInSeason,
     nextSeason,
     factionMap,
     settlementList,
@@ -2158,6 +2170,7 @@ export function applyTurnBatch(
   const siegeResult = resolveSiegesForTurn(
     state.turn,
     state.season,
+    resolvingMonthInSeason,
     map,
     econResult.settlements,
     econResult.warbands,
@@ -2175,6 +2188,7 @@ export function applyTurnBatch(
     siegeResult.settlements,
     siegeResult.warbands,
     events,
+    resolvingMonthInSeason,
     siegeResult.sieges
   );
 
@@ -2190,6 +2204,7 @@ export function applyTurnBatch(
   resolveReligionAndDilemmasForTurn(
     nextTurn,
     nextSeason,
+    resolvingMonthInSeason,
     rng,
     factionMap,
     mutableSettlements,
@@ -2206,7 +2221,8 @@ export function applyTurnBatch(
     m7.relations,
     m7.proposals,
     silverByFaction,
-    events
+    events,
+    resolvingMonthInSeason
   );
   m7.relations = dipTurn.relations;
   m7.proposals = dipTurn.proposals;
@@ -2245,6 +2261,7 @@ export function applyTurnBatch(
     ...state,
     turn: nextTurn,
     year: nextYear,
+    monthIndex: nextMonthIndex,
     seasonIndex: nextSeasonIndex,
     season: nextSeason,
     prngState: rng.state(),
@@ -2277,7 +2294,7 @@ export function applyTurnBatch(
     events.push({
       turn: nextState.turn,
       kind: "SEASON_ADVANCED",
-      message: `${nextSeason}, Year ${nextYear}`
+      message: nextLabel
     });
     return {
       state: nextState,
@@ -2289,7 +2306,7 @@ export function applyTurnBatch(
   events.push({
     turn: draftNext.turn,
     kind: "SEASON_ADVANCED",
-    message: `${nextSeason}, Year ${nextYear}`
+    message: nextLabel
   });
 
   return {

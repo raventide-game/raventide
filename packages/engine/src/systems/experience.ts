@@ -1,3 +1,4 @@
+import { seasonalShare } from "../state/calendar.js";
 import type { FactionState, TurnEvent } from "../state/types.js";
 import type { BuildingKind, Settlement, SettlementBuilding } from "./economy.js";
 import {
@@ -194,6 +195,7 @@ export function resolveWarbandExperienceTurn(
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
   events: TurnEvent[],
+  monthInSeason: number,
   sieges: readonly SiegeState[] = []
 ): Warband[] {
   const nextWarbands: Warband[] = [];
@@ -207,6 +209,8 @@ export function resolveWarbandExperienceTurn(
 
     const isBesieging = sieges.some((s) => s.besiegerWarbandId === wb.id);
     const training = getWarbandTrainingStatus(wb, faction, settlements, sieges);
+    const monthlyUpkeep = seasonalShare(training.silverUpkeep, monthInSeason);
+    const monthlyGain = seasonalShare(training.gainPerTurn, monthInSeason);
     let canTrain = training.isTraining;
     let nextFieldDrill = wb.fieldDrill;
 
@@ -223,12 +227,12 @@ export function resolveWarbandExperienceTurn(
     }
 
     if (canTrain && training.source === "FIELD_DRILL") {
-      if (faction.treasury.silver >= training.silverUpkeep) {
+      if (faction.treasury.silver >= monthlyUpkeep) {
         factionMap.set(faction.id, {
           ...faction,
           treasury: {
             ...faction.treasury,
-            silver: faction.treasury.silver - training.silverUpkeep
+            silver: faction.treasury.silver - monthlyUpkeep
           }
         });
       } else {
@@ -253,7 +257,7 @@ export function resolveWarbandExperienceTurn(
         // Training raises XP strictly up to capXp, and halts decay completely (delta == 0) above cap
         const gainedXp =
           reg.xp < training.capXp
-            ? Math.min(training.capXp, Math.min(MAX_REGIMENT_XP, reg.xp + training.gainPerTurn))
+            ? Math.min(training.capXp, Math.min(MAX_REGIMENT_XP, reg.xp + monthlyGain))
             : reg.xp;
         const postRank = getRegimentRank(gainedXp);
         return {
@@ -267,7 +271,7 @@ export function resolveWarbandExperienceTurn(
       // Not training: apply inactivity decay strictly after decayGraceTurns
       if (nextTurnsSinceCombat > decayGraceTurns) {
         const floorXp = nextPeakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
-        const decay = RANK_SPECS[currentRank].decayPerTurn;
+        const decay = seasonalShare(RANK_SPECS[currentRank].decayPerTurn, monthInSeason);
         const nextXp = Math.max(floorXp, reg.xp - decay);
         if (nextXp < reg.xp) {
           anyDecayed = true;
@@ -330,7 +334,7 @@ export const WORKSHOP_MASTERY_BONUS_PCT: Readonly<Record<WorkshopMasteryRank, nu
   4: 18,
   5: 25
 };
-export const WORKSHOP_IDLE_GRACE_TURNS = 4;
+export const WORKSHOP_IDLE_GRACE_TURNS = 12;
 export const WORKSHOP_BASE_MASTERY_GAIN = 15;
 export const WORKSHOP_IDLE_DECAY = 10;
 
@@ -353,13 +357,17 @@ export function computeWorkshopMasteryBonusPct(masteryXp: number): number {
 export function advanceBuildingMastery(
   building: SettlementBuilding,
   activeProduction: boolean,
-  masteryGainPct: number
+  masteryGainPct: number,
+  monthInSeason: number
 ): SettlementBuilding {
   if (!isWorkshopBuilding(building.kind)) {
     return building;
   }
   if (activeProduction) {
-    const gain = Math.max(1, Math.floor((WORKSHOP_BASE_MASTERY_GAIN * masteryGainPct) / 100));
+    const gain = seasonalShare(
+      Math.max(1, Math.floor((WORKSHOP_BASE_MASTERY_GAIN * masteryGainPct) / 100)),
+      monthInSeason
+    );
     return {
       ...building,
       masteryXp: Math.min(MAX_WORKSHOP_MASTERY_XP, building.masteryXp + gain),
@@ -370,7 +378,10 @@ export function advanceBuildingMastery(
   if (nextIdle > WORKSHOP_IDLE_GRACE_TURNS) {
     return {
       ...building,
-      masteryXp: Math.max(0, building.masteryXp - WORKSHOP_IDLE_DECAY),
+      masteryXp: Math.max(
+        0,
+        building.masteryXp - seasonalShare(WORKSHOP_IDLE_DECAY, monthInSeason)
+      ),
       idleTurns: nextIdle
     };
   }
