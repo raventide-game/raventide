@@ -8074,19 +8074,19 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     expect(ctrlC.getSnapshot().session!.slots.find((s) => s.originalPeerId === "peer-a")?.controller).toBe("BOT");
 
     const sessInternal = cInternal.session as unknown as {
-      currentTurnEvictedConnectedPeers: Set<string>;
+      connectedRemotePeers: Set<string>;
     };
-    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(false);
+    expect(sessInternal.connectedRemotePeers.has("peer-a")).toBe(false);
 
     // 1. handlePeerConnected("peer-a") MUST invoke markRemotePeerConnected even though peer-a's slot is BOT!
     cInternal.handlePeerConnected("peer-a");
-    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(true);
+    expect(sessInternal.connectedRemotePeers.has("peer-a")).toBe(true);
 
     // 2. Disconnect again -> removed, then requestReconnectSnapshot() while peer-a is in transport.getConnectedPeers() MUST restore it!
     cInternal.handlePeerDisconnected("peer-a");
-    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(false);
+    expect(sessInternal.connectedRemotePeers.has("peer-a")).toBe(false);
     ctrlC.requestReconnectSnapshot();
-    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(true);
+    expect(sessInternal.connectedRemotePeers.has("peer-a")).toBe(true);
 
     ctrlA.dispose();
     ctrlB.dispose();
