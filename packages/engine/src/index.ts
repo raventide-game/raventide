@@ -26,6 +26,7 @@ export {
   createInitialState,
   type ApplyTurnBatchOptions
 } from "./state/reducer.js";
+export { computeResourceDeltas, type ResourceDeltas } from "./state/resourceDelta.js";
 export {
   canUndoLastCommand,
   isUndoableCommand,
