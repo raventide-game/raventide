@@ -3518,7 +3518,7 @@ export function App() {
                 pillageDisabledReasons.push("Requires remaining movement points to pillage");
               }
               if (pillageOnCooldown) {
-                pillageDisabledReasons.push("Settlement was recently pillaged (2-turn cooldown)");
+                pillageDisabledReasons.push("Settlement was recently pillaged (6-turn cooldown)");
               }
               const pillageDisabledTitle =
                 pillageDisabledReasons.length > 0
