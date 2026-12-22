@@ -1647,14 +1647,41 @@ export class P2PTurnSyncSession {
     return stateHash !== localEntry.stateHash || chainHash !== localEntry.chainHash;
   }
 
-  private getMinResyncTurn(allowCurrentTurnArchive = false): number {
+  private getPeerDivergentHistoricalAckTurn(peerId: PeerId): number | null {
+    const peerAckMap = this.aheadAckByPeer.get(peerId);
+    if (!peerAckMap) {
+      return null;
+    }
+    let highestDivergentTurn: number | null = null;
+    for (const [turn, entry] of peerAckMap.entries()) {
+      if (
+        turn < this.state.turn &&
+        this.isDivergentHistoricalAck(turn, entry.stateHash, entry.chainHash) &&
+        (highestDivergentTurn === null || turn > highestDivergentTurn)
+      ) {
+        highestDivergentTurn = turn;
+      }
+    }
+    return highestDivergentTurn;
+  }
+
+  private getMinResyncTurn(allowCurrentTurnArchive = false, peerId?: PeerId): number {
     const baseMin =
       allowCurrentTurnArchive || this.phase === "DESYNCED"
         ? this.state.turn
         : this.state.turn + 1;
     const highestMajTurn = this.getMajorityAheadTurn();
-    if (highestMajTurn !== null && highestMajTurn < this.state.turn) {
-      return Math.min(baseMin, highestMajTurn);
+    if (highestMajTurn !== null) {
+      return highestMajTurn < this.state.turn ? Math.min(baseMin, highestMajTurn) : baseMin;
+    }
+    if (
+      peerId !== undefined &&
+      (this.phase === "DESYNCED" || this.awaitingReconnectSync || allowCurrentTurnArchive)
+    ) {
+      const peerDivergentTurn = this.getPeerDivergentHistoricalAckTurn(peerId);
+      if (peerDivergentTurn !== null) {
+        return Math.min(baseMin, peerDivergentTurn);
+      }
     }
     return baseMin;
   }
@@ -1981,7 +2008,7 @@ export class P2PTurnSyncSession {
         if (
           isEligibleEvicted &&
           authenticatedSenderPeerId !== this.localPeerId &&
-          msg.turn >= this.getMinResyncTurn(true)
+          msg.turn >= this.getMinResyncTurn(true, authenticatedSenderPeerId)
         ) {
           const existingCached = this.pendingResyncCommits
             .get(authenticatedSenderPeerId)
@@ -2027,7 +2054,9 @@ export class P2PTurnSyncSession {
     }
 
     const rollbackMinTurn =
-      this.phase === "DESYNCED" ? this.getMinResyncTurn(false) : this.state.turn + 1;
+      this.phase === "DESYNCED"
+        ? this.getMinResyncTurn(false, authenticatedSenderPeerId)
+        : this.state.turn + 1;
     if (
       (this.awaitingReconnectSync || this.phase === "DESYNCED") &&
       authenticatedSenderPeerId !== this.localPeerId &&
@@ -2147,7 +2176,7 @@ export class P2PTurnSyncSession {
           if (
             isEligibleEvicted &&
             authenticatedSenderPeerId !== this.localPeerId &&
-            msg.turn >= this.getMinResyncTurn(true)
+            msg.turn >= this.getMinResyncTurn(true, authenticatedSenderPeerId)
           ) {
             const mpAuthErr = validateMpRevealCommands(msg.commands, msg.factionId);
             if (mpAuthErr !== null) {
@@ -2177,7 +2206,9 @@ export class P2PTurnSyncSession {
       }
 
       const rollbackMinTurn =
-        this.phase === "DESYNCED" ? this.getMinResyncTurn(false) : this.state.turn + 1;
+        this.phase === "DESYNCED"
+          ? this.getMinResyncTurn(false, authenticatedSenderPeerId)
+          : this.state.turn + 1;
       if (
         (this.awaitingReconnectSync || this.phase === "DESYNCED") &&
         authenticatedSenderPeerId !== this.localPeerId &&
@@ -2225,7 +2256,10 @@ export class P2PTurnSyncSession {
         );
       }
 
-      const minResyncTurn = this.getMinResyncTurn(false);
+      const minResyncTurn = Math.min(
+        this.getMinResyncTurn(false, authenticatedSenderPeerId),
+        this.getMinResyncTurn(false, msg.peerId)
+      );
       if (
         (this.awaitingReconnectSync || this.phase === "DESYNCED") &&
         msg.turn >= minResyncTurn
@@ -2247,12 +2281,14 @@ export class P2PTurnSyncSession {
             `Relaying sender '${authenticatedSenderPeerId}' does not control an active HUMAN slot`
           );
         }
-        if (
-          msg.turn === this.state.turn &&
-          msg.peerId === this.localPeerId &&
-          msg.factionId === this.localFactionId &&
-          this.isLocalActiveHuman()
-        ) {
+        if (msg.peerId === this.localPeerId) {
+          if (msg.factionId !== this.localFactionId) {
+            return this.fail(
+              "WRONG_FACTION",
+              authenticatedSenderPeerId,
+              `Relayed TURN_REVEAL peer '${msg.peerId}' controls '${this.localFactionId}', not '${msg.factionId}'`
+            );
+          }
           return { outbound: [] };
         }
         const targetEligibleSlot = eligibleSlots.find(
@@ -2645,7 +2681,7 @@ export class P2PTurnSyncSession {
         if (
           isEligibleEvicted &&
           authenticatedSenderPeerId !== this.localPeerId &&
-          msg.turn >= this.getMinResyncTurn(true)
+          msg.turn >= this.getMinResyncTurn(true, authenticatedSenderPeerId)
         ) {
           this.recordPendingResyncVote(msg, msg.turn === this.state.turn);
         }
@@ -2676,7 +2712,9 @@ export class P2PTurnSyncSession {
     }
 
     const rollbackMinTurn =
-      this.phase === "DESYNCED" ? this.getMinResyncTurn(false) : this.state.turn + 1;
+      this.phase === "DESYNCED"
+        ? this.getMinResyncTurn(false, authenticatedSenderPeerId)
+        : this.state.turn + 1;
     if (
       (this.awaitingReconnectSync || this.phase === "DESYNCED") &&
       authenticatedSenderPeerId !== this.localPeerId &&
@@ -3214,6 +3252,20 @@ export class P2PTurnSyncSession {
       );
     }
 
+    if (
+      this.awaitingReconnectSync &&
+      this.phase === "DESYNCED" &&
+      remoteHumanCount >= 2 &&
+      highestMajority === null &&
+      msg.state.turn < this.state.turn
+    ) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+      );
+    }
+
     const hasMatchingSameTurnMajority =
       msg.state.turn === this.state.turn &&
       sameTurnMajority !== null &&
@@ -3359,39 +3411,20 @@ export class P2PTurnSyncSession {
           `SNAPSHOT_SYNC sender '${msg.fromCoordinatorId}' does not match attested majority state/chain/slots hash`
         );
       }
-    } else if (
-      this.phase === "DESYNCED" &&
-      remoteHumanCount >= 2 &&
-      this.isLocalActiveHuman()
-    ) {
-      const localCurrentChainHash = this.turnHashChain[this.turnHashChain.length - 1]!.chainHash;
-      let hasRemoteLocalAttestor = false;
-      for (const peerId of remoteHumanPeers) {
-        const entry = this.aheadAckByPeer.get(peerId)?.get(this.state.turn);
-        if (
-          entry !== undefined &&
-          entry.stateHash === this.stateHash &&
-          entry.chainHash === localCurrentChainHash
-        ) {
-          hasRemoteLocalAttestor = true;
-          break;
-        }
+    } else if (this.phase === "DESYNCED" && remoteHumanCount >= 2) {
+      if (msg.state.turn < this.state.turn) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
+        );
       }
-      if (hasRemoteLocalAttestor) {
-        const incomingAtLocalTurn =
-          msg.state.turn >= this.state.turn ? msg.turnHashChain[this.state.turn - 1] : undefined;
-        if (
-          !incomingAtLocalTurn ||
-          incomingAtLocalTurn.turn !== this.state.turn ||
-          incomingAtLocalTurn.stateHash !== this.stateHash ||
-          incomingAtLocalTurn.chainHash !== localCurrentChainHash
-        ) {
-          return this.fail(
-            "INVALID_SNAPSHOT",
-            authenticatedSenderPeerId,
-            `SNAPSHOT_SYNC disagrees with local+remote attested state at turn ${this.state.turn} without strict majority`
-          );
-        }
+      if (incomingSlotsHash !== localSlotsHash) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          "Unattested slot change rejected in DESYNCED without strict-majority attestation"
+        );
       }
     }
 
@@ -3572,7 +3605,7 @@ export class P2PTurnSyncSession {
       }
     }
 
-    if (this.phase === "DESYNCED") {
+    if (this.phase === "DESYNCED" && (highestMajority !== null || remoteHumanCount < 2)) {
       if (msg.turnHashChain[0]?.chainHash !== this.turnHashChain[0]?.chainHash) {
         return this.fail(
           "INVALID_SNAPSHOT",
@@ -3583,11 +3616,16 @@ export class P2PTurnSyncSession {
     } else {
       const overlapLen = Math.min(this.turnHashChain.length, msg.turnHashChain.length);
       for (let i = 0; i < overlapLen; i++) {
-        if (msg.turnHashChain[i]!.chainHash !== this.turnHashChain[i]!.chainHash) {
+        if (
+          msg.turnHashChain[i]!.chainHash !== this.turnHashChain[i]!.chainHash ||
+          msg.turnHashChain[i]!.stateHash !== this.turnHashChain[i]!.stateHash
+        ) {
           return this.fail(
             "INVALID_SNAPSHOT",
             authenticatedSenderPeerId,
-            `SNAPSHOT_SYNC hash chain diverges from local history at turn ${i + 1}`
+            this.phase === "DESYNCED"
+              ? `Unattested chain rewrite rejected in DESYNCED without strict-majority attestation at turn ${i + 1}`
+              : `SNAPSHOT_SYNC hash chain diverges from local history at turn ${i + 1}`
           );
         }
       }
@@ -3678,6 +3716,7 @@ export class P2PTurnSyncSession {
     this.nextTurnCommitBuffer.clear();
     this.nextTurnAckBuffer.clear();
     this.nextTurnVoteBuffer.clear();
+    this.ackedPeersByTurn.clear();
     this.desyncEvictedPeers.clear();
     this.currentTurnEvictedPeers.clear();
     this.prevTurnEvictedPeers.clear();
@@ -4260,7 +4299,10 @@ export class P2PTurnSyncSession {
             hasTurnMajority &&
             (this.currentTurnEvictedPeers.has(cur.originalPeerId) ||
               this.prevTurnEvictedPeers.has(cur.originalPeerId));
-          if (this.phase !== "DESYNCED" && !canRestoreFromRecentEviction) {
+          const canRestoreInDesynced =
+            this.phase === "DESYNCED" &&
+            (hasTurnMajority || this.getEligibleRemotePeerSlots().length < 2);
+          if (!canRestoreInDesynced && !canRestoreFromRecentEviction) {
             return false;
           }
         }
@@ -4477,7 +4519,9 @@ export class P2PTurnSyncSession {
       }
       this.nextTurnAckBuffer.delete(evictedId);
       this.nextTurnCommitBuffer.delete(evictedId);
-      this.mismatchingAckPeers.delete(evictedId);
+      if (this.mismatchingAckPeers.delete(evictedId)) {
+        this.aheadAckByPeer.delete(evictedId);
+      }
     }
     for (const [voteKey, bufferedVote] of this.nextTurnVoteBuffer.entries()) {
       if (
@@ -4506,6 +4550,7 @@ export class P2PTurnSyncSession {
         );
         if (!stillActiveHuman) {
           this.mismatchingAckPeers.delete(peerId);
+          this.aheadAckByPeer.delete(peerId);
         }
       }
       if (this.desyncInfo !== null && evictedPeerIds.has(this.desyncInfo.peerId)) {
@@ -4897,7 +4942,9 @@ export class P2PTurnSyncSession {
   private preparePendingResyncTurnSlot<T>(
     peerMap: Map<number, T>,
     turn: number,
-    allowCurrentTurnArchive: boolean
+    allowCurrentTurnArchive: boolean,
+    peerId?: PeerId,
+    secondaryPeerId?: PeerId
   ): boolean {
     if (turn > this.maxResyncCacheTurn()) {
       return false;
@@ -4908,13 +4955,36 @@ export class P2PTurnSyncSession {
         ? this.state.turn
         : this.state.turn + 1;
     const highestMajTurn = this.getMajorityAheadTurn();
+    let peerDivergentTurn: number | null = null;
+    if (
+      highestMajTurn === null &&
+      (this.phase === "DESYNCED" || this.awaitingReconnectSync || allowCurrentTurnArchive)
+    ) {
+      const p1 = peerId !== undefined ? this.getPeerDivergentHistoricalAckTurn(peerId) : null;
+      const p2 =
+        secondaryPeerId !== undefined
+          ? this.getPeerDivergentHistoricalAckTurn(secondaryPeerId)
+          : null;
+      if (p1 !== null && p2 !== null) {
+        peerDivergentTurn = Math.min(p1, p2);
+      } else {
+        peerDivergentTurn = p1 ?? p2;
+      }
+    }
     const rejectBelow =
       highestMajTurn !== null
         ? highestMajTurn < this.state.turn
           ? highestMajTurn
           : Math.max(minTurn, highestMajTurn)
-        : minTurn;
-    const pruneBelow = highestMajTurn !== null ? highestMajTurn : this.state.turn;
+        : peerDivergentTurn !== null
+          ? Math.min(minTurn, peerDivergentTurn)
+          : minTurn;
+    const pruneBelow =
+      highestMajTurn !== null
+        ? highestMajTurn
+        : peerDivergentTurn !== null
+          ? Math.min(this.state.turn, peerDivergentTurn)
+          : this.state.turn;
     for (const existingTurn of peerMap.keys()) {
       if (existingTurn < pruneBelow) {
         peerMap.delete(existingTurn);
@@ -4954,7 +5024,7 @@ export class P2PTurnSyncSession {
     if (peerMap.has(msg.turn)) {
       return;
     }
-    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive)) {
+    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive, msg.peerId)) {
       if (peerMap.size === 0) {
         this.pendingResyncCommits.delete(msg.peerId);
       }
@@ -4972,7 +5042,7 @@ export class P2PTurnSyncSession {
       peerMap = new Map();
       this.pendingResyncReveals.set(msg.peerId, peerMap);
     }
-    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive)) {
+    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive, msg.peerId)) {
       if (peerMap.size === 0) {
         this.pendingResyncReveals.delete(msg.peerId);
       }
@@ -5007,7 +5077,7 @@ export class P2PTurnSyncSession {
     if (targetMap.has(msg.turn)) {
       return;
     }
-    if (!this.preparePendingResyncTurnSlot(targetMap, msg.turn, false)) {
+    if (!this.preparePendingResyncTurnSlot(targetMap, msg.turn, false, senderPeerId, msg.peerId)) {
       if (targetMap.size === 0) {
         byTarget.delete(msg.peerId);
         if (byTarget.size === 0) {
@@ -5184,7 +5254,9 @@ export class P2PTurnSyncSession {
       peerMap = new Map();
       this.pendingResyncVotes.set(msg.voterPeerId, peerMap);
     }
-    if (!this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive)) {
+    if (
+      !this.preparePendingResyncTurnSlot(peerMap, msg.turn, allowCurrentTurnArchive, msg.voterPeerId)
+    ) {
       if (peerMap.size === 0) {
         this.pendingResyncVotes.delete(msg.voterPeerId);
       }
@@ -5210,14 +5282,27 @@ export class P2PTurnSyncSession {
         : maxTurnInclusive;
     const maxKeepTurn =
       Math.max(this.state.turn, maxTurnInclusive) + MAX_PENDING_RESYNC_TURNS_PER_PEER;
-    const pruneTurnMap = <T>(root: Map<PeerId, Map<number, T>>): void => {
+    const pruneTurnMap = <T>(
+      root: Map<PeerId, Map<number, T>>,
+      senderDivergentTurn: number | null = null
+    ): void => {
       for (const [peerId, peerMap] of root.entries()) {
         if (!eligiblePeers.has(peerId)) {
           root.delete(peerId);
           continue;
         }
+        let peerMaxPruneTurn = effectiveMaxPruneTurn;
+        if (highestMajTurn === null) {
+          const peerDivTurn = this.getPeerDivergentHistoricalAckTurn(peerId);
+          if (peerDivTurn !== null) {
+            peerMaxPruneTurn = Math.min(peerMaxPruneTurn, peerDivTurn - 1);
+          }
+          if (senderDivergentTurn !== null) {
+            peerMaxPruneTurn = Math.min(peerMaxPruneTurn, senderDivergentTurn - 1);
+          }
+        }
         for (const turn of peerMap.keys()) {
-          if (turn <= effectiveMaxPruneTurn || turn > maxKeepTurn) {
+          if (turn <= peerMaxPruneTurn || turn > maxKeepTurn) {
             peerMap.delete(turn);
           }
         }
@@ -5234,7 +5319,9 @@ export class P2PTurnSyncSession {
         this.pendingUnverifiedRelayedReveals.delete(senderId);
         continue;
       }
-      pruneTurnMap(byTarget);
+      const senderDivTurn =
+        highestMajTurn === null ? this.getPeerDivergentHistoricalAckTurn(senderId) : null;
+      pruneTurnMap(byTarget, senderDivTurn);
       if (byTarget.size === 0) {
         this.pendingUnverifiedRelayedReveals.delete(senderId);
       }
