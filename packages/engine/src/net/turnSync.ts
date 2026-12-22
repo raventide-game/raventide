@@ -1826,15 +1826,18 @@ export class P2PTurnSyncSession {
   }
 
   requestReconnect(): P2PStepResult {
+    const anchorAtGenesis =
+      this.phase === "DESYNCED" ||
+      this.prevTurnEvictedPeers.size > 0 ||
+      this.currentTurnEvictedPeers.size > 0;
     this.awaitingReconnectSync = true;
-    this.awaitingReconnectRequestTurn = this.phase === "DESYNCED" ? 1 : this.state.turn;
+    this.awaitingReconnectRequestTurn = anchorAtGenesis ? 1 : this.state.turn;
     this.lastSupersededReconnectFromTurn = null;
     this.lastSupersededReconnectCoordinator = null;
     this.lastAppliedSnapshot = null;
-    const anchorEntry =
-      this.phase === "DESYNCED"
-        ? this.turnHashChain[0]!
-        : this.turnHashChain[this.turnHashChain.length - 1]!;
+    const anchorEntry = anchorAtGenesis
+      ? this.turnHashChain[0]!
+      : this.turnHashChain[this.turnHashChain.length - 1]!;
     const req: ReconnectRequestMessage = {
       protocolVersion: MP_PROTOCOL_VERSION,
       roomId: this.roomId,
@@ -2543,11 +2546,12 @@ export class P2PTurnSyncSession {
       readonly stateHash: string;
       readonly chainHash: string;
       readonly slotsHash: string;
+      readonly coordinatorPeerId: PeerId;
     } | null
   ): string | null {
     return att === null
       ? null
-      : `${att.turn}\0${att.stateHash}\0${att.chainHash}\0${att.slotsHash}`;
+      : `${att.turn}\0${att.stateHash}\0${att.chainHash}\0${att.slotsHash}\0${att.coordinatorPeerId}`;
   }
 
   private getSameTurnDiffSlotsMajorityKey(): string | null {
@@ -2556,7 +2560,7 @@ export class P2PTurnSyncSession {
     }
     const st = this.getMajorityAttestationForTurn(this.state.turn);
     return st !== null && st.slotsHash !== computeSlotsHash(this.slots)
-      ? `${st.turn}\0${st.stateHash}\0${st.chainHash}\0${st.slotsHash}`
+      ? `${st.turn}\0${st.stateHash}\0${st.chainHash}\0${st.slotsHash}\0${st.coordinatorPeerId}`
       : null;
   }
 
@@ -2583,7 +2587,10 @@ export class P2PTurnSyncSession {
           nextSameTurnDiffSlotsKey !== prevSameTurnDiffSlotsKey)
       ) {
         const anchor =
-          this.phase === "DESYNCED" || (nextMaj !== null && nextMaj.turn < this.state.turn)
+          this.phase === "DESYNCED" ||
+          this.prevTurnEvictedPeers.size > 0 ||
+          this.currentTurnEvictedPeers.size > 0 ||
+          (nextMaj !== null && nextMaj.turn < this.state.turn)
             ? this.turnHashChain[0]!
             : this.turnHashChain[this.turnHashChain.length - 1]!;
         this.awaitingReconnectRequestTurn = anchor.turn;
@@ -2861,6 +2868,7 @@ export class P2PTurnSyncSession {
     if (
       this.phase !== "DESYNCED" &&
       this.isLocalActiveHuman() &&
+      this.allHumanSlotsCommitted() &&
       updatedTargetSlot &&
       updatedTargetSlot.controller === "HUMAN"
     ) {
@@ -2950,11 +2958,35 @@ export class P2PTurnSyncSession {
 
     const historyEntry = this.turnHashChain[msg.lastTurn - 1];
     if (!historyEntry || historyEntry.turn !== msg.lastTurn || historyEntry.chainHash !== msg.lastChainHash) {
-      return this.fail(
+      const res = this.fail(
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
         `RECONNECT_REQUEST lastChainHash at turn ${msg.lastTurn} does not match local chain history`
       );
+      if (
+        this.isLocalActiveHuman() &&
+        msg.lastTurn >= 2 &&
+        msg.lastTurn <= this.state.turn &&
+        historyEntry !== undefined &&
+        historyEntry.turn === msg.lastTurn
+      ) {
+        return {
+          ...res,
+          outbound: [
+            {
+              protocolVersion: MP_PROTOCOL_VERSION,
+              roomId: this.roomId,
+              type: "STATE_HASH_ACK",
+              turn: historyEntry.turn,
+              peerId: this.localPeerId,
+              stateHash: historyEntry.stateHash,
+              chainHash: historyEntry.chainHash,
+              slotsHash: computeSlotsHash(this.slots)
+            }
+          ]
+        };
+      }
+      return res;
     }
 
     const prevCoordinator = electCoordinatorExcluding(this.slots, msg.peerId);
@@ -3337,7 +3369,6 @@ export class P2PTurnSyncSession {
 
     if (
       this.awaitingReconnectSync &&
-      this.phase === "DESYNCED" &&
       remoteHumanCount >= 2 &&
       highestMajority === null &&
       msg.state.turn !== this.state.turn
@@ -3345,9 +3376,7 @@ export class P2PTurnSyncSession {
       return this.fail(
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
-        msg.state.turn < this.state.turn
-          ? "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
-          : "Ahead-turn SNAPSHOT_SYNC in DESYNCED requires strict-majority attestation"
+        "Ahead/rollback SNAPSHOT_SYNC in 3+ player match requires strict-majority attestation"
       );
     }
 
@@ -3365,7 +3394,7 @@ export class P2PTurnSyncSession {
     if (
       !this.areSnapshotSlotsImmutableCompatible(
         msg.slots,
-        turnMajority !== null || hasMatchingSameTurnMajority
+        highestMajority !== null || hasMatchingSameTurnMajority
       )
     ) {
       return this.fail(
@@ -3496,17 +3525,15 @@ export class P2PTurnSyncSession {
           `SNAPSHOT_SYNC sender '${msg.fromCoordinatorId}' does not match attested majority state/chain/slots hash`
         );
       }
-    } else if (this.phase === "DESYNCED" && remoteHumanCount >= 2) {
-      if (msg.state.turn !== this.state.turn) {
+    } else if (remoteHumanCount >= 2) {
+      if (this.awaitingReconnectSync && msg.state.turn !== this.state.turn) {
         return this.fail(
           "INVALID_SNAPSHOT",
           authenticatedSenderPeerId,
-          msg.state.turn < this.state.turn
-            ? "Historical rollback SNAPSHOT_SYNC requires strict-majority divergent attestation"
-            : "Ahead-turn SNAPSHOT_SYNC in DESYNCED requires strict-majority attestation"
+          "Ahead/rollback SNAPSHOT_SYNC in 3+ player match requires strict-majority attestation"
         );
       }
-      if (incomingSlotsHash !== localSlotsHash) {
+      if (this.phase === "DESYNCED" && incomingSlotsHash !== localSlotsHash) {
         return this.fail(
           "INVALID_SNAPSHOT",
           authenticatedSenderPeerId,
@@ -3692,8 +3719,18 @@ export class P2PTurnSyncSession {
       }
     }
 
-    if (this.phase === "DESYNCED" && (highestMajority !== null || remoteHumanCount < 2)) {
-      if (msg.turnHashChain[0]?.chainHash !== this.turnHashChain[0]?.chainHash) {
+    const canReplaceUnconfirmedLocalPrefix =
+      msg.state.turn > this.state.turn &&
+      highestMajority !== null &&
+      (this.prevTurnEvictedPeers.size > 0 || this.currentTurnEvictedPeers.size > 0);
+    if (
+      (this.phase === "DESYNCED" && (highestMajority !== null || remoteHumanCount < 2)) ||
+      canReplaceUnconfirmedLocalPrefix
+    ) {
+      if (
+        msg.turnHashChain[0]?.chainHash !== this.turnHashChain[0]?.chainHash ||
+        msg.turnHashChain[0]?.stateHash !== this.turnHashChain[0]?.stateHash
+      ) {
         return this.fail(
           "INVALID_SNAPSHOT",
           authenticatedSenderPeerId,
@@ -4403,19 +4440,21 @@ export class P2PTurnSyncSession {
     }
 
     const pendingReveals: TurnRevealMessage[] = [];
-    for (const factionId of [...this.verifiedRevealsByFaction.keys()].sort(compareCodeUnits)) {
-      const rev = this.verifiedRevealsByFaction.get(factionId)!;
-      if (rev.turn !== this.state.turn) continue;
-      pendingReveals.push({
-        protocolVersion: MP_PROTOCOL_VERSION,
-        roomId: this.roomId,
-        type: "TURN_REVEAL",
-        turn: rev.turn,
-        peerId: rev.peerId,
-        factionId: rev.factionId,
-        commands: [...rev.commands],
-        nonce: rev.nonce
-      });
+    if (this.allHumanSlotsCommitted()) {
+      for (const factionId of [...this.verifiedRevealsByFaction.keys()].sort(compareCodeUnits)) {
+        const rev = this.verifiedRevealsByFaction.get(factionId)!;
+        if (rev.turn !== this.state.turn) continue;
+        pendingReveals.push({
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: this.roomId,
+          type: "TURN_REVEAL",
+          turn: rev.turn,
+          peerId: rev.peerId,
+          factionId: rev.factionId,
+          commands: [...rev.commands],
+          nonce: rev.nonce
+        });
+      }
     }
 
     return this.mapDefinition !== undefined

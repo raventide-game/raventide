@@ -1114,12 +1114,8 @@ export class MultiplayerController {
     }
     const att = this.session.getMajorityAheadAttestation();
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
-      const attKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
-      if (attKey !== this.lastAutoResyncKey) {
-        this.staleSnapshotPeersForResync.clear();
-        this.retriedStaleResyncPeers.clear();
-      }
-      const stalePeerCaughtUp =
+      const attKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}:${att.coordinatorPeerId}`;
+      const wasStalePeerCaughtUp =
         incomingAck !== undefined &&
         this.staleSnapshotPeersForResync.has(incomingAck.peerId) &&
         !this.retriedStaleResyncPeers.has(incomingAck.peerId) &&
@@ -1127,6 +1123,16 @@ export class MultiplayerController {
         incomingAck.stateHash === att.stateHash &&
         incomingAck.chainHash === att.chainHash &&
         incomingAck.slotsHash === att.slotsHash;
+      if (attKey !== this.lastAutoResyncKey) {
+        this.staleSnapshotPeersForResync.clear();
+        this.retriedStaleResyncPeers.clear();
+        if (wasStalePeerCaughtUp && incomingAck !== undefined) {
+          this.retriedStaleResyncPeers.add(incomingAck.peerId);
+        }
+      }
+      const stalePeerCaughtUp =
+        wasStalePeerCaughtUp &&
+        !this.retriedStaleResyncPeers.has(incomingAck.peerId);
       if (!this.needsReconnectSync || attKey !== this.lastAutoResyncKey || stalePeerCaughtUp) {
         if (stalePeerCaughtUp) {
           this.staleSnapshotPeersForResync.delete(incomingAck.peerId);
@@ -1137,17 +1143,32 @@ export class MultiplayerController {
         this.reconnectRequestedPeers.clear();
         if (sessionEmittedReconnect) {
           const connectedPeers = this.transport?.getConnectedPeers() ?? [];
+          let mutated = false;
           for (const peerId of connectedPeers) {
             const slot = nextSnap.slots.find(
               (s) => s.peerId === peerId || s.originalPeerId === peerId
             );
             if (slot && (slot.controller === "BOT" || slot.connectionState === "DISCONNECTED")) {
+              if (slot.connectionState !== "CONNECTED") {
+                mutated = true;
+              }
               this.session.markRemotePeerConnected(peerId);
             }
             this.reconnectRequestedPeers.add(peerId);
           }
+          if (mutated) {
+            const refreshedAtt = this.session.getMajorityAheadAttestation();
+            if (refreshedAtt !== null) {
+              this.lastAutoResyncKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}:${refreshedAtt.coordinatorPeerId}`;
+            }
+            this.notify();
+          }
         } else {
           this.requestReconnectSnapshot();
+          const refreshedAtt = this.session.getMajorityAheadAttestation();
+          if (refreshedAtt !== null) {
+            this.lastAutoResyncKey = `${refreshedAtt.turn}:${refreshedAtt.stateHash}:${refreshedAtt.chainHash}:${refreshedAtt.slotsHash}:${refreshedAtt.coordinatorPeerId}`;
+          }
         }
       }
     }
