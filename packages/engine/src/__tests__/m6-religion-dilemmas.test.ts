@@ -551,7 +551,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     );
   });
 
-  it("cancels disallowed activeConstruction on faith conversion (CHOOSE_FAITH_PATH, RESOLVE_DILEMMA, and turn completion guard)", () => {
+  it("cancels disallowed constructions on faith conversion (CHOOSE_FAITH_PATH, RESOLVE_DILEMMA, and turn completion guard)", () => {
     const { state, map } = makeBaseState(6102);
     const contacted = withFaction(state, {
       treasury: { timber: 400, iron: 200, stone: 200, silver: 400 },
@@ -585,7 +585,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     );
     const holdAfterDirect = convertedDirect.state.settlements.find((s) => s.id === hold.id)!;
     const treasuryAfterDirect = convertedDirect.state.factions.find((f) => f.id === "clan-bjorn")!.treasury;
-    expect(holdAfterDirect.activeConstruction).toBeNull();
+    expect(holdAfterDirect.constructions).toEqual([]);
     expect(convertedDirect.events.some((e) => e.kind === "CONSTRUCTION_CANCELLED")).toBe(true);
     expect(treasuryAfterDirect.timber).toBe(
       treasuryBeforeConvert.timber + Math.floor(shrineCost.timber / 2)
@@ -624,7 +624,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     );
     const holdAfterDilemma = convertedViaDilemma.state.settlements.find((s) => s.id === hold.id)!;
     const tAfterDilemma = convertedViaDilemma.state.factions.find((f) => f.id === "clan-bjorn")!.treasury;
-    expect(holdAfterDilemma.activeConstruction).toBeNull();
+    expect(holdAfterDilemma.constructions).toEqual([]);
     expect(convertedViaDilemma.events.some((e) => e.kind === "CONSTRUCTION_CANCELLED")).toBe(true);
     expect(tAfterDilemma.timber).toBe(tBeforeDilemma.timber + Math.floor(tqCost.timber / 2));
     expect(tAfterDilemma.silver).toBe(tBeforeDilemma.silver + Math.floor(tqCost.silver / 2));
@@ -642,14 +642,16 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     };
     const forcedSettlement: Settlement = {
       ...hold,
-      activeConstruction: {
-        action: "BUILD",
-        buildingKind: "SHRINE",
-        targetTier: 1,
-        turnsRemaining: 1,
-        costPaid: shrineCost,
-        startedTurn: 0
-      }
+      constructions: [
+        {
+          action: "BUILD",
+          buildingKind: "SHRINE",
+          targetTier: 1,
+          turnsRemaining: 1,
+          costPaid: shrineCost,
+          startedTurn: 0
+        }
+      ]
     };
     const fMap = new Map<string, FactionState>([[chrFaction.id, chrFaction]]);
     const econEvents: TurnEvent[] = [];
@@ -664,7 +666,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       [],
       econEvents
     );
-    expect(econRes.settlements[0]!.activeConstruction).toBeNull();
+    expect(econRes.settlements[0]!.constructions).toEqual([]);
     expect(econRes.settlements[0]!.buildings.some((b) => b.kind === "SHRINE")).toBe(false);
     expect(econEvents.some((e) => e.kind === "CONSTRUCTION_CANCELLED")).toBe(true);
     expect(econEvents.some((e) => e.kind === "CONSTRUCTION_COMPLETED")).toBe(false);
@@ -843,34 +845,36 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(ids).toContain("c-1-d-1-b-0");
   });
 
-  it("rejects disallowed activeConstruction and invalid religion invariants in saveCodec", async () => {
+  it("rejects disallowed constructions and invalid religion invariants in saveCodec", async () => {
     const wasm = await loadSimWasm(readFileSync(wasmPath));
     const { state } = makeBaseState(6105);
     const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
     const baseRel = state.factions.find((f) => f.id === "clan-bjorn")!.religion;
 
-    // Disallowed activeConstruction: NORSE_TRADITIONAL building CHURCH
+    // Disallowed constructions: NORSE_TRADITIONAL building CHURCH
     const badChurchBuild: GameState = {
       ...state,
       settlements: state.settlements.map((s) =>
         s.id === hold.id
           ? {
               ...s,
-              activeConstruction: {
-                action: "BUILD",
-                buildingKind: "CHURCH",
-                targetTier: 1,
-                turnsRemaining: 1,
-                costPaid: BUILDING_SPECS.CHURCH.tiers[0]!.cost,
-                startedTurn: 0
-              }
+              constructions: [
+                {
+                  action: "BUILD",
+                  buildingKind: "CHURCH",
+                  targetTier: 1,
+                  turnsRemaining: 1,
+                  costPaid: BUILDING_SPECS.CHURCH.tiers[0]!.cost,
+                  startedTurn: 0
+                }
+              ]
             }
           : s
       )
     };
     expect(() => decodeSaveFile(wasm, encodeSaveFile(wasm, badChurchBuild))).toThrow();
 
-    // Disallowed activeConstruction: CHRISTIAN building SHRINE
+    // Disallowed constructions: CHRISTIAN building SHRINE
     const badShrineBuild: GameState = {
       ...withFaction(state, {
         religion: {
@@ -885,14 +889,16 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
         s.id === hold.id
           ? {
               ...s,
-              activeConstruction: {
-                action: "BUILD",
-                buildingKind: "SHRINE",
-                targetTier: 1,
-                turnsRemaining: 1,
-                costPaid: BUILDING_SPECS.SHRINE.tiers[0]!.cost,
-                startedTurn: 0
-              }
+              constructions: [
+                {
+                  action: "BUILD",
+                  buildingKind: "SHRINE",
+                  targetTier: 1,
+                  turnsRemaining: 1,
+                  costPaid: BUILDING_SPECS.SHRINE.tiers[0]!.cost,
+                  startedTurn: 0
+                }
+              ]
             }
           : s
       )

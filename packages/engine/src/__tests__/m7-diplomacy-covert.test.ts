@@ -1623,14 +1623,16 @@ describe("M7 Diplomacy & Covert Politics", () => {
         s.id === bjornHold.id
           ? {
               ...s,
-              activeConstruction: {
-                action: "BUILD",
-                buildingKind: "PALISADE",
-                targetTier: 1,
-                turnsRemaining: 1,
-                costPaid: { timber: 65, iron: 5, stone: 20, silver: 55 },
-                startedTurn: 0
-              }
+              constructions: [
+                {
+                  action: "BUILD",
+                  buildingKind: "PALISADE",
+                  targetTier: 1,
+                  turnsRemaining: 1,
+                  costPaid: { timber: 65, iron: 5, stone: 20, silver: 55 },
+                  startedTurn: 0
+                }
+              ]
             }
           : s
       )

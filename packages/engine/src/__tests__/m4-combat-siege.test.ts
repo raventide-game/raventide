@@ -876,7 +876,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     expect(() => decodeSaveFile(sim, encodeTampered(adjState))).toThrow();
   });
 
-  it("MAJOR #1: trims buildings to colonySlots and clears activeConstruction when demoting captured or starved capital, roundtripping cleanly through saveCodec", async () => {
+  it("MAJOR #1: trims buildings to colonySlots and clears constructions when demoting captured or starved capital, roundtripping cleanly through saveCodec", async () => {
     const sim = await loadSimWasm(readFileSync(wasmPath));
     const baseState = createInitialState(
       {
@@ -892,7 +892,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     const enemySettlement = baseState.settlements.find((s) => s.factionId === "clan-astrid")!;
     const bjornHird = baseState.warbands.find((w) => w.id === "clan-bjorn-hird")!;
 
-    // Tier 1 capital has capitalSlots=4, colonySlots=2. Give it 3 buildings + activeConstruction.
+    // Tier 1 capital has capitalSlots=4, colonySlots=2. Give it 3 buildings + constructions.
     const threeBuildings = [
       { kind: "FARMSTEAD" as const, tier: 1, masteryXp: 0, idleTurns: 0 },
       { kind: "GRANARY" as const, tier: 1, masteryXp: 0, idleTurns: 0 },
@@ -918,7 +918,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
               food: 0,
               cohesion,
               buildings: threeBuildings,
-              activeConstruction: activeBuild
+              constructions: [activeBuild]
             }
           : s
       ),
@@ -966,7 +966,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     const capturedStorm = afterStorm.settlements.find((s) => s.id === enemySettlement.id)!;
     expect(capturedStorm.isCapital).toBe(false);
     expect(capturedStorm.buildings).toHaveLength(2);
-    expect(capturedStorm.activeConstruction).toBeNull();
+    expect(capturedStorm.constructions).toEqual([]);
     const stormSave = encodeSaveFile(sim, afterStorm, {
       mode: "sp",
       salt: new Uint8Array(16).fill(11),
@@ -990,7 +990,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     expect(capturedStarve.factionId).toBe("clan-bjorn");
     expect(capturedStarve.isCapital).toBe(false);
     expect(capturedStarve.buildings).toHaveLength(2);
-    expect(capturedStarve.activeConstruction).toBeNull();
+    expect(capturedStarve.constructions).toEqual([]);
     const starveSave = encodeSaveFile(sim, afterStarve, {
       mode: "sp",
       salt: new Uint8Array(16).fill(13),

@@ -62,7 +62,6 @@ import {
   type BreakableTreatyKind,
   type BuildingKind,
   type ChosenFaithPath,
-  type ConstructionTrack,
   type CovertMissionKind,
   type FactionId,
   type FactionVisibility,
@@ -1523,13 +1522,13 @@ export function App() {
     }
   };
 
-  const handleCancelConstruction = (settlementId: string, track: ConstructionTrack) => {
+  const handleCancelConstruction = (settlementId: string, buildingKind: BuildingKind | undefined) => {
     if (advancingTurnRef.current) return;
     const cmd: GameCommand = {
       type: "CANCEL_CONSTRUCTION",
       factionId: activeFactionId,
       settlementId,
-      track
+      ...(buildingKind ? { buildingKind } : {})
     };
     if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
       return;
@@ -2666,8 +2665,8 @@ export function App() {
                     Manage {s.name} (T{s.hallTier})
                   </span>
                   <span className="hud-wb-mp">
-                    {s.activeConstruction
-                      ? `Build ${s.activeConstruction.turnsRemaining}t`
+                    {s.constructions.length > 0
+                      ? `Build ${Math.min(...s.constructions.map((c) => c.turnsRemaining))}t`
                       : `${s.food} Food`}
                   </span>
                 </button>
@@ -3673,7 +3672,7 @@ export function App() {
           onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
           onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
-          onCancelConstruction={(track) => handleCancelConstruction(openSettlement.id, track)}
+          onCancelConstruction={(buildingKind) => handleCancelConstruction(openSettlement.id, buildingKind)}
           onRecruit={(regimentType) => handleRecruit(openSettlement.id, regimentType)}
           onCancelRecruitment={(regimentType) =>
             handleCancelRecruitment(openSettlement.id, regimentType)

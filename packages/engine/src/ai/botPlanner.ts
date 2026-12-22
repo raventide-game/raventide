@@ -51,7 +51,6 @@ import {
   computeSettlementCapacity,
   countPendingBuilds,
   getBuildingTrack,
-  getTrackConstruction,
   HALL_TIER_SPECS,
   type BuildingKind,
   type ConstructionTrack,
@@ -1565,7 +1564,6 @@ export class TsBotPlanner implements IBotPlanner {
     for (const s of ownedSettlements) {
       let occupiedSlots = s.buildings.length + countPendingBuilds(s);
       for (const track of CONSTRUCTION_TRACKS) {
-        if (getTrackConstruction(s, track) !== null) continue;
         const buildCmd = this.planSettlementConstruction(
           s,
           shadowFactionForCap,
@@ -2324,6 +2322,7 @@ export class TsBotPlanner implements IBotPlanner {
     if (isCivil && settlement.food < 65 && hasFreeSlot) {
       for (const emergencyKind of ["FARMSTEAD", "GRANARY"] as const) {
         if (settlement.buildings.some((b) => b.kind === emergencyKind)) continue;
+        if (settlement.constructions.some((c) => c.buildingKind === emergencyKind)) continue;
         const cost = BUILDING_SPECS[emergencyKind].tiers[0]!.cost;
         if (canAfford(treasury, cost)) {
           subtractCost(treasury, cost);
@@ -2339,8 +2338,10 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // 2. Hall tier upgrade (high priority for STEADFAST_BUILDER, or when slots fill up)
+    const hallUpgradePending = settlement.constructions.some((c) => c.action === "UPGRADE_HALL");
     const wantsHallUpgrade =
       isCivil &&
+      !hallUpgradePending &&
       settlement.hallTier < 5 &&
       (profile.hallUpgradePriority
         ? settlement.buildings.length >= 2 || !hasFreeSlot
@@ -2391,6 +2392,7 @@ export class TsBotPlanner implements IBotPlanner {
     if (hasFreeSlot) {
       for (const kind of trackBuildOrder) {
         if (settlement.buildings.some((b) => b.kind === kind)) continue;
+        if (settlement.constructions.some((c) => c.buildingKind === kind)) continue;
         const chain = BUILDING_SPECS[kind];
         if (chain.requiresHarbor && !settlement.hasHarbor) continue;
         if (!canBuildFaithBuilding(faction.religion, kind, 1).allowed) continue;
@@ -2411,6 +2413,7 @@ export class TsBotPlanner implements IBotPlanner {
     for (const kind of trackBuildOrder) {
       const existing = settlement.buildings.find((b) => b.kind === kind);
       if (!existing) continue;
+      if (settlement.constructions.some((c) => c.buildingKind === kind)) continue;
       const chain = BUILDING_SPECS[kind];
       if (chain.requiresHarbor && !settlement.hasHarbor) continue;
       const nextTierSpec = chain.tiers[existing.tier];
@@ -2428,7 +2431,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // 5. Fallback: upgrade Hall if affordable
-    if (isCivil && settlement.hallTier < 5) {
+    if (isCivil && !hallUpgradePending && settlement.hallTier < 5) {
       const nextTier = (settlement.hallTier + 1) as HallTier;
       const upgradeCost = HALL_TIER_SPECS[nextTier].upgradeCost;
       if (canAfford(treasury, upgradeCost)) {

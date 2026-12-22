@@ -820,8 +820,7 @@ export interface Settlement {
   readonly refugees: number;
   readonly cohesion: number;
   readonly buildings: readonly SettlementBuilding[];
-  readonly activeConstruction: ActiveConstruction | null;
-  readonly militaryConstruction: ActiveConstruction | null;
+  readonly constructions: readonly ActiveConstruction[];
   readonly recruitments: readonly RecruitmentOrder[];
   readonly garrisonCasualties: number;
   readonly lastAssaultedTurn: number;
@@ -1112,8 +1111,7 @@ export function createStartingSettlement(
     refugees: 0,
     cohesion: 74,
     buildings: [],
-    activeConstruction: null,
-    militaryConstruction: null,
+    constructions: [],
     recruitments: [],
     garrisonCasualties: 0,
     lastAssaultedTurn: 0,
@@ -1164,17 +1162,18 @@ function addResources(treasury: FactionTreasury, delta: ResourceBundle): Faction
   };
 }
 
-export function getTrackConstruction(
+export function getTrackStartedThisTurn(
   settlement: Settlement,
-  track: ConstructionTrack
-): ActiveConstruction | null {
-  return track === "MILITARY" ? settlement.militaryConstruction : settlement.activeConstruction;
+  track: ConstructionTrack,
+  turn: number
+): ActiveConstruction | undefined {
+  return settlement.constructions.find(
+    (c) => getBuildingTrack(c.buildingKind) === track && c.startedTurn === turn
+  );
 }
 
 export function countPendingBuilds(settlement: Settlement): number {
-  return [settlement.activeConstruction, settlement.militaryConstruction].filter(
-    (active) => active?.action === "BUILD"
-  ).length;
+  return settlement.constructions.filter((c) => c.action === "BUILD").length;
 }
 
 export function startSettlementConstruction(
@@ -1188,13 +1187,11 @@ export function startSettlementConstruction(
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   const track = action === "UPGRADE_HALL" ? "CIVIL" : getBuildingTrack(buildingKind);
-  const busy = getTrackConstruction(settlement, track);
-  if (busy !== null) {
-    throw new Error(
-      busy.startedTurn === turn
-        ? `${settlement.name} already started a ${track} construction this turn`
-        : `${settlement.name} already has active ${track} construction`
-    );
+  if (getTrackStartedThisTurn(settlement, track, turn)) {
+    throw new Error(`${settlement.name} already started a ${track} construction this turn`);
+  }
+  if (settlement.constructions.some((c) => c.buildingKind === buildingKind)) {
+    throw new Error(`${settlement.name} already has ${buildingKind ?? "a Hall upgrade"} under construction`);
   }
 
   let cost: ResourceBundle;
@@ -1284,10 +1281,10 @@ export function startSettlementConstruction(
     costPaid: cost,
     startedTurn: turn
   };
-  const nextSettlement: Settlement =
-    track === "MILITARY"
-      ? { ...settlement, militaryConstruction: construction }
-      : { ...settlement, activeConstruction: construction };
+  const nextSettlement: Settlement = {
+    ...settlement,
+    constructions: [...settlement.constructions, construction]
+  };
 
   return { faction: nextFaction, settlement: nextSettlement, label };
 }
@@ -1295,15 +1292,15 @@ export function startSettlementConstruction(
 export function cancelSettlementConstruction(
   faction: FactionState,
   settlement: Settlement,
-  track: ConstructionTrack = "CIVIL",
+  buildingKind: BuildingKind | undefined,
   turn?: number
 ): { faction: FactionState; settlement: Settlement; fullRefund: boolean } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
-  const active = getTrackConstruction(settlement, track);
+  const active = settlement.constructions.find((c) => c.buildingKind === buildingKind);
   if (!active) {
-    throw new Error(`Settlement ${settlement.name} has no active ${track} construction to cancel`);
+    throw new Error(`Settlement ${settlement.name} has no ${buildingKind ?? "Hall upgrade"} construction to cancel`);
   }
 
   const fullRefund = turn !== undefined && active.startedTurn === turn;
@@ -1314,8 +1311,6 @@ export function cancelSettlementConstruction(
     stone: refundShare(active.costPaid.stone),
     silver: refundShare(active.costPaid.silver)
   };
-  const cleared = track === "MILITARY" ? { militaryConstruction: null } : { activeConstruction: null };
-
   return {
     faction: {
       ...faction,
@@ -1323,7 +1318,7 @@ export function cancelSettlementConstruction(
     },
     settlement: {
       ...settlement,
-      ...cleared
+      constructions: settlement.constructions.filter((c) => c !== active)
     },
     fullRefund
   };
@@ -1421,17 +1416,18 @@ export function cancelDisallowedFaithConstructions(
   for (let i = 0; i < settlements.length; i++) {
     const s = settlements[i]!;
     if (s.factionId !== currentFaction.id) continue;
-    const active = s.activeConstruction;
-    if (!active || !active.buildingKind) continue;
-    if (!canBuildFaithBuilding(currentFaction.religion, active.buildingKind, active.targetTier).allowed) {
-      const cancelled = cancelSettlementConstruction(currentFaction, s);
-      currentFaction = cancelled.faction;
-      settlements[i] = cancelled.settlement;
-      events.push({
-        turn: currentTurn,
-        kind: "CONSTRUCTION_CANCELLED",
-        message: `${s.name} cancelled disallowed ${active.buildingKind} construction after faith change (50% refunded)`
-      });
+    for (const active of s.constructions) {
+      if (!active.buildingKind) continue;
+      if (!canBuildFaithBuilding(currentFaction.religion, active.buildingKind, active.targetTier).allowed) {
+        const cancelled = cancelSettlementConstruction(currentFaction, settlements[i]!, active.buildingKind);
+        currentFaction = cancelled.faction;
+        settlements[i] = cancelled.settlement;
+        events.push({
+          turn: currentTurn,
+          kind: "CONSTRUCTION_CANCELLED",
+          message: `${s.name} cancelled disallowed ${active.buildingKind} construction after faith change (50% refunded)`
+        });
+      }
     }
   }
   return currentFaction;
@@ -1722,68 +1718,40 @@ export function resolveEconomyAndSeasonTurn(
     let buildings: SettlementBuilding[] = s.buildings.map((b) =>
       advanceBuildingMastery(b, activeProduction, masteryGainPct, resolvingMonthInSeason)
     );
-    let activeConstruction = s.activeConstruction;
-
-    if (activeConstruction) {
-      const remaining = activeConstruction.turnsRemaining - 1;
-      if (remaining <= 0) {
-        if (activeConstruction.action === "UPGRADE_HALL") {
-          hallTier = activeConstruction.targetTier as HallTier;
+    const constructions: ActiveConstruction[] = [];
+    for (const construction of s.constructions) {
+      const remaining = construction.turnsRemaining - 1;
+      if (remaining > 0) {
+        constructions.push({ ...construction, turnsRemaining: remaining });
+        continue;
+      }
+      if (construction.action === "UPGRADE_HALL") {
+        hallTier = construction.targetTier as HallTier;
+        events.push({
+          turn,
+          kind: "CONSTRUCTION_COMPLETED",
+          message: `${s.name} upgraded to ${HALL_TIER_SPECS[hallTier].label}`
+        });
+      } else if (construction.buildingKind) {
+        const kind = construction.buildingKind;
+        if (!canBuildFaithBuilding(currentFaction.religion, kind, construction.targetTier).allowed) {
+          const cancelled = cancelSettlementConstruction(currentFaction, s, kind);
+          currentFaction = cancelled.faction;
+          factionMap.set(currentFaction.id, currentFaction);
           events.push({
             turn,
-            kind: "CONSTRUCTION_COMPLETED",
-            message: `${s.name} upgraded to ${HALL_TIER_SPECS[hallTier].label}`
+            kind: "CONSTRUCTION_CANCELLED",
+            message: `${s.name} cancelled disallowed ${kind} construction (50% refunded)`
           });
-        } else if (activeConstruction.buildingKind) {
-          const kind = activeConstruction.buildingKind;
-          if (!canBuildFaithBuilding(currentFaction.religion, kind, activeConstruction.targetTier).allowed) {
-            const cancelled = cancelSettlementConstruction(currentFaction, s);
-            currentFaction = cancelled.faction;
-            factionMap.set(currentFaction.id, currentFaction);
-            events.push({
-              turn,
-              kind: "CONSTRUCTION_CANCELLED",
-              message: `${s.name} cancelled disallowed ${kind} construction (50% refunded)`
-            });
-          } else {
-            applyCompletedBuilding(buildings, kind, activeConstruction.targetTier);
-            const spec = BUILDING_SPECS[kind].tiers[activeConstruction.targetTier - 1];
-            events.push({
-              turn,
-              kind: "CONSTRUCTION_COMPLETED",
-              message: `${s.name} completed ${spec?.label ?? kind}`
-            });
-          }
-        }
-        activeConstruction = null;
-      } else {
-        activeConstruction = {
-          ...activeConstruction,
-          turnsRemaining: remaining
-        };
-      }
-    }
-
-    let militaryConstruction = s.militaryConstruction;
-    if (militaryConstruction) {
-      const remaining = militaryConstruction.turnsRemaining - 1;
-      if (remaining <= 0) {
-        const kind = militaryConstruction.buildingKind;
-        if (kind) {
-          applyCompletedBuilding(buildings, kind, militaryConstruction.targetTier);
-          const spec = BUILDING_SPECS[kind].tiers[militaryConstruction.targetTier - 1];
+        } else {
+          applyCompletedBuilding(buildings, kind, construction.targetTier);
+          const spec = BUILDING_SPECS[kind].tiers[construction.targetTier - 1];
           events.push({
             turn,
             kind: "CONSTRUCTION_COMPLETED",
             message: `${s.name} completed ${spec?.label ?? kind}`
           });
         }
-        militaryConstruction = null;
-      } else {
-        militaryConstruction = {
-          ...militaryConstruction,
-          turnsRemaining: remaining
-        };
       }
     }
 
@@ -1792,8 +1760,7 @@ export function resolveEconomyAndSeasonTurn(
       ...s,
       hallTier,
       buildings,
-      activeConstruction,
-      militaryConstruction
+      constructions
     };
     const cap = computeSettlementCapacity(draftAfterBuild, currentFaction);
     const effectiveGranaryCap = cap.granaryCap;

@@ -56,7 +56,7 @@ import {
   countPendingBuilds,
   createStartingSettlement,
   getBuildingTrack,
-  getTrackConstruction,
+  getTrackStartedThisTurn,
   HALL_TIER_SPECS,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
@@ -545,13 +545,17 @@ function getValidConstructionCost(
   faction: FactionState,
   settlement: Settlement,
   action: "UPGRADE_HALL" | "BUILD" | "UPGRADE_BUILDING",
-  buildingKind?: BuildingKind
+  buildingKind: BuildingKind | undefined,
+  turn: number
 ): ResourceBundle | null {
   if (settlement.factionId !== faction.id) {
     return null;
   }
   const track = action === "UPGRADE_HALL" ? "CIVIL" : getBuildingTrack(buildingKind);
-  if (getTrackConstruction(settlement, track) !== null) {
+  if (getTrackStartedThisTurn(settlement, track, turn)) {
+    return null;
+  }
+  if (settlement.constructions.some((c) => c.buildingKind === buildingKind)) {
     return null;
   }
   if (action === "UPGRADE_HALL") {
@@ -675,7 +679,7 @@ function executeCommandInPlace(
     }
     const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
     if (lostSilver > 0) {
-      const cost = getValidConstructionCost(faction, settlement, cmd.action, cmd.buildingKind);
+      const cost = getValidConstructionCost(faction, settlement, cmd.action, cmd.buildingKind, state.turn);
       if (
         cost &&
         faction.treasury.timber >= cost.timber &&
@@ -716,7 +720,7 @@ function executeCommandInPlace(
         return false;
       }
     }
-    const result = cancelSettlementConstruction(faction, settlement, cmd.track ?? "CIVIL", state.turn);
+    const result = cancelSettlementConstruction(faction, settlement, cmd.buildingKind, state.turn);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({

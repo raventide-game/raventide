@@ -158,7 +158,7 @@ function pickRealCommandsForFaction(state: GameState, factionId: string, turn: n
   const cmds: GameCommand[] = [{ type: "RECORD_DEED", factionId, renownDelta: 5 }];
   const faction = state.factions.find((f) => f.id === factionId);
   const cap = state.settlements.find((s) => s.factionId === factionId && s.isCapital);
-  if (faction && cap && !cap.activeConstruction) {
+  if (faction && cap && cap.constructions.length === 0) {
     const buildCandidates = ["FARMSTEAD", "LUMBER_CAMP", "GRANARY", "TRADING_POST"] as const;
     for (const kind of buildCandidates) {
       if (cap.buildings.some((b) => b.kind === kind)) continue;

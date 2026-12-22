@@ -23,7 +23,6 @@ import type {
 } from "../systems/diplomacy.js";
 import type {
   BuildingKind,
-  ConstructionTrack,
   FactionTreasury,
   Settlement
 } from "../systems/economy.js";
@@ -138,7 +137,7 @@ export type GameCommand =
       readonly type: "CANCEL_CONSTRUCTION";
       readonly factionId: FactionId;
       readonly settlementId: string;
-      readonly track?: ConstructionTrack;
+      readonly buildingKind?: BuildingKind;
     }
   | {
       readonly type: "RECRUIT_REGIMENT";

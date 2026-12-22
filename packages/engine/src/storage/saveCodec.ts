@@ -35,7 +35,6 @@ import {
   computeSettlementCapacity,
   getBuildingTrack,
   type BuildingKind,
-  type ConstructionTrack,
   type Settlement,
   type SettlementBuilding
 } from "../systems/economy.js";
@@ -289,12 +288,9 @@ function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
 
 function isValidActiveConstruction(
   value: unknown,
-  track: ConstructionTrack,
   hallTier: number,
-  buildingTiers: ReadonlyMap<BuildingKind, number>,
-  maxSlots: number
+  buildingTiers: ReadonlyMap<BuildingKind, number>
 ): boolean {
-  if (value === null) return true;
   if (!isPlainObject(value)) return false;
   if (
     value.action !== "UPGRADE_HALL" &&
@@ -308,7 +304,7 @@ function isValidActiveConstruction(
   if (!isSafeInt(value.startedTurn) || value.startedTurn < 0) return false;
 
   if (value.action === "UPGRADE_HALL") {
-    if (track !== "CIVIL" || value.buildingKind !== undefined) return false;
+    if (value.buildingKind !== undefined) return false;
     return isSafeInt(value.targetTier) && value.targetTier === hallTier + 1 && value.targetTier <= 5;
   }
 
@@ -316,18 +312,40 @@ function isValidActiveConstruction(
     return false;
   }
   const kind = value.buildingKind as BuildingKind;
-  if (getBuildingTrack(kind) !== track) return false;
   const chain = BUILDING_SPECS[kind];
   if (!isSafeInt(value.targetTier) || value.targetTier < 1 || value.targetTier > chain.tiers.length) {
     return false;
   }
 
   if (value.action === "BUILD") {
-    return value.targetTier === 1 && !buildingTiers.has(kind) && buildingTiers.size < maxSlots;
+    return value.targetTier === 1 && !buildingTiers.has(kind);
   }
 
   const existingTier = buildingTiers.get(kind);
   return existingTier !== undefined && value.targetTier === existingTier + 1;
+}
+
+function isValidConstructions(
+  value: unknown,
+  hallTier: number,
+  buildingTiers: ReadonlyMap<BuildingKind, number>,
+  maxSlots: number
+): boolean {
+  if (!Array.isArray(value)) return false;
+  const kinds = new Set<BuildingKind | undefined>();
+  const trackStarts = new Set<string>();
+  let pendingBuilds = 0;
+  for (const entry of value) {
+    if (!isValidActiveConstruction(entry, hallTier, buildingTiers)) return false;
+    const kind = entry.buildingKind as BuildingKind | undefined;
+    if (kinds.has(kind)) return false;
+    kinds.add(kind);
+    const trackStart = `${getBuildingTrack(kind)}:${entry.startedTurn}`;
+    if (trackStarts.has(trackStart)) return false;
+    trackStarts.add(trackStart);
+    if (entry.action === "BUILD") pendingBuilds += 1;
+  }
+  return buildingTiers.size + pendingBuilds <= maxSlots;
 }
 
 function isValidRecruitments(
@@ -389,16 +407,7 @@ function isValidSettlement(value: unknown): boolean {
   const cap = computeSettlementCapacity(value as unknown as Settlement);
   if (value.buildings.length > cap.maxSlots) return false;
 
-  if (!isValidActiveConstruction(value.activeConstruction, "CIVIL", value.hallTier, buildingTiers, cap.maxSlots)) {
-    return false;
-  }
-  if (!isValidActiveConstruction(value.militaryConstruction, "MILITARY", value.hallTier, buildingTiers, cap.maxSlots)) {
-    return false;
-  }
-  const pendingBuilds = [value.activeConstruction, value.militaryConstruction].filter(
-    (active) => isPlainObject(active) && active.action === "BUILD"
-  ).length;
-  if (buildingTiers.size + pendingBuilds > cap.maxSlots) return false;
+  if (!isValidConstructions(value.constructions, value.hallTier, buildingTiers, cap.maxSlots)) return false;
   if (!isValidRecruitments(value.recruitments, buildingTiers)) return false;
   const maxIntrinsicGarrison = Math.max(20, Math.floor(cap.garrisonCap / 2));
   if (
@@ -657,12 +666,9 @@ export function isValidGameState(state: unknown): state is GameState {
     const owner = factionById.get(s.factionId);
     if (!owner) return false;
     if (
-      s.activeConstruction?.buildingKind &&
-      !canBuildFaithBuilding(
-        owner.religion,
-        s.activeConstruction.buildingKind,
-        s.activeConstruction.targetTier
-      ).allowed
+      s.constructions.some(
+        (c) => c.buildingKind !== undefined && !canBuildFaithBuilding(owner.religion, c.buildingKind, c.targetTier).allowed
+      )
     ) {
       return false;
     }

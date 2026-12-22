@@ -142,19 +142,91 @@ describe("M10 construction tracks", () => {
     const civil = start(newState(), "LUMBER_CAMP");
     const both = start(civil, "TRAINING_YARD");
     const capital = capitalOf(both);
-    expect(capital.activeConstruction?.buildingKind).toBe("LUMBER_CAMP");
-    expect(capital.militaryConstruction?.buildingKind).toBe("TRAINING_YARD");
-    expect(capital.militaryConstruction?.startedTurn).toBe(initialTurn);
+    expect(capital.constructions.map((c) => c.buildingKind)).toEqual(["LUMBER_CAMP", "TRAINING_YARD"]);
+    expect(capital.constructions[1]!.startedTurn).toBe(initialTurn);
   });
 
-  it("keeps a track busy until its build completes", () => {
-    const queued = start(newState(), "LUMBER_CAMP");
-    const midBuild = advance(queued, 1);
-    expect(() => start(midBuild, "GRANARY")).toThrow(/already has active CIVIL construction/);
+  it("runs two builds on the same track that started on consecutive turns in parallel", () => {
+    const first = start(newState(), "LUMBER_CAMP");
+    const midBuild = advance(first, 1);
+    const both = start(midBuild, "GRANARY");
+    expect(capitalOf(both).constructions.map((c) => c.buildingKind)).toEqual(["LUMBER_CAMP", "GRANARY"]);
 
-    const built = advance(midBuild, BUILDING_SPECS.LUMBER_CAMP.tiers[0]!.buildTurns - 1);
-    const next = start(built, "GRANARY");
-    expect(capitalOf(next).activeConstruction?.buildingKind).toBe("GRANARY");
+    const stepped = advance(both, 1);
+    const remaining = capitalOf(stepped).constructions.map((c) => c.turnsRemaining);
+    const before = capitalOf(both).constructions.map((c) => c.turnsRemaining);
+    expect(remaining).toEqual(before.map((turns) => turns - 1));
+
+    const done = advance(both, 12);
+    const built = capitalOf(done);
+    expect(built.constructions).toEqual([]);
+    expect(built.buildings.map((b) => b.kind)).toEqual(expect.arrayContaining(["LUMBER_CAMP", "GRANARY"]));
+  });
+
+  it("rejects a second start on the same track in the same turn while a build is in progress", () => {
+    const queued = start(advance(start(newState(), "LUMBER_CAMP"), 1), "GRANARY");
+    expect(() => start(queued, "FARMSTEAD")).toThrow(/already started a CIVIL construction this turn/);
+  });
+
+  it("rejects expanding a building that is already under construction", () => {
+    const built = withSettlement(newState(), capitalOf(newState()).id, {
+      buildings: [{ kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 }]
+    });
+    const upgrading = applyCommand(
+      built,
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: capitalOf(built).id,
+        action: "UPGRADE_BUILDING",
+        buildingKind: "LUMBER_CAMP"
+      },
+      twinFjords
+    ).state;
+    const midUpgrade = advance(upgrading, 1);
+    expect(() =>
+      applyCommand(
+        midUpgrade,
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: capitalOf(midUpgrade).id,
+          action: "UPGRADE_BUILDING",
+          buildingKind: "LUMBER_CAMP"
+        },
+        twinFjords
+      )
+    ).toThrow(/already has LUMBER_CAMP under construction/);
+  });
+
+  it("rejects a second build of a kind that is already queued", () => {
+    const queued = start(newState(), "LUMBER_CAMP");
+    expect(() => start(advance(queued, 1), "LUMBER_CAMP")).toThrow(/already has LUMBER_CAMP under construction/);
+  });
+
+  it("rejects a second Hall upgrade while one is in progress", () => {
+    const upgrading = applyCommand(
+      newState(),
+      {
+        type: "START_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: capitalOf(newState()).id,
+        action: "UPGRADE_HALL"
+      },
+      twinFjords
+    ).state;
+    expect(() =>
+      applyCommand(
+        advance(upgrading, 1),
+        {
+          type: "START_CONSTRUCTION",
+          factionId: "clan-bjorn",
+          settlementId: capitalOf(upgrading).id,
+          action: "UPGRADE_HALL"
+        },
+        twinFjords
+      )
+    ).toThrow(/already has a Hall upgrade under construction/);
   });
 
   it("refunds a same-turn cancel fully and frees the track for this turn", () => {
@@ -168,15 +240,15 @@ describe("M10 construction tracks", () => {
         type: "CANCEL_CONSTRUCTION",
         factionId: "clan-bjorn",
         settlementId: capital.id,
-        track: "CIVIL"
+        buildingKind: "LUMBER_CAMP"
       },
       twinFjords
     ).state;
     expect(treasuryOf(cancelled).timber).toBe(before);
-    expect(capitalOf(cancelled).activeConstruction).toBeNull();
+    expect(capitalOf(cancelled).constructions).toEqual([]);
 
     const restarted = start(cancelled, "GRANARY");
-    expect(capitalOf(restarted).activeConstruction?.buildingKind).toBe("GRANARY");
+    expect(capitalOf(restarted).constructions.map((c) => c.buildingKind)).toEqual(["GRANARY"]);
   });
 
   it("refunds half when cancelling a build started in an earlier turn", () => {
@@ -190,14 +262,29 @@ describe("M10 construction tracks", () => {
         type: "CANCEL_CONSTRUCTION",
         factionId: "clan-bjorn",
         settlementId: capitalOf(midBuild).id,
-        track: "CIVIL"
+        buildingKind: "LUMBER_CAMP"
       },
       twinFjords
     ).state;
     expect(treasuryOf(cancelled).timber).toBe(timberBeforeCancel + Math.floor(cost / 2));
   });
 
-  it("cancels only the requested track", () => {
+  it("cancels only the build named by kind when several are in progress", () => {
+    const both = start(advance(start(newState(), "LUMBER_CAMP"), 1), "GRANARY");
+    const cancelled = applyCommand(
+      both,
+      {
+        type: "CANCEL_CONSTRUCTION",
+        factionId: "clan-bjorn",
+        settlementId: capitalOf(both).id,
+        buildingKind: "GRANARY"
+      },
+      twinFjords
+    ).state;
+    expect(capitalOf(cancelled).constructions.map((c) => c.buildingKind)).toEqual(["LUMBER_CAMP"]);
+  });
+
+  it("cancels the military build by kind and keeps the civil build", () => {
     const both = start(start(newState(), "LUMBER_CAMP"), "TRAINING_YARD");
     const cancelled = applyCommand(
       both,
@@ -205,12 +292,28 @@ describe("M10 construction tracks", () => {
         type: "CANCEL_CONSTRUCTION",
         factionId: "clan-bjorn",
         settlementId: capitalOf(both).id,
-        track: "MILITARY"
+        buildingKind: "TRAINING_YARD"
       },
       twinFjords
     ).state;
-    expect(capitalOf(cancelled).militaryConstruction).toBeNull();
-    expect(capitalOf(cancelled).activeConstruction?.buildingKind).toBe("LUMBER_CAMP");
+    expect(capitalOf(cancelled).constructions.map((c) => c.buildingKind)).toEqual(["LUMBER_CAMP"]);
+  });
+
+  it("counts a build started on an earlier turn against the shared slots", () => {
+    const initial = newState();
+    const capital = capitalOf(initial);
+    const maxSlots = computeSettlementCapacity(capital).maxSlots;
+    const fillers: BuildingKind[] = ["FARMSTEAD", "LUMBER_CAMP", "IRON_MINE", "RUNESTONE", "TRADING_POST"];
+    const filled = withSettlement(initial, capital.id, {
+      buildings: fillers.slice(0, maxSlots - 1).map((kind) => ({
+        kind,
+        tier: 1,
+        masteryXp: 0,
+        idleTurns: 0
+      }))
+    });
+    const oneFree = advance(start(filled, "GRANARY"), 1);
+    expect(() => start(oneFree, "TRAINING_YARD")).toThrow(/no free building slots/);
   });
 
   it("counts builds pending on either track against the shared building slots", () => {
@@ -410,6 +513,24 @@ describe("M10 regiment recruitment", () => {
     }
     expect(rejected).toEqual([]);
   });
+
+  it("lets a bot keep more than one build in progress on the same track", () => {
+    const planner = new TsBotPlanner();
+    let state = newState("BERSERKER_RAIDER");
+    let maxCivilInProgress = 0;
+    for (let turn = 0; turn < 12; turn++) {
+      const commands = planner.planAllBotsTurn(state, twinFjords);
+      state = applyTurnBatch(state, { turn: state.turn, commands }, twinFjords, {
+        skipInvalidCommands: true
+      }).state;
+      const astrid = state.settlements.filter((s) => s.factionId === "clan-astrid");
+      for (const s of astrid) {
+        const civil = s.constructions.filter((c) => getBuildingTrack(c.buildingKind) === "CIVIL").length;
+        maxCivilInProgress = Math.max(maxCivilInProgress, civil);
+      }
+    }
+    expect(maxCivilInProgress).toBeGreaterThan(1);
+  });
 });
 
 describe("M10 save validation and multiplayer command validation", () => {
@@ -453,7 +574,7 @@ describe("M10 save validation and multiplayer command validation", () => {
           type: "CANCEL_CONSTRUCTION",
           factionId: "clan-bjorn",
           settlementId: "clan-bjorn-hold-1_1",
-          track: "MILITARY"
+          buildingKind: "TRAINING_YARD"
         })
       )
     ).not.toBeNull();
@@ -463,7 +584,7 @@ describe("M10 save validation and multiplayer command validation", () => {
           type: "CANCEL_CONSTRUCTION",
           factionId: "clan-bjorn",
           settlementId: "clan-bjorn-hold-1_1",
-          track: "NAVAL"
+          track: "MILITARY"
         })
       )
     ).toBeNull();
@@ -480,7 +601,7 @@ describe("M10 save validation and multiplayer command validation", () => {
     ).toBeNull();
   });
 
-  it("accepts a mid-recruitment save and rejects tampered recruitment or track state", () => {
+  it("accepts a mid-recruitment save and rejects tampered recruitment state", () => {
     const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");
     expect(isValidGameState(recruiting)).toBe(true);
 
@@ -495,39 +616,62 @@ describe("M10 save validation and multiplayer command validation", () => {
 
     const withoutYard = withSettlement(recruiting, capital.id, { buildings: [] });
     expect(isValidGameState(withoutYard)).toBe(false);
-
-    const militaryInCivil = withSettlement(newState(), capital.id, {
-      activeConstruction: {
-        action: "BUILD",
-        buildingKind: "TRAINING_YARD",
-        targetTier: 1,
-        turnsRemaining: 3,
-        costPaid: BUILDING_SPECS.TRAINING_YARD.tiers[0]!.cost,
-        startedTurn: 1
-      }
-    });
-    expect(isValidGameState(militaryInCivil)).toBe(false);
   });
 
-  it("rejects saves whose pending builds on both tracks exceed the settlement slots", () => {
+  it("accepts several builds on one track started on different turns and rejects same-turn or duplicate ones", () => {
     const initial = newState();
     const capital = capitalOf(initial);
-    const maxSlots = computeSettlementCapacity(capital).maxSlots;
-    const fillers: BuildingKind[] = ["FARMSTEAD", "LUMBER_CAMP", "IRON_MINE", "RUNESTONE", "TRADING_POST"];
-    const pending = (kind: BuildingKind) => ({
+    const pending = (kind: BuildingKind, startedTurn: number) => ({
       action: "BUILD" as const,
       buildingKind: kind,
       targetTier: 1,
       turnsRemaining: 3,
       costPaid: BUILDING_SPECS[kind].tiers[0]!.cost,
-      startedTurn: 1
+      startedTurn
+    });
+    const staggered = withSettlement(initial, capital.id, {
+      constructions: [pending("GRANARY", 1), pending("LUMBER_CAMP", 2)]
+    });
+    expect(isValidGameState(staggered)).toBe(true);
+
+    const sameTurn = withSettlement(initial, capital.id, {
+      constructions: [pending("GRANARY", 1), pending("LUMBER_CAMP", 1)]
+    });
+    expect(isValidGameState(sameTurn)).toBe(false);
+
+    const duplicate = withSettlement(initial, capital.id, {
+      constructions: [pending("GRANARY", 1), pending("GRANARY", 2)]
+    });
+    expect(isValidGameState(duplicate)).toBe(false);
+  });
+
+  it("rejects saves whose pending builds exceed the settlement slots", () => {
+    const initial = newState();
+    const capital = capitalOf(initial);
+    const maxSlots = computeSettlementCapacity(capital).maxSlots;
+    const fillers: BuildingKind[] = ["FARMSTEAD", "LUMBER_CAMP", "IRON_MINE", "RUNESTONE", "TRADING_POST"];
+    const pending = (kind: BuildingKind, startedTurn: number) => ({
+      action: "BUILD" as const,
+      buildingKind: kind,
+      targetTier: 1,
+      turnsRemaining: 3,
+      costPaid: BUILDING_SPECS[kind].tiers[0]!.cost,
+      startedTurn
     });
     const overfull = withSettlement(initial, capital.id, {
       buildings: fillers.slice(0, maxSlots - 1).map((kind) => ({ kind, tier: 1, masteryXp: 0, idleTurns: 0 })),
-      activeConstruction: pending("GRANARY"),
-      militaryConstruction: pending("TRAINING_YARD")
+      constructions: [pending("GRANARY", 1), pending("TRAINING_YARD", 2)]
     });
     expect(isValidGameState(overfull)).toBe(false);
+  });
+
+  it("changes the stateHash when only the in-progress builds differ", () => {
+    const initial = newState();
+    const capital = capitalOf(initial);
+    const queued = start(initial, "LUMBER_CAMP");
+    expect(computeStateHash(queued)).not.toBe(computeStateHash(initial));
+    const other = withSettlement(queued, capital.id, { constructions: [] });
+    expect(computeStateHash(other)).not.toBe(computeStateHash(queued));
   });
 });
 

@@ -56,7 +56,7 @@ export interface SettlementDrawerProps {
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
-  readonly onCancelConstruction: (track: ConstructionTrack) => void;
+  readonly onCancelConstruction: (buildingKind: BuildingKind | undefined) => void;
   readonly onRecruit: (regimentType: RecruitableRegimentKind) => void;
   readonly onCancelRecruitment: (regimentType: RecruitableRegimentKind) => void;
   readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
@@ -122,24 +122,18 @@ export function SettlementDrawer({
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
     settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
-  const activeByTrack: Record<ConstructionTrack, ActiveConstruction | null> = {
-    CIVIL: settlement.activeConstruction,
-    MILITARY: settlement.militaryConstruction
-  };
-  const trackBusyReason = (track: ConstructionTrack): string | null => {
-    const active = activeByTrack[track];
-    if (active === null) return null;
-    return active.startedTurn === currentTurn
+  const constructionsOnTrack = (track: ConstructionTrack): readonly ActiveConstruction[] =>
+    settlement.constructions.filter((c) => getBuildingTrack(c.buildingKind) === track);
+  const trackBusyReason = (track: ConstructionTrack): string | null =>
+    constructionsOnTrack(track).some((c) => c.startedTurn === currentTurn)
       ? `${TRACK_LABEL[track]} track already used this turn`
-      : `${TRACK_LABEL[track]} track busy`;
-  };
+      : null;
   const trackStatus = (track: ConstructionTrack): string => {
-    const active = activeByTrack[track];
-    if (active === null) return "free";
-    return active.startedTurn === currentTurn
-      ? "slot used this turn"
-      : `building ${describeBuild(active)} (${active.turnsRemaining} turn(s))`;
+    const builds = constructionsOnTrack(track);
+    if (builds.some((c) => c.startedTurn === currentTurn)) return "slot used this turn";
+    return builds.length === 0 ? "free" : `${builds.length} in progress`;
   };
+  const hallUpgradeInProgress = settlement.constructions.some((c) => c.action === "UPGRADE_HALL");
   const describeBuild = (active: ActiveConstruction): string => {
     if (active.action === "UPGRADE_HALL") {
       return HALL_TIER_SPECS[active.targetTier as HallTier].label;
@@ -318,12 +312,10 @@ export function SettlementDrawer({
           </div>
         )}
 
-        {CONSTRUCTION_TRACKS.map((track) => {
-          const active = activeByTrack[track];
-          if (!active) return null;
-          return (
+        {CONSTRUCTION_TRACKS.flatMap((track) =>
+          constructionsOnTrack(track).map((active) => (
             <div
-              key={track}
+              key={`${track}-${active.buildingKind ?? "HALL"}`}
               className="construction-banner"
               data-testid={track === "CIVIL" ? "active-construction-banner" : "active-military-banner"}
             >
@@ -335,13 +327,13 @@ export function SettlementDrawer({
                 type="button"
                 className="cam-btn"
                 data-testid={track === "CIVIL" ? "cancel-construction-btn" : "cancel-military-btn"}
-                onClick={() => onCancelConstruction(track)}
+                onClick={() => onCancelConstruction(active.buildingKind)}
               >
                 Cancel ({cancelRefundLabel(active)})
               </button>
             </div>
-          );
-        })}
+          ))
+        )}
 
         <div className="settlement-section">
           <div className="hud-section-label">Central Hold Chain</div>
@@ -362,7 +354,9 @@ export function SettlementDrawer({
                 className="hud-btn-secondary"
                 data-testid="upgrade-hall-btn"
                 disabled={
-                  trackBusyReason("CIVIL") !== null || !canAfford(treasury, nextHallSpec.upgradeCost)
+                  trackBusyReason("CIVIL") !== null ||
+                  hallUpgradeInProgress ||
+                  !canAfford(treasury, nextHallSpec.upgradeCost)
                 }
                 onClick={onUpgradeHall}
               >
@@ -398,6 +392,9 @@ export function SettlementDrawer({
                   const trackBusy = trackBusyReason(getBuildingTrack(b.kind));
                   if (trackBusy) {
                     upgradeDisabledReasons.push(trackBusy);
+                  }
+                  if (settlement.constructions.some((c) => c.buildingKind === b.kind)) {
+                    upgradeDisabledReasons.push("Already under construction");
                   }
                   if (!canAfford(treasury, nextSpec.cost)) {
                     upgradeDisabledReasons.push("Insufficient resources");
@@ -483,6 +480,9 @@ export function SettlementDrawer({
                     }
                     if (busy) {
                       disabledReasons.push(busy);
+                    }
+                    if (settlement.constructions.some((c) => c.buildingKind === kind)) {
+                      disabledReasons.push("Already under construction");
                     }
                     if (slotsFull) {
                       disabledReasons.push("No free building slots");

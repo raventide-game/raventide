@@ -80,7 +80,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   RECORD_DEED: new Set(["type", "factionId", "renownDelta"]),
   MOVE_WARBAND: new Set(["type", "factionId", "warbandId", "path"]),
   START_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "action", "buildingKind"]),
-  CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "track"]),
+  CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "buildingKind"]),
   RECRUIT_REGIMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
   CANCEL_RECRUITMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
   START_SIEGE: new Set(["type", "factionId", "warbandId", "settlementId"]),
@@ -611,7 +611,7 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
     case "CANCEL_CONSTRUCTION":
       return (
         isSafeString(raw.settlementId, 128) &&
-        (raw.track === undefined || raw.track === "CIVIL" || raw.track === "MILITARY")
+        (raw.buildingKind === undefined || isSafeString(raw.buildingKind, 64))
       );
     case "RECRUIT_REGIMENT":
     case "CANCEL_RECRUITMENT":

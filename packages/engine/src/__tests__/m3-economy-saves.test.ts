@@ -131,8 +131,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
 
     const capitalQueued = queued.state.settlements.find((s) => s.id === capital.id)!;
-    expect(capitalQueued.activeConstruction).not.toBeNull();
-    expect(capitalQueued.activeConstruction!.buildingKind).toBe("LUMBER_CAMP");
+    expect(capitalQueued.constructions).not.toEqual([]);
+    expect(capitalQueued.constructions[0]!.buildingKind).toBe("LUMBER_CAMP");
     const timberAfterQueue = queued.state.factions.find((f) => f.id === "clan-bjorn")!.treasury.timber;
     expect(timberAfterQueue).toBe(timberBefore - BUILDING_SPECS.LUMBER_CAMP.tiers[0]!.cost.timber);
 
@@ -157,11 +157,12 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       {
         type: "CANCEL_CONSTRUCTION",
         factionId: "clan-bjorn",
-        settlementId: capital.id
+        settlementId: capital.id,
+        buildingKind: "LUMBER_CAMP"
       },
       twinFjords
     );
-    expect(cancelled.state.settlements.find((s) => s.id === capital.id)!.activeConstruction).toBeNull();
+    expect(cancelled.state.settlements.find((s) => s.id === capital.id)!.constructions).toEqual([]);
     const timberAfterCancel = cancelled.state.factions.find((f) => f.id === "clan-bjorn")!.treasury.timber;
     expect(timberAfterCancel).toBeGreaterThan(timberAfterQueue);
 
@@ -184,7 +185,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     }
 
     const builtSettlement = cur.settlements.find((s) => s.id === capital.id)!;
-    expect(builtSettlement.activeConstruction).toBeNull();
+    expect(builtSettlement.constructions).toEqual([]);
     expect(builtSettlement.buildings.some((b) => b.kind === "LUMBER_CAMP" && b.tier === 1)).toBe(true);
   });
 
@@ -272,7 +273,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
         const bjorn = state.factions.find((f) => f.id === "clan-bjorn")!;
         const commands = [];
 
-        if (!cap.activeConstruction && buildCursor < buildOrder.length) {
+        if (cap.constructions.length === 0 && buildCursor < buildOrder.length) {
           const kind = buildOrder[buildCursor]!;
           const cost = BUILDING_SPECS[kind].tiers[0]!.cost;
           if (
@@ -496,7 +497,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       },
       twinFjords
     ).state;
-    const activeHall = hallQueued.settlements.find((s) => s.id === cap.id)!.activeConstruction!;
+    const activeHall = hallQueued.settlements.find((s) => s.id === cap.id)!.constructions[0]!;
     expect(activeHall.action).toBe("UPGRADE_HALL");
     expect(activeHall.buildingKind).toBeUndefined();
 
@@ -718,7 +719,8 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const cmdCancel = {
       type: "CANCEL_CONSTRUCTION" as const,
       factionId: "clan-bjorn",
-      settlementId: capId
+      settlementId: capId,
+      buildingKind: "LUMBER_CAMP" as const
     };
 
     const resAB = applyTurnBatch(queued, { turn: queued.turn, commands: [cmdStart, cmdCancel] }, twinFjords);
@@ -851,7 +853,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
   });
 
-  it("rejects saves with excessive commander bonusVision/bonusMp, duplicate or over-slot buildings, and contradictory activeConstruction", async () => {
+  it("rejects saves with excessive commander bonusVision/bonusMp, duplicate or over-slot buildings, and contradictory constructions", async () => {
     const sim = await loadSimWasm(readFileSync(wasmPath));
     const enc = new TextEncoder();
     const salt = new Uint8Array(16).fill(0x55);
@@ -949,40 +951,44 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     };
     expect(() => decodeSaveFile(sim, sealState(overSlotsState))).toThrow(/corrupted or tampered/i);
 
-    // 4. Contradictory activeConstruction: UPGRADE_HALL with targetTier <= hallTier
+    // 4. Contradictory constructions: UPGRADE_HALL with targetTier <= hallTier
     const badHallUpgradeState: GameState = {
       ...validState,
       settlements: [
         {
           ...cap,
           hallTier: 2,
-          activeConstruction: {
-            action: "UPGRADE_HALL",
-            targetTier: 2,
-            turnsRemaining: 1,
-            costPaid: zeroCost,
-            startedTurn: 0
-          }
+          constructions: [
+            {
+              action: "UPGRADE_HALL",
+              targetTier: 2,
+              turnsRemaining: 1,
+              costPaid: zeroCost,
+              startedTurn: 0
+            }
+          ]
         }
       ]
     };
     expect(() => decodeSaveFile(sim, sealState(badHallUpgradeState))).toThrow(/corrupted or tampered/i);
 
-    // 5. Contradictory activeConstruction: BUILD for already-built kind or when slots full or targetTier !== 1
+    // 5. Contradictory constructions: BUILD for already-built kind or when slots full or targetTier !== 1
     const dupBuildState: GameState = {
       ...validState,
       settlements: [
         {
           ...cap,
           buildings: [{ kind: "FARMSTEAD", tier: 1, masteryXp: 0, idleTurns: 0 }],
-          activeConstruction: {
-            action: "BUILD",
-            buildingKind: "FARMSTEAD",
-            targetTier: 1,
-            turnsRemaining: 1,
-            costPaid: zeroCost,
-            startedTurn: 0
-          }
+          constructions: [
+            {
+              action: "BUILD",
+              buildingKind: "FARMSTEAD",
+              targetTier: 1,
+              turnsRemaining: 1,
+              costPaid: zeroCost,
+              startedTurn: 0
+            }
+          ]
         }
       ]
     };
@@ -1000,34 +1006,38 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
             { kind: "LUMBER_CAMP", tier: 1, masteryXp: 0, idleTurns: 0 },
             { kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 }
           ],
-          activeConstruction: {
-            action: "BUILD",
-            buildingKind: "PALISADE",
-            targetTier: 1,
-            turnsRemaining: 1,
-            costPaid: zeroCost,
-            startedTurn: 0
-          }
+          constructions: [
+            {
+              action: "BUILD",
+              buildingKind: "PALISADE",
+              targetTier: 1,
+              turnsRemaining: 1,
+              costPaid: zeroCost,
+              startedTurn: 0
+            }
+          ]
         }
       ]
     };
     expect(() => decodeSaveFile(sim, sealState(fullSlotBuildState))).toThrow(/corrupted or tampered/i);
 
-    // 6. Contradictory activeConstruction: UPGRADE_BUILDING missing existing building or wrong targetTier
+    // 6. Contradictory constructions: UPGRADE_BUILDING missing existing building or wrong targetTier
     const missingUpgradeState: GameState = {
       ...validState,
       settlements: [
         {
           ...cap,
           buildings: [],
-          activeConstruction: {
-            action: "UPGRADE_BUILDING",
-            buildingKind: "FARMSTEAD",
-            targetTier: 2,
-            turnsRemaining: 1,
-            costPaid: zeroCost,
-            startedTurn: 0
-          }
+          constructions: [
+            {
+              action: "UPGRADE_BUILDING",
+              buildingKind: "FARMSTEAD",
+              targetTier: 2,
+              turnsRemaining: 1,
+              costPaid: zeroCost,
+              startedTurn: 0
+            }
+          ]
         }
       ]
     };
