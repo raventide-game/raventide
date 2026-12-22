@@ -758,7 +758,7 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in CANCEL_RECRUITMENT: ${cmd.settlementId}`);
     }
-    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.regimentType);
+    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.regimentType, state.turn);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({

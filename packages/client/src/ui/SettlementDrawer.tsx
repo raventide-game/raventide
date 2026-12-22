@@ -592,7 +592,7 @@ export function SettlementDrawer({
                 data-testid={`cancel-recruit-${order.regimentKind}`}
                 onClick={() => onCancelRecruitment(order.regimentKind)}
               >
-                Cancel (Full Refund)
+                Cancel ({order.startedTurn === currentTurn ? "Full Refund" : "50% Refund"})
               </button>
             </div>
           ))}

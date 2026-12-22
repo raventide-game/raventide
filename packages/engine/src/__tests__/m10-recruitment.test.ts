@@ -464,6 +464,30 @@ describe("M10 regiment recruitment", () => {
     expect(treasuryOf(cancelled).silver).toBe(silverBefore);
   });
 
+  it("refunds a recruitment cancel in full in the start turn and half after that", () => {
+    const yard = withTrainingYard(newState());
+    const queued = recruit(yard, "SPEARMEN");
+    const cancel = (state: GameState): GameState =>
+      applyCommand(
+        state,
+        { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId: capitalOf(state).id, regimentType: "SPEARMEN" },
+        twinFjords
+      ).state;
+
+    const order = capitalOf(queued).recruitments[0]!;
+    const sameTurn = cancel(queued);
+    expect(treasuryOf(sameTurn).silver).toBe(treasuryOf(queued).silver + order.costPaid.silver);
+    expect(treasuryOf(sameTurn).iron).toBe(treasuryOf(queued).iron + order.costPaid.iron);
+    expect(capitalOf(sameTurn).karls).toBe(capitalOf(queued).karls + order.costPaid.karls);
+
+    const later = advance(queued, 1);
+    const laterOrder = capitalOf(later).recruitments[0]!;
+    const laterCancel = cancel(later);
+    expect(treasuryOf(laterCancel).silver).toBe(treasuryOf(later).silver + Math.floor(laterOrder.costPaid.silver / 2));
+    expect(treasuryOf(laterCancel).iron).toBe(treasuryOf(later).iron + Math.floor(laterOrder.costPaid.iron / 2));
+    expect(capitalOf(laterCancel).karls).toBe(capitalOf(later).karls + Math.floor(laterOrder.costPaid.karls / 2));
+  });
+
   it("produces the same stateHash for the same seed and command sequence", () => {
     const run = (): string => {
       const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");

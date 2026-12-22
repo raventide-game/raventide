@@ -1387,7 +1387,8 @@ export function startRecruitment(
 export function cancelRecruitment(
   faction: FactionState,
   settlement: Settlement,
-  regimentKind: RecruitableRegimentKind
+  regimentKind: RecruitableRegimentKind,
+  turn: number
 ): { faction: FactionState; settlement: Settlement; label: string } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
@@ -1399,18 +1400,20 @@ export function cancelRecruitment(
   if (!order) {
     throw new Error(`${settlement.name} is not training ${REGIMENT_SPECS[regimentKind].label}`);
   }
+  const refundShare = (amount: number): number =>
+    order.startedTurn === turn ? amount : Math.floor(amount / 2);
   const refund: ResourceBundle = {
     timber: 0,
-    iron: order.costPaid.iron,
+    iron: refundShare(order.costPaid.iron),
     stone: 0,
-    silver: order.costPaid.silver
+    silver: refundShare(order.costPaid.silver)
   };
   return {
     faction: { ...faction, treasury: addResources(faction.treasury, refund) },
     settlement: {
       ...settlement,
-      karls: settlement.karls + order.costPaid.karls,
-      food: settlement.food + order.costPaid.food,
+      karls: settlement.karls + refundShare(order.costPaid.karls),
+      food: settlement.food + refundShare(order.costPaid.food),
       recruitments: settlement.recruitments.filter((r) => r !== order)
     },
     label: REGIMENT_SPECS[regimentKind].label
