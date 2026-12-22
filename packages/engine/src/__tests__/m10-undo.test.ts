@@ -132,7 +132,7 @@ function hashOf(state: GameState): string {
 
 describe("isUndoableCommand", () => {
   for (const [type, expected] of Object.entries(EXPECTED_UNDOABLE)) {
-    it(`classifies ${type} as ${expected ? "undoable" : "barrier"}`, () => {
+    it(`classifies ${type} as ${expected ? "undoable" : "not undoable"}`, () => {
       expect(isUndoableCommand({ type, factionId: BJORN } as GameCommand)).toBe(expected);
     });
   }
