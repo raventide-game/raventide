@@ -16635,7 +16635,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("Carbon Pass 25 MAJOR #1 (lastResolvedTurnReveals & Repro C): emits lastResolvedTurnReveals on RECONNECT_REQUEST(T-1) and auto-unfreezes DESYNCED via tryResolveVerifiedNextTurnFromDesync", () => {
+  it("Carbon Pass 25 MAJOR #1 (lastResolvedTurnReveals & Repro C): emits lastResolvedTurnReveals on RECONNECT_REQUEST(T-1), auto-unfreezes DESYNCED via tryResolveVerifiedNextTurnFromDesync, and drops a pre-DESYNCED evictee from the Turn 3 roster", () => {
     // Part A: N=3 post-eviction !DESYNCED reconnect when bravo missed alpha's reveal -> alpha emits lastResolvedTurnReveals on RECONNECT_REQUEST(1) -> bravo locally resolves Turn 1 -> Turn 2
     {
       const slots3 = make4PeerSlots().slice(0, 3);
@@ -16816,6 +16816,23 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(charlie.getSnapshot().phase).toBe("PLANNING");
       expect(charlie.getSnapshot().turn).toBe(2);
       expect(charlie.getSnapshot().stateHash).toBe(alpha.getSnapshot().stateHash);
+
+      // delta was evicted on Turn 1 before DESYNCED entry: it is on the Turn 2 roster but leaves the Turn 3 roster
+      expect(remoteRosterOf(charlie)).toContain("peer-delta");
+      const rivalTurn3 = (pid: PeerId): StateHashAckMessage => ({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "STATE_HASH_ACK",
+        turn: 3,
+        peerId: pid,
+        stateHash: "9".repeat(64),
+        chainHash: "8".repeat(64),
+        slotsHash: "7".repeat(64)
+      });
+      expect(charlie.handleMessage("peer-delta", rivalTurn3("peer-delta")).violation).toBeUndefined();
+      expect(charlie.handleMessage("peer-alpha", rivalTurn3("peer-alpha")).violation).toBeUndefined();
+      expect(charlie.handleMessage("peer-bravo", rivalTurn3("peer-bravo")).violation).toBeUndefined();
+      expect(charlie.getMajorityAheadAttestation()?.attestors).toEqual(["peer-alpha", "peer-bravo"]);
 
       // Now charlie joins {alpha, bravo} with 3rd vote to evict echo on Turn 2 (3/3 -> BOT)!
       const cVoteEcho = charlie.voteBotTakeover("clan-erik").outbound[0]!;
