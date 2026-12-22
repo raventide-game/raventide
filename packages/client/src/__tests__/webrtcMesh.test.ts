@@ -7667,9 +7667,9 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       });
     }
     expect(countReconnectReqs()).toBe(1);
-    expect(cInternal.lastAutoResyncKey).toBe(`2:${t2Slots}`);
+    expect(cInternal.lastAutoResyncKey).toBe(`2:${t2State}:${t2Chain}:${t2Slots}`);
 
-    // 2. peer-a's Turn 2 STATE_HASH_ACK with IDENTICAL (turn: 2, slotsHash) arrives right before peer-a's SNAPSHOT_SYNC
+    // 2. peer-a's Turn 2 STATE_HASH_ACK with IDENTICAL (turn: 2, stateHash, chainHash, slotsHash) arrives right before peer-a's SNAPSHOT_SYNC
     // (changing att.coordinatorPeerId from peer-b to peer-a) -> MUST NOT fire duplicate RECONNECT_REQUEST #2!
     cInternal.handleIncomingMessage("peer-a", {
       protocolVersion: 1,
@@ -7687,6 +7687,140 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     cInternal.transport.getConnectedPeers = () => ["peer-b", "peer-d"];
     cInternal.handlePeerDisconnected("peer-a");
     expect(countReconnectReqs()).toBe(2);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
+
+  it("Carbon Pass 16 MAJOR #6: includes stateHash:chainHash in attKey and re-triggers RECONNECT_REQUEST when a lagging coordinator whose stale SNAPSHOT_SYNC was rejected catches up to att.turn", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P16-STALE-COORD", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P16-STALE-COORD", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P16-STALE-COORD", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P16-STALE-COORD", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 79991);
+    await flushAsync(28);
+    expect(ctrlC.getSnapshot().session!.turn).toBe(1);
+
+    const aSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+    const cInternal = ctrlC as unknown as {
+      needsReconnectSync: boolean;
+      lastAutoResyncKey: string;
+      transport: {
+        broadcast: (payload: unknown) => number;
+        getConnectedPeers: () => readonly string[];
+      };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    const cBroadcasts: unknown[] = [];
+    cInternal.transport.broadcast = (payload: unknown) => {
+      cBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      cBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    const t2StateA = "1".repeat(64);
+    const t2ChainA = "2".repeat(64);
+    const t2Slots = "3".repeat(64);
+
+    // 1. {peer-b, peer-d} attest Turn 2 (t2StateA, t2ChainA, t2Slots) -> fires RECONNECT_REQUEST #1
+    for (const pid of ["peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P16-STALE-COORD",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2StateA,
+        chainHash: t2ChainA,
+        slotsHash: t2Slots
+      });
+    }
+    expect(countReconnectReqs()).toBe(1);
+    expect(cInternal.lastAutoResyncKey).toBe(`2:${t2StateA}:${t2ChainA}:${t2Slots}`);
+
+    // 2. Lagging coordinator peer-a (still at Turn 1!) responds with stale Turn 1 SNAPSHOT_SYNC -> rejected as stale!
+    const req1 = cBroadcasts.find(
+      (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+    )!;
+    const staleAlphaSnapT1 = aSess
+      .handleMessage("peer-c", req1)
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    expect(staleAlphaSnapT1).toBeDefined();
+    cInternal.handleIncomingMessage("peer-a", staleAlphaSnapT1);
+    expect(ctrlC.getSnapshot().errorMessage).toContain("INVALID_SNAPSHOT");
+    expect(countReconnectReqs()).toBe(1);
+
+    // 3. Lagging coordinator peer-a catches up to Turn 2 and sends STATE_HASH_ACK matching att -> MUST re-trigger RECONNECT_REQUEST #2!
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P16-STALE-COORD",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-a",
+      stateHash: t2StateA,
+      chainHash: t2ChainA,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(2);
+
+    // 4. Another duplicate Turn 2 ACK from peer-a does NOT re-trigger again!
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P16-STALE-COORD",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-a",
+      stateHash: t2StateA,
+      chainHash: t2ChainA,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(2);
+
+    // 5. Same (turn: 2, slotsHash) but NEW (stateHash, chainHash) from {peer-b, peer-d} -> MUST change attKey and trigger RECONNECT_REQUEST #3!
+    const t2StateB = "4".repeat(64);
+    const t2ChainB = "5".repeat(64);
+    for (const pid of ["peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P16-STALE-COORD",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2StateB,
+        chainHash: t2ChainB,
+        slotsHash: t2Slots
+      });
+    }
+    expect(cInternal.lastAutoResyncKey).toBe(`2:${t2StateB}:${t2ChainB}:${t2Slots}`);
+    expect(countReconnectReqs()).toBe(3);
 
     ctrlA.dispose();
     ctrlB.dispose();
