@@ -480,16 +480,23 @@ export class MultiplayerController {
       return;
     }
 
-    const turnBefore = this.session.getSnapshot().turn;
+    const prevSnap = this.session.getSnapshot();
+    const turnBefore = prevSnap.turn;
     const nonce = generateTurnNonce();
     const result = this.session.submitLocalTurn(commands, nonce);
+    const nextSnap = this.session.getSnapshot();
 
+    let preserveStatus = false;
     if (!result.violation) {
       this.errorMessage = "";
       this.statusMessage = `Committed Turn ${turnBefore} (${commands.length} command${commands.length === 1 ? "" : "s"})`;
     }
+    if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
+      preserveStatus = true;
+    }
 
-    this.applyStepResult(result);
+    this.applyStepResult(result, preserveStatus);
+    this.checkAndTriggerMajorityAutoResync(nextSnap);
   }
 
   voteBotTakeover(targetFactionId: FactionId): void {
@@ -499,13 +506,36 @@ export class MultiplayerController {
       return;
     }
 
+    const prevSnap = this.session.getSnapshot();
+    const prevController = prevSnap.slots.find(
+      (s) => s.factionId === prevSnap.localFactionId
+    )?.controller;
     const result = this.session.voteBotTakeover(targetFactionId);
+    const nextSnap = this.session.getSnapshot();
+    const nextLocalSlot = nextSnap.slots.find(
+      (s) => s.factionId === nextSnap.localFactionId
+    );
+    if (
+      result.turnResolved !== undefined ||
+      nextSnap.turn > prevSnap.turn ||
+      nextSnap.stateHash !== prevSnap.stateHash ||
+      (prevSnap.phase === "DESYNCED" && nextSnap.phase !== "DESYNCED") ||
+      (nextLocalSlot?.controller === "BOT" && prevController !== "BOT")
+    ) {
+      this.queuedCommandCount = 0;
+    }
+
+    let preserveStatus = false;
     if (!result.violation) {
       this.errorMessage = "";
       this.statusMessage = `Voted for bot takeover of ${targetFactionId}`;
     }
+    if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
+      preserveStatus = true;
+    }
 
-    this.applyStepResult(result);
+    this.applyStepResult(result, preserveStatus);
+    this.checkAndTriggerMajorityAutoResync(nextSnap);
   }
 
   requestReconnectSnapshot(excludedPeerId?: PeerId): void {
@@ -961,10 +991,36 @@ export class MultiplayerController {
       this.errorMessage = "";
       this.statusMessage = `Snapshot synced from ${msg.fromCoordinatorId} (Turn ${msg.state.turn})`;
       preserveStatus = true;
+    } else if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
+      preserveStatus = true;
     }
 
     this.applyStepResult(result, preserveStatus);
+    this.checkAndTriggerMajorityAutoResync(nextSnap);
+  }
 
+  private handleDesyncAutoClear(
+    prevSnap: P2PSessionSnapshot,
+    nextSnap: P2PSessionSnapshot,
+    result: P2PStepResult
+  ): boolean {
+    if (prevSnap.phase !== "DESYNCED" || nextSnap.phase === "DESYNCED") {
+      return false;
+    }
+    this.needsReconnectSync = false;
+    this.reconnectRequestedPeers.clear();
+    this.lastAutoResyncKey = "";
+    if (!result.violation) {
+      this.errorMessage = "";
+      this.statusMessage = "Desync resolved";
+    }
+    return true;
+  }
+
+  private checkAndTriggerMajorityAutoResync(nextSnap: P2PSessionSnapshot): void {
+    if (!this.session) {
+      return;
+    }
     const att = this.session.getMajorityAheadAttestation();
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
       const attKey = `${att.turn}:${att.slotsHash}:${att.coordinatorPeerId}`;

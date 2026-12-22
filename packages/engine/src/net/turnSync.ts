@@ -1547,8 +1547,10 @@ export class P2PTurnSyncSession {
 
     const voteTurn = this.state.turn;
     const prevCoordinator = this.coordinatorPeerId;
+    const wasDesynced = this.phase === "DESYNCED";
     this.recordBotTakeoverVote(targetFactionId, this.localPeerId);
     const evicted = this.tryApplyBotTakeover(targetFactionId);
+    const desyncAutoCleared = wasDesynced && this.phase !== "DESYNCED";
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
       this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
@@ -1563,6 +1565,23 @@ export class P2PTurnSyncSession {
         voterPeerId: this.localPeerId
       }
     ];
+
+    if (
+      desyncAutoCleared &&
+      this.localPendingReveal !== null &&
+      this.localPendingReveal.turn === this.state.turn &&
+      this.isLocalActiveHuman()
+    ) {
+      outbound.push({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: this.roomId,
+        type: "TURN_COMMIT",
+        turn: this.localPendingReveal.turn,
+        peerId: this.localPeerId,
+        factionId: this.localFactionId,
+        commitHash: this.localPendingReveal.commitHash
+      });
+    }
 
     const outcome = this.advanceProtocolState(outbound);
     if (evicted && !outcome.turnResolved && this.isLocalActiveHuman() && this.state.turn >= 1) {
@@ -1643,10 +1662,9 @@ export class P2PTurnSyncSession {
       group.attestors.push(peerId);
     }
 
-    const majorityThreshold = Math.floor(remoteHumanCount / 2);
-    const minAttestors = turn === this.state.turn ? 2 : 1;
+    const minAttestors = Math.max(2, Math.floor(remoteHumanCount / 2) + 1);
     for (const group of groups.values()) {
-      if (group.attestors.length >= minAttestors && group.attestors.length > majorityThreshold) {
+      if (group.attestors.length >= minAttestors) {
         const sortedAttestors = [...group.attestors].sort(compareCodeUnits);
         const connectedAttestors = sortedAttestors.filter((pid) =>
           connectedRemoteHumanPeers.has(pid)
@@ -1856,7 +1874,7 @@ export class P2PTurnSyncSession {
       );
     }
 
-    if (this.phase === "DESYNCED") {
+    if (this.phase === "DESYNCED" && msg.turn !== this.state.turn) {
       return { outbound: [] };
     }
 
@@ -1904,6 +1922,9 @@ export class P2PTurnSyncSession {
       peerId: msg.peerId,
       commitHash: msg.commitHash
     });
+    if (this.phase === "DESYNCED") {
+      return { outbound: [] };
+    }
     const outbound: P2PWireMessage[] = [];
     const outcome = this.advanceProtocolState(outbound);
     return buildStepResult(
@@ -1951,7 +1972,7 @@ export class P2PTurnSyncSession {
         );
       }
 
-      if (this.phase === "DESYNCED") {
+      if (this.phase === "DESYNCED" && msg.turn !== this.state.turn) {
         return { outbound: [] };
       }
 
@@ -1978,7 +1999,7 @@ export class P2PTurnSyncSession {
         );
       }
 
-      if (this.phase === "DESYNCED") {
+      if (this.phase === "DESYNCED" && msg.turn !== this.state.turn) {
         return { outbound: [] };
       }
 
@@ -2039,6 +2060,9 @@ export class P2PTurnSyncSession {
 
     const committed = this.commitsByFaction.get(msg.factionId);
     if (committed === undefined || committed.peerId !== msg.peerId) {
+      if (this.phase === "DESYNCED") {
+        return { outbound: [] };
+      }
       return this.fail(
         isRelayed ? "SPOOFED_SENDER" : "REVEAL_HASH_MISMATCH",
         authenticatedSenderPeerId,
@@ -2088,6 +2112,10 @@ export class P2PTurnSyncSession {
 
     this.revealsByFaction.set(msg.factionId, verifiedReveal.commands);
     this.verifiedRevealsByFaction.set(msg.factionId, verifiedReveal);
+
+    if (this.phase === "DESYNCED") {
+      return { outbound: [] };
+    }
 
     const outbound: P2PWireMessage[] = [];
     const gossipKey = `${msg.turn}\0${msg.factionId}`;
@@ -2279,8 +2307,10 @@ export class P2PTurnSyncSession {
     }
 
     const prevCoordinator = this.coordinatorPeerId;
+    const wasDesynced = this.phase === "DESYNCED";
     this.recordBotTakeoverVote(msg.targetFactionId, msg.voterPeerId);
     const evicted = this.tryApplyBotTakeover(msg.targetFactionId);
+    const desyncAutoCleared = wasDesynced && this.phase !== "DESYNCED";
     this.coordinatorPeerId = electCoordinator(this.slots);
     const migratedCoordinator =
       this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
@@ -2292,6 +2322,23 @@ export class P2PTurnSyncSession {
       if (heldReveal !== undefined) {
         outbound.push(heldReveal);
       }
+    }
+
+    if (
+      desyncAutoCleared &&
+      this.localPendingReveal !== null &&
+      this.localPendingReveal.turn === this.state.turn &&
+      this.isLocalActiveHuman()
+    ) {
+      outbound.push({
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: this.roomId,
+        type: "TURN_COMMIT",
+        turn: this.localPendingReveal.turn,
+        peerId: this.localPeerId,
+        factionId: this.localFactionId,
+        commitHash: this.localPendingReveal.commitHash
+      });
     }
 
     const outcome = this.advanceProtocolState(outbound);
@@ -2472,34 +2519,30 @@ export class P2PTurnSyncSession {
               (s.controller === "HUMAN" && s.peerId === msg.fromCoordinatorId) ||
               (this.phase === "DESYNCED" && s.originalPeerId === msg.fromCoordinatorId)
           );
-        const localConnectedRemoteHumans = new Set<PeerId>([msg.fromCoordinatorId]);
-        for (const s of this.slots) {
-          if (
+        const senderConnectedInMsgSlots = msg.slots.some(
+          (s) =>
             s.controller === "HUMAN" &&
-            s.peerId !== null &&
+            s.peerId === msg.fromCoordinatorId &&
             s.peerId !== this.localPeerId &&
             s.connectionState === "CONNECTED"
-          ) {
-            localConnectedRemoteHumans.add(s.peerId);
-          }
-        }
-        const expectedMajorityCoordinator = electLowestPeerId(
-          msg.slots
-            .filter(
-              (s) =>
-                s.controller === "HUMAN" &&
-                s.peerId !== null &&
-                s.peerId !== this.localPeerId &&
-                localConnectedRemoteHumans.has(s.peerId)
-            )
-            .map((s) => s.peerId!)
         );
+        const connectedRemoteHumans = this.slots
+          .filter(
+            (s) =>
+              s.controller === "HUMAN" &&
+              s.peerId !== null &&
+              s.peerId !== this.localPeerId &&
+              s.connectionState === "CONNECTED"
+          )
+          .map((s) => s.peerId!);
+        const senderConnectedInLocalSlots = connectedRemoteHumans.includes(msg.fromCoordinatorId);
         const isMajorityPreAuthorized =
           turnMajority !== null &&
           isKnownRemotePeer &&
           computeSlotsHash(msg.slots) === turnMajority.slotsHash &&
           msg.fromCoordinatorId === electCoordinatorExcluding(msg.slots, this.localPeerId) &&
-          msg.fromCoordinatorId === expectedMajorityCoordinator;
+          senderConnectedInMsgSlots &&
+          (senderConnectedInLocalSlots || turnMajority.attestors.includes(msg.fromCoordinatorId));
         const rawAnchorEntry: unknown = Array.isArray(msg.turnHashChain)
           ? msg.turnHashChain[highestMajority.turn - 1]
           : undefined;
@@ -2508,13 +2551,20 @@ export class P2PTurnSyncSession {
           rawAnchorEntry.turn === highestMajority.turn &&
           rawAnchorEntry.stateHash === highestMajority.stateHash &&
           rawAnchorEntry.chainHash === highestMajority.chainHash;
+        const msgLocalSlotPre = msg.slots.find((s) => s.factionId === this.localFactionId);
+        const doesNotEvictActiveLocalPre =
+          !this.isLocalActiveHuman() ||
+          (msgLocalSlotPre !== undefined &&
+            msgLocalSlotPre.controller === "HUMAN" &&
+            msgLocalSlotPre.peerId === this.localPeerId);
         const isMajorityExtensionPreAuthorized =
           turnMajority === null &&
           (incomingTurn as number) > highestMajority.turn &&
           isKnownRemotePeer &&
-          msg.fromCoordinatorId === highestMajority.coordinatorPeerId &&
+          connectedRemoteHumans.length === 1 &&
+          connectedRemoteHumans[0] === msg.fromCoordinatorId &&
           msg.fromCoordinatorId === electCoordinatorExcluding(msg.slots, this.localPeerId) &&
-          msg.fromCoordinatorId === expectedMajorityCoordinator &&
+          doesNotEvictActiveLocalPre &&
           hasMatchingPreAuthAnchor;
         if (!isMajorityPreAuthorized && !isMajorityExtensionPreAuthorized) {
           return this.fail(
@@ -2696,18 +2746,35 @@ export class P2PTurnSyncSession {
         }
       } else if (msg.state.turn > highestMajority.turn) {
         const anchorEntry = msg.turnHashChain[highestMajority.turn - 1];
+        const connectedRemoteHumans = this.slots
+          .filter(
+            (s) =>
+              s.controller === "HUMAN" &&
+              s.peerId !== null &&
+              s.peerId !== this.localPeerId &&
+              s.connectionState === "CONNECTED"
+          )
+          .map((s) => s.peerId!);
+        const msgLocalSlot = msg.slots.find((s) => s.factionId === this.localFactionId);
+        const evictsActiveLocal =
+          this.isLocalActiveHuman() &&
+          (!msgLocalSlot ||
+            msgLocalSlot.controller !== "HUMAN" ||
+            msgLocalSlot.peerId !== this.localPeerId);
         if (
           !anchorEntry ||
           anchorEntry.turn !== highestMajority.turn ||
           anchorEntry.stateHash !== highestMajority.stateHash ||
           anchorEntry.chainHash !== highestMajority.chainHash ||
-          msg.fromCoordinatorId !== highestMajority.coordinatorPeerId ||
-          msg.fromCoordinatorId !== electCoordinatorExcluding(msg.slots, this.localPeerId)
+          connectedRemoteHumans.length !== 1 ||
+          connectedRemoteHumans[0] !== msg.fromCoordinatorId ||
+          msg.fromCoordinatorId !== electCoordinatorExcluding(msg.slots, this.localPeerId) ||
+          evictsActiveLocal
         ) {
           return this.fail(
             "INVALID_SNAPSHOT",
             authenticatedSenderPeerId,
-            `SNAPSHOT_SYNC extending past majority-attested turn ${highestMajority.turn} failed cryptographic chain anchor or coordinator check`
+            `SNAPSHOT_SYNC extending past majority-attested turn ${highestMajority.turn} failed cryptographic chain anchor, sole-survivor coordinator, or local-eviction check`
           );
         }
       } else {
@@ -3349,6 +3416,10 @@ export class P2PTurnSyncSession {
         if (this.mismatchingAckPeers.size === 0) {
           this.desyncInfo = null;
           this.phase = this.allHumanSlotsCommitted() ? "REVEALING" : "PLANNING";
+          this.awaitingReconnectSync = false;
+          this.awaitingReconnectRequestTurn = null;
+          this.lastSupersededReconnectFromTurn = null;
+          this.lastSupersededReconnectCoordinator = null;
         } else {
           const remainingPeerId = [...this.mismatchingAckPeers.keys()].sort(compareCodeUnits)[0]!;
           this.desyncInfo = this.mismatchingAckPeers.get(remainingPeerId)!;
@@ -3604,7 +3675,6 @@ export class P2PTurnSyncSession {
     }
     if (firstAckViolation !== undefined || (this.phase as TurnSyncPhase) === "DESYNCED") {
       this.nextTurnCommitBuffer.clear();
-      this.botTakeoverVotes.clear();
       return {
         turnResolved: result,
         ...(migratedCoordinator !== undefined ? { migratedCoordinator } : {}),

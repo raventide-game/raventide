@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildLobbyStartMessage,
   getBuiltinMap,
+  type P2PTurnSyncSession,
   type PeerSlot
 } from "@raventide/engine";
 import {
@@ -7043,5 +7044,400 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlA.dispose();
     ctrlB.dispose();
     ctrlC.dispose();
+  });
+
+  it("Carbon Pass 13 MAJOR #2 (client): 2-human match single opponent ahead STATE_HASH_ACK(T+1) does NOT trigger auto-resync RECONNECT_REQUEST on active host", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P13-2P-NO-RESYNC", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P13-2P-NO-RESYNC", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await flushAsync(20);
+
+    ctrlA.startMatch(mapDef, 79311);
+    await flushAsync(20);
+    expect(ctrlA.getSnapshot().mode).toBe("in_match");
+    expect(ctrlB.getSnapshot().mode).toBe("in_match");
+
+    const aInternal = ctrlA as unknown as {
+      needsReconnectSync: boolean;
+      session: { hasMajorityAheadAck: () => boolean };
+      transport: { broadcast: (payload: unknown) => number };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    const aBroadcasts: unknown[] = [];
+    aInternal.transport.broadcast = (payload: unknown) => {
+      aBroadcasts.push(payload);
+      return 1;
+    };
+
+    // Single opponent peer-b sends ahead Turn 2 STATE_HASH_ACK to active host peer-a
+    aInternal.handleIncomingMessage("peer-b", {
+      protocolVersion: 1,
+      roomId: "P13-2P-NO-RESYNC",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-b",
+      stateHash: "1".repeat(64),
+      chainHash: "2".repeat(64),
+      slotsHash: "3".repeat(64)
+    });
+
+    expect(aInternal.session.hasMajorityAheadAck()).toBe(false);
+    expect(aInternal.needsReconnectSync).toBe(false);
+    expect(
+      aBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      )
+    ).toHaveLength(0);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+  });
+
+  it("Carbon Pass 13 NECESSARY #3 (client): auto-clearing DESYNCED via VOTE_BOT_TAKEOVER (incoming or local) clears needsReconnectSync, reconnectRequestedPeers, lastAutoResyncKey, stale errorMessage, sets Desync resolved, and resets queuedCommandCount", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P13-DESYNC-CLR", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P13-DESYNC-CLR", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P13-DESYNC-CLR", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P13-DESYNC-CLR", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 79312);
+    await flushAsync(28);
+
+    const aInternal = ctrlA as unknown as {
+      needsReconnectSync: boolean;
+      reconnectRequestedPeers: Set<string>;
+      lastAutoResyncKey: string;
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+    const bInternal = ctrlB as unknown as {
+      needsReconnectSync: boolean;
+      reconnectRequestedPeers: Set<string>;
+      lastAutoResyncKey: string;
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    const deltaFaction = ctrlA.getSnapshot().session!.slots.find((s) => s.peerId === "peer-d")!.factionId;
+
+    // 1. Rogue peer-d puts BOTH ctrlA and ctrlB into DESYNCED at Turn 1
+    const bogusDeltaAck = {
+      protocolVersion: 1,
+      roomId: "P13-DESYNC-CLR",
+      type: "STATE_HASH_ACK",
+      turn: 1,
+      peerId: "peer-d",
+      stateHash: "f".repeat(64),
+      chainHash: "e".repeat(64),
+      slotsHash: "d".repeat(64)
+    };
+    aInternal.handleIncomingMessage("peer-d", bogusDeltaAck);
+    bInternal.handleIncomingMessage("peer-d", bogusDeltaAck);
+    expect(ctrlA.getSnapshot().session!.phase).toBe("DESYNCED");
+    expect(ctrlB.getSnapshot().session!.phase).toBe("DESYNCED");
+    expect(ctrlA.getSnapshot().errorMessage).toContain("DESYNC_DETECTED");
+    expect(ctrlB.getSnapshot().errorMessage).toContain("DESYNC_DETECTED");
+
+    // Arm reconnect state + queued commands on both ctrlA and ctrlB
+    ctrlA.setQueuedCommandCount(3);
+    ctrlB.setQueuedCommandCount(2);
+    aInternal.needsReconnectSync = true;
+    aInternal.reconnectRequestedPeers.add("peer-b");
+    aInternal.lastAutoResyncKey = "1:abc:peer-b";
+    bInternal.needsReconnectSync = true;
+    bInternal.reconnectRequestedPeers.add("peer-a");
+    bInternal.lastAutoResyncKey = "1:abc:peer-a";
+
+    // Part A: ctrlA casts first vote (stays DESYNCED), then incoming peer-b vote resolves DESYNCED via handleIncomingMessage
+    ctrlA.voteBotTakeover(deltaFaction);
+    expect(ctrlA.getSnapshot().session!.phase).toBe("DESYNCED");
+
+    // Part B: ctrlB already has peer-a's vote from broadcast -> ctrlB's LOCAL voteBotTakeover resolves DESYNCED!
+    await flushAsync(20);
+    // Now ctrlB votes locally -> resolves DESYNCED on ctrlB locally and broadcasts to ctrlA (resolving DESYNCED on ctrlA via handleIncomingMessage)
+    ctrlB.voteBotTakeover(deltaFaction);
+    await flushAsync(20);
+
+    for (const [ctrl, internal] of [
+      [ctrlA, aInternal],
+      [ctrlB, bInternal]
+    ] as const) {
+      const snap = ctrl.getSnapshot();
+      expect(snap.session!.phase).toBe("PLANNING");
+      expect(internal.needsReconnectSync).toBe(false);
+      expect(internal.reconnectRequestedPeers.size).toBe(0);
+      expect(internal.lastAutoResyncKey).toBe("");
+      expect(snap.errorMessage).toBe("");
+      expect(snap.statusMessage).toBe("Desync resolved");
+      expect(snap.queuedCommandCount).toBe(0);
+    }
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
+
+  it("Carbon Pass 13 MINOR #1: commitTurn() and voteBotTakeover() invoke checkAndTriggerMajorityAutoResync when Turn T->T+1 buffered ACKs land in DESYNCED with Turn T+1 majority already present", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+
+    const setupScenario = async (roomCode: string) => {
+      const bus = new FakeBroadcastBus();
+      const rtcNet = new FakeRtcNetwork();
+      const makeCtrl = () =>
+        new MultiplayerController({
+          allowPreferredPeerIdForTesting: true,
+          createTransport: (opts) =>
+            new WebRtcMeshTransport({
+              ...opts,
+              createPeerConnection: rtcNet.createPeerConnection,
+              createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+            })
+        });
+
+      const ctrlA = makeCtrl();
+      const ctrlB = makeCtrl();
+      const ctrlC = makeCtrl();
+      const ctrlD = makeCtrl();
+
+      await ctrlA.joinRoom({ roomCode, playerName: "Alpha", preferredPeerId: "peer-a" });
+      await ctrlB.joinRoom({ roomCode, playerName: "Bravo", preferredPeerId: "peer-b" });
+      await ctrlC.joinRoom({ roomCode, playerName: "Charlie", preferredPeerId: "peer-c" });
+      await ctrlD.joinRoom({ roomCode, playerName: "Delta", preferredPeerId: "peer-d" });
+      await flushAsync(28);
+
+      ctrlA.startMatch(mapDef, 79313);
+      await flushAsync(28);
+
+      const cInternal = ctrlC as unknown as {
+        needsReconnectSync: boolean;
+        transport: { broadcast: (payload: unknown) => number };
+        handleIncomingMessage: (from: string, payload: unknown) => void;
+      };
+      const cBroadcasts: unknown[] = [];
+      cInternal.transport.broadcast = (payload: unknown) => {
+        cBroadcasts.push(payload);
+        return 1;
+      };
+      const countReconnectReqs = () =>
+        cBroadcasts.filter(
+          (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+        ).length;
+
+      return { ctrlA, ctrlB, ctrlC, ctrlD, cInternal, countReconnectReqs };
+    };
+
+    // Part A: Exact synchronous Turn 1 -> Turn 2 resolution inside voteBotTakeover()
+    {
+      const { ctrlA, ctrlB, ctrlC, ctrlD, countReconnectReqs } =
+        await setupScenario("P13-MIN1-VOTE");
+      const aSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+      const bSess = (ctrlB as unknown as { session: P2PTurnSyncSession }).session;
+      const cSess = (ctrlC as unknown as { session: P2PTurnSyncSession }).session;
+      const dSess = (ctrlD as unknown as { session: P2PTurnSyncSession }).session;
+
+      const cSlot = cSess.getSnapshot().slots.find((s) => s.peerId === "peer-c")!;
+      const dSlot = cSess.getSnapshot().slots.find((s) => s.peerId === "peer-d")!;
+
+      // All 4 commit Turn 1 and exchange commits on A, B, C, D sessions
+      const aC = aSess.submitLocalTurn([], "a".repeat(32)).outbound[0]!;
+      const bC = bSess.submitLocalTurn([], "b".repeat(32)).outbound[0]!;
+      const dC = dSess.submitLocalTurn([], "d".repeat(32)).outbound[0]!;
+      cSess.handleMessage("peer-a", aC);
+      cSess.handleMessage("peer-b", bC);
+      cSess.handleMessage("peer-d", dC);
+      // C commits via controller -> all 4 committed on C, C emits reveal and enters REVEALING
+      ctrlC.commitTurn([]);
+      const cC = cSess.getCurrentTurnMessages().find((m) => m.type === "TURN_COMMIT")!;
+      for (const s of [aSess, bSess]) {
+        s.handleMessage("peer-c", cC);
+        s.handleMessage("peer-d", dC);
+      }
+      const aRev = aSess.handleMessage("peer-b", bC).outbound.find((m) => m.type === "TURN_REVEAL")!;
+      const bRev = bSess.handleMessage("peer-a", aC).outbound.find((m) => m.type === "TURN_REVEAL")!;
+      // Deliver A and B reveals to C (C is now waiting ONLY on D's reveal!)
+      cSess.handleMessage("peer-a", aRev);
+      cSess.handleMessage("peer-b", bRev);
+      expect(cSess.getSnapshot().turn).toBe(1);
+      expect(cSess.getSnapshot().phase).toBe("REVEALING");
+
+      // Buffer diverged Turn 2 majority ACKs from {peer-a, peer-b} directly on cSess (simulating buffered future ACKs)
+      const divergedState = "a".repeat(64);
+      const divergedChain = "b".repeat(64);
+      const divergedSlots = "c".repeat(64);
+      cSess.handleMessage("peer-a", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-VOTE",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: "peer-a",
+        stateHash: divergedState,
+        chainHash: divergedChain,
+        slotsHash: divergedSlots
+      });
+      cSess.handleMessage("peer-b", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-VOTE",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: "peer-b",
+        stateHash: divergedState,
+        chainHash: divergedChain,
+        slotsHash: divergedSlots
+      });
+
+      // Deliver peer-a's Turn 1 takeover vote for peer-d to C (1/3 vote)
+      cSess.handleMessage("peer-a", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-VOTE",
+        type: "VOTE_BOT_TAKEOVER",
+        turn: 1,
+        targetFactionId: dSlot.factionId,
+        voterPeerId: "peer-a"
+      });
+      expect(countReconnectReqs()).toBe(0);
+
+      // Now C calls ctrlC.voteBotTakeover(dSlot.factionId) -> evicts D, resolves Turn 1->2 synchronously,
+      // replays buffered Turn 2 ACKs -> lands in Turn 2 DESYNCED with {A, B} Turn 2 majority already present!
+      // checkAndTriggerMajorityAutoResync MUST immediately emit RECONNECT_REQUEST!
+      ctrlC.voteBotTakeover(dSlot.factionId);
+      expect(cSess.getSnapshot().turn).toBe(2);
+      expect(cSess.getSnapshot().phase).toBe("DESYNCED");
+      expect(countReconnectReqs()).toBe(1);
+      expect(cSlot.peerId).toBe("peer-c");
+
+      ctrlA.dispose();
+      ctrlB.dispose();
+      ctrlC.dispose();
+      ctrlD.dispose();
+    }
+
+    // Part B: commitTurn() triggers checkAndTriggerMajorityAutoResync when commitTurn resolves Turn 1 -> Turn 2 into DESYNCED with majority present!
+    {
+      const { ctrlA, ctrlB, ctrlC, ctrlD, countReconnectReqs } =
+        await setupScenario("P13-MIN1-COMMIT2");
+      const cSess = (ctrlC as unknown as { session: P2PTurnSyncSession }).session;
+      const aSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+      const bSess = (ctrlB as unknown as { session: P2PTurnSyncSession }).session;
+      const dSess = (ctrlD as unknown as { session: P2PTurnSyncSession }).session;
+
+      const aNonce = "1".repeat(32);
+      const bNonce = "2".repeat(32);
+      const dNonce = "3".repeat(32);
+      const aC = aSess.submitLocalTurn([], aNonce).outbound[0]!;
+      const bC = bSess.submitLocalTurn([], bNonce).outbound[0]!;
+      const dC = dSess.submitLocalTurn([], dNonce).outbound[0]!;
+      const aSlot = cSess.getSnapshot().slots.find((s) => s.peerId === "peer-a")!;
+      const bSlot = cSess.getSnapshot().slots.find((s) => s.peerId === "peer-b")!;
+      const dSlot = cSess.getSnapshot().slots.find((s) => s.peerId === "peer-d")!;
+
+      // Deliver A, B, D commits AND reveals to C before C commits Turn 1
+      cSess.handleMessage("peer-a", aC);
+      cSess.handleMessage("peer-b", bC);
+      cSess.handleMessage("peer-d", dC);
+      cSess.handleMessage("peer-a", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-COMMIT2",
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-a",
+        factionId: aSlot.factionId,
+        commands: [],
+        nonce: aNonce
+      });
+      cSess.handleMessage("peer-b", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-COMMIT2",
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-b",
+        factionId: bSlot.factionId,
+        commands: [],
+        nonce: bNonce
+      });
+      cSess.handleMessage("peer-d", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-COMMIT2",
+        type: "TURN_REVEAL",
+        turn: 1,
+        peerId: "peer-d",
+        factionId: dSlot.factionId,
+        commands: [],
+        nonce: dNonce
+      });
+
+      // Buffer diverged Turn 2 majority ACKs from {peer-a, peer-b} on cSess
+      const divergedState = "a".repeat(64);
+      const divergedChain = "b".repeat(64);
+      const divergedSlots = "c".repeat(64);
+      cSess.handleMessage("peer-a", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-COMMIT2",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: "peer-a",
+        stateHash: divergedState,
+        chainHash: divergedChain,
+        slotsHash: divergedSlots
+      });
+      cSess.handleMessage("peer-b", {
+        protocolVersion: 1,
+        roomId: "P13-MIN1-COMMIT2",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: "peer-b",
+        stateHash: divergedState,
+        chainHash: divergedChain,
+        slotsHash: divergedSlots
+      });
+      expect(countReconnectReqs()).toBe(0);
+
+      // Now C calls ctrlC.commitTurn([]) -> synchronously resolves Turn 1 -> Turn 2, hits DESYNCED with {A, B} Turn 2 majority -> MUST auto-trigger RECONNECT_REQUEST!
+      ctrlC.commitTurn([]);
+      expect(cSess.getSnapshot().turn).toBe(2);
+      expect(cSess.getSnapshot().phase).toBe("DESYNCED");
+      expect(countReconnectReqs()).toBe(1);
+
+      ctrlA.dispose();
+      ctrlB.dispose();
+      ctrlC.dispose();
+      ctrlD.dispose();
+    }
   });
 });
