@@ -28,11 +28,11 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("settlement-drawer-title")).toHaveText("Hrafnsvik");
-  await page.getByTestId("build-GRANARY").click();
-  await expect(page.getByTestId("active-construction-banner")).toContainText("Timber Granary");
-  await expect(page.getByTestId("treasury-timber")).toHaveText("90 Timber");
-  await page.getByTestId("cancel-construction-btn").click();
-  await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
+  await page.getByTestId("build-TRAINING_YARD").click();
+  await expect(page.getByTestId("active-military-banner")).toContainText("Training Yard");
+  await expect(page.getByTestId("treasury-timber")).toHaveText("85 Timber");
+  await page.getByTestId("cancel-military-btn").click();
+  await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
   await expect(page.getByTestId("construction-status")).toContainText(/full refund/i);
   await expect(page.getByTestId("treasury-timber")).toHaveText("140 Timber");
 

@@ -43,7 +43,8 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
 
   await page.getByTestId("cancel-construction-btn").click();
   await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
-  await expect(page.getByTestId("build-FARMSTEAD")).toBeEnabled();
+  await expect(page.getByTestId("build-FARMSTEAD")).toBeDisabled();
+  await expect(page.getByTestId("build-FARMSTEAD")).toHaveAttribute("title", "Civil track already used this turn");
 
   await page.getByTestId("close-settlement-btn").click();
   for (let turn = 0; turn < 3; turn++) {
