@@ -3,9 +3,11 @@ import {
   applyTurnBatch,
   axialEquals,
   BOT_PERSONALITIES,
+  BUILDING_SPECS,
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   canAfford,
+  canUndoLastCommand,
   computeFactionDecayGraceTurns,
   computeFactionFieldDrillUpkeep,
   computeFactionResearchPerTurn,
@@ -90,8 +92,13 @@ import {
   type WarbandTrainingStatus,
   formatCalendarLabel,
   monthInSeasonFor,
+  recordCommand,
   seasonalShare,
-  type Season
+  type Season,
+  isUndoableCommand,
+  undoLastCommand,
+  type UndoLog,
+  type TurnResult
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -268,6 +275,13 @@ declare global {
   }
 }
 
+function undoLabel(command: GameCommand): string {
+  if (command.type === "START_CONSTRUCTION" && command.buildingKind !== undefined) {
+    return `start ${BUILDING_SPECS[command.buildingKind].tiers[0]!.label}`;
+  }
+  return command.type.toLowerCase().replace(/_/g, " ");
+}
+
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
@@ -367,6 +381,12 @@ export function App() {
   const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
+  const [undoLog, setUndoLog] = useState<UndoLog | null>(null);
+  const applyLocalCommand = (command: GameCommand): TurnResult => {
+    const res = applyCommand(gameState, command, hexMap);
+    setUndoLog((prev) => recordCommand(prev, gameState, command, res.state));
+    return res;
+  };
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
   const [wasmDetails, setWasmDetails] = useState<string>("Initializing sim-wasm...");
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -724,7 +744,7 @@ export function App() {
         return false;
       }
       try {
-        const res = applyCommand(gameState, moveCmd, hexMap);
+        const res = applyLocalCommand(moveCmd);
         stateGenRef.current += 1;
         setGameState(res.state);
         setSelectedTile(destTile);
@@ -1258,6 +1278,31 @@ export function App() {
     gameState.monthIndex
   ]);
 
+  const undoTopCommand: GameCommand | undefined = isMpMatch
+    ? mpQueuedCommands.at(-1)
+    : undoLog !== null && canUndoLastCommand(undoLog, gameState)
+      ? undoLog.commands.at(-1)
+      : undefined;
+  const canUndo =
+    undoTopCommand !== undefined &&
+    isUndoableCommand(undoTopCommand) &&
+    !advancingTurn &&
+    !(battleModalOpen && battleModalLocked) &&
+    !(isMpMatch && mpSnapshot.localCommittedThisTurn);
+
+  const handleUndo = () => {
+    if (!canUndo) return;
+    if (isMpMatch) {
+      setMpQueuedCommandsSynced(mpQueuedCommandsRef.current.slice(0, -1));
+      return;
+    }
+    if (undoLog === null) return;
+    const next = undoLastCommand(undoLog, hexMap);
+    stateGenRef.current += 1;
+    setUndoLog(next);
+    setGameState(next.state);
+  };
+
   const handleAdvanceSeason = async () => {
     if (isMpMatch) {
       if (battleModalOpen && battleModalLocked) return;
@@ -1473,7 +1518,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1501,7 +1546,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1528,7 +1573,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1555,7 +1600,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1582,7 +1627,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1609,7 +1654,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1636,7 +1681,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setConstructionMessage({
@@ -1668,7 +1713,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events.map((e) => e.message).join(" · ") || "Siege begun";
@@ -1698,7 +1743,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events.map((e) => e.message).join(" · ") || "Settlement pillaged";
@@ -1732,7 +1777,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setExpeditionFeedback({ kind: "ok", message: "Expedition set. It resolves at end of turn." });
@@ -1752,7 +1797,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setExpeditionFeedback({ kind: "ok", message: "Expedition cancelled." });
@@ -1773,7 +1818,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setMoveFeedback(res.events[0]?.message ?? "Field Drill updated");
@@ -1793,7 +1838,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setProgressionStatus({
@@ -1820,7 +1865,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setProgressionStatus({
@@ -1847,7 +1892,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setReligionStatus({
@@ -1884,7 +1929,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setReligionStatus({
@@ -1912,7 +1957,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setDilemmaStatus({
@@ -1940,7 +1985,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setDiplomacyStatus({
@@ -1968,7 +2013,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setDiplomacyStatus({
@@ -1997,7 +2042,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setDiplomacyStatus({
@@ -2025,7 +2070,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       setDiplomacyStatus({
@@ -2060,7 +2105,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const lastReport = res.state.covertLog[res.state.covertLog.length - 1];
@@ -2094,7 +2139,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[0]?.message ?? "Siege equipment built";
@@ -2123,7 +2168,7 @@ export function App() {
       return;
     }
     try {
-      const res = applyCommand(gameState, cmd, hexMap);
+      const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[0]?.message ?? "Siege lifted";
@@ -2179,7 +2224,7 @@ export function App() {
           result: unopposedResult,
           isSallyOut: false
         };
-        const res = applyCommand(gameState, assaultCmd, hexMap);
+        const res = applyLocalCommand(assaultCmd);
         stateGenRef.current += 1;
         setGameState(res.state);
         const msg =
@@ -2270,7 +2315,7 @@ export function App() {
         setSiegeFeedback({ kind: outcome.ok ? "ok" : "err", message: outcome.message });
         return outcome;
       }
-      const res = applyCommand(gameState, assaultCmd, hexMap);
+      const res = applyLocalCommand(assaultCmd);
       stateGenRef.current += 1;
       setGameState(res.state);
       const msg = res.events[res.events.length - 1]?.message ?? "Battle outcome applied";
@@ -3178,6 +3223,20 @@ export function App() {
             {advancingTurn ? "Resolving Bots..." : "Advance Month"}
           </button>
         )}
+        <button
+          type="button"
+          className="hud-btn"
+          data-testid="undo-btn"
+          disabled={!canUndo}
+          title={
+            undoTopCommand !== undefined && canUndo
+              ? `Undo: ${undoLabel(undoTopCommand)}`
+              : "Nothing to undo this turn"
+          }
+          onClick={handleUndo}
+        >
+          Undo
+        </button>
 
         <div className="hud-section-label">Encrypted Saves (.raventide)</div>
         <div className="hud-chip-row">
