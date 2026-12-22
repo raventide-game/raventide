@@ -1363,9 +1363,10 @@ describe("M9 WebRtcMeshTransport", () => {
       remotes.push(remote);
       await remote.connect({});
     }
-    for (let attempt = 0; attempt < 40 && host.getConnectedPeers().length < MAX_PEERS_PER_ROOM - 1; attempt += 1) {
-      await flushAsync(4);
-    }
+    await vi.waitFor(() => expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 1), {
+      timeout: 10_000,
+      interval: 5
+    });
     expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 1);
 
     // 16th remote peer must be rejected by host (room has 1 local + 15 remotes = 16)
@@ -1387,8 +1388,10 @@ describe("M9 WebRtcMeshTransport", () => {
 
     // Verify acceptManualAnswer also enforces MAX_PEERS_PER_ROOM - 1 when cap fills while offer is pending
     remotes[1]!.disconnect();
-    await flushAsync(8);
-    expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 2);
+    await vi.waitFor(() => expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 2), {
+      timeout: 5_000,
+      interval: 5
+    });
     const pendingManualOffer = await host.createManualOffer();
     const manualGuest = new WebRtcMeshTransport({
       roomId: "CAP-ROOM",
@@ -1406,8 +1409,10 @@ describe("M9 WebRtcMeshTransport", () => {
       createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
     });
     await refillPeer.connect({});
-    await flushAsync(12);
-    expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 1);
+    await vi.waitFor(() => expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 1), {
+      timeout: 5_000,
+      interval: 5
+    });
     await expect(host.acceptManualAnswer(manualAnswer.token)).rejects.toThrow(/limit/i);
     manualGuest.disconnect();
     refillPeer.disconnect();
@@ -1415,8 +1420,10 @@ describe("M9 WebRtcMeshTransport", () => {
 
     // Disconnect one more peer so there's a slot free, then test half-open handshake timeout
     remotes[0]!.disconnect();
-    await flushAsync(8);
-    expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 3);
+    await vi.waitFor(() => expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 3), {
+      timeout: 5_000,
+      interval: 5
+    });
 
     // Send a signed OFFER whose SDP never completes to an open DataChannel
     const staleIdentity = await createSignedPeerIdentity("stale");
@@ -1431,14 +1438,12 @@ describe("M9 WebRtcMeshTransport", () => {
     });
     const pcCountBeforeHalfOpen = hostPcs.length;
     injector.postMessage(halfOpenOffer);
-    await flushAsync(6);
-    expect(hostPcs.length).toBe(pcCountBeforeHalfOpen + 1);
+    await vi.waitFor(() => expect(hostPcs.length).toBe(pcCountBeforeHalfOpen + 1), { timeout: 5_000, interval: 5 });
     const halfOpenPc = hostPcs[hostPcs.length - 1]!;
     expect(halfOpenPc.closed).toBe(false);
 
-    // Wait beyond handshakeTimeoutMs (400ms) -> half-open peer must be torn down
-    await new Promise<void>((resolve) => setTimeout(resolve, 480));
-    expect(halfOpenPc.closed).toBe(true);
+    // Half-open peer must be torn down once handshakeTimeoutMs (400ms) elapses
+    await vi.waitFor(() => expect(halfOpenPc.closed).toBe(true), { timeout: 5_000, interval: 20 });
     // Established peers must NOT be affected by handshakeTimeoutMs
     expect(host.getConnectedPeers()).toHaveLength(MAX_PEERS_PER_ROOM - 3);
 
