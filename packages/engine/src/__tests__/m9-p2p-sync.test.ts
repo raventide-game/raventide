@@ -10347,7 +10347,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(alpha.getSnapshot().turn).toBe(1);
   });
 
-  it("Carbon Pass 16 MAJOR #4 & MAJOR #5: isolates desyncEvictedPeers from pre-desync BOTs across handleStateHashAck, getMajorityAheadAttestationForTurn (including connected coordinator eligibility), handleSnapshotSync offending-peer guard, and DESYNCED auto-clear pruning", () => {
+  it("Carbon Pass 16 MAJOR #4 & MAJOR #5: isolates roster evictees from pre-desync BOTs across handleStateHashAck, getMajorityAheadAttestationForTurn (including connected coordinator eligibility), handleSnapshotSync offending-peer guard, and DESYNCED auto-clear pruning", () => {
     // Part A: Pre-desync legitimately evicted BOT at Turn 1 cannot inflate remoteHumanCount or spoof majority ACKs at Turn 2 DESYNCED
     {
       const { sessions } = make4PeerSessions(79984);
@@ -10569,7 +10569,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(snapRes.violation?.detail).toContain("offending desync peer");
     }
 
-    // Part D: Auto-clearing DESYNCED via tryApplyBotTakeover prunes offending evicted peers and confirmed permanent BOTs from aheadAckByPeer while preserving non-offending currentTurnEvictedPeers (Pass 20 NECESSARY #1)
+    // Part D: Auto-clearing DESYNCED via tryApplyBotTakeover prunes offending evicted peers and confirmed permanent BOTs from aheadAckByPeer while preserving non-offending current-turn evictees (Pass 20 NECESSARY #1)
     {
       const { sessions, slots } = make4PeerSessions(79987);
       const charlie = sessions.get("peer-charlie")!;
@@ -10624,7 +10624,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       ).toBeUndefined();
       expect(charlie.getSnapshot().phase).toBe("PLANNING");
 
-      // Offending peer-delta MUST be pruned, while non-offending currentTurnEvicted peer-alpha is preserved!
+      // Offending peer-delta MUST be pruned, while non-offending current-turn evicted peer-alpha is preserved!
       const internalCharlie = charlie as unknown as {
         aheadAckByPeer: Map<PeerId, Map<number, unknown>>;
       };
@@ -11272,7 +11272,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     delta.handleMessage("peer-charlie", cAck2);
     expect(delta.hasMajorityAheadAck()).toBe(true);
 
-    // 1. Check hasLowerIdHumanConnectedInLocalSlots: even though peer-alpha is BOT on delta, it is in currentTurnEvictedConnectedPeers,
+    // 1. Check hasLowerIdHumanConnectedInLocalSlots: even though peer-alpha is BOT on delta, it is in connected current-turn evictees,
     // so if bravo claims coordinator when alpha is HUMAN in msg.slots and connected in local slots, wait:
     // here att.coordinatorPeerId === "peer-bravo", so test with alpha+charlie attesting Turn 2 (att.coordinatorPeerId === "peer-alpha")
     // while bravo tries to send Turn 2 SNAPSHOT_SYNC claiming peer-alpha is disconnected in bravo's slots!
@@ -11284,7 +11284,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     // Bravo marks alpha & charlie disconnected on bravo so electCoordinatorExcluding(bravo.slots, "peer-delta") === "peer-bravo"
     bravo.handlePeerDisconnected("peer-alpha");
     bravo.handlePeerDisconnected("peer-charlie");
-    // 1. Check canAllowUnattestedMajorityExtension FIRST (while delta is still at Turn 1 with alpha in currentTurnEvictedConnectedPeers):
+    // 1. Check canAllowUnattestedMajorityExtension FIRST (while delta is still at Turn 1 with alpha in connected current-turn evictees):
     //    bravo (only remaining HUMAN connected on delta!) tries to send Turn 3 unattested extension -> MUST STILL be REJECTED!
     const bravoSnap2 = bravo
       .handleMessage("peer-delta", req)
@@ -11325,7 +11325,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(delta.handleMessage("peer-bravo", bravoSnap3).violation?.code).toBe("INVALID_SNAPSHOT");
 
     // 2. Under Pass 24 MAJOR #3, exact majority-attested Turn 2 bravoSnap2 from attesting partition coordinator bravo
-    //    IS accepted AND MUST preserve alpha.connectionState === "CONNECTED" (from currentTurnEvictedConnectedPeers)
+    //    IS accepted AND MUST preserve alpha.connectionState === "CONNECTED" (from connected current-turn evictees)
     //    so delta.coordinatorPeerId stays "peer-alpha" (never hijacked to "peer-bravo")!
     const bravoSnap2Res = delta.handleMessage("peer-bravo", bravoSnap2);
     expect(bravoSnap2Res.violation).toBeUndefined();
@@ -11830,7 +11830,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("Carbon Pass 18 MAJOR #3: rotates currentTurnEvictedPeers into prevTurnEvictedPeers across T->T+1 so split-vote immediate turn resolution recovers cleanly from Turn T+1 majority without allowing solo evicted DoS", () => {
+  it("Carbon Pass 18 MAJOR #3: rotates current-turn evictees into prev-turn evictees across T->T+1 so split-vote immediate turn resolution recovers cleanly from Turn T+1 majority without allowing solo evicted DoS", () => {
     // Helper: 3-peer session (alpha, bravo, delta)
     const make3Peer = (seed: number) => {
       const slots: PeerSlot[] = [
@@ -11977,7 +11977,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
         expect(delta.getSnapshot().phase).toBe("DESYNCED");
         expect(delta.hasMajorityAheadAck()).toBe(true);
       } else {
-        // Bravo's Turn 2 ACK arrives first -> delta enters DESYNCED with alpha copied into desyncEvictedPeers!
+        // Bravo's Turn 2 ACK arrives first -> delta enters DESYNCED with alpha copied into roster evictees!
         const bRes = delta.handleMessage("peer-bravo", bAck2);
         expect(bRes.violation?.code).toBe("DESYNC_DETECTED");
         expect(delta.getSnapshot().phase).toBe("DESYNCED");
@@ -12236,7 +12236,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(delta.getSnapshot().revealedFactions).toContain("clan-cormac");
   });
 
-  it("Carbon Pass 18 MINOR #1: archives evicted peer votes into pendingResyncVotes and preserves currentTurnEvictedPeers on mid-turn DESYNCED auto-clear", () => {
+  it("Carbon Pass 18 MINOR #1: archives evicted peer votes into pendingResyncVotes and preserves current-turn evictees on mid-turn DESYNCED auto-clear", () => {
     // Part A: Evicted peer's current-turn and next-turn bot takeover votes are archived and replayed if snapshot restores that peer
     {
       const { sessions } = make4PeerSessions(80020);
@@ -12310,7 +12310,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(delta.getSnapshot().botTakeoverVotes["clan-cormac"]).toContain("peer-alpha");
     }
 
-    // Part B: Mid-turn DESYNCED auto-clear preserves currentTurnEvictedPeers / currentTurnEvictedConnectedPeers until Turn T resolves
+    // Part B: Mid-turn DESYNCED auto-clear preserves current-turn evictees / connected current-turn evictees until Turn T resolves
     {
       const { sessions, slots } = make4PeerSessions(80021);
       const charlie = sessions.get("peer-charlie")!;
@@ -12576,7 +12576,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("Carbon Pass 19 MAJOR #2: verifyAckAgainstChain includes currentTurnEvictedPeers.size so 2-of-4 peers cannot clear prevTurnEvictedPeers", () => {
+  it("Carbon Pass 19 MAJOR #2: verifyAckAgainstChain includes the current-turn evictee count so 2-of-4 peers cannot clear prev-turn evictees", () => {
     const { sessions } = make4PeerSessions(80104);
     const alpha = sessions.get("peer-alpha")!;
     const bravo = sessions.get("peer-bravo")!;
@@ -12612,7 +12612,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
 
     expect(remoteRosterOf(delta).has("peer-alpha")).toBe(true);
 
-    // Turn 2: bravo and delta evict charlie (currentTurnEvictedPeers = { charlie })
+    // Turn 2: bravo and delta evict charlie (current-turn evictees = { charlie })
     const bV2 = bravo.voteBotTakeover("clan-cormac").outbound[0]!;
     const dV2 = delta.voteBotTakeover("clan-cormac").outbound[0]!;
     const bravoEvictOut = bravo.handleMessage("peer-delta", dV2).outbound;
@@ -12620,13 +12620,13 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const bravoAck2 = bravoEvictOut.find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
     expect(bravoAck2).toBeDefined();
 
-    // Bravo sends matching Turn 2 ACK to delta -> 2 of 4 peers (bravo + delta) MUST NOT clear prevTurnEvictedPeers!
+    // Bravo sends matching Turn 2 ACK to delta -> 2 of 4 peers (bravo + delta) MUST NOT clear prev-turn evictees!
     expect(delta.handleMessage("peer-bravo", bravoAck2).violation).toBeUndefined();
     expect(remoteRosterOf(delta)).toEqual(new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-charlie"]));
     expect(alpha.getSnapshot().turn).toBe(1);
   });
 
-  it("Carbon Pass 19 MAJOR #3: prevTurnEvictedPeers cache commits/reveals/votes for turn >= state.turn into pendingResync* without mutating active maps and detect CONFLICTING_COMMIT equivocation on Turn T and T+1", () => {
+  it("Carbon Pass 19 MAJOR #3: prev-turn evictees cache commits/reveals/votes for turn >= state.turn into pendingResync* without mutating active maps and detect CONFLICTING_COMMIT equivocation on Turn T and T+1", () => {
     const { sessions } = make4PeerSessions(80105);
     const alpha = sessions.get("peer-alpha")!;
     const bravo = sessions.get("peer-bravo")!;
@@ -12659,7 +12659,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     ]);
     expect(alpha.getSnapshot().turn).toBe(2);
 
-    // On delta: evict alpha on Turn 1 and resolve Turn 1 -> Turn 2 (prevTurnEvictedPeers = { alpha }, phase = PLANNING, !awaitingReconnectSync)
+    // On delta: evict alpha on Turn 1 and resolve Turn 1 -> Turn 2 (prev-turn evictees = { alpha }, phase = PLANNING, !awaitingReconnectSync)
     expect(delta.handleMessage("peer-bravo", bC1).violation).toBeUndefined();
     expect(delta.handleMessage("peer-charlie", cC1).violation).toBeUndefined();
     expect(delta.voteBotTakeover("clan-alf").violation).toBeUndefined();
@@ -12701,7 +12701,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(delta.getSnapshot().phase).toBe("PLANNING");
 
     // While delta is !DESYNCED & !awaitingReconnectSync at Turn 2:
-    // alpha (in prevTurnEvictedPeers) sends Turn 2 commit, reveal, vote, and Turn 3 commit
+    // alpha (in prev-turn evictees) sends Turn 2 commit, reveal, vote, and Turn 3 commit
     const aNonce2 = deterministicNonce("peer-alpha", 2);
     const aCmds2: GameCommand[] = [{ type: "RECORD_DEED", factionId: "clan-alf", renownDelta: 5 }];
     const aCommit2: TurnCommitMessage = {
@@ -12752,7 +12752,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(delta.getSnapshot().revealedFactions).not.toContain("clan-alf");
     expect(delta.getSnapshot().botTakeoverVotes["clan-cormac"]).toBeUndefined();
 
-    // Conflicting Turn 2 commit from prevTurnEvicted alpha MUST trigger CONFLICTING_COMMIT
+    // Conflicting Turn 2 commit from prev-turn evicted alpha MUST trigger CONFLICTING_COMMIT
     const equivCommit2: TurnCommitMessage = {
       ...aCommit2,
       commitHash: computeTurnCommitHash(ROOM_ID, 2, "peer-alpha", "clan-alf", [], "different-nonce-1234")
@@ -13063,8 +13063,8 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(aCommit.type).toBe("TURN_COMMIT");
   });
 
-  it("Carbon Pass 19 NECESSARY #1: resolveCurrentTurn detects pre-buffered prevTurnEvictedPeers majority ACKs, emits genesis RECONNECT_REQUEST, and never blames agreeing peer in mismatchingAckPeers", () => {
-    // Subcase A: resolveCurrentTurn detects pre-buffered Turn 2 majority from prevTurnEvictedPeers {alpha, charlie}
+  it("Carbon Pass 19 NECESSARY #1: resolveCurrentTurn detects pre-buffered prev-turn evictees majority ACKs, emits genesis RECONNECT_REQUEST, and never blames agreeing peer in mismatchingAckPeers", () => {
+    // Subcase A: resolveCurrentTurn detects pre-buffered Turn 2 majority from prev-turn evictees {alpha, charlie}
     {
       const { sessions } = make4PeerSessions(80109);
       const alpha = sessions.get("peer-alpha")!;
@@ -13337,7 +13337,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(delta.getSnapshot().turn).toBe(2);
       expect(bravo.getSnapshot().turn).toBe(2);
 
-      // Buffer a Turn 3 ACK and Turn 3 commit from prevTurnEvicted alpha on delta BEFORE Turn 2 -> Turn 3 resolves
+      // Buffer a Turn 3 ACK and Turn 3 commit from prev-turn evicted alpha on delta BEFORE Turn 2 -> Turn 3 resolves
       const aCommit3: TurnCommitMessage = {
         protocolVersion: MP_PROTOCOL_VERSION,
         roomId: ROOM_ID,
@@ -13791,14 +13791,14 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("Carbon Pass 20 NECESSARY #1: mid-turn DESYNCED auto-clear deletes only offending evicted peers and confirmed permanent BOTs from aheadAckByPeer, preserving non-offending prevTurnEvictedPeers", () => {
+  it("Carbon Pass 20 NECESSARY #1: mid-turn DESYNCED auto-clear deletes only offending evicted peers and confirmed permanent BOTs from aheadAckByPeer, preserving non-offending prev-turn evictees", () => {
     const { sessions } = make4PeerSessions(80208);
     const alpha = sessions.get("peer-alpha")!;
     const bravo = sessions.get("peer-bravo")!;
     const charlie = sessions.get("peer-charlie")!;
     const delta = sessions.get("peer-delta")!;
 
-    // Turn 1: bravo + delta (with charlie's Turn 1 commit/reveal) evict alpha -> Turn 2 (prevTurnEvictedPeers = { alpha })
+    // Turn 1: bravo + delta (with charlie's Turn 1 commit/reveal) evict alpha -> Turn 2 (prev-turn evictees = { alpha })
     const bC1 = bravo.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0] as TurnCommitMessage;
     const cC1 = charlie.submitLocalTurn([], deterministicNonce("peer-charlie", 1)).outbound[0] as TurnCommitMessage;
     const dC1 = delta.submitLocalTurn([], deterministicNonce("peer-delta", 1)).outbound[0] as TurnCommitMessage;
@@ -13824,7 +13824,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     ]);
     expect(delta.getSnapshot().turn).toBe(2);
 
-    // Non-offending prevTurnEvicted peer-alpha sends a Turn 2 ACK -> cached in delta.aheadAckByPeer
+    // Non-offending prev-turn evicted peer-alpha sends a Turn 2 ACK -> cached in delta.aheadAckByPeer
     const aAck2: StateHashAckMessage = {
       protocolVersion: MP_PROTOCOL_VERSION,
       roomId: ROOM_ID,
@@ -13869,7 +13869,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const internal = delta as unknown as {
       aheadAckByPeer: Map<PeerId, Map<number, unknown>>;
     };
-    // Offending charlie MUST be deleted, while non-offending prevTurnEvicted alpha MUST be preserved!
+    // Offending charlie MUST be deleted, while non-offending prev-turn evicted alpha MUST be preserved!
     expect(internal.aheadAckByPeer.has("peer-charlie")).toBe(false);
     expect(internal.aheadAckByPeer.get("peer-alpha")?.has(2)).toBe(true);
   });
@@ -15731,7 +15731,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(autoGenesisReq!.lastTurn).toBe(1);
     expect(autoGenesisReq!.lastChainHash).toBe(divergedEcho.getSnapshot().turnHashChain[0]!.chainHash);
 
-    // Subtest 2: requestReconnect() on delta (prevTurnEvictedPeers.size > 0) MUST anchor at genesis (lastTurn = 1)!
+    // Subtest 2: requestReconnect() on delta (prev-turn evictee count > 0) MUST anchor at genesis (lastTurn = 1)!
     const deltaReq = delta.requestReconnect().outbound[0] as ReconnectRequestMessage;
     expect(deltaReq.type).toBe("RECONNECT_REQUEST");
     expect(deltaReq.lastTurn).toBe(1);
@@ -15744,7 +15744,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
     expect(delta.getMajorityAheadAttestation()?.turn).toBe(3);
 
-    // Subtest 3: Direct SNAPSHOT_SYNC(3) to !DESYNCED delta (with prevTurnEvictedPeers > 0 & Turn 3 highestMajority) MUST succeed!
+    // Subtest 3: Direct SNAPSHOT_SYNC(3) to !DESYNCED delta (with prev-turn evictees > 0 & Turn 3 highestMajority) MUST succeed!
     const snap3 = alpha
       .handleMessage("peer-delta", deltaReq)
       .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
@@ -17261,7 +17261,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
   });
 
-  it("Carbon Pass 26 M1 (Repro A & B): unattested same-turn and T+1 snapshots preserve eviction sets (no BFT quorum shrink) AND majority snapshots reconstruct currentTurnEvictedPeers from evictedAtTurn === turn for honest BOT->HUMAN restoration", () => {
+  it("Carbon Pass 26 M1 (Repro A & B): unattested same-turn and T+1 snapshots preserve eviction sets (no BFT quorum shrink) AND majority snapshots reconstruct current-turn evictees from evictedAtTurn === turn for honest BOT->HUMAN restoration", () => {
     const make5Sessions = (seed: number) => {
       const slots5: PeerSlot[] = [
         ...make4PeerSlots(),
@@ -17330,7 +17330,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       return { sessions, slots3 };
     };
 
-    // Repro A1: N=5, f=2 unattested same-turn snapshot on Turn 2 MUST preserve prevTurnEvictedPeers so 2 Byzantine peers cannot form a Turn 3 majority!
+    // Repro A1: N=5, f=2 unattested same-turn snapshot on Turn 2 MUST preserve prev-turn evictees so 2 Byzantine peers cannot form a Turn 3 majority!
     {
       const { sessions } = make5Sessions(80261);
       const alpha = sessions.get("peer-alpha")!;
@@ -17355,7 +17355,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(echo.getSnapshot().slots[2]!.controller).toBe("BOT");
       expect(echo.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
 
-      // Advance Turn 1 -> Turn 2 without confirming Turn 2 ACKs (so charlie is in prevTurnEvictedPeers on echo!)
+      // Advance Turn 1 -> Turn 2 without confirming Turn 2 ACKs (so charlie is in prev-turn evictees on echo!)
       const commits = active4.map((p) => ({
         from: p.getSnapshot().localPeerId,
         msg: p.submitLocalTurn([], deterministicNonce(p.getSnapshot().localPeerId, 1)).outbound[0]!
@@ -17533,7 +17533,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     }
 
     // Repro B: Honest BOT -> HUMAN restoration after adopting a majority Turn 1 snapshot with evictedAtTurn: 1
-    // (Pass 28 MAJOR #3: restoration occurs on ahead Turn 2 > 1 via reconstructed currentTurnEvictedPeers, NOT non-DESYNCED same Turn 1)
+    // (Pass 28 MAJOR #3: restoration occurs on ahead Turn 2 > 1 via reconstructed current-turn evictees, NOT non-DESYNCED same Turn 1)
     {
       const { sessions } = make4PeerSessions(80264);
       const alpha = sessions.get("peer-alpha")!;
@@ -17580,7 +17580,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(delta.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
 
       // Now rival majority {bravo, charlie} advances to Turn 2 with charlie still HUMAN!
-      // Because currentTurnEvictedPeers was reconstructed from evictedAtTurn === 1, delta accepts charlie's Turn 2 ACK and restores charlie BOT -> HUMAN!
+      // Because the current-turn evictee set was reconstructed from evictedAtTurn === 1, delta accepts charlie's Turn 2 ACK and restores charlie BOT -> HUMAN!
       expect(delta.handleMessage("peer-bravo", bAck2Human).violation).toBeUndefined();
       expect(delta.handleMessage("peer-charlie", cAck2Human).violation).toBeUndefined();
       expect(delta.getMajorityAheadAttestation()?.turn).toBe(2);
@@ -17638,7 +17638,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(alpha.getSnapshot().turn).toBe(2);
     expect(bravo.getSnapshot().turn).toBe(2);
 
-    // On Turn 2, charlie crashes; alpha and bravo evict charlie (currentTurnEvictedPeers has charlie)
+    // On Turn 2, charlie crashes; alpha and bravo evict charlie (current-turn evictees include charlie)
     alpha.handlePeerDisconnected("peer-charlie");
     bravo.handlePeerDisconnected("peer-charlie");
     const aV = alpha.voteBotTakeover("clan-cormac").outbound[0]!;
@@ -17655,7 +17655,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(alpha.getSnapshot().turn).toBe(3);
     expect(bravo.getSnapshot().turn).toBe(2);
 
-    // Bravo calls requestReconnect() -> anchored at genesis (lastTurn: 1) because currentTurnEvictedPeers.size > 0!
+    // Bravo calls requestReconnect() -> anchored at genesis (lastTurn: 1) because current-turn evictee count > 0!
     const req = bravo.requestReconnect().outbound[0]!;
     expect(req.type).toBe("RECONNECT_REQUEST");
     if (req.type === "RECONNECT_REQUEST") {
@@ -18477,7 +18477,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     runScenario(80277, false);
   });
 
-  it("Carbon Pass 28 MAJOR #1 (Subcases A & B): recovers non-DESYNCED ahead-turn rival fork across confirmed prev-turn eviction via prevTurnEvictedSlotPeers", () => {
+  it("Carbon Pass 28 MAJOR #1 (Subcases A & B): recovers non-DESYNCED ahead-turn rival fork from the Turn 3 roster and ignores a Turn 1 evictee ACK that left it", () => {
     const make5PeerSlots = (): PeerSlot[] => [
       ...make4PeerSlots(),
       {
