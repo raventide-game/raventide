@@ -5464,7 +5464,14 @@ export class P2PTurnSyncSession {
   }
 
   private isEvictedRosterPeer(peerId: PeerId): boolean {
-    return this.getEvictedRosterPeers().has(peerId);
+    if (peerId === this.localPeerId) return false;
+    if (this.slots.some((s) => s.controller === "HUMAN" && s.peerId === peerId)) return false;
+    return this.slots.some(
+      (s) =>
+        s.controller === "BOT" &&
+        s.originalPeerId === peerId &&
+        (s.evictedAtTurn === this.state.turn || s.evictedAtTurn === this.state.turn - 1)
+    );
   }
 
   private isRemotePeerConnected(peerId: PeerId): boolean {
