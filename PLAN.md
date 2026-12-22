@@ -10,7 +10,7 @@ Status: **Draft for Review** (pre-implementation)
 | :--- | :--- |
 | **Engine Stack** | **Hybrid TypeScript + Rust/WASM**: Strict pure TypeScript strategic engine (`packages/engine`) + **Rust → WebAssembly (`packages/sim-wasm`)** for the **Combat/Siege Simulation Engine** and **Tamper-Resistant Save Codec**. Hot paths (pathfinding, LoS, mapgen, Bot AI) sit behind clean interfaces and migrate into `sim-wasm` whenever profiling exceeds frame/turn budgets. |
 | **Map Units** | **Warbands / Army Stacks** on the hex map (1–8 regiments + optional Commander per warband). |
-| **Time Scale** | **4 Seasons per Year** (`Spring`, `Summer`, `Autumn`, `Winter`) driving harvests, raiding windows, winter attrition, and siege supply pressure. |
+| **Time Scale** | **12 Months per Year**, 3 per Season (`Spring`, `Summer`, `Autumn`, `Winter`), driving harvests, raiding windows, winter attrition, and siege supply pressure. One turn is one month. |
 | **Multiplayer Turn Model** | **Simultaneous Turns** with deterministic commit-reveal resolution over hostless WebRTC full mesh (2–16 players, GitHub Pages compatible). |
 | **Visual Style** | **Stylized Illustrated 3D WebGL** via Three.js (*Humankind* / *Total War: Warhammer* campaign-map inspiration): continuous sculpted & terraced terrain with repeatable, combinable painterly biome patterns, subtle comic cel-shading and restrained silhouette ink accents, depth-tinted fjord water, carved winding rivers, and an always-available crisp dark hex-grid border overlay (toggleable Bold / Subtle / Off). |
 | **Experience, Training & Decay** | Units gain XP from combat (up to Rank 5) and from **Training** (capped below max rank). Extended peace without fighting causes **XP decay**, which is **completely halted** while actively training. |
@@ -21,14 +21,14 @@ Status: **Draft for Review** (pre-implementation)
 ## 2. Setting, Theme & Core Loop
 
 - **Role**: Jarl / Chieftain of a Norse clan starting with a coastal **Main Hold (Capital)**, a starting warband, and a scout.
-- **Seasonal Cycle (4 Turns = 1 Year)**:
+- **Seasonal Cycle (12 Turns = 1 Year, 3 Months per Season)**: Durations are set in months or years. Per-turn rates scale so that per-year balance stays the same.
   - **Spring**: Planting, river thaw, fleet muster.
   - **Summer**: Peak movement & naval raiding range, high trade yields.
   - **Autumn**: Harvest stockpiled into settlement Granaries.
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
 - **Victory Paths** (configurable at match creation):
   - **High King (Domination / Unification)**: Control or vassalize a majority of settlements / unite major jarldoms.
-  - **Saga of Renown (Score / Legacy)**: Reach target Renown or lead at Turn 160 (40 years).
+  - **Saga of Renown (Score / Legacy)**: Reach target Renown or lead at Turn 480 (40 years).
   - **Faith Hegemony**: Establish your chosen religious stance (Reformed Norse, Christian Kingdom, or Syncretic Realm) across the map.
 
 ---
@@ -59,6 +59,8 @@ Status: **Draft for Review** (pre-implementation)
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 8` in Capital; `2 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine/Smithy, Trading Post/Shipyard, **Training Yard / Huskarl Mead Hall** (enables unit training & decay halt), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Abbey, Thrall Quarters, Thing Assembly.
+- **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard, Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
+- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep).
   - **Goods** (Timber, Iron/Ore, Stone).
@@ -90,7 +92,7 @@ Status: **Draft for Review** (pre-implementation)
     - Reaching true battle-hardened **Ranks 4–5** requires **actual combat/raids**.
   - **Inactivity Decay (Rust / Skill Atrophy)**:
     - Every regiment tracks `turnsSinceCombat`.
-    - After a grace period of `8` turns (2 in-game years) without combat, if the unit is **NOT actively training**, it loses XP each turn (`-8 XP/turn`, scaling gently at higher ranks to `-12 XP/turn` at Rank 5), down to a floor of `Rank 1 (0 XP)` (or a `50 XP` muscle-memory floor for units that once reached Rank 4+).
+    - After a grace period of `24` turns (2 in-game years) without combat, if the unit is **NOT actively training**, it loses XP each turn (`-8 XP/turn`, scaling gently at higher ranks to `-12 XP/turn` at Rank 5), down to a floor of `Rank 1 (0 XP)` (or a `50 XP` muscle-memory floor for units that once reached Rank 4+).
   - **Decay Halt via Training**:
     - Any regiment actively training (stationed in a settlement with training facilities OR toggled to *Field Drill*) suffers **0 XP decay** — preserving Rank 4–5 veterans indefinitely during peacetime without allowing training to push them higher.
 - **Craftsman Experience (Workshop Mastery 1–5)**:
@@ -109,6 +111,7 @@ Status: **Draft for Review** (pre-implementation)
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
 - **Movement**: Slowest regiment sets warband MP; terrain costs scale across plains, forests, hills, rivers, mountains; coastal embarkation onto fleets.
+- **Naval Expeditions**: An embarked warband can start an expedition from the warband panel. *Raid* targets a coastal settlement or monastery for loot and thralls. *Explore* reveals sea and coast and can find treasure or trigger discovery events. Storms and winter months add risk.
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)
   2. `FOG` (terrain & static settlements dimmed; armies hidden)
@@ -254,5 +257,7 @@ Every milestone has machine-verifiable **Acceptance Gates** checked autonomously
 | **M7: Diplomacy, Covert Politics & Bot AI** | Formal treaties (NAP, Trade, Alliance, Vassal, War, Peace), Spies/Bribery missions (Intel, Sabotage Stores, Sow Discord, Incite Unrest, Bribe Gatekeeper), 5 Bot personalities in Web Worker. | **50-turn headless 6-bot soak test** completes with 0 crashes/softlocks, deterministic replay match across 2 runs, measurable personality divergence (Berserker raids > Merchant; Merchant trade pacts > Berserker), turn latency < 300 ms (else triggers Rust/WASM AI escalation). |
 | **M8: Full Map Suite, Procedural Gen & Map Editor** | Maps #2 (*North Sea Rim*) & #3 (*Rivers of the Rus*), seeded procedural map generator, in-browser Map Editor (paint terrain/elevation/rivers/starts + validator + JSON import/export), polish & tooltips. | Validator passes all 3 handcrafted maps + 20 procedural seeds (balanced starts, reachable capitals); Playwright edits custom map, exports JSON, re-imports, and plays 3 turns on it with 0 errors. |
 | **M9: Serverless Hostless P2P Multiplayer** | WebRTC full-mesh (`DataChannel`), room-code signaling + manual SDP fallback, simultaneous-turn commit-reveal + `stateHash` desync check, automatic host migration + reconnect/bot takeover + **Carbon sync/security audit**. | Automated multi-page Playwright test runs 3–4 peers for 10 simultaneous turns, **closes original creator tab mid-game**, verifies remaining peers auto-migrate coordinator and finish turns 11–15 with identical `stateHash`. |
-| **M10: Art Direction v2** | Rework the stylized map toward *Humankind* with restrained comic accents: richer painterly terrain detail, stronger ink outlines, and updated lighting and props. Scope follows user reference images. | Playwright captures overview and close-up PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build and draw calls stay within the M1.5 budgets; review-fix loop passes with 0 major findings. |
-| **M11: Online Multiplayer Connectivity** | Default public STUN servers passed to `RTCPeerConnection`, so manual SDP connects players behind home NAT; a WebSocket signaling relay so room codes work across the internet; relay URL configured by default with the custom-relay field kept as override. | Unit tests verify ICE server and default relay wiring; Playwright joins two browser contexts through the relay with a room code and plays 3 synchronized turns; relay rejects malformed and oversized messages; 0 console errors. |
+| **M10: Monthly Calendar, Recruitment, Expeditions & Undo** | 12 turns per year (3 months per season) with per-turn rates, durations, decay grace, and victory turn rescaled; Civil and Military construction tracks (one start or expansion per track per turn); regiment recruitment from Karls in military buildings; naval expeditions (*Raid*, *Explore*) with treasure and discovery events; undo of this turn's own actions (construction, recruitment, orders) until End Turn, before commit in multiplayer; bots use recruitment and expeditions. | Unit tests: 12-turn year cycles seasons correctly and per-year yields match the 4-turn baseline within tolerance; a second start on the same track in one turn is rejected; recruitment deducts Karls and resources and spawns the regiment after its duration; undo restores the exact pre-action `stateHash`; expedition outcomes are deterministic per seed; 50-turn bot soak stays deterministic; Playwright recruits a unit, starts a raid, and undoes a construction. |
+| **M11: Game Flow & UI Overhaul** | Main menu with game setup (map, factions, bots, victory paths, multiplayer entry); top band with resources and buttons to open menus (save/load, progression, religion, diplomacy, settings); tooltips for resources (per-turn gain and loss, color-coded), traits, buildings, and selections; hover cards for towns and units, and unit names show current stats and strength; remove or merge windows that the top band and tooltips replace; undo control in the top band. | Unit tests verify per-turn resource delta computation used by tooltips; Playwright starts a game from the setup menu, hovers a resource, a town, and a unit and checks tooltip content, saves and loads from the top band menu; keyboard focus shows tooltips; 0 console errors; review-fix loop passes with 0 major findings. |
+| **M12: Art Direction v2, Animation & Audio** | Rework the stylized map toward *Humankind* with restrained comic accents: richer painterly terrain detail, stronger ink outlines, and updated lighting and props. Scope follows user reference images. Warband figures that read as warbands (banner, grouped warriors by unit type); movement animation along the path; looping background music from royalty-free Norse tracks (CC0 or CC-BY, sources and licenses in a credits file) with volume and mute in settings, started after the first user input. | Playwright captures overview and close-up PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build and draw calls stay within the M1.5 budgets; movement animation ends on the target hex and does not change `stateHash`; audio respects mute setting; review-fix loop passes with 0 major findings. |
+| **M13: Online Multiplayer Connectivity** | Default public STUN servers passed to `RTCPeerConnection`, so manual SDP connects players behind home NAT; a WebSocket signaling relay so room codes work across the internet; relay URL configured by default with the custom-relay field kept as override. | Unit tests verify ICE server and default relay wiring; Playwright joins two browser contexts through the relay with a room code and plays 3 synchronized turns; relay rejects malformed and oversized messages; 0 console errors. |
