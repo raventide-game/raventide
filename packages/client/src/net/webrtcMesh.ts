@@ -183,7 +183,7 @@ interface PeerEntry {
   makingOffer: boolean;
   offerInFlight: boolean;
   ignoreOffer: boolean;
-  answerSent: boolean;
+  localSignalSent: boolean;
   remoteDescriptionSet: boolean;
   pendingIceCandidates: RTCIceCandidateInit[];
   pendingLocalIce: RTCIceCandidateInit[];
@@ -2370,6 +2370,8 @@ export class WebRtcMeshTransport implements IPeerTransport {
         ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
         sdp: serializeDescription(desc)
       });
+      peer.localSignalSent = true;
+      this.flushPendingLocalIce(peer);
     } catch (err) {
       this.emitError(`Failed to initiate offer to ${remotePeerId}: ${String(err)}`);
       this.teardownPeer(remotePeerId, true);
@@ -2446,9 +2448,10 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
 
     peer.offerInFlight = true;
-    peer.answerSent = false;
+    peer.localSignalSent = false;
     try {
       if (offerCollision && peer.pc.signalingState !== "stable") {
+        peer.pendingLocalIce.length = 0;
         await peer.pc.setLocalDescription({ type: "rollback" });
         if (peer.initiator && peer.dc && peer.dc.readyState !== "open") {
           this.safeCloseChannel(peer.dc);
@@ -2488,20 +2491,8 @@ export class WebRtcMeshTransport implements IPeerTransport {
         ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
         sdp: serializeDescription(desc)
       });
-      peer.answerSent = true;
-      if (peer.pendingLocalIce.length > 0) {
-        const queuedLocalIce = peer.pendingLocalIce.splice(0, peer.pendingLocalIce.length);
-        for (const candidate of queuedLocalIce) {
-          this.sendSignal({
-            roomId: this.roomId,
-            kind: "ICE",
-            from: this.localPeerId,
-            to: remotePeerId,
-            ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
-            candidate
-          });
-        }
-      }
+      peer.localSignalSent = true;
+      this.flushPendingLocalIce(peer);
     } catch (err) {
       this.emitError(`Failed to handle offer from ${remotePeerId}: ${String(err)}`);
       this.teardownPeer(remotePeerId, true);
@@ -2628,6 +2619,23 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
   }
 
+  private flushPendingLocalIce(peer: PeerEntry): void {
+    if (peer.pendingLocalIce.length === 0) {
+      return;
+    }
+    const queuedLocalIce = peer.pendingLocalIce.splice(0, peer.pendingLocalIce.length);
+    for (const candidate of queuedLocalIce) {
+      this.sendSignal({
+        roomId: this.roomId,
+        kind: "ICE",
+        from: this.localPeerId,
+        to: peer.peerId,
+        ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
+        candidate
+      });
+    }
+  }
+
   private async flushPendingIceCandidates(peer: PeerEntry): Promise<void> {
     if (peer.pendingIceCandidates.length === 0) {
       return;
@@ -2716,7 +2724,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
       makingOffer: false,
       offerInFlight: false,
       ignoreOffer: false,
-      answerSent: !trickleIce || initiator,
+      localSignalSent: !trickleIce,
       remoteDescriptionSet,
       pendingIceCandidates: matchingEarlyCandidates,
       pendingLocalIce: [],
@@ -2779,7 +2787,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
           return;
         }
         const candidate = serializeIceCandidate(ev.candidate);
-        if (!peer.answerSent) {
+        if (!peer.localSignalSent) {
           if (peer.pendingLocalIce.length < MAX_BUFFERED_ICE_CANDIDATES) {
             peer.pendingLocalIce.push(candidate);
           }

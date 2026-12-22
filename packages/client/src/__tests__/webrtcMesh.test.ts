@@ -6575,4 +6575,166 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlC.dispose();
     ctrlD.dispose();
   });
+
+  it("Carbon Pass 10 NECESSARY #3: initiator buffers outgoing local trickle ICE until after OFFER is sent so responder in iceDisconnectGraceMs replaces old PeerEntry(N_A1) first and applies every ICE(N_A2) candidate", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    let idA = await createSignedPeerIdentity("jarl");
+    let idB = await createSignedPeerIdentity("jarl");
+    if (idA.peerId > idB.peerId) {
+      [idA, idB] = [idB, idA];
+    }
+
+    const pcsA: FakeRTCPeerConnection[] = [];
+    const pcsB: FakeRTCPeerConnection[] = [];
+    const observedFromA: Array<{ kind: string; sessionNonce?: string; to?: string }> = [];
+
+    const peerA = new WebRtcMeshTransport({
+      roomId: "P10-INIT-ICE-BUF",
+      identity: idA,
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        const origSetLocal = pc.setLocalDescription.bind(pc);
+        pc.setLocalDescription = async (desc?: RTCLocalSessionDescriptionInit) => {
+          await origSetLocal(desc);
+          if (desc?.type === "offer") {
+            const earlyCand1: RTCIceCandidateInit = {
+              candidate: `candidate:${pc.id}-offer-early-1 1 udp 2122260223 127.0.0.1 52001 typ host`,
+              sdpMid: "0",
+              sdpMLineIndex: 0
+            };
+            const earlyCand2: RTCIceCandidateInit = {
+              candidate: `candidate:${pc.id}-offer-early-2 1 udp 2122260223 127.0.0.1 52002 typ host`,
+              sdpMid: "0",
+              sdpMLineIndex: 0
+            };
+            pc.onicecandidate?.({
+              candidate: {
+                ...earlyCand1,
+                toJSON: () => earlyCand1
+              }
+            } as unknown as RTCPeerConnectionIceEvent);
+            pc.onicecandidate?.({
+              candidate: {
+                ...earlyCand2,
+                toJSON: () => earlyCand2
+              }
+            } as unknown as RTCPeerConnectionIceEvent);
+          }
+        };
+        pcsA.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => {
+        const ch = new FakeBroadcastChannel(name, bus);
+        const origPost = ch.postMessage.bind(ch);
+        ch.postMessage = (msg: unknown) => {
+          if (typeof msg === "object" && msg !== null && "kind" in msg) {
+            const env = msg as { kind: string; from?: string; sessionNonce?: string; to?: string };
+            if (env.from === idA.peerId) {
+              observedFromA.push({
+                kind: env.kind,
+                ...(env.sessionNonce !== undefined ? { sessionNonce: env.sessionNonce } : {}),
+                ...(env.to !== undefined ? { to: env.to } : {})
+              });
+            }
+          }
+          origPost(msg);
+        };
+        return ch;
+      }
+    });
+
+    const peerB = new WebRtcMeshTransport({
+      roomId: "P10-INIT-ICE-BUF",
+      identity: idB,
+      iceDisconnectGraceMs: 5_000,
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        pcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+
+    await peerA.connect({});
+    await peerB.connect({});
+    await flushAsync(20);
+    expect(peerA.getConnectedPeers()).toEqual([idB.peerId]);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+
+    const peerAInternal = peerA as unknown as {
+      sessionNonce: string;
+      peers: Map<string, { sessionNonce: string | null }>;
+      initiateConnection: (remotePeerId: string, remoteSessionNonce: string | null) => Promise<void>;
+    };
+    const peerBInternal = peerB as unknown as {
+      peers: Map<
+        string,
+        {
+          pc: FakeRTCPeerConnection;
+          sessionNonce: string | null;
+          iceDisconnectTimer: ReturnType<typeof setTimeout> | null;
+        }
+      >;
+    };
+
+    const nonceA1 = peerAInternal.sessionNonce;
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(nonceA1);
+
+    // Responder B enters iceDisconnectGraceMs while holding A's old PeerEntry(N_A1)
+    const pcB0 = pcsB[0]!;
+    pcB0.iceConnectionState = "disconnected";
+    pcB0.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
+    expect(peerBInternal.peers.get(idA.peerId)?.iceDisconnectTimer).not.toBeNull();
+
+    // Simulate half-open drop on initiator A so A tears down B and rotates to N_A2
+    pcsA[0]!.localChannel!.peerChannel = null;
+    pcsA[0]!.localChannel!.close();
+    await flushAsync(16);
+    expect(peerA.getConnectedPeers()).toEqual([]);
+
+    const nonceA2 = peerAInternal.sessionNonce;
+    expect(nonceA2).not.toBe(nonceA1);
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(nonceA1);
+    expect(peerBInternal.peers.get(idA.peerId)?.iceDisconnectTimer).not.toBeNull();
+
+    observedFromA.length = 0;
+
+    // A initiates a new connection with N_A2; setLocalDescription(offer) fires two local trickle ICE(N_A2) candidates
+    await peerAInternal.initiateConnection(idB.peerId, null);
+    await flushAsync(24);
+
+    // Initiator A MUST emit OFFER(N_A2) BEFORE ANY ICE(N_A2) candidate!
+    const offerIdx = observedFromA.findIndex(
+      (e) => e.kind === "OFFER" && e.sessionNonce === nonceA2
+    );
+    const firstIceIdx = observedFromA.findIndex(
+      (e) => e.kind === "ICE" && e.sessionNonce === nonceA2
+    );
+    expect(offerIdx).toBeGreaterThanOrEqual(0);
+    expect(firstIceIdx).toBeGreaterThan(offerIdx);
+
+    // Responder B MUST have replaced its dying PeerEntry with sessionNonce = N_A2 and applied EVERY trickle ICE(N_A2) candidate!
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(nonceA2);
+    const latestPcA = pcsA[pcsA.length - 1]!;
+    const latestPcB = pcsB[pcsB.length - 1]!;
+    expect(latestPcB).not.toBe(pcB0);
+    expect(
+      latestPcB.addedIceCandidates.some(
+        (c) => c.candidate === `candidate:${latestPcA.id}-offer-early-1 1 udp 2122260223 127.0.0.1 52001 typ host`
+      )
+    ).toBe(true);
+    expect(
+      latestPcB.addedIceCandidates.some(
+        (c) => c.candidate === `candidate:${latestPcA.id}-offer-early-2 1 udp 2122260223 127.0.0.1 52002 typ host`
+      )
+    ).toBe(true);
+    expect(peerA.getConnectedPeers()).toEqual([idB.peerId]);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+
+    peerA.disconnect();
+    peerB.disconnect();
+  });
 });
