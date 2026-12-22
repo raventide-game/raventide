@@ -187,6 +187,7 @@ export class MultiplayerController {
   private readonly reconnectRequestedPeers = new Set<PeerId>();
   private lastAutoResyncKey = "";
   private readonly staleSnapshotPeersForResync = new Set<PeerId>();
+  private readonly retriedStaleResyncPeers = new Set<PeerId>();
 
   private queuedCommandCount = 0;
   private statusMessage = "";
@@ -243,6 +244,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       this.session = null;
       this.lastTurnResolved = null;
       this.queuedCommandCount = 0;
@@ -287,6 +289,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       this.session = null;
       this.statusMessage = "";
       this.errorMessage = err instanceof Error ? err.message : String(err);
@@ -310,6 +313,7 @@ export class MultiplayerController {
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
     this.staleSnapshotPeersForResync.clear();
+    this.retriedStaleResyncPeers.clear();
     this.session = null;
     this.lastTurnResolved = null;
     this.queuedCommandCount = 0;
@@ -467,6 +471,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${mapDefinition.name} (${slots.length} players)`;
 
@@ -557,12 +562,9 @@ export class MultiplayerController {
     const snapBefore = this.session.getSnapshot();
     for (const peerId of connectedPeers) {
       const slot = snapBefore.slots.find(
-        (s) =>
-          s.peerId === peerId &&
-          s.controller === "HUMAN" &&
-          s.connectionState === "DISCONNECTED"
+        (s) => s.peerId === peerId || s.originalPeerId === peerId
       );
-      if (slot) {
+      if (slot && (slot.controller === "BOT" || slot.connectionState === "DISCONNECTED")) {
         this.session.markRemotePeerConnected(peerId);
       }
     }
@@ -753,6 +755,7 @@ export class MultiplayerController {
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
     this.staleSnapshotPeersForResync.clear();
+    this.retriedStaleResyncPeers.clear();
     this.session = null;
     this.queuedCommandCount = 0;
     this.lastTurnResolved = null;
@@ -829,8 +832,7 @@ export class MultiplayerController {
       let reconnectMigration: PeerId | null | undefined;
       if (
         remoteSlot &&
-        remoteSlot.controller === "HUMAN" &&
-        remoteSlot.connectionState === "DISCONNECTED"
+        (remoteSlot.controller === "BOT" || remoteSlot.connectionState === "DISCONNECTED")
       ) {
         const reconnectRes = this.session.markRemotePeerConnected(remotePeerId);
         reconnectMigration = reconnectRes.migratedCoordinator;
@@ -1004,6 +1006,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       if (this.transport) {
         this.session.syncConnectedPeers(new Set(this.transport.getConnectedPeers()));
       }
@@ -1022,7 +1025,13 @@ export class MultiplayerController {
       result.violation?.code === "INVALID_SNAPSHOT"
     ) {
       const att = this.session.getMajorityAheadAttestation();
-      if (att !== null && msg.state.turn < att.turn) {
+      const localExpectedCoordinator = electCoordinatorExcluding(nextSnap.slots, this.localPeerId);
+      if (
+        att !== null &&
+        msg.state.turn < att.turn &&
+        (fromPeerId === localExpectedCoordinator || fromPeerId === att.coordinatorPeerId) &&
+        !this.retriedStaleResyncPeers.has(fromPeerId)
+      ) {
         this.staleSnapshotPeersForResync.add(fromPeerId);
       }
     }
@@ -1056,6 +1065,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
     }
   }
 
@@ -1071,6 +1081,7 @@ export class MultiplayerController {
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncKey = "";
     this.staleSnapshotPeersForResync.clear();
+    this.retriedStaleResyncPeers.clear();
     if (!result.violation) {
       this.errorMessage = "";
       this.statusMessage = "Desync resolved";
@@ -1094,9 +1105,14 @@ export class MultiplayerController {
     const att = this.session.getMajorityAheadAttestation();
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
       const attKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
+      if (attKey !== this.lastAutoResyncKey) {
+        this.staleSnapshotPeersForResync.clear();
+        this.retriedStaleResyncPeers.clear();
+      }
       const stalePeerCaughtUp =
         incomingAck !== undefined &&
         this.staleSnapshotPeersForResync.has(incomingAck.peerId) &&
+        !this.retriedStaleResyncPeers.has(incomingAck.peerId) &&
         incomingAck.turn === att.turn &&
         incomingAck.stateHash === att.stateHash &&
         incomingAck.chainHash === att.chainHash &&
@@ -1104,6 +1120,7 @@ export class MultiplayerController {
       if (!this.needsReconnectSync || attKey !== this.lastAutoResyncKey || stalePeerCaughtUp) {
         if (stalePeerCaughtUp) {
           this.staleSnapshotPeersForResync.delete(incomingAck.peerId);
+          this.retriedStaleResyncPeers.add(incomingAck.peerId);
         }
         this.needsReconnectSync = true;
         this.lastAutoResyncKey = attKey;
@@ -1263,6 +1280,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${msg.mapId} (Turn ${verified.initialState.turn})`;
     } catch (err) {
@@ -1309,6 +1327,7 @@ export class MultiplayerController {
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncKey = "";
       this.staleSnapshotPeersForResync.clear();
+      this.retriedStaleResyncPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Turn ${result.turnResolved.state.turn - 1} resolved · Now Turn ${result.turnResolved.state.turn}`;
     } else if (result.migratedCoordinator !== undefined && !preserveStatus) {

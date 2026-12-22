@@ -7827,4 +7827,237 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlC.dispose();
     ctrlD.dispose();
   });
+
+  it("Carbon Pass 17 MAJOR #7: ignores non-coordinator stale SNAPSHOT_SYNC for resync retry, caps retries at 1 per (attKey, peerId), and resets on attKey change", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P17-STALE-LIMIT", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P17-STALE-LIMIT", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P17-STALE-LIMIT", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P17-STALE-LIMIT", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 80002);
+    await flushAsync(28);
+
+    const aSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+    const dSess = (ctrlD as unknown as { session: P2PTurnSyncSession }).session;
+    const cInternal = ctrlC as unknown as {
+      transport: {
+        broadcast: (payload: unknown) => number;
+      };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    const cBroadcasts: unknown[] = [];
+    cInternal.transport.broadcast = (payload: unknown) => {
+      cBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      cBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    const t2State = "1".repeat(64);
+    const t2Chain = "2".repeat(64);
+    const t2Slots = "3".repeat(64);
+
+    // 1. {peer-b, peer-d} attest Turn 2 -> RECONNECT_REQUEST #1 (att.coordinatorPeerId = peer-b, local expected = peer-a)
+    for (const pid of ["peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P17-STALE-LIMIT",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2State,
+        chainHash: t2Chain,
+        slotsHash: t2Slots
+      });
+    }
+    expect(countReconnectReqs()).toBe(1);
+
+    // 2. Non-coordinator peer-d sends stale Turn 1 SNAPSHOT_SYNC -> rejected, MUST NOT be tracked in staleSnapshotPeersForResync!
+    const dSnap1 = {
+      protocolVersion: 1,
+      roomId: "P17-STALE-LIMIT",
+      type: "SNAPSHOT_SYNC",
+      fromCoordinatorId: "peer-d",
+      targetPeerId: "peer-c",
+      state: dSess.getSnapshot().state,
+      slots: dSess.getSnapshot().slots,
+      turnHashChain: dSess.getSnapshot().turnHashChain,
+      pendingBotTakeoverVotes: {}
+    };
+    cInternal.handleIncomingMessage("peer-d", dSnap1);
+    cInternal.handleIncomingMessage("peer-d", {
+      protocolVersion: 1,
+      roomId: "P17-STALE-LIMIT",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-d",
+      stateHash: t2State,
+      chainHash: t2Chain,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(1);
+
+    // 3. Coordinator peer-a sends stale Turn 1 SNAPSHOT_SYNC -> tracked; matching Turn 2 ACK -> RECONNECT_REQUEST #2 (1st retry)
+    const req1 = cBroadcasts.find(
+      (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+    )!;
+    const aSnap1 = aSess
+      .handleMessage("peer-c", req1)
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    cInternal.handleIncomingMessage("peer-a", aSnap1);
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P17-STALE-LIMIT",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-a",
+      stateHash: t2State,
+      chainHash: t2Chain,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(2);
+
+    // 4. Coordinator peer-a sends stale Turn 1 SNAPSHOT_SYNC a SECOND time + matching Turn 2 ACK for SAME attKey -> MUST be capped at 1 retry!
+    cInternal.handleIncomingMessage("peer-a", aSnap1);
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P17-STALE-LIMIT",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "peer-a",
+      stateHash: t2State,
+      chainHash: t2Chain,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(2);
+
+    // 5. New attKey clears retriedStaleResyncPeers so peer-a gets 1 fresh retry on the new attKey!
+    const t3State = "7".repeat(64);
+    const t3Chain = "8".repeat(64);
+    for (const pid of ["peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P17-STALE-LIMIT",
+        type: "STATE_HASH_ACK",
+        turn: 3,
+        peerId: pid,
+        stateHash: t3State,
+        chainHash: t3Chain,
+        slotsHash: t2Slots
+      });
+    }
+    expect(countReconnectReqs()).toBe(3);
+    cInternal.handleIncomingMessage("peer-a", aSnap1);
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P17-STALE-LIMIT",
+      type: "STATE_HASH_ACK",
+      turn: 3,
+      peerId: "peer-a",
+      stateHash: t3State,
+      chainHash: t3Chain,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(4);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
+
+  it("Carbon Pass 17 NECESSARY #3: requestReconnectSnapshot and handlePeerConnected invoke markRemotePeerConnected for evicted BOT slots (matching originalPeerId)", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P17-BOT-RECONN", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P17-BOT-RECONN", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P17-BOT-RECONN", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P17-BOT-RECONN", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 80003);
+    await flushAsync(28);
+
+    const cInternal = ctrlC as unknown as {
+      session: P2PTurnSyncSession;
+      handlePeerDisconnected: (peerId: string) => void;
+      handlePeerConnected: (peerId: string) => void;
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+
+    // Disconnect peer-a, then locally evict peer-a to BOT on ctrlC
+    cInternal.handlePeerDisconnected("peer-a");
+    ctrlC.voteBotTakeover("clan-bjorn");
+    cInternal.handleIncomingMessage("peer-b", {
+      protocolVersion: 1,
+      roomId: "P17-BOT-RECONN",
+      type: "VOTE_BOT_TAKEOVER",
+      turn: 1,
+      targetFactionId: "clan-bjorn",
+      voterPeerId: "peer-b"
+    });
+    expect(ctrlC.getSnapshot().session!.slots.find((s) => s.originalPeerId === "peer-a")?.controller).toBe("BOT");
+
+    const sessInternal = cInternal.session as unknown as {
+      currentTurnEvictedConnectedPeers: Set<string>;
+    };
+    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(false);
+
+    // 1. handlePeerConnected("peer-a") MUST invoke markRemotePeerConnected even though peer-a's slot is BOT!
+    cInternal.handlePeerConnected("peer-a");
+    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(true);
+
+    // 2. Disconnect again -> removed, then requestReconnectSnapshot() while peer-a is in transport.getConnectedPeers() MUST restore it!
+    cInternal.handlePeerDisconnected("peer-a");
+    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(false);
+    ctrlC.requestReconnectSnapshot();
+    expect(sessInternal.currentTurnEvictedConnectedPeers.has("peer-a")).toBe(true);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
 });
