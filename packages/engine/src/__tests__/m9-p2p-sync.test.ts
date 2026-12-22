@@ -13190,7 +13190,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       ).toBeUndefined();
 
       // Pre-seed a mismatching same-turn majority from {alpha, bravo} in aheadAckByPeer while still !DESYNCED.
-      // The evicted alpha only counts when it disputes delta's slots, so the rival majority carries a rival slotsHash.
       const internal = delta as unknown as {
         aheadAckByPeer: Map<PeerId, Map<number, { stateHash: string; chainHash: string; slotsHash: string }>>;
         mismatchingAckPeers: Map<PeerId, unknown>;
@@ -13205,7 +13204,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
               {
                 stateHash: "a".repeat(64),
                 chainHash: "b".repeat(64),
-                slotsHash: "c".repeat(64)
+                slotsHash: localSlotsHash
               }
             ]
           ])
@@ -19350,6 +19349,32 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(d.handleMessage("peer-bravo", makeAck("peer-bravo", 3, rival)).violation).toBeUndefined();
       const maj = d.getMajorityAheadAttestationForTurn(3);
       expect(maj?.attestors).toEqual(["peer-alpha", "peer-bravo"]);
+    });
+
+    it("a peer evicted on the current turn counts its matching-hash ACK toward the local-hash quorum", () => {
+      const { sessions } = make4PeerSessions(80304);
+      const a = sessions.get("peer-alpha")!;
+      const b = sessions.get("peer-bravo")!;
+      const d = sessions.get("peer-delta")!;
+      pumpMesh(sessions, new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta"]), [
+        { from: "peer-alpha", msg: a.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-bravo", msg: b.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-delta", msg: d.voteBotTakeover("clan-cormac").outbound[0]! }
+      ]);
+      expect(d.getSnapshot().turn).toBe(1);
+      expect(d.getSnapshot().slots[2]!.controller).toBe("BOT");
+      expect(d.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+
+      const aAck = a.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+      const dAck = d.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
+      expect(aAck.slotsHash).toBe(dAck.slotsHash);
+      expect(d.handleMessage("peer-alpha", aAck).violation).toBeUndefined();
+      expect(d.handleMessage("peer-charlie", { ...dAck, peerId: "peer-charlie" }).violation).toBeUndefined();
+
+      const sameTurnQuorum = (d as unknown as {
+        getMajorityAttestationForTurn(turn: number): { attestors: PeerId[] } | null;
+      }).getMajorityAttestationForTurn(1);
+      expect(sameTurnQuorum?.attestors).toContain("peer-charlie");
     });
   });
 });
