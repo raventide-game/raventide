@@ -921,7 +921,7 @@ export class MultiplayerController {
     if (this.mode === "in_match" && this.session) {
       const result = this.session.handlePeerDisconnected(remotePeerId);
       this.reconnectRequestedPeers.delete(remotePeerId);
-      const peerSuffix = `:${remotePeerId}`;
+      const peerSuffix = `\0${remotePeerId}`;
       for (const staleKey of this.staleSnapshotPeersForResync) {
         if (staleKey.endsWith(peerSuffix)) {
           this.staleSnapshotPeersForResync.delete(staleKey);
@@ -1059,9 +1059,9 @@ export class MultiplayerController {
             (s.controller === "HUMAN" && s.peerId === fromPeerId) ||
             (s.controller === "BOT" && s.originalPeerId === fromPeerId)
         );
-      if (att !== null && msg.state.turn < att.turn && isEligibleRemotePeer) {
+      if (att !== null && isEligibleRemotePeer) {
         const staleBaseKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
-        const stalePeerKey = `${staleBaseKey}:${fromPeerId}`;
+        const stalePeerKey = `${staleBaseKey}\0${fromPeerId}`;
         if (
           !this.retriedStaleResyncPeers.has(stalePeerKey) &&
           this.retriedStaleResyncPeers.size < MAX_MP_PLAYERS * 4 &&
@@ -1156,7 +1156,7 @@ export class MultiplayerController {
         this.lastStaleResyncBaseKey = staleBaseKey;
       }
       const stalePeerKey =
-        incomingAck !== undefined ? `${staleBaseKey}:${incomingAck.peerId}` : "";
+        incomingAck !== undefined ? `${staleBaseKey}\0${incomingAck.peerId}` : "";
       const stalePeerCaughtUp =
         incomingAck !== undefined &&
         this.staleSnapshotPeersForResync.has(stalePeerKey) &&

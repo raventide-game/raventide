@@ -8359,9 +8359,9 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     }
     expect(countReconnectReqs()).toBe(1);
 
-    // Mark peer-a as already retried for this stale base key (keyed as staleBaseKey:peerId per Pass 26 N1)
+    // Mark peer-a as already retried for this stale base key (keyed as staleBaseKey\0peerId per Pass 27 MINOR #1)
     const t2BaseKey = `2:${t2State}:${t2Chain}:${t2Slots}`;
-    cInternal.retriedStaleResyncPeers.add(`${t2BaseKey}:peer-a`);
+    cInternal.retriedStaleResyncPeers.add(`${t2BaseKey}\0peer-a`);
 
     // 2. peer-a sends matching Turn 2 ACK -> coord flips to peer-a (RECONNECT_REQUEST #2),
     //    AND retriedStaleResyncPeers MUST NOT be cleared because staleBaseKey did NOT change!
@@ -8376,7 +8376,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       slotsHash: t2Slots
     });
     expect(countReconnectReqs()).toBe(2);
-    expect(cInternal.retriedStaleResyncPeers.has(`${t2BaseKey}:peer-a`)).toBe(true);
+    expect(cInternal.retriedStaleResyncPeers.has(`${t2BaseKey}\0peer-a`)).toBe(true);
 
     // 3. Oscillating peer-a's slotsHash flips coord back to peer-b (already in seenAutoResyncKeys!)
     //    and then back to peer-a (already in seenAutoResyncKeys!) -> ZERO extra RECONNECT_REQUESTs & retriedStaleResyncPeers preserved!
@@ -8401,7 +8401,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       slotsHash: t2Slots
     });
     expect(countReconnectReqs()).toBe(2);
-    expect(cInternal.retriedStaleResyncPeers.has(`${t2BaseKey}:peer-a`)).toBe(true);
+    expect(cInternal.retriedStaleResyncPeers.has(`${t2BaseKey}\0peer-a`)).toBe(true);
 
     ctrlA.dispose();
     ctrlB.dispose();
@@ -8678,8 +8678,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const t3BaseKey = `3:${t3State}:${t3Chain}:${t3Slots}`;
     expect(cInternal.lastStaleResyncBaseKey).toBe(t2BaseKey);
 
-    // Mark peer-a as having sent a stale snapshot during Turn 2 majority (keyed as staleBaseKey:peerId per Pass 26 N1)
-    cInternal.staleSnapshotPeersForResync.add(`${t2BaseKey}:peer-a`);
+    // Mark peer-a as having sent a stale snapshot during Turn 2 majority (keyed as staleBaseKey\0peerId per Pass 27 MINOR #1)
+    cInternal.staleSnapshotPeersForResync.add(`${t2BaseKey}\0peer-a`);
 
     // 2. peer-b sends Turn 3 ACK (1/3), then peer-a sends Turn 3 ACK -> forms Turn 3 majority (NEW staleBaseKey!)
     cInternal.handleIncomingMessage("peer-b", {
@@ -8705,8 +8705,8 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // New staleBaseKey MUST be Turn 3, and peer-a MUST NOT be pre-populated in retriedStaleResyncPeers for Turn 3!
     expect(cInternal.lastStaleResyncBaseKey).toBe(t3BaseKey);
-    expect(cInternal.retriedStaleResyncPeers.has(`${t3BaseKey}:peer-a`)).toBe(false);
-    expect(cInternal.staleSnapshotPeersForResync.has(`${t3BaseKey}:peer-a`)).toBe(false);
+    expect(cInternal.retriedStaleResyncPeers.has(`${t3BaseKey}\0peer-a`)).toBe(false);
+    expect(cInternal.staleSnapshotPeersForResync.has(`${t3BaseKey}\0peer-a`)).toBe(false);
 
     ctrlA.dispose();
     ctrlB.dispose();
@@ -8941,6 +8941,292 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     ctrlA.dispose();
     ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
+
+  it("Carbon Pass 27 MAJOR #2 (client): records staleSnapshotPeersForResync for rejected same-turn (===) and rollback (>) pre-convergence snapshots and recovers on catch-up ACK", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+
+    const runCase = async (roomCode: string, seed: number, aheadRollback: boolean) => {
+      const bus = new FakeBroadcastBus();
+      const rtcNet = new FakeRtcNetwork();
+
+      const makeCtrl = () =>
+        new MultiplayerController({
+          allowPreferredPeerIdForTesting: true,
+          createTransport: (opts) =>
+            new WebRtcMeshTransport({
+              ...opts,
+              createPeerConnection: rtcNet.createPeerConnection,
+              createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+            })
+        });
+
+      const ctrlA = makeCtrl();
+      const ctrlB = makeCtrl();
+      const ctrlC = makeCtrl();
+      const ctrlD = makeCtrl();
+
+      await ctrlA.joinRoom({ roomCode, playerName: "Alpha", preferredPeerId: "peer-alpha" });
+      await ctrlB.joinRoom({ roomCode, playerName: "Bravo", preferredPeerId: "peer-bravo" });
+      await ctrlC.joinRoom({ roomCode, playerName: "Charlie", preferredPeerId: "peer-charlie" });
+      await ctrlD.joinRoom({ roomCode, playerName: "Delta", preferredPeerId: "peer-delta" });
+      await flushAsync(28);
+
+      ctrlA.startMatch(mapDef, seed);
+      await flushAsync(28);
+
+      // Build a real S2_main Turn 2 snapshot on a parallel 4-peer match (same roomCode & seed, alpha submits RECORD_DEED)
+      const mainBus = new FakeBroadcastBus();
+      const mainRtc = new FakeRtcNetwork();
+      const makeMainCtrl = () =>
+        new MultiplayerController({
+          allowPreferredPeerIdForTesting: true,
+          createTransport: (opts) =>
+            new WebRtcMeshTransport({
+              ...opts,
+              createPeerConnection: mainRtc.createPeerConnection,
+              createBroadcastChannel: (name) => new FakeBroadcastChannel(name, mainBus)
+            })
+        });
+      const mA = makeMainCtrl();
+      const mB = makeMainCtrl();
+      const mC = makeMainCtrl();
+      const mD = makeMainCtrl();
+      await mA.joinRoom({ roomCode, playerName: "Alpha", preferredPeerId: "peer-alpha" });
+      await mB.joinRoom({ roomCode, playerName: "Bravo", preferredPeerId: "peer-bravo" });
+      await mC.joinRoom({ roomCode, playerName: "Charlie", preferredPeerId: "peer-charlie" });
+      await mD.joinRoom({ roomCode, playerName: "Delta", preferredPeerId: "peer-delta" });
+      await flushAsync(28);
+      mA.startMatch(mapDef, seed);
+      await flushAsync(28);
+
+      const mASess = (mA as unknown as { session: P2PTurnSyncSession }).session;
+      const mBSess = (mB as unknown as { session: P2PTurnSyncSession }).session;
+      const mCSess = (mC as unknown as { session: P2PTurnSyncSession }).session;
+      const mDSess = (mD as unknown as { session: P2PTurnSyncSession }).session;
+      // Advance main cluster to Turn 2 (S2_main with alpha deed)
+      mA.commitTurn([{ type: "RECORD_DEED", factionId: mASess.getSnapshot().localFactionId, renownDelta: 5 }]);
+      mB.commitTurn([]);
+      mC.commitTurn([]);
+      mD.commitTurn([]);
+      await flushAsync(40);
+      expect(mBSess.getSnapshot().turn).toBe(2);
+      const mainAckA = mASess.getCurrentTurnMessages().find((m) => m.type === "STATE_HASH_ACK")!;
+      const mainAckB = mBSess.getCurrentTurnMessages().find((m) => m.type === "STATE_HASH_ACK")!;
+      const mainAckC = mCSess.getCurrentTurnMessages().find((m) => m.type === "STATE_HASH_ACK")!;
+
+      // Build a rival fork on primary cluster (no deed on Turn 1 -> S2_fork !== S2_main; optionally Turn 3 for rollback case)
+      const forkBus = new FakeBroadcastBus();
+      const forkRtc = new FakeRtcNetwork();
+      const makeForkCtrl = () =>
+        new MultiplayerController({
+          allowPreferredPeerIdForTesting: true,
+          createTransport: (opts) =>
+            new WebRtcMeshTransport({
+              ...opts,
+              createPeerConnection: forkRtc.createPeerConnection,
+              createBroadcastChannel: (name) => new FakeBroadcastChannel(name, forkBus)
+            })
+        });
+      const fA = makeForkCtrl();
+      const fB = makeForkCtrl();
+      const fC = makeForkCtrl();
+      const fD = makeForkCtrl();
+      await fA.joinRoom({ roomCode, playerName: "Alpha", preferredPeerId: "peer-alpha" });
+      await fB.joinRoom({ roomCode, playerName: "Bravo", preferredPeerId: "peer-bravo" });
+      await fC.joinRoom({ roomCode, playerName: "Charlie", preferredPeerId: "peer-charlie" });
+      await fD.joinRoom({ roomCode, playerName: "Delta", preferredPeerId: "peer-delta" });
+      await flushAsync(28);
+      fA.startMatch(mapDef, seed);
+      await flushAsync(28);
+      fA.commitTurn([]);
+      fB.commitTurn([]);
+      fC.commitTurn([]);
+      fD.commitTurn([]);
+      await flushAsync(40);
+      if (aheadRollback) {
+        fA.commitTurn([]);
+        fB.commitTurn([]);
+        fC.commitTurn([]);
+        fD.commitTurn([]);
+        await flushAsync(40);
+      }
+      const fBSess = (fB as unknown as { session: P2PTurnSyncSession }).session;
+      expect(fBSess.getSnapshot().turn).toBe(aheadRollback ? 3 : 2);
+      expect(fBSess.getSnapshot().stateHash).not.toBe(mBSess.getSnapshot().stateHash);
+
+      const dSess = (ctrlD as unknown as { session: P2PTurnSyncSession }).session;
+      const dInternal = ctrlD as unknown as {
+        transport: { broadcast: (payload: unknown) => number };
+        handleIncomingMessage: (from: string, payload: unknown) => void;
+      };
+      const dBroadcasts: unknown[] = [];
+      dInternal.transport.broadcast = (payload: unknown) => {
+        dBroadcasts.push(payload);
+        return 1;
+      };
+      const countReconnectReqs = () =>
+        dBroadcasts.filter(
+          (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+        ).length;
+
+      // 1. {peer-alpha, peer-charlie} attest Turn 2 (S2_main) -> RECONNECT_REQUEST #1 (alpha blackholes it)
+      dInternal.handleIncomingMessage("peer-alpha", mainAckA);
+      dInternal.handleIncomingMessage("peer-charlie", mainAckC);
+      expect(countReconnectReqs()).toBe(1);
+
+      // 2. Responder #2 peer-bravo is still on rival fork (same-turn Turn 2 === att.turn OR ahead Turn 3 > att.turn) and replies with rejected fork SNAPSHOT_SYNC!
+      const req1 = dBroadcasts.find(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      )!;
+      const bForkSnap = fBSess
+        .handleMessage("peer-delta", req1 as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+        .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+      expect(bForkSnap).toBeDefined();
+      dInternal.handleIncomingMessage("peer-bravo", bForkSnap);
+      expect(dSess.getSnapshot().turn).toBe(1);
+
+      // 3. Peer-bravo converges to S2_main and sends STATE_HASH_ACK(2, S2_main) -> ctrlD MUST retry RECONNECT_REQUEST #2!
+      dInternal.handleIncomingMessage("peer-bravo", mainAckB);
+      expect(countReconnectReqs()).toBe(2);
+
+      // 4. Verify 1-retry cap: another rejected fork snapshot + ACK from peer-bravo for the same base key MUST NOT trigger RECONNECT_REQUEST #3!
+      dInternal.handleIncomingMessage("peer-bravo", bForkSnap);
+      dInternal.handleIncomingMessage("peer-bravo", mainAckB);
+      expect(countReconnectReqs()).toBe(2);
+
+      // 5. Peer-bravo replies to RECONNECT_REQUEST #2 with converged S2_main snapshot -> ctrlD recovers cleanly!
+      const req2 = dBroadcasts
+        .filter((m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST")
+        .at(-1)!;
+      const bMainSnap = mBSess
+        .handleMessage("peer-delta", req2 as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+        .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+      expect(bMainSnap).toBeDefined();
+      dInternal.handleIncomingMessage("peer-bravo", bMainSnap);
+      expect(dSess.getSnapshot().turn).toBe(2);
+      expect(dSess.getSnapshot().stateHash).toBe(mBSess.getSnapshot().stateHash);
+
+      for (const c of [ctrlA, ctrlB, ctrlC, ctrlD, mA, mB, mC, mD, fA, fB, fC, fD]) {
+        c.dispose();
+      }
+    };
+
+    await runCase("P27-M2-SAME-TURN", 80278, false);
+    await runCase("P27-M2-ROLLBACK", 80279, true);
+  });
+
+  it("Carbon Pass 27 MINOR #1 (client): stalePeerKey uses NUL delimiter so colon-containing peerIds ('peer:a' vs 'x:peer:a') never collide on disconnect cleanup", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlX = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P27-N1-COLON", playerName: "Alpha", preferredPeerId: "peer:a" });
+    await ctrlX.joinRoom({ roomCode: "P27-N1-COLON", playerName: "XAlpha", preferredPeerId: "x:peer:a" });
+    await ctrlC.joinRoom({ roomCode: "P27-N1-COLON", playerName: "Charlie", preferredPeerId: "peer:c" });
+    await ctrlD.joinRoom({ roomCode: "P27-N1-COLON", playerName: "Delta", preferredPeerId: "peer:d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 80280);
+    await flushAsync(28);
+
+    const aSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+    const xSess = (ctrlX as unknown as { session: P2PTurnSyncSession }).session;
+    const dInternal = ctrlD as unknown as {
+      transport: { broadcast: (payload: unknown) => number };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+      handlePeerDisconnected: (remotePeerId: string) => void;
+      staleSnapshotPeersForResync: Set<string>;
+      retriedStaleResyncPeers: Set<string>;
+    };
+    const dBroadcasts: unknown[] = [];
+    dInternal.transport.broadcast = (payload: unknown) => {
+      dBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      dBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    const t2State = "a".repeat(64);
+    const t2Chain = "b".repeat(64);
+    const t2Slots = "c".repeat(64);
+    const t2BaseKey = `2:${t2State}:${t2Chain}:${t2Slots}`;
+
+    // 1. {peer:c, peer:a} attest Turn 2 -> RECONNECT_REQUEST #1
+    for (const pid of ["peer:c", "peer:a"] as const) {
+      dInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P27-N1-COLON",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2State,
+        chainHash: t2Chain,
+        slotsHash: t2Slots
+      });
+    }
+    expect(countReconnectReqs()).toBe(1);
+
+    // 2. Both 'peer:a' and 'x:peer:a' send rejected Turn 1 snapshots -> both recorded with NUL delimiter
+    const req1 = dBroadcasts.find(
+      (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+    )!;
+    const aSnap1 = aSess
+      .handleMessage("peer:d", req1 as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    xSess.handlePeerDisconnected("peer:a");
+    const xSnap1 = xSess
+      .handleMessage("peer:d", req1 as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    expect(aSnap1).toBeDefined();
+    expect(xSnap1).toBeDefined();
+    dInternal.handleIncomingMessage("peer:a", aSnap1);
+    dInternal.handleIncomingMessage("x:peer:a", xSnap1);
+    expect(dInternal.staleSnapshotPeersForResync.has(`${t2BaseKey}\0peer:a`)).toBe(true);
+    expect(dInternal.staleSnapshotPeersForResync.has(`${t2BaseKey}\0x:peer:a`)).toBe(true);
+
+    // 3. Disconnecting 'peer:a' MUST delete ONLY '${t2BaseKey}\0peer:a' and MUST NOT delete '${t2BaseKey}\0x:peer:a'!
+    dInternal.handlePeerDisconnected("peer:a");
+    expect(dInternal.staleSnapshotPeersForResync.has(`${t2BaseKey}\0peer:a`)).toBe(false);
+    expect(dInternal.staleSnapshotPeersForResync.has(`${t2BaseKey}\0x:peer:a`)).toBe(true);
+    const reqsBeforeCatchUp = countReconnectReqs();
+
+    // 4. 'x:peer:a' catches up with matching Turn 2 ACK -> triggers a fresh retry RECONNECT_REQUEST!
+    dInternal.handleIncomingMessage("x:peer:a", {
+      protocolVersion: 1,
+      roomId: "P27-N1-COLON",
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId: "x:peer:a",
+      stateHash: t2State,
+      chainHash: t2Chain,
+      slotsHash: t2Slots
+    });
+    expect(countReconnectReqs()).toBe(reqsBeforeCatchUp + 1);
+    expect(dInternal.retriedStaleResyncPeers.has(`${t2BaseKey}\0x:peer:a`)).toBe(true);
+
+    ctrlA.dispose();
+    ctrlX.dispose();
     ctrlC.dispose();
     ctrlD.dispose();
   });

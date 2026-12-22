@@ -1172,6 +1172,7 @@ export class P2PTurnSyncSession {
   private readonly desyncEvictedConnectedPeers = new Set<PeerId>();
   private readonly currentTurnEvictedConnectedPeers = new Set<PeerId>();
   private readonly prevTurnEvictedConnectedPeers = new Set<PeerId>();
+  private readonly connectedEvictedPeers = new Set<PeerId>();
   private readonly pendingResyncCommits = new Map<PeerId, Map<number, TurnCommitMessage>>();
   private readonly pendingResyncReveals = new Map<PeerId, Map<number, TurnRevealMessage>>();
   private readonly pendingUnverifiedRelayedReveals = new Map<
@@ -1537,6 +1538,7 @@ export class P2PTurnSyncSession {
     this.desyncEvictedConnectedPeers.delete(peerId);
     this.currentTurnEvictedConnectedPeers.delete(peerId);
     this.prevTurnEvictedConnectedPeers.delete(peerId);
+    this.connectedEvictedPeers.delete(peerId);
 
     const slotIdx = this.slots.findIndex((s) => s.peerId === peerId);
     if (slotIdx === -1) {
@@ -1636,7 +1638,13 @@ export class P2PTurnSyncSession {
       });
     }
 
-    const outcome = this.advanceProtocolState(outbound);
+    let outcome = this.advanceProtocolState(outbound);
+    if (this.phase === "DESYNCED") {
+      const desyncOutcome = this.tryResolveVerifiedNextTurnFromDesync(outbound);
+      if (desyncOutcome !== null) {
+        outcome = desyncOutcome;
+      }
+    }
     if (evicted && !outcome.turnResolved && this.isLocalActiveHuman() && this.state.turn >= 1) {
       const latestEntry = this.turnHashChain[this.turnHashChain.length - 1]!;
       outbound.push({
@@ -1738,10 +1746,18 @@ export class P2PTurnSyncSession {
       return null;
     }
     const remoteHumanPeers = new Set<PeerId>();
+    const directTrackedPeers = new Set<PeerId>();
     const connectedRemoteHumanPeers = new Set<PeerId>();
     for (const slot of this.getEligibleRemotePeerSlots()) {
       const peerId = slot.controller === "HUMAN" ? slot.peerId! : slot.originalPeerId!;
       remoteHumanPeers.add(peerId);
+      if (
+        slot.controller === "HUMAN" ||
+        this.currentTurnEvictedPeers.has(peerId) ||
+        this.prevTurnEvictedPeers.has(peerId)
+      ) {
+        directTrackedPeers.add(peerId);
+      }
       if (
         (slot.controller === "HUMAN" && slot.connectionState === "CONNECTED") ||
         (slot.controller === "BOT" &&
@@ -1757,6 +1773,7 @@ export class P2PTurnSyncSession {
       return null;
     }
 
+    const localSlotsHash = computeSlotsHash(this.slots);
     const groups = new Map<
       string,
       {
@@ -1770,6 +1787,9 @@ export class P2PTurnSyncSession {
       if (!remoteHumanPeers.has(peerId)) continue;
       const entry = peerMap.get(turn);
       if (!entry) continue;
+      if (!directTrackedPeers.has(peerId) && entry.slotsHash === localSlotsHash) {
+        continue;
+      }
       if (
         turn < this.state.turn &&
         !this.isDivergentHistoricalAck(turn, entry.stateHash, entry.chainHash)
@@ -1906,6 +1926,9 @@ export class P2PTurnSyncSession {
     if (slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED") {
       this.restoreDisconnectedHumanSlot(slotIdx, peerId);
     }
+    if (slot.controller === "BOT" && slot.originalPeerId === peerId && peerId !== this.localPeerId) {
+      this.connectedEvictedPeers.add(peerId);
+    }
     if (this.desyncEvictedPeers.has(peerId)) {
       this.desyncEvictedConnectedPeers.add(peerId);
     }
@@ -1947,6 +1970,9 @@ export class P2PTurnSyncSession {
     if (slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED") {
       this.restoreDisconnectedHumanSlot(slotIdx, remotePeerId);
     }
+    if (slot.controller === "BOT" && slot.originalPeerId === remotePeerId) {
+      this.connectedEvictedPeers.add(remotePeerId);
+    }
     if (this.desyncEvictedPeers.has(remotePeerId)) {
       this.desyncEvictedConnectedPeers.add(remotePeerId);
     }
@@ -1982,6 +2008,17 @@ export class P2PTurnSyncSession {
           ...slot,
           connectionState: nextState
         };
+      }
+    }
+    this.connectedEvictedPeers.clear();
+    for (const slot of this.slots) {
+      if (
+        slot.controller === "BOT" &&
+        slot.originalPeerId !== null &&
+        slot.originalPeerId !== this.localPeerId &&
+        connectedPeerIds.has(slot.originalPeerId)
+      ) {
+        this.connectedEvictedPeers.add(slot.originalPeerId);
       }
     }
     for (const peerId of this.desyncEvictedPeers) {
@@ -2711,10 +2748,16 @@ export class P2PTurnSyncSession {
         (s) => s.controller === "BOT" && s.originalPeerId === authenticatedSenderPeerId
       );
       if (evictedSlot) {
-        const isEligibleEvicted =
+        const isDirectEvicted =
           this.currentTurnEvictedPeers.has(authenticatedSenderPeerId) ||
-          this.prevTurnEvictedPeers.has(authenticatedSenderPeerId) ||
-          (this.phase === "DESYNCED" && this.desyncEvictedPeers.has(authenticatedSenderPeerId));
+          this.prevTurnEvictedPeers.has(authenticatedSenderPeerId);
+        const isDesyncOnlyEvicted =
+          !isDirectEvicted &&
+          this.phase === "DESYNCED" &&
+          this.desyncEvictedPeers.has(authenticatedSenderPeerId);
+        const isEligibleEvicted =
+          isDirectEvicted ||
+          (isDesyncOnlyEvicted && msg.slotsHash !== computeSlotsHash(this.slots));
         if (isEligibleEvicted && (msg.turn >= this.state.turn || isDivergentHistorical)) {
           this.recordAheadAck(authenticatedSenderPeerId, msg);
           if (this.phase === "DESYNCED" && msg.turn === this.state.turn + 1) {
@@ -2755,6 +2798,14 @@ export class P2PTurnSyncSession {
               return { outbound, violation };
             }
           }
+        } else if (
+          evictedSlot.originalPeerId !== null &&
+          authenticatedSenderPeerId !== this.localPeerId &&
+          evictedSlot.evictedAtTurn === this.state.turn - 1 &&
+          msg.turn >= this.state.turn &&
+          msg.slotsHash !== computeSlotsHash(this.slots)
+        ) {
+          this.recordAheadAck(authenticatedSenderPeerId, msg);
         }
         return { outbound: [] };
       }
@@ -2993,7 +3044,13 @@ export class P2PTurnSyncSession {
       });
     }
 
-    const outcome = this.advanceProtocolState(outbound);
+    let outcome = this.advanceProtocolState(outbound);
+    if (this.phase === "DESYNCED") {
+      const desyncOutcome = this.tryResolveVerifiedNextTurnFromDesync(outbound);
+      if (desyncOutcome !== null) {
+        outcome = desyncOutcome;
+      }
+    }
     if (evicted && !outcome.turnResolved && this.isLocalActiveHuman() && this.state.turn >= 1) {
       const latestEntry = this.turnHashChain[this.turnHashChain.length - 1]!;
       outbound.push({
@@ -3115,6 +3172,13 @@ export class P2PTurnSyncSession {
     const prevActiveCoordinator = this.coordinatorPeerId;
     if (slot.controller === "HUMAN" && slot.connectionState === "DISCONNECTED") {
       this.restoreDisconnectedHumanSlot(slotIdx, msg.peerId);
+    }
+    if (
+      slot.controller === "BOT" &&
+      slot.originalPeerId === msg.peerId &&
+      msg.peerId !== this.localPeerId
+    ) {
+      this.connectedEvictedPeers.add(msg.peerId);
     }
     if (this.desyncEvictedPeers.has(msg.peerId)) {
       this.desyncEvictedConnectedPeers.add(msg.peerId);
@@ -4067,6 +4131,9 @@ export class P2PTurnSyncSession {
     const hasTurnMajorityConfirmation = highestMajority !== null || hasMatchingSameTurnMajority;
 
     const locallyConnectedRemotePeers = new Set<PeerId>();
+    if (msg.fromCoordinatorId !== this.localPeerId) {
+      locallyConnectedRemotePeers.add(msg.fromCoordinatorId);
+    }
     for (const s of this.slots) {
       if (
         s.controller === "HUMAN" &&
@@ -4079,7 +4146,8 @@ export class P2PTurnSyncSession {
         s.controller === "BOT" &&
         s.originalPeerId !== null &&
         s.originalPeerId !== this.localPeerId &&
-        (this.desyncEvictedConnectedPeers.has(s.originalPeerId) ||
+        (this.connectedEvictedPeers.has(s.originalPeerId) ||
+          this.desyncEvictedConnectedPeers.has(s.originalPeerId) ||
           this.currentTurnEvictedConnectedPeers.has(s.originalPeerId) ||
           this.prevTurnEvictedConnectedPeers.has(s.originalPeerId))
       ) {
@@ -4128,8 +4196,15 @@ export class P2PTurnSyncSession {
     this.desyncEvictedConnectedPeers.clear();
     this.currentTurnEvictedConnectedPeers.clear();
     this.prevTurnEvictedConnectedPeers.clear();
+    this.connectedEvictedPeers.clear();
     for (const s of this.slots) {
       if (s.controller === "BOT" && s.originalPeerId !== null) {
+        if (
+          s.originalPeerId !== this.localPeerId &&
+          locallyConnectedRemotePeers.has(s.originalPeerId)
+        ) {
+          this.connectedEvictedPeers.add(s.originalPeerId);
+        }
         if (s.evictedAtTurn === this.state.turn) {
           this.currentTurnEvictedPeers.add(s.originalPeerId);
           if (
@@ -4927,8 +5002,12 @@ export class P2PTurnSyncSession {
       this.currentTurnEvictedPeers.add(evictedOriginalPeerId);
       if (wasConnectedBeforeEviction) {
         this.currentTurnEvictedConnectedPeers.add(evictedOriginalPeerId);
+        if (evictedOriginalPeerId !== this.localPeerId) {
+          this.connectedEvictedPeers.add(evictedOriginalPeerId);
+        }
       } else {
         this.currentTurnEvictedConnectedPeers.delete(evictedOriginalPeerId);
+        this.connectedEvictedPeers.delete(evictedOriginalPeerId);
       }
       if (this.phase === "DESYNCED") {
         this.desyncEvictedPeers.add(evictedOriginalPeerId);
@@ -5050,6 +5129,7 @@ export class P2PTurnSyncSession {
             if (
               s.controller === "BOT" &&
               s.originalPeerId !== null &&
+              s.evictedAtTurn !== this.state.turn - 1 &&
               !this.prevTurnEvictedPeers.has(s.originalPeerId) &&
               !this.currentTurnEvictedPeers.has(s.originalPeerId)
             ) {
@@ -5061,6 +5141,7 @@ export class P2PTurnSyncSession {
           }
           this.desyncEvictedPeers.clear();
           this.desyncEvictedConnectedPeers.clear();
+          this.pruneAheadAcks(this.state.turn);
           this.prunePendingResyncMessages(this.state.turn - 1);
         } else {
           const remainingPeerId = [...this.mismatchingAckPeers.keys()].sort(compareCodeUnits)[0]!;
@@ -6076,15 +6157,28 @@ export class P2PTurnSyncSession {
     for (const slot of this.getEligibleRemotePeerSlots()) {
       eligibleRemotePeers.add(slot.controller === "HUMAN" ? slot.peerId! : slot.originalPeerId!);
     }
+    const prevTurnEvictedSlotPeers = new Set<PeerId>();
+    for (const slot of this.slots) {
+      if (
+        slot.controller === "BOT" &&
+        slot.originalPeerId !== null &&
+        slot.originalPeerId !== this.localPeerId &&
+        slot.evictedAtTurn === currentTurn - 1
+      ) {
+        prevTurnEvictedSlotPeers.add(slot.originalPeerId);
+      }
+    }
     for (const [peerId, peerMap] of this.aheadAckByPeer.entries()) {
-      if (!eligibleRemotePeers.has(peerId)) {
+      const isEligible = eligibleRemotePeers.has(peerId);
+      const isPrevTurnEvictedSlot = !isEligible && prevTurnEvictedSlotPeers.has(peerId);
+      if (!isEligible && !isPrevTurnEvictedSlot) {
         this.aheadAckByPeer.delete(peerId);
         continue;
       }
       for (const [turn, entry] of peerMap.entries()) {
         if (
           turn < currentTurn &&
-          !this.isDivergentHistoricalAck(turn, entry.stateHash, entry.chainHash)
+          (!isEligible || !this.isDivergentHistoricalAck(turn, entry.stateHash, entry.chainHash))
         ) {
           peerMap.delete(turn);
         }
@@ -6126,6 +6220,22 @@ export class P2PTurnSyncSession {
       }
       for (const peerId of this.prevTurnEvictedConnectedPeers) {
         this.desyncEvictedConnectedPeers.add(peerId);
+      }
+      for (const s of this.slots) {
+        if (
+          s.controller === "BOT" &&
+          s.originalPeerId !== null &&
+          s.originalPeerId !== this.localPeerId &&
+          s.evictedAtTurn === this.state.turn - 1
+        ) {
+          this.desyncEvictedPeers.add(s.originalPeerId);
+          if (
+            this.connectedEvictedPeers.has(s.originalPeerId) ||
+            this.prevTurnEvictedConnectedPeers.has(s.originalPeerId)
+          ) {
+            this.desyncEvictedConnectedPeers.add(s.originalPeerId);
+          }
+        }
       }
       if (!this.hasMajorityAheadAck()) {
         if (!this.hasAnyDivergentHistoricalAck()) {
@@ -6305,11 +6415,9 @@ export class P2PTurnSyncSession {
           confirmingCount > (currentRemoteHumanCount + this.currentTurnEvictedPeers.size) / 2 &&
           confirmingCount + 1 > totalPreEvictionPeers / 2
         ) {
-          for (const evictedPeerId of this.prevTurnEvictedPeers) {
-            this.aheadAckByPeer.delete(evictedPeerId);
-          }
           this.prevTurnEvictedPeers.clear();
           this.prevTurnEvictedConnectedPeers.clear();
+          this.pruneAheadAcks(this.state.turn);
         }
       }
     }
