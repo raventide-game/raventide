@@ -19027,4 +19027,183 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     // Once local slotsHash matches, getMajorityAheadAttestation returns null!
     expect(d.getMajorityAheadAttestation()).toBeNull();
   });
+
+  it("Carbon Pass 29 NECESSARY #1: untracked prev-turn-evicted peer's precomputed future-slotsHash ACK never counts toward DESYNCED localSlotsHash quorum", () => {
+    const make5PeerSlots = (): PeerSlot[] => [
+      ...make4PeerSlots(),
+      {
+        slot: 4,
+        factionId: "clan-erik",
+        factionName: "Clan Erik",
+        controller: "HUMAN",
+        peerId: "peer-echo",
+        originalPeerId: "peer-echo",
+        connectionState: "CONNECTED",
+        botPersonality: null
+      }
+    ];
+    const activeSet = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta", "peer-echo"]);
+    const buildLocalFork = () => {
+      const slots = make5PeerSlots();
+      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+      const initialState = createInitialState(
+        {
+          seed: 80291,
+          mapId: TWIN_FJORDS_MAP.id,
+          factions: slots.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+        },
+        hexMap
+      );
+      const sessions = new Map<PeerId, P2PTurnSyncSession>();
+      for (const s of slots) {
+        sessions.set(
+          s.peerId!,
+          new P2PTurnSyncSession({
+            roomId: ROOM_ID,
+            localPeerId: s.peerId!,
+            mapDefinition: TWIN_FJORDS_MAP,
+            hexMap,
+            slots,
+            initialState
+          })
+        );
+      }
+      const lA = sessions.get("peer-alpha")!;
+      const lB = sessions.get("peer-bravo")!;
+      const lD = sessions.get("peer-delta")!;
+      const lE = sessions.get("peer-echo")!;
+      pumpMesh(sessions, activeSet, [
+        { from: "peer-alpha", msg: lA.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-bravo", msg: lB.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-delta", msg: lD.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-echo", msg: lE.voteBotTakeover("clan-cormac").outbound[0]! },
+        { from: "peer-alpha", msg: lA.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]! },
+        { from: "peer-bravo", msg: lB.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]! },
+        { from: "peer-delta", msg: lD.submitLocalTurn([], deterministicNonce("peer-delta", 1)).outbound[0]! },
+        { from: "peer-echo", msg: lE.submitLocalTurn([], deterministicNonce("peer-echo", 1)).outbound[0]! }
+      ]);
+      return { lA, lD };
+    };
+
+    // Charlie precomputes S_future: delta's slotsHash once bravo is also taken over on Turn 2
+    const future = buildLocalFork();
+    future.lD.voteBotTakeover("clan-bjorn");
+    future.lD.handleMessage("peer-alpha", future.lA.voteBotTakeover("clan-bjorn").outbound[0]!);
+    expect(future.lD.getSnapshot().slots[1]!.controller).toBe("BOT");
+    const futureSlotsHash = computeSlotsHash(future.lD.getSnapshot().slots);
+
+    const { lA, lD } = buildLocalFork();
+    expect(lD.getSnapshot().turn).toBe(2);
+    expect(lD.getSnapshot().phase).toBe("PLANNING");
+    expect(lD.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+    expect((lD as unknown as { prevTurnEvictedPeers: Set<PeerId> }).prevTurnEvictedPeers.size).toBe(0);
+    expect(computeSlotsHash(lD.getSnapshot().slots)).not.toBe(futureSlotsHash);
+    const lDInternal = lD as unknown as { aheadAckByPeer: Map<PeerId, Map<number, unknown>> };
+    lDInternal.aheadAckByPeer.delete("peer-alpha");
+    lDInternal.aheadAckByPeer.delete("peer-bravo");
+
+    const turn2Entry = lD.getSnapshot().turnHashChain[1]!;
+    const makeFakeAck = (peerId: PeerId): StateHashAckMessage => ({
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId,
+      stateHash: "7".repeat(64),
+      chainHash: "8".repeat(64),
+      slotsHash: futureSlotsHash
+    });
+    expect(turn2Entry.turn).toBe(2);
+
+    // 1. Untracked prev-turn-evicted charlie's ACK is recorded (S_future differs from local slotsHash at receipt time)
+    expect(lD.handleMessage("peer-charlie", makeFakeAck("peer-charlie")).violation).toBeUndefined();
+    expect(lD.getSnapshot().phase).toBe("PLANNING");
+
+    // 2. Byzantine echo (still HUMAN) sends the same fake ACK -> delta enters DESYNCED
+    expect(lD.handleMessage("peer-echo", makeFakeAck("peer-echo")).violation?.code).toBe("DESYNC_DETECTED");
+    expect(lD.getSnapshot().phase).toBe("DESYNCED");
+
+    // 3. {alpha, delta} take over crashed bravo -> local slotsHash becomes S_future, echo stays HUMAN & mismatching
+    lD.voteBotTakeover("clan-bjorn");
+    lD.handleMessage("peer-alpha", lA.voteBotTakeover("clan-bjorn").outbound[0]!);
+    expect(lD.getSnapshot().slots[1]!.controller).toBe("BOT");
+    expect(lD.getSnapshot().slots[4]!.controller).toBe("HUMAN");
+    expect(computeSlotsHash(lD.getSnapshot().slots)).toBe(futureSlotsHash);
+    expect(lD.getSnapshot().phase).toBe("DESYNCED");
+
+    // 4. {charlie, echo} MUST NOT form a localSlotsHash majority: charlie is outside the direct denominator
+    expect(lD.getMajorityAheadAttestation()).toBeNull();
+    expect(lD.hasMajorityAheadAck()).toBe(false);
+    expect(lD.getSnapshot().stateHash).toBe(turn2Entry.stateHash);
+  });
+
+  it("Carbon Pass 29 NECESSARY #2: untracked prev-turn-evicted peer's same-turn ACK completes non-DESYNCED rival-slotsHash majority and enters DESYNCED", () => {
+    const { sessions } = make4PeerSessions(80292);
+    const a = sessions.get("peer-alpha")!;
+    const b = sessions.get("peer-bravo")!;
+    const d = sessions.get("peer-delta")!;
+    const botSet = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta"]);
+    pumpMesh(sessions, botSet, [
+      { from: "peer-alpha", msg: a.voteBotTakeover("clan-cormac").outbound[0]! },
+      { from: "peer-bravo", msg: b.voteBotTakeover("clan-cormac").outbound[0]! },
+      { from: "peer-delta", msg: d.voteBotTakeover("clan-cormac").outbound[0]! },
+      { from: "peer-alpha", msg: a.submitLocalTurn([], deterministicNonce("peer-alpha", 1)).outbound[0]! },
+      { from: "peer-bravo", msg: b.submitLocalTurn([], deterministicNonce("peer-bravo", 1)).outbound[0]! },
+      { from: "peer-delta", msg: d.submitLocalTurn([], deterministicNonce("peer-delta", 1)).outbound[0]! }
+    ]);
+    expect(d.getSnapshot().turn).toBe(2);
+    expect(d.getSnapshot().phase).toBe("PLANNING");
+    expect(d.getSnapshot().slots[2]!.evictedAtTurn).toBe(1);
+    expect((d as unknown as { prevTurnEvictedPeers: Set<PeerId> }).prevTurnEvictedPeers.size).toBe(0);
+
+    const preReq = d.requestReconnect().outbound[0] as ReconnectRequestMessage;
+    expect(preReq.lastTurn).toBe(2);
+
+    // {alpha, delta} take over bravo on Turn 2 -> bravo is a direct current-turn-evicted peer
+    d.voteBotTakeover("clan-bjorn");
+    d.handleMessage("peer-alpha", a.voteBotTakeover("clan-bjorn").outbound[0]!);
+    expect(d.getSnapshot().slots[1]!.controller).toBe("BOT");
+    expect(d.getSnapshot().slots[1]!.evictedAtTurn).toBe(2);
+    expect(d.getSnapshot().phase).toBe("PLANNING");
+
+    const turn2Entry = d.getSnapshot().turnHashChain[1]!;
+    const genesisEntry = d.getSnapshot().turnHashChain[0]!;
+    const rivalSlotsHash = "9".repeat(64);
+    const makeRivalAck = (peerId: PeerId): StateHashAckMessage => ({
+      protocolVersion: MP_PROTOCOL_VERSION,
+      roomId: ROOM_ID,
+      type: "STATE_HASH_ACK",
+      turn: 2,
+      peerId,
+      stateHash: "7".repeat(64),
+      chainHash: "8".repeat(64),
+      slotsHash: rivalSlotsHash
+    });
+
+    // 1. bravo alone (1 of 3 rival denominator {alpha, bravo, charlie}) is not a majority
+    expect(d.handleMessage("peer-bravo", makeRivalAck("peer-bravo")).violation).toBeUndefined();
+    expect(d.getSnapshot().phase).toBe("PLANNING");
+    expect(d.getMajorityAheadAttestation()).toBeNull();
+
+    // 2. Untracked prev-turn-evicted charlie completes the 2/3 rival-slotsHash majority -> DESYNCED + genesis-anchored RECONNECT_REQUEST
+    const cRes = d.handleMessage("peer-charlie", makeRivalAck("peer-charlie"));
+    expect(cRes.violation?.code).toBe("DESYNC_DETECTED");
+    expect(cRes.violation?.turn).toBe(2);
+    expect(d.getSnapshot().phase).toBe("DESYNCED");
+    const reemittedReq = cRes.outbound.find(
+      (m): m is ReconnectRequestMessage => m.type === "RECONNECT_REQUEST"
+    );
+    expect(reemittedReq).toBeDefined();
+    expect(reemittedReq!.lastTurn).toBe(1);
+    expect(reemittedReq!.lastChainHash).toBe(genesisEntry.chainHash);
+
+    const maj = d.getMajorityAheadAttestation();
+    expect(maj).not.toBeNull();
+    expect(maj!.turn).toBe(2);
+    expect(maj!.stateHash).toBe("7".repeat(64));
+    expect(maj!.chainHash).toBe("8".repeat(64));
+    expect(maj!.slotsHash).toBe(rivalSlotsHash);
+    expect(maj!.attestors).toEqual(["peer-bravo", "peer-charlie"]);
+    expect(d.getSnapshot().stateHash).toBe(turn2Entry.stateHash);
+  });
 });
