@@ -47,6 +47,7 @@ export interface PeerSlot {
   readonly originalPeerId: PeerId | null;
   readonly connectionState: PeerConnectionState;
   readonly botPersonality: BotPersonality | null;
+  readonly evictedAtTurn?: number | null;
 }
 
 export interface TurnHashChainEntry {

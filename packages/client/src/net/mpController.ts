@@ -1138,7 +1138,12 @@ export class MultiplayerController {
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
       const staleBaseKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
       const attKey = `${staleBaseKey}:${att.coordinatorPeerId}`;
-      const wasStalePeerCaughtUp =
+      if (staleBaseKey !== this.lastStaleResyncBaseKey) {
+        this.lastStaleResyncBaseKey = staleBaseKey;
+        this.staleSnapshotPeersForResync.clear();
+        this.retriedStaleResyncPeers.clear();
+      }
+      const stalePeerCaughtUp =
         incomingAck !== undefined &&
         this.staleSnapshotPeersForResync.has(incomingAck.peerId) &&
         !this.retriedStaleResyncPeers.has(incomingAck.peerId) &&
@@ -1146,17 +1151,6 @@ export class MultiplayerController {
         incomingAck.stateHash === att.stateHash &&
         incomingAck.chainHash === att.chainHash &&
         incomingAck.slotsHash === att.slotsHash;
-      if (staleBaseKey !== this.lastStaleResyncBaseKey) {
-        this.lastStaleResyncBaseKey = staleBaseKey;
-        this.staleSnapshotPeersForResync.clear();
-        this.retriedStaleResyncPeers.clear();
-        if (wasStalePeerCaughtUp && incomingAck !== undefined) {
-          this.retriedStaleResyncPeers.add(incomingAck.peerId);
-        }
-      }
-      const stalePeerCaughtUp =
-        wasStalePeerCaughtUp &&
-        !this.retriedStaleResyncPeers.has(incomingAck.peerId);
       const isNewUnseenAttKey =
         attKey !== this.lastAutoResyncKey && !this.seenAutoResyncKeys.has(attKey);
       if (!this.needsReconnectSync || isNewUnseenAttKey || stalePeerCaughtUp) {

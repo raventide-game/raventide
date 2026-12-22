@@ -8504,4 +8504,209 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlB.dispose();
     ctrlC.dispose();
   });
+
+  it("Carbon Pass 25 NECESSARY #2 (client): DESYNCED peer in N=3 (f=1) automatically unfreezes to Turn 2 PLANNING via tryResolveVerifiedNextTurnFromDesync on gossiped reveal + STATE_HASH_ACK(2) with 0 user clicks and 0 SNAPSHOT_SYNCs", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P25-AUTO-UNFREEZE", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P25-AUTO-UNFREEZE", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P25-AUTO-UNFREEZE", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 80251);
+    await flushAsync(28);
+
+    const bInternal = ctrlB as unknown as {
+      session: P2PTurnSyncSession;
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+    const cInternal = ctrlC as unknown as {
+      transport: {
+        broadcast: (payload: unknown) => number;
+        sendToPeer: (peerId: string, payload: unknown) => boolean;
+      };
+    };
+    const origCBroadcast = cInternal.transport.broadcast.bind(cInternal.transport);
+    const origCSendToPeer = cInternal.transport.sendToPeer.bind(cInternal.transport);
+
+    // Intercept peer-c's TURN_REVEAL so it goes ONLY to peer-a (withheld from peer-b),
+    // and track whether any SNAPSHOT_SYNC ever reaches peer-b.
+    let snapshotsSentToB = 0;
+    const origBHandle = bInternal.handleIncomingMessage.bind(ctrlB);
+    bInternal.handleIncomingMessage = (from: string, payload: unknown) => {
+      if (
+        typeof payload === "object" &&
+        payload !== null &&
+        (payload as { type?: string }).type === "SNAPSHOT_SYNC"
+      ) {
+        snapshotsSentToB++;
+      }
+      origBHandle(from, payload);
+    };
+
+    let poisonedBravo = false;
+    cInternal.transport.broadcast = (payload: unknown) => {
+      if (typeof payload === "object" && payload !== null) {
+        const msgType = (payload as { type?: string }).type;
+        if (msgType === "TURN_REVEAL") {
+          const revPeer = (payload as { peerId?: string }).peerId;
+          if (!poisonedBravo && revPeer === "peer-c") {
+            poisonedBravo = true;
+            // First poison peer-b into DESYNCED at Turn 1 with a bogus Turn 1 ACK!
+            origCSendToPeer("peer-b", {
+              protocolVersion: 1,
+              roomId: "P25-AUTO-UNFREEZE",
+              type: "STATE_HASH_ACK",
+              turn: 1,
+              peerId: "peer-c",
+              stateHash: "e".repeat(64),
+              chainHash: "f".repeat(64),
+              slotsHash: "1".repeat(64)
+            });
+          }
+          // Send peer-c's genuine TURN_REVEAL ONLY to peer-a (withhold from peer-b)!
+          origCSendToPeer("peer-a", payload);
+          return 1;
+        }
+        if (msgType === "STATE_HASH_ACK") {
+          // Byzantine peer-c withholds Turn 2 STATE_HASH_ACK from peer-b so peer-b has NO majority ACK (only peer-a's 1/2)!
+          origCSendToPeer("peer-a", payload);
+          return 1;
+        }
+      }
+      return origCBroadcast(payload);
+    };
+
+    // All 3 peers commit Turn 1 -> peer-a gossips peer-c's reveal & resolves Turn 1 -> Turn 2 broadcasting STATE_HASH_ACK(2)
+    ctrlA.commitTurn([]);
+    ctrlB.commitTurn([]);
+    await flushAsync(16);
+    ctrlC.commitTurn([]);
+    await flushAsync(40);
+
+    // Peer-b MUST have automatically unfrozen from DESYNCED to Turn 2 PLANNING with 0 user clicks & 0 SNAPSHOT_SYNCs!
+    expect(ctrlA.getSnapshot().session?.turn).toBe(2);
+    expect(ctrlB.getSnapshot().session?.turn).toBe(2);
+    expect(ctrlB.getSnapshot().session?.phase).toBe("PLANNING");
+    expect(ctrlB.getSnapshot().session?.stateHash).toBe(ctrlA.getSnapshot().session?.stateHash);
+    expect(snapshotsSentToB).toBe(0);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+  });
+
+  it("Carbon Pass 25 MINOR #2 (client): advancing staleBaseKey resets retriedStaleResyncPeers BEFORE evaluating wasStalePeerCaughtUp so the advancing peer is not pre-marked as retried for the new base key", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+    const ctrlC = makeCtrl();
+    const ctrlD = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P25-STALE-KEY", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P25-STALE-KEY", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "P25-STALE-KEY", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await ctrlD.joinRoom({ roomCode: "P25-STALE-KEY", playerName: "Delta", preferredPeerId: "peer-d" });
+    await flushAsync(28);
+
+    ctrlA.startMatch(mapDef, 80252);
+    await flushAsync(28);
+
+    const cInternal = ctrlC as unknown as {
+      staleSnapshotPeersForResync: Set<string>;
+      retriedStaleResyncPeers: Set<string>;
+      lastStaleResyncBaseKey: string;
+      transport: { broadcast: (payload: unknown) => number };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+    cInternal.transport.broadcast = () => 1;
+
+    const t2State = "a".repeat(64);
+    const t2Chain = "b".repeat(64);
+    const t2Slots = "c".repeat(64);
+    const t3State = "1".repeat(64);
+    const t3Chain = "2".repeat(64);
+    const t3Slots = "3".repeat(64);
+
+    // 1. Form Turn 2 majority via {peer-b, peer-d}
+    for (const pid of ["peer-b", "peer-d"] as const) {
+      cInternal.handleIncomingMessage(pid, {
+        protocolVersion: 1,
+        roomId: "P25-STALE-KEY",
+        type: "STATE_HASH_ACK",
+        turn: 2,
+        peerId: pid,
+        stateHash: t2State,
+        chainHash: t2Chain,
+        slotsHash: t2Slots
+      });
+    }
+    expect(cInternal.lastStaleResyncBaseKey).toBe(`2:${t2State}:${t2Chain}:${t2Slots}`);
+
+    // Mark peer-a as having sent a stale snapshot during Turn 2 majority
+    cInternal.staleSnapshotPeersForResync.add("peer-a");
+
+    // 2. peer-b sends Turn 3 ACK (1/3), then peer-a sends Turn 3 ACK -> forms Turn 3 majority (NEW staleBaseKey!)
+    cInternal.handleIncomingMessage("peer-b", {
+      protocolVersion: 1,
+      roomId: "P25-STALE-KEY",
+      type: "STATE_HASH_ACK",
+      turn: 3,
+      peerId: "peer-b",
+      stateHash: t3State,
+      chainHash: t3Chain,
+      slotsHash: t3Slots
+    });
+    cInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P25-STALE-KEY",
+      type: "STATE_HASH_ACK",
+      turn: 3,
+      peerId: "peer-a",
+      stateHash: t3State,
+      chainHash: t3Chain,
+      slotsHash: t3Slots
+    });
+
+    // New staleBaseKey MUST be Turn 3, and peer-a MUST NOT be pre-populated in retriedStaleResyncPeers!
+    expect(cInternal.lastStaleResyncBaseKey).toBe(`3:${t3State}:${t3Chain}:${t3Slots}`);
+    expect(cInternal.retriedStaleResyncPeers.has("peer-a")).toBe(false);
+    expect(cInternal.staleSnapshotPeersForResync.has("peer-a")).toBe(false);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+    ctrlD.dispose();
+  });
 });
