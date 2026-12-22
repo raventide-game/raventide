@@ -121,3 +121,68 @@ test("M10 embarked warband starts and cancels an explore expedition that resolve
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+test("M10 undo reverts a started construction and a recruitment until End Turn", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+
+  const startTreasury = await page.getByTestId("treasury-bar").textContent();
+
+  await page.getByTestId("open-settlement-btn").click();
+  await page.getByTestId("build-FARMSTEAD").click();
+  await expect(page.getByTestId("active-construction-banner")).toContainText("Farmstead");
+  await page.getByTestId("close-settlement-btn").click();
+
+  await expect(page.getByTestId("undo-btn")).toBeEnabled();
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("title", "Undo: start Farmstead");
+  await expect(page.getByTestId("treasury-bar")).not.toHaveText(startTreasury!);
+
+  await page.getByTestId("undo-btn").click();
+  await expect(page.getByTestId("treasury-bar")).toHaveText(startTreasury!);
+  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
+  await expect(page.getByTestId("build-FARMSTEAD")).toBeEnabled();
+
+  await page.getByTestId("build-TRAINING_YARD").click();
+  await page.getByTestId("close-settlement-btn").click();
+  for (let turn = 0; turn < 3; turn++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
+  const beforeRecruit = await page.getByTestId("treasury-bar").textContent();
+  await page.getByTestId("recruit-SPEARMEN").click();
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("6 turn(s)");
+  await page.getByTestId("close-settlement-btn").click();
+
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("title", "Undo: recruit regiment");
+  await page.getByTestId("undo-btn").click();
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
+  await expect(page.getByTestId("treasury-bar")).toHaveText(beforeRecruit!);
+
+  await page.getByTestId("recruit-SPEARMEN").click();
+  await page.getByTestId("close-settlement-btn").click();
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
