@@ -39,6 +39,7 @@ const DEFAULT_MANUAL_OFFER_TIMEOUT_MS = 120_000;
 const PRESENCE_REANNOUNCE_MS = 120;
 const MAX_REMOTE_PEERS = MAX_PEERS_PER_ROOM - 1;
 const MAX_PINNED_PEER_KEYS = MAX_PEERS_PER_ROOM * 4;
+const MAX_SEEN_SESSION_NONCES_PER_PEER = 64;
 const ECDSA_P256_SIG_BYTES = 64;
 const MAX_FORBIDDEN_KEY_DEPTH = 16;
 
@@ -689,6 +690,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
   private readonly verifyQueues = new Map<string, Promise<void>>();
   private readonly verifyQueueCounts = new Map<string, number>();
   private readonly peerSessionNonces = new Map<string, string>();
+  private readonly seenPeerSessionNonces = new Map<string, Set<string>>();
 
   private broadcastChannel: BroadcastChannelLike | null = null;
   private relaySocket: WebSocketLike | null = null;
@@ -1187,6 +1189,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     const remoteNonce = parsed.sessionNonce ?? null;
     if (remoteNonce !== null) {
       this.peerSessionNonces.set(parsed.from, remoteNonce);
+      this.recordSeenSessionNonce(parsed.from, remoteNonce);
     }
     const peer = this.registerPeerEntry(parsed.from, pc, false, false, true, remoteNonce);
     if (earlyChannel) {
@@ -1285,6 +1288,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     const remoteNonce = parsed.sessionNonce ?? null;
     if (remoteNonce !== null) {
       this.peerSessionNonces.set(parsed.from, remoteNonce);
+      this.recordSeenSessionNonce(parsed.from, remoteNonce);
     }
     const peer = this.registerPeerEntry(parsed.from, pending.pc, false, true, true, remoteNonce);
     this.attachDataChannel(peer, pending.dc);
@@ -1576,11 +1580,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         return;
       }
       const existing = this.peers.get(from);
-      const isGraceReconnect =
-        existing !== undefined &&
-        existing.iceDisconnectTimer !== null &&
-        sessionNonce !== undefined &&
-        sessionNonce !== existing.sessionNonce;
+      const isGraceReconnect = this.isGraceReconnect(from, existing, sessionNonce);
       if (existing && (existing.connected || existing.dc?.readyState === "open") && !isGraceReconnect) {
         return;
       }
@@ -1828,6 +1828,45 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
   }
 
+  private hasSeenSessionNonce(peerId: string, sessionNonce: string): boolean {
+    return this.seenPeerSessionNonces.get(peerId)?.has(sessionNonce) ?? false;
+  }
+
+  private recordSeenSessionNonce(peerId: string, sessionNonce: string | null | undefined): void {
+    if (!sessionNonce) {
+      return;
+    }
+    let set = this.seenPeerSessionNonces.get(peerId);
+    if (!set) {
+      set = new Set<string>();
+      this.seenPeerSessionNonces.set(peerId, set);
+    }
+    if (set.has(sessionNonce)) {
+      return;
+    }
+    if (set.size >= MAX_SEEN_SESSION_NONCES_PER_PEER) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) {
+        set.delete(oldest);
+      }
+    }
+    set.add(sessionNonce);
+  }
+
+  private isGraceReconnect(
+    remotePeerId: string,
+    existing: PeerEntry | undefined,
+    sessionNonce: string | undefined
+  ): boolean {
+    return (
+      existing !== undefined &&
+      existing.iceDisconnectTimer !== null &&
+      typeof sessionNonce === "string" &&
+      sessionNonce !== existing.sessionNonce &&
+      !this.hasSeenSessionNonce(remotePeerId, sessionNonce)
+    );
+  }
+
   private handlePresence(
     remotePeerId: string,
     targetedTo: string | undefined,
@@ -1840,10 +1879,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
         existing.pc.iceConnectionState === "closed" ||
         existing.pc.connectionState === "failed" ||
         existing.pc.connectionState === "closed";
-      const isGraceReconnect =
-        existing.iceDisconnectTimer !== null &&
-        sessionNonce !== undefined &&
-        sessionNonce !== existing.sessionNonce;
+      const isGraceReconnect = this.isGraceReconnect(remotePeerId, existing, sessionNonce);
       if (isDead || isGraceReconnect) {
         this.teardownPeer(remotePeerId, true);
       } else {
@@ -1912,15 +1948,24 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     let peer = this.peers.get(remotePeerId);
     if (peer) {
-      const isGraceReconnect =
-        peer.iceDisconnectTimer !== null &&
-        sessionNonce !== undefined &&
-        sessionNonce !== peer.sessionNonce;
+      const isGraceReconnect = this.isGraceReconnect(remotePeerId, peer, sessionNonce);
       if (isGraceReconnect) {
         this.teardownPeer(remotePeerId, true);
         peer = undefined;
-      } else if (peer.connected || peer.dc?.readyState === "open") {
-        return;
+      } else {
+        if (
+          sessionNonce !== undefined &&
+          sessionNonce !== peer.sessionNonce &&
+          this.hasSeenSessionNonce(remotePeerId, sessionNonce)
+        ) {
+          return;
+        }
+        if (peer.connected || peer.dc?.readyState === "open") {
+          return;
+        }
+        if (peer.remoteDescriptionSet && peer.pc.signalingState !== "have-local-offer") {
+          return;
+        }
       }
     }
     if (!peer) {
@@ -1957,6 +2002,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (sessionNonce !== undefined) {
         peer.sessionNonce = sessionNonce;
         this.peerSessionNonces.set(remotePeerId, sessionNonce);
+        this.recordSeenSessionNonce(remotePeerId, sessionNonce);
       }
       peer.remoteDescriptionSet = true;
       await this.flushPendingIceCandidates(peer);
@@ -2005,6 +2051,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
       if (sessionNonce !== undefined) {
         peer.sessionNonce = sessionNonce;
         this.peerSessionNonces.set(remotePeerId, sessionNonce);
+        this.recordSeenSessionNonce(remotePeerId, sessionNonce);
       }
       peer.remoteDescriptionSet = true;
       await this.flushPendingIceCandidates(peer);

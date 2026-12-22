@@ -493,8 +493,12 @@ function validatePeerSlotsArray(raw: unknown): raw is readonly PeerSlot[] {
 
 function validateInitialLobbySlots(raw: unknown): raw is readonly PeerSlot[] {
   if (!validatePeerSlotsArray(raw)) return false;
+  let humanCount = 0;
   for (const entry of raw) {
-    if (entry.controller === "BOT") {
+    if (entry.controller === "HUMAN") {
+      if (entry.connectionState !== "CONNECTED") return false;
+      humanCount++;
+    } else {
       if (entry.peerId !== null) return false;
       if (entry.originalPeerId !== null) return false;
       if (entry.connectionState !== "DISCONNECTED") return false;
@@ -502,7 +506,7 @@ function validateInitialLobbySlots(raw: unknown): raw is readonly PeerSlot[] {
       if (entry.botPersonality !== expectedPersonality) return false;
     }
   }
-  return true;
+  return humanCount >= MIN_MP_PLAYERS;
 }
 
 function isValidCoord(value: unknown): boolean {
@@ -1204,6 +1208,19 @@ export class P2PTurnSyncSession {
         commands: [...localReveal.commands],
         nonce: localReveal.nonce
       });
+    }
+    for (const targetFactionId of [...this.botTakeoverVotes.keys()].sort(compareCodeUnits)) {
+      const voters = this.botTakeoverVotes.get(targetFactionId);
+      if (voters !== undefined && voters.has(this.localPeerId)) {
+        messages.push({
+          protocolVersion: MP_PROTOCOL_VERSION,
+          roomId: this.roomId,
+          type: "VOTE_BOT_TAKEOVER",
+          turn: this.state.turn,
+          targetFactionId,
+          voterPeerId: this.localPeerId
+        });
+      }
     }
     return messages;
   }
@@ -2295,11 +2312,31 @@ export class P2PTurnSyncSession {
       if (
         prevLocalPendingReveal !== null &&
         prevLocalPendingReveal.turn === msg.state.turn &&
-        Object.hasOwn(incomingCommits, this.localFactionId) &&
-        incomingCommits[this.localFactionId] === prevLocalPendingReveal.commitHash
+        this.isLocalActiveHuman()
       ) {
-        this.localPendingReveal = prevLocalPendingReveal;
-        this.localRevealEmitted = this.revealsByFaction.has(this.localFactionId);
+        if (
+          Object.hasOwn(incomingCommits, this.localFactionId) &&
+          incomingCommits[this.localFactionId] === prevLocalPendingReveal.commitHash
+        ) {
+          this.localPendingReveal = prevLocalPendingReveal;
+          this.localRevealEmitted = this.revealsByFaction.has(this.localFactionId);
+        } else if (!Object.hasOwn(incomingCommits, this.localFactionId)) {
+          this.localPendingReveal = prevLocalPendingReveal;
+          this.commitsByFaction.set(this.localFactionId, {
+            peerId: this.localPeerId,
+            commitHash: prevLocalPendingReveal.commitHash
+          });
+          outbound.push({
+            protocolVersion: MP_PROTOCOL_VERSION,
+            roomId: this.roomId,
+            type: "TURN_COMMIT",
+            turn: this.state.turn,
+            peerId: this.localPeerId,
+            factionId: this.localFactionId,
+            commitHash: prevLocalPendingReveal.commitHash
+          });
+          this.localRevealEmitted = false;
+        }
       }
 
       if (prevVerifiedReveals !== null) {
@@ -2682,6 +2719,32 @@ export class P2PTurnSyncSession {
     this.localRevealEmitted = false;
     this.phase = "PLANNING";
 
+    const prevCoordinator = this.coordinatorPeerId;
+
+    // Replay buffered future VOTE_BOT_TAKEOVERs FIRST in canonical order so any evicted peer's buffered acks & commits are purged before emitting STATE_HASH_ACK
+    const bufferedVotes = [...this.nextTurnVoteBuffer.values()].sort(
+      (a, b) =>
+        compareCodeUnits(a.targetFactionId, b.targetFactionId) ||
+        compareCodeUnits(a.voterPeerId, b.voterPeerId)
+    );
+    this.nextTurnVoteBuffer.clear();
+    for (const vote of bufferedVotes) {
+      if (vote.turn !== this.state.turn) continue;
+      const voterSlot = this.slots.find(
+        (s) => s.controller === "HUMAN" && s.peerId === vote.voterPeerId
+      );
+      const targetSlot = this.slots.find(
+        (s) => s.controller === "HUMAN" && s.factionId === vote.targetFactionId
+      );
+      if (voterSlot && targetSlot && voterSlot.factionId !== targetSlot.factionId) {
+        this.recordBotTakeoverVote(vote.targetFactionId, vote.voterPeerId);
+        this.tryApplyBotTakeover(vote.targetFactionId);
+      }
+    }
+    this.coordinatorPeerId = electCoordinator(this.slots);
+    const migratedCoordinator =
+      this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
+
     if (this.isLocalActiveHuman()) {
       const ackSet = this.ackedPeersByTurn.get(this.state.turn) ?? new Set<PeerId>();
       ackSet.add(this.localPeerId);
@@ -2700,28 +2763,6 @@ export class P2PTurnSyncSession {
     } else {
       this.pruneAckedPeers();
     }
-
-    const prevCoordinator = this.coordinatorPeerId;
-
-    // Replay buffered future VOTE_BOT_TAKEOVERs FIRST so any evicted peer's buffered acks & commits are purged
-    const bufferedVotes = [...this.nextTurnVoteBuffer.entries()];
-    this.nextTurnVoteBuffer.clear();
-    for (const [, vote] of bufferedVotes) {
-      if (vote.turn !== this.state.turn) continue;
-      const voterSlot = this.slots.find(
-        (s) => s.controller === "HUMAN" && s.peerId === vote.voterPeerId
-      );
-      const targetSlot = this.slots.find(
-        (s) => s.controller === "HUMAN" && s.factionId === vote.targetFactionId
-      );
-      if (voterSlot && targetSlot && voterSlot.factionId !== targetSlot.factionId) {
-        this.recordBotTakeoverVote(vote.targetFactionId, vote.voterPeerId);
-        this.tryApplyBotTakeover(vote.targetFactionId);
-      }
-    }
-    this.coordinatorPeerId = electCoordinator(this.slots);
-    const migratedCoordinator =
-      this.coordinatorPeerId !== prevCoordinator ? this.coordinatorPeerId : undefined;
 
     // Replay buffered future STATE_HASH_ACKs SECOND (halting immediately if DESYNCED)
     const bufferedAcks = [...this.nextTurnAckBuffer.entries()];

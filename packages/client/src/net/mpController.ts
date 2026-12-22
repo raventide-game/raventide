@@ -783,14 +783,15 @@ export class MultiplayerController {
       ) {
         const reconnectRes = this.session.handlePeerReconnected(remotePeerId);
         reconnectMigration = reconnectRes.migratedCoordinator;
-        if (
-          !localIsReconnecting &&
-          this.transport &&
-          typeof this.session.getCurrentTurnMessages === "function"
-        ) {
-          for (const msg of this.session.getCurrentTurnMessages()) {
-            this.transport.sendToPeer(remotePeerId, msg);
-          }
+      }
+
+      if (
+        remoteSlot &&
+        this.transport &&
+        typeof this.session.getCurrentTurnMessages === "function"
+      ) {
+        for (const msg of this.session.getCurrentTurnMessages()) {
+          this.transport.sendToPeer(remotePeerId, msg);
         }
       }
 
@@ -898,6 +899,12 @@ export class MultiplayerController {
       return;
     }
 
+    const prevSnap = this.session.getSnapshot();
+    const prevTurn = prevSnap.turn;
+    const prevController = prevSnap.slots.find(
+      (s) => s.factionId === prevSnap.localFactionId
+    )?.controller;
+
     let result: P2PStepResult;
     try {
       result = this.session.handleMessage(fromPeerId, msg);
@@ -913,6 +920,15 @@ export class MultiplayerController {
       msg.targetPeerId === this.localPeerId &&
       !result.violation
     ) {
+      const nextSnap = this.session.getSnapshot();
+      const nextLocalSlot = nextSnap.slots.find((s) => s.factionId === nextSnap.localFactionId);
+      if (
+        nextSnap.turn > prevTurn ||
+        nextLocalSlot?.controller === "BOT" ||
+        (prevController !== undefined && nextLocalSlot?.controller !== prevController)
+      ) {
+        this.queuedCommandCount = 0;
+      }
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.errorMessage = "";

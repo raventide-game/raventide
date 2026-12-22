@@ -3138,4 +3138,501 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlB.dispose();
     ctrlC.dispose();
   });
+
+  it("rejects replayed earlier-epoch PRESENCE(oldNonce) and OFFER(oldNonce) during ICE_DISCONNECT_GRACE_MS without tearing down open DataChannel", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    let idA = await createSignedPeerIdentity("jarl");
+    let idB = await createSignedPeerIdentity("jarl");
+    if (idA.peerId > idB.peerId) {
+      [idA, idB] = [idB, idA];
+    }
+
+    const observedSignals: Array<Record<string, unknown>> = [];
+    const observer = new FakeBroadcastChannel("raventide-signal-v1:GRACE-REPLAY", bus);
+    observer.onmessage = (ev: MessageEvent) => {
+      if (ev.data && typeof ev.data === "object") {
+        observedSignals.push(ev.data as Record<string, unknown>);
+      }
+    };
+
+    const pcsB: FakeRTCPeerConnection[] = [];
+    const disconnectedOnB: string[] = [];
+    const receivedOnA2: Array<{ from: string; payload: unknown }> = [];
+
+    const peerB = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLAY",
+      identity: idB,
+      iceDisconnectGraceMs: 5_000,
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        pcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerB.connect({
+      onPeerDisconnected: (id) => disconnectedOnB.push(id)
+    });
+
+    // Epoch 1: peerA1 connects via signaling so peerB binds & records nonce1
+    const peerA1 = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLAY",
+      identity: idA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerA1.connect({});
+    await flushAsync(20);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+
+    const oldPresence = observedSignals.find(
+      (s) => s.kind === "PRESENCE" && s.from === idA.peerId && typeof s.sessionNonce === "string"
+    );
+    const oldOffer = observedSignals.find(
+      (s) => s.kind === "OFFER" && s.from === idA.peerId && typeof s.sessionNonce === "string"
+    );
+    expect(oldPresence).toBeTruthy();
+    expect(oldOffer).toBeTruthy();
+    expect(oldPresence!.sessionNonce).toBe(oldOffer!.sessionNonce);
+
+    // peerA1 disconnects cleanly (teardownPeer on peerB must preserve seenPeerSessionNonces)
+    peerA1.disconnect();
+    await flushAsync(16);
+    expect(peerB.getConnectedPeers()).toEqual([]);
+    disconnectedOnB.length = 0;
+
+    // Epoch 2: peerA2 connects with fresh nonce2
+    const peerA2 = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLAY",
+      identity: idA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerA2.connect({
+      onMessage: (from, payload) => receivedOnA2.push({ from, payload })
+    });
+    await flushAsync(20);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+    expect(peerA2.getConnectedPeers()).toEqual([idB.peerId]);
+
+    const epoch2PcB = pcsB[pcsB.length - 1]!;
+    // Enter ICE_DISCONNECT_GRACE_MS window on peerB while DataChannel is still open
+    epoch2PcB.iceConnectionState = "disconnected";
+    epoch2PcB.oniceconnectionstatechange?.(new Event("iceconnectionstatechange"));
+
+    const attacker = new FakeBroadcastChannel("raventide-signal-v1:GRACE-REPLAY", bus);
+
+    // Replay Epoch-1 PRESENCE(oldNonce) during grace window -> MUST be rejected
+    attacker.postMessage(structuredClone(oldPresence));
+    await flushAsync(12);
+    expect(disconnectedOnB).toEqual([]);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+    expect(epoch2PcB.closed).toBe(false);
+
+    // Replay Epoch-1 OFFER(oldNonce) during grace window -> MUST be rejected
+    attacker.postMessage(structuredClone(oldOffer));
+    await flushAsync(12);
+    expect(disconnectedOnB).toEqual([]);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+    expect(epoch2PcB.closed).toBe(false);
+
+    // Open DataChannel still delivers traffic
+    expect(peerB.sendToPeer(idA.peerId, { kind: "STILL_ALIVE" })).toBe(true);
+    await flushAsync(8);
+    expect(receivedOnA2).toEqual([{ from: idB.peerId, payload: { kind: "STILL_ALIVE" } }]);
+
+    // Genuine Epoch-3 peer with strictly fresh unseen sessionNonce DOES replace dying connection
+    const peerA3 = new WebRtcMeshTransport({
+      roomId: "GRACE-REPLAY",
+      identity: idA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerA3.connect({});
+    await flushAsync(20);
+    expect(disconnectedOnB).toEqual([idA.peerId]);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+    expect(peerA3.getConnectedPeers()).toEqual([idB.peerId]);
+
+    attacker.close();
+    observer.close();
+    peerA2.disconnect();
+    peerA3.disconnect();
+    peerB.disconnect();
+  });
+
+  it("caps seenPeerSessionNonces at 64 entries per peer by evicting oldest entry", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const peerB = new WebRtcMeshTransport({
+      roomId: "NONCE-CAP",
+      localPeerId: "peer-b",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    await peerB.connect({});
+
+    const internal = peerB as unknown as {
+      seenPeerSessionNonces: Map<string, Set<string>>;
+      recordSeenSessionNonce: (peerId: string, nonce: string) => void;
+    };
+
+    for (let i = 0; i < 70; i += 1) {
+      const nonce = i.toString(16).padStart(16, "0");
+      internal.recordSeenSessionNonce("peer-a", nonce);
+    }
+
+    const set = internal.seenPeerSessionNonces.get("peer-a");
+    expect(set).toBeDefined();
+    expect(set!.size).toBe(64);
+    // Oldest 6 (0..5) evicted, newest 64 (6..69) retained
+    expect(set!.has((0).toString(16).padStart(16, "0"))).toBe(false);
+    expect(set!.has((5).toString(16).padStart(16, "0"))).toBe(false);
+    expect(set!.has((6).toString(16).padStart(16, "0"))).toBe(true);
+    expect(set!.has((69).toString(16).padStart(16, "0"))).toBe(true);
+
+    peerB.disconnect();
+  });
+
+  it("polite peer with remoteDescriptionSet (including post-acceptManualOffer half-open state) rejects replayed/stale OFFER without corrupting remoteDescription or sessionNonce", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    // Ensure idB > idA so peerB is polite (localPeerId > remotePeerId)
+    let idA = await createSignedPeerIdentity("jarl");
+    let idB = await createSignedPeerIdentity("jarl");
+    if (idA.peerId > idB.peerId) {
+      [idA, idB] = [idB, idA];
+    }
+
+    const observedSignals: Array<Record<string, unknown>> = [];
+    const observer = new FakeBroadcastChannel("raventide-signal-v1:POLITE-MANUAL", bus);
+    observer.onmessage = (ev: MessageEvent) => {
+      if (ev.data && typeof ev.data === "object") {
+        observedSignals.push(ev.data as Record<string, unknown>);
+      }
+    };
+
+    const pcsB: FakeRTCPeerConnection[] = [];
+    const disconnectedOnB: string[] = [];
+    const peerB = new WebRtcMeshTransport({
+      roomId: "POLITE-MANUAL",
+      identity: idB,
+      createPeerConnection: (cfg) => {
+        const pc = rtcNet.createPeerConnection(cfg);
+        pcsB.push(pc);
+        return pc;
+      },
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerB.connect({
+      onPeerDisconnected: (id) => disconnectedOnB.push(id)
+    });
+
+    // Epoch 1: peerA1 connects over signaling so peerB records nonce1; capture old OFFER(nonce1) & BYE(nonce1)
+    const peerA1 = new WebRtcMeshTransport({
+      roomId: "POLITE-MANUAL",
+      identity: idA,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+    });
+    await peerA1.connect({});
+    await flushAsync(20);
+    expect(peerB.getConnectedPeers()).toEqual([idA.peerId]);
+
+    peerA1.disconnect();
+    await flushAsync(16);
+    expect(peerB.getConnectedPeers()).toEqual([]);
+    disconnectedOnB.length = 0;
+
+    const oldOffer = observedSignals.find(
+      (s) => s.kind === "OFFER" && s.from === idA.peerId && typeof s.sessionNonce === "string"
+    );
+    const oldBye = observedSignals.find(
+      (s) => s.kind === "BYE" && s.from === idA.peerId && typeof s.sessionNonce === "string"
+    );
+    expect(oldOffer).toBeTruthy();
+    expect(oldBye).toBeTruthy();
+
+    // Epoch 2: peerA2 creates a signed Manual SDP offer on a separate FakeRtcNetwork so peerB
+    // remains genuinely half-open (connected === false, remoteDescriptionSet === true) after acceptManualOffer
+    const halfOpenNet = new FakeRtcNetwork();
+    const peerA2 = new WebRtcMeshTransport({
+      roomId: "POLITE-MANUAL",
+      identity: idA,
+      createPeerConnection: halfOpenNet.createPeerConnection,
+      createBroadcastChannel: null
+    });
+    await peerA2.connect({});
+
+    const manualOffer = await peerA2.createManualOffer();
+    const decodedManualOffer = JSON.parse(globalThis.atob(manualOffer.token)) as {
+      sessionNonce: string;
+    };
+    await peerB.acceptManualOffer(manualOffer.token);
+
+    // peerB is now in half-open post-acceptManualOffer state: connected === false, remoteDescriptionSet === true
+    expect(peerB.getConnectedPeers()).toEqual([]);
+    const manualPcB = pcsB[pcsB.length - 1]!;
+    const origRemoteSdp = manualPcB.remoteDescription?.sdp;
+    const origAnswersCreated = manualPcB.answersCreated;
+    expect(origRemoteSdp).toBeTruthy();
+
+    const peerBInternal = peerB as unknown as {
+      peers: Map<string, { sessionNonce: string | null; remoteDescriptionSet: boolean }>;
+    };
+    expect(peerBInternal.peers.get(idA.peerId)?.remoteDescriptionSet).toBe(true);
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(decodedManualOffer.sessionNonce);
+
+    const attacker = new FakeBroadcastChannel("raventide-signal-v1:POLITE-MANUAL", bus);
+
+    // 1. Replay Epoch-1 OFFER(oldNonce) -> MUST be rejected without mutating remoteDescription or sessionNonce
+    attacker.postMessage(structuredClone(oldOffer));
+    await flushAsync(12);
+    expect(manualPcB.remoteDescription?.sdp).toBe(origRemoteSdp);
+    expect(manualPcB.answersCreated).toBe(origAnswersCreated);
+    expect(manualPcB.rollbacks).toBe(0);
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(decodedManualOffer.sessionNonce);
+
+    // 2. Freshly signed signaling OFFER with an unseen nonce while NOT in ICE disconnect grace -> MUST ALSO be ignored
+    const strayFreshOffer = await signSignalEnvelope(idA, {
+      roomId: "POLITE-MANUAL",
+      kind: "OFFER",
+      from: idA.peerId,
+      to: idB.peerId,
+      sessionNonce: "fedcba9876543210",
+      sdp: { type: "offer", sdp: "v=0\r\na=stray-overwrite\r\n" }
+    });
+    attacker.postMessage(strayFreshOffer);
+    await flushAsync(12);
+    expect(manualPcB.remoteDescription?.sdp).toBe(origRemoteSdp);
+    expect(manualPcB.answersCreated).toBe(origAnswersCreated);
+    expect(manualPcB.rollbacks).toBe(0);
+    expect(peerBInternal.peers.get(idA.peerId)?.sessionNonce).toBe(decodedManualOffer.sessionNonce);
+
+    // 3. Replaying Epoch-1 BYE(oldNonce) while half-open MUST NOT tear down peerB's manual entry
+    attacker.postMessage(structuredClone(oldBye));
+    await flushAsync(10);
+    expect(peerBInternal.peers.has(idA.peerId)).toBe(true);
+    expect(manualPcB.closed).toBe(false);
+    expect(disconnectedOnB).toEqual([]);
+
+    attacker.close();
+    observer.close();
+    peerA2.disconnect();
+    peerB.disconnect();
+  });
+
+  it("mpController.handlePeerConnected sends getCurrentTurnMessages even when localIsReconnecting is true", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const mapDef = getBuiltinMap("twin-fjords")!;
+
+    const sentDirectByB: Array<{ peerId: string; payload: unknown }> = [];
+    const makeCtrl = (recordB = false) =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) => {
+          const mesh = new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          });
+          if (recordB) {
+            const origSend = mesh.sendToPeer.bind(mesh);
+            mesh.sendToPeer = (peerId: string, payload: unknown) => {
+              sentDirectByB.push({ peerId, payload });
+              return origSend(peerId, payload);
+            };
+          }
+          return mesh;
+        }
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl(true);
+    await ctrlA.joinRoom({ roomCode: "RECONN-MSG", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "RECONN-MSG", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await flushAsync(16);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(16);
+
+    const bInternal = ctrlB as unknown as {
+      needsReconnectSync: boolean;
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+
+    // In a 2-peer match, peer-b losing peer-a sets needsReconnectSync = true (localIsReconnecting === true)
+    bInternal.handlePeerDisconnected("peer-a");
+    expect(bInternal.needsReconnectSync).toBe(true);
+
+    // peer-b commits Turn 1 locally while disconnected
+    ctrlB.commitTurn([]);
+    await flushAsync(8);
+
+    sentDirectByB.length = 0;
+
+    // peer-b reconnects to peer-a while localIsReconnecting === true -> MUST still send TURN_COMMIT directly
+    bInternal.handlePeerConnected("peer-a");
+    expect(
+      sentDirectByB.some(
+        (entry) =>
+          entry.peerId === "peer-a" &&
+          typeof entry.payload === "object" &&
+          entry.payload !== null &&
+          (entry.payload as { type?: string }).type === "TURN_COMMIT"
+      )
+    ).toBe(true);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+  });
+
+  it("mpController resets queuedCommandCount to 0 when SNAPSHOT_SYNC advances turn or converts local slot to BOT, but preserves it on same-turn HUMAN sync", async () => {
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+    const mapDef = getBuiltinMap("twin-fjords")!;
+
+    let dropIncomingToC = false;
+    const makeCtrl = (peerTag: string) =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) => {
+          const mesh = new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          });
+          if (peerTag === "c") {
+            const origConnect = mesh.connect.bind(mesh);
+            mesh.connect = (events) =>
+              origConnect({
+                ...events,
+                onMessage: (from, payload) => {
+                  if (dropIncomingToC) {
+                    return;
+                  }
+                  events.onMessage?.(from, payload);
+                }
+              });
+          }
+          return mesh;
+        }
+      });
+
+    const ctrlA = makeCtrl("a");
+    const ctrlB = makeCtrl("b");
+    const ctrlC = makeCtrl("c");
+    await ctrlA.joinRoom({ roomCode: "SNAP-QCNT", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "SNAP-QCNT", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await ctrlC.joinRoom({ roomCode: "SNAP-QCNT", playerName: "Charlie", preferredPeerId: "peer-c" });
+    await flushAsync(16);
+
+    ctrlA.startMatch(mapDef, 79301);
+    await flushAsync(16);
+
+    const aInternal = ctrlA as unknown as {
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+    const bInternal = ctrlB as unknown as {
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+    const cInternal = ctrlC as unknown as {
+      handlePeerDisconnected: (id: string) => void;
+      handlePeerConnected: (id: string) => void;
+    };
+    const cFactionId = ctrlC.getSnapshot().session!.localFactionId;
+
+    // Case 1: Same-turn HUMAN snapshot sync preserves queuedCommandCount
+    ctrlC.setQueuedCommandCount(3);
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(3);
+
+    aInternal.handlePeerDisconnected("peer-c");
+    bInternal.handlePeerDisconnected("peer-c");
+    cInternal.handlePeerDisconnected("peer-a");
+    cInternal.handlePeerDisconnected("peer-b");
+
+    aInternal.handlePeerConnected("peer-c");
+    bInternal.handlePeerConnected("peer-c");
+    cInternal.handlePeerConnected("peer-a");
+    cInternal.handlePeerConnected("peer-b");
+    await flushAsync(20);
+
+    expect(ctrlC.getSnapshot().session!.turn).toBe(1);
+    expect(
+      ctrlC.getSnapshot().session!.slots.find((s) => s.factionId === cFactionId)?.controller
+    ).toBe("HUMAN");
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(3);
+
+    // Case 2: Turn-advancing SNAPSHOT_SYNC (Turn 1 -> Turn 2) while local slot stays HUMAN resets queuedCommandCount to 0
+    ctrlC.setQueuedCommandCount(4);
+    ctrlA.commitTurn([]);
+    ctrlB.commitTurn([]);
+    await flushAsync(10);
+    // Drop incoming reveals to peer-c right after peer-c commits & reveals so peer-a/peer-b advance to Turn 2 while peer-c stays on Turn 1
+    ctrlC.commitTurn([]);
+    dropIncomingToC = true;
+    await flushAsync(20);
+    expect(ctrlA.getSnapshot().session!.turn).toBe(2);
+    expect(ctrlB.getSnapshot().session!.turn).toBe(2);
+    expect(ctrlC.getSnapshot().session!.turn).toBe(1);
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(4);
+
+    dropIncomingToC = false;
+    aInternal.handlePeerDisconnected("peer-c");
+    bInternal.handlePeerDisconnected("peer-c");
+    cInternal.handlePeerDisconnected("peer-a");
+    cInternal.handlePeerDisconnected("peer-b");
+
+    aInternal.handlePeerConnected("peer-c");
+    bInternal.handlePeerConnected("peer-c");
+    cInternal.handlePeerConnected("peer-a");
+    cInternal.handlePeerConnected("peer-b");
+    await flushAsync(20);
+
+    expect(ctrlC.getSnapshot().session!.turn).toBe(2);
+    expect(
+      ctrlC.getSnapshot().session!.slots.find((s) => s.factionId === cFactionId)?.controller
+    ).toBe("HUMAN");
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(0);
+
+    // Case 3: Same-turn BOT takeover snapshot sync (still Turn 2) resets queuedCommandCount to 0
+    ctrlC.setQueuedCommandCount(5);
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(5);
+
+    aInternal.handlePeerDisconnected("peer-c");
+    bInternal.handlePeerDisconnected("peer-c");
+    cInternal.handlePeerDisconnected("peer-a");
+    cInternal.handlePeerDisconnected("peer-b");
+
+    ctrlA.voteBotTakeover(cFactionId);
+    ctrlB.voteBotTakeover(cFactionId);
+    await flushAsync(16);
+    expect(ctrlA.getSnapshot().session!.turn).toBe(2);
+    expect(
+      ctrlA.getSnapshot().session!.slots.find((s) => s.factionId === cFactionId)?.controller
+    ).toBe("BOT");
+
+    // peer-c reconnects and receives Turn 2 SNAPSHOT_SYNC converting its slot to BOT -> queuedCommandCount MUST reset to 0
+    aInternal.handlePeerConnected("peer-c");
+    bInternal.handlePeerConnected("peer-c");
+    cInternal.handlePeerConnected("peer-a");
+    cInternal.handlePeerConnected("peer-b");
+    await flushAsync(20);
+
+    expect(ctrlC.getSnapshot().session!.turn).toBe(2);
+    expect(
+      ctrlC.getSnapshot().session!.slots.find((s) => s.factionId === cFactionId)?.controller
+    ).toBe("BOT");
+    expect(ctrlC.getSnapshot().queuedCommandCount).toBe(0);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+    ctrlC.dispose();
+  });
 });
