@@ -55,3 +55,6 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# graphify (rebuilt locally by git hooks)
+graphify-out/
