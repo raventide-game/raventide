@@ -144,7 +144,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         await expect(page.getByTestId("mp-modal")).toHaveCount(0, { timeout: 15_000 });
         await expect(page.getByTestId("mp-hud-bar")).toBeVisible({ timeout: 15_000 });
         await expect(page.getByTestId("advance-season-btn")).toHaveCount(0);
-        await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793", {
+        await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793", {
           timeout: 15_000
         });
       })
@@ -208,8 +208,10 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         await expect(survivorA.getByTestId("open-religion-btn")).toContainText("Cult of Odin");
         await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
         await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
+      }
 
-        // Verify survivorB's queued Timber Granary (1-turn build) actually completed in synchronized state
+      if (nextTurn === 4) {
+        // Verify survivorB's queued Timber Granary (3-turn build) actually completed in synchronized state
         await survivorB.getByTestId("open-settlement-btn").click();
         await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
         await expect(survivorB.getByTestId("built-GRANARY")).toBeVisible();

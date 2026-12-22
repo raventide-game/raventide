@@ -142,21 +142,27 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("map-editor-modal")).toHaveCount(0);
   await expect(page.getByTestId("map-label")).toContainText("Custom Fjord Saga · 432 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
 
   const hashTurn1 = (await page.getByTestId("state-hash").textContent()) ?? "";
 
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
+  for (let month = 0; month < 3; month++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Early Summer, Year 793");
 
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 3 · Autumn 793");
+  for (let month = 0; month < 3; month++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 7 · Early Autumn, Year 793");
 
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Winter 793");
+  for (let month = 0; month < 3; month++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 10 · Early Winter, Year 793");
 
-  const hashTurn4 = (await page.getByTestId("state-hash").textContent()) ?? "";
-  expect(hashTurn4).not.toBe(hashTurn1);
+  const hashTurn10 = (await page.getByTestId("state-hash").textContent()) ?? "";
+  expect(hashTurn10).not.toBe(hashTurn1);
   await page.screenshot({ path: "test-results/m8-custom-map-played.png" });
 
   expect(consoleErrors).toEqual([]);

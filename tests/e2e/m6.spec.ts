@@ -28,7 +28,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.goto("/");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+12/t)");
+  await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+4/t)");
 
   // 1. Open Religion & Faith modal: pick Cult of Odin, verify cooldown, focus recovery, key isolation & +10% scholar research
   const cameraBeforeReligion = (await page.getByTestId("camera-state").textContent()) ?? "";
@@ -51,18 +51,18 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBeforeReligion);
   await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridBeforeReligion);
   await expect(page.getByTestId("select-cult-THOR")).toBeDisabled();
-  await expect(page.getByTestId("select-cult-THOR")).toHaveAttribute("title", /Turn 5/);
+  await expect(page.getByTestId("select-cult-THOR")).toHaveAttribute("title", /Turn 13/);
   await page.screenshot({ path: "test-results/m6-religion-modal.png" });
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("religion-modal")).toHaveCount(0);
-  await expect(page.getByTestId("treasury-research")).toContainText("(+13/t)");
+  await expect(page.getByTestId("treasury-research")).toContainText("(+4/t)");
 
-  // 2. Advance to Turn 12 so Christian Arrival crisis triggers naturally
-  for (let i = 0; i < 11; i++) {
+  // 2. Advance to Turn 36 so Christian Arrival crisis triggers naturally
+  for (let i = 0; i < 35; i++) {
     await page.getByTestId("advance-season-btn").click();
   }
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 12 · Winter 795");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 36 · Late Winter, Year 795");
   await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
   await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
 
@@ -101,8 +101,8 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dilemma-modal")).toHaveCount(0);
 
-  // Record Turn 12 research after CONVERT (+14/t with 1 scholar & +20% Christian bonus)
-  await expect(page.getByTestId("treasury-research")).toContainText("(+14/t)");
+  // Record Turn 36 research after CONVERT (+5/t: 14 per season, Late Winter share)
+  await expect(page.getByTestId("treasury-research")).toContainText("(+5/t)");
   const researchTurn12Text = (await page.getByTestId("treasury-research").textContent()) ?? "";
   const researchTurn12 = Number(researchTurn12Text.match(/^(\d+)\s+Res/)?.[1] ?? "0");
   expect(researchTurn12).toBeGreaterThan(0);
@@ -133,10 +133,11 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.getByTestId("build-CHURCH").click();
   await page.getByTestId("close-settlement-btn").click();
 
-  // Advance 2 turns -> Stave Church completes (+1 Scholar -> +29/t) AND delayed manuscript consequence fires (+15 Res)!
-  await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 14 · Summer 796");
+  // Advance 3 turns -> Stave Church completes (+1 Scholar)
+  for (let i = 0; i < 3; i++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 39 · Late Spring, Year 796");
 
   // Verify completed Stave Church (+1 Scholar) in Settlement Drawer
   await page.getByTestId("open-settlement-btn").click();
@@ -144,10 +145,15 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await expect(page.getByTestId("built-CHURCH")).toContainText("+1 Scholar");
   await page.getByTestId("close-settlement-btn").click();
 
-  // Verify treasury-research reflects the extra scholar (+29/t for 2 turns) and +15 Research delayed manuscript gift
-  await expect(page.getByTestId("treasury-research")).toHaveText(
-    `${researchTurn12 + 29 + 29 + 15} Res (+29/t)`
-  );
+  // Verify treasury-research reflects the extra scholar (+10/t Late Spring share of 29 per season)
+  await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19} Res (+10/t)`);
+
+  // Manuscript consequence fires 9 turns after the Turn 36 choice: advance 6 turns to Turn 45
+  for (let i = 0; i < 6; i++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 45 · Late Autumn, Year 796");
+  await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19 + 58 + 15} Res (+10/t)`);
 
   // Verify the manuscript consequence cleared from delayed-consequences-list (or open-dilemma-btn no longer lists it)
   if ((await page.getByTestId("open-dilemma-btn").count()) > 0) {

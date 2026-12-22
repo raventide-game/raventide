@@ -29,7 +29,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+12/t)");
+  await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+4/t)");
 
   // Record Turn 1 Hird regiment Combat Rating before Bog Iron T1 unlock
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
@@ -47,7 +47,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   await page.getByTestId("toggle-drill-btn").click();
   await expect(page.getByTestId("toggle-drill-btn")).toContainText("Field Drill: On");
-  await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /5 Silver\/turn/);
+  await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /5 Silver\/season/);
   await expect(page.getByTestId("warband-training-status")).toHaveText(
     "Field Drill (Cap 120 · Decay Halted)"
   );
@@ -68,15 +68,15 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.getByTestId("build-LUMBER_CAMP").click();
   await page.getByTestId("close-settlement-btn").click();
 
-  // Advance 3 seasons: earns 15 Renown, 36 Research, completes Lumber Camp + mastery XP, drills Scouts
-  await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Winter 793");
+  // Advance 3 seasons (9 months): earns 15 Renown, 36 Research, completes Lumber Camp + mastery XP, drills Scouts
+  for (let month = 0; month < 9; month++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 10 · Early Winter, Year 793");
   await expect(page.getByTestId("treasury-renown")).toHaveText("15 Renown");
-  await expect(page.getByTestId("treasury-research")).toContainText("36 Res (+12/t)");
+  await expect(page.getByTestId("treasury-research")).toContainText("36 Res (+4/t)");
 
-  // Drilling Scouts gained 60 XP (3 turns x 20 XP) and remain locked at 0.0 MP
+  // Drilling Scouts gained 60 XP (3 seasons x 20 XP) and remain locked at 0.0 MP
   await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("60/850 XP");
   await expect(page.getByTestId("warband-mp")).toContainText("0.0 /");
 
@@ -93,7 +93,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("progression-modal")).toBeVisible();
   await expect(page.getByTestId("progression-modal-title")).toContainText("8 Trees (72 Nodes)");
   await expect(page.getByTestId("progression-subtitle")).toContainText(
-    "15 Renown · 36 Res (+12/t · 1 Scholar)"
+    "15 Renown · 36 Res (+4/t · 1 Scholar)"
   );
   await expect(page.getByTestId("progression-subtitle")).toContainText("0/72 Unlocked");
   await expect(page.getByTestId("prog-tab-tradition")).toHaveAttribute("aria-selected", "true");
@@ -255,7 +255,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("progression-modal")).toHaveCount(0);
   await expect(page.getByTestId("open-progression-btn")).toBeFocused();
-  await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /4 Silver\/turn/);
+  await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /4 Silver\/season/);
 
   // Verify Hird regiment gear tier updated to T1 and Combat Rating increased
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
@@ -270,11 +270,12 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.getByTestId("close-battle-btn").click();
   await expect(page.getByTestId("battle-modal")).toHaveCount(0);
 
-  // Advance 2 more seasons: Runestone completes -> 2 Scholars (+24/t), Lumber Camp reaches M2 (>= 50/400 XP)
-  await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 6 · Summer 794");
-  await expect(page.getByTestId("treasury-research")).toContainText("+24/t");
+  // Advance 2 more seasons (6 months): Runestone completes -> 2 Scholars (+8/t), Lumber Camp reaches M2 (>= 50/400 XP)
+  for (let month = 0; month < 6; month++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 16 · Early Summer, Year 794");
+  await expect(page.getByTestId("treasury-research")).toContainText("+8/t");
 
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M2 · +5% Output · 60/400 XP");
@@ -296,11 +297,11 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   try {
     await page.reload();
     await expect(page.getByTestId("wasm-status")).toHaveText("ready");
-    await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793");
+    await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
 
     await page.getByTestId("load-file-input").setInputFiles(roundtripSavePath);
-    await expect(page.getByTestId("turn-label")).toHaveText("Turn 6 · Summer 794");
-    await expect(page.getByTestId("treasury-research")).toContainText("+24/t");
+    await expect(page.getByTestId("turn-label")).toHaveText("Turn 16 · Early Summer, Year 794");
+    await expect(page.getByTestId("treasury-research")).toContainText("+8/t");
 
     // Verify unlocked tradition, science, gear tier, Field Drill, Scout XP, and Workshop Mastery persisted
     await page.getByTestId("warband-btn-clan-bjorn-scout").click();

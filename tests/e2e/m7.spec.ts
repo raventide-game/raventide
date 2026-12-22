@@ -77,7 +77,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
 
   // 3. Advance Season -> Bot AI Web Worker runs Clan Astrid (Merchant Jarl) and accepts Trade Pact!
   await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Mid Spring, Year 793");
 
   await page.getByTestId("open-diplomacy-btn").click();
   await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("Trade Pact");
@@ -119,7 +119,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
 
   await page.getByTestId("execute-covert-GATHER_INTEL").click();
   await expect(page.getByTestId("diplomacy-status")).toBeVisible();
-  await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 4");
+  await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 8");
   await expect(page.getByTestId("execute-covert-SABOTAGE_STORES")).toBeDisabled();
   await expect(page.getByTestId("covert-log-list")).toContainText("Gather Intel");
   await page.screenshot({ path: "test-results/m7-covert-ops.png" });
@@ -145,13 +145,13 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await page.reload();
     await expect(page.getByTestId("wasm-status")).toHaveText("ready");
     await page.getByTestId("load-file-input").setInputFiles(roundtripPath);
-    await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
+    await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Mid Spring, Year 793");
 
     await page.getByTestId("open-diplomacy-btn").click();
     await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("WAR");
     await expect(page.getByTestId("propose-clan-astrid-PEACE_TREATY")).toBeDisabled();
     await page.getByTestId("dip-tab-covert").click();
-    await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 4");
+    await expect(page.getByTestId("covert-cooldown-badge")).toContainText("Turn 8");
     await expect(page.getByTestId("covert-log-list")).toContainText("Gather Intel");
     await page.keyboard.press("Escape");
 

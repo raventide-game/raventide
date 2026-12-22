@@ -93,10 +93,12 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await expect(page.getByTestId("selected-hex-terrain")).toHaveCount(0);
   await expect(page.getByTestId("selected-hex-elevation")).toHaveCount(0);
 
-  // Re-select scout, advance season to Summer, and verify seasonal MP replenishes (+1.0 MP in Summer)
+  // Re-select scout, advance three months to Summer, and verify seasonal MP replenishes (+1.0 MP in Summer)
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
   await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
+  await page.getByTestId("advance-season-btn").click();
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Early Summer, Year 793");
   await expect(page.getByTestId("warband-mp")).toHaveText("7.0 / 7.0 MP");
 
   // Verify FoW toggle works cleanly

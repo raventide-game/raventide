@@ -20,7 +20,7 @@ test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("wasm-details")).toContainText("Rust/TS PRNG Parity OK");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
 
   const canvas = page.locator('[data-testid="canvas-host"] canvas');
   await expect(canvas).toBeVisible();
@@ -33,7 +33,7 @@ test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn
   expect(initialHash).toMatch(/^[0-9a-f]{64}$/);
 
   await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Summer 793");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Mid Spring, Year 793");
 
   const nextHash = (await page.getByTestId("state-hash").textContent())?.trim() ?? "";
   expect(nextHash).toMatch(/^[0-9a-f]{64}$/);
@@ -44,7 +44,7 @@ test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn
   await page.reload();
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Spring 793");
+  await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
   const reloadedHash = (await page.getByTestId("state-hash").textContent())?.trim() ?? "";
   expect(reloadedHash).toBe(initialHash);
 
