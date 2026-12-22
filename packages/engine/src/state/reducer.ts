@@ -129,6 +129,7 @@ import {
   type GameCommand,
   type GameState,
   type NewGameConfig,
+  type Season,
   type TurnBatch,
   type TurnEvent,
   type TurnResult
@@ -2094,6 +2095,45 @@ export interface ApplyTurnBatchOptions {
   readonly skipInvalidCommands?: boolean;
 }
 
+export function computeSiegeYieldModifiers(
+  season: Season,
+  map: HexMap | null,
+  siegeList: readonly SiegeState[],
+  settlementList: readonly Settlement[],
+  warbandList: readonly Warband[],
+  factionMap: ReadonlyMap<FactionId, FactionState>
+): Map<string, SiegeYieldModifier> {
+  const siegesBySettlement = new Map<string, SiegeYieldModifier>();
+  for (const sg of siegeList) {
+    const settlement = settlementList.find((s) => s.id === sg.settlementId);
+    const besieger = warbandList.find((w) => w.id === sg.besiegerWarbandId);
+    const besiegerTile = besieger && map ? map.getTile(besieger.coord) : undefined;
+    if (
+      !settlement ||
+      !besieger ||
+      settlement.factionId === sg.besiegerFactionId ||
+      besieger.embarked ||
+      hexDistance(besieger.coord, settlement.coord) !== 1 ||
+      (map !== null && (!besiegerTile || !isLandPassable(besiegerTile)))
+    ) {
+      continue;
+    }
+    const coastalBlockaded = map
+      ? isSettlementCoastalBlockaded(map, settlement, sg.besiegerFactionId, warbandList)
+      : sg.coastalBlockaded;
+    siegesBySettlement.set(
+      settlement.id,
+      getSiegeYieldModifier(
+        settlement,
+        { ...sg, coastalBlockaded },
+        season,
+        factionMap.get(settlement.factionId)
+      )
+    );
+  }
+  return siegesBySettlement;
+}
+
 export function applyTurnBatch(
   state: GameState,
   batch: TurnBatch,
@@ -2232,35 +2272,14 @@ export function applyTurnBatch(
   const nextMonthInSeason = monthInSeasonFor(nextMonthIndex);
   const nextLabel = formatCalendarLabel(nextSeason, nextMonthInSeason, nextYear);
 
-  // Compute active siege modifiers so besieged settlements have no harvest, worker output penalty, and no pop growth
-  const siegesBySettlement = new Map<string, SiegeYieldModifier>();
-  for (const sg of siegeList) {
-    const settlement = settlementList.find((s) => s.id === sg.settlementId);
-    const besieger = warbandList.find((w) => w.id === sg.besiegerWarbandId);
-    const besiegerTile = besieger && map ? map.getTile(besieger.coord) : undefined;
-    if (
-      !settlement ||
-      !besieger ||
-      settlement.factionId === sg.besiegerFactionId ||
-      besieger.embarked ||
-      hexDistance(besieger.coord, settlement.coord) !== 1 ||
-      (map !== null && (!besiegerTile || !isLandPassable(besiegerTile)))
-    ) {
-      continue;
-    }
-    const coastalBlockaded = map
-      ? isSettlementCoastalBlockaded(map, settlement, sg.besiegerFactionId, warbandList)
-      : sg.coastalBlockaded;
-    siegesBySettlement.set(
-      settlement.id,
-      getSiegeYieldModifier(
-        settlement,
-        { ...sg, coastalBlockaded },
-        state.season,
-        factionMap.get(settlement.factionId)
-      )
-    );
-  }
+  const siegesBySettlement = computeSiegeYieldModifiers(
+    state.season,
+    map,
+    siegeList,
+    settlementList,
+    warbandList,
+    factionMap
+  );
 
   // Resolve settlements, harvests, construction completions, winter attrition & seasonal MP
   const activeFactionIds = new Set<FactionId>(settlementList.map((s) => s.factionId));
