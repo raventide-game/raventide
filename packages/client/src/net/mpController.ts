@@ -494,6 +494,7 @@ export class MultiplayerController {
     if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
       preserveStatus = true;
     }
+    this.handleDesyncEntryDisarm(prevSnap, nextSnap);
 
     this.applyStepResult(result, preserveStatus);
     this.checkAndTriggerMajorityAutoResync(nextSnap);
@@ -533,6 +534,7 @@ export class MultiplayerController {
     if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
       preserveStatus = true;
     }
+    this.handleDesyncEntryDisarm(prevSnap, nextSnap);
 
     this.applyStepResult(result, preserveStatus);
     this.checkAndTriggerMajorityAutoResync(nextSnap);
@@ -1003,9 +1005,26 @@ export class MultiplayerController {
     } else if (this.handleDesyncAutoClear(prevSnap, nextSnap, result)) {
       preserveStatus = true;
     }
+    this.handleDesyncEntryDisarm(prevSnap, nextSnap);
 
     this.applyStepResult(result, preserveStatus);
     this.checkAndTriggerMajorityAutoResync(nextSnap);
+  }
+
+  private handleDesyncEntryDisarm(
+    prevSnap: P2PSessionSnapshot,
+    nextSnap: P2PSessionSnapshot
+  ): void {
+    if (
+      prevSnap.phase !== "DESYNCED" &&
+      nextSnap.phase === "DESYNCED" &&
+      this.session &&
+      !this.session.hasMajorityAheadAck()
+    ) {
+      this.needsReconnectSync = false;
+      this.reconnectRequestedPeers.clear();
+      this.lastAutoResyncKey = "";
+    }
   }
 
   private handleDesyncAutoClear(
@@ -1032,7 +1051,7 @@ export class MultiplayerController {
     }
     const att = this.session.getMajorityAheadAttestation();
     if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
-      const attKey = `${att.turn}:${att.slotsHash}:${att.coordinatorPeerId}`;
+      const attKey = `${att.turn}:${att.slotsHash}`;
       if (!this.needsReconnectSync || attKey !== this.lastAutoResyncKey) {
         this.needsReconnectSync = true;
         this.lastAutoResyncKey = attKey;
