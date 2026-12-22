@@ -1149,7 +1149,7 @@ export class MultiplayerController {
       return;
     }
     const att = this.session.getMajorityAheadAttestation();
-    if (att !== null && (att.turn > nextSnap.turn || nextSnap.phase === "DESYNCED")) {
+    if (att !== null) {
       const staleBaseKey = `${att.turn}:${att.stateHash}:${att.chainHash}:${att.slotsHash}`;
       const attKey = `${staleBaseKey}:${att.coordinatorPeerId}`;
       if (staleBaseKey !== this.lastStaleResyncBaseKey) {

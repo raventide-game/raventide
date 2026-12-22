@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildLobbyStartMessage,
+  computeSlotsHash,
   getBuiltinMap,
   type P2PTurnSyncSession,
   type PeerSlot
@@ -9229,5 +9230,148 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     ctrlX.dispose();
     ctrlC.dispose();
     ctrlD.dispose();
+  });
+
+  it("Carbon Pass 28 MAJOR #4 (client): auto-resyncs non-DESYNCED same-turn differing-slotsHash strict majority and retries stale pre-convergence responder via staleSnapshotPeersForResync", async () => {
+    const mapDef = getBuiltinMap("north-sea-rim")!;
+    const make6Ctrl = async (roomCode: string, seed: number) => {
+      const bus = new FakeBroadcastBus();
+      const rtcNet = new FakeRtcNetwork();
+      const mk = () =>
+        new MultiplayerController({
+          allowPreferredPeerIdForTesting: true,
+          createTransport: (opts) =>
+            new WebRtcMeshTransport({
+              ...opts,
+              createPeerConnection: rtcNet.createPeerConnection,
+              createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+            })
+        });
+      const ctrls = [mk(), mk(), mk(), mk(), mk(), mk()] as const;
+      const peers = [
+        ["peer-alpha", "Alpha"],
+        ["peer-bravo", "Bravo"],
+        ["peer-charlie", "Charlie"],
+        ["peer-delta", "Delta"],
+        ["peer-echo", "Echo"],
+        ["peer-foxtrot", "Foxtrot"]
+      ] as const;
+      for (let i = 0; i < ctrls.length; i++) {
+        await ctrls[i]!.joinRoom({
+          roomCode,
+          playerName: peers[i]![1],
+          preferredPeerId: peers[i]![0]
+        });
+      }
+      await flushAsync(40);
+      ctrls[0]!.startMatch(mapDef, seed);
+      await flushAsync(40);
+      return ctrls;
+    };
+
+    const [ctrlA, ctrlB, ctrlC, ctrlD, ctrlE, ctrlF] = await make6Ctrl("P28-M4-CLIENT", 80286);
+    const [mA, mB, mC, mD, mE, mF] = await make6Ctrl("P28-M4-MAJ", 80286);
+
+    // On majority mesh (mA..mE), {bravo, charlie, echo} (+ alpha later) evict foxtrot on Turn 1
+    const mBSess = (mB as unknown as { session: P2PTurnSyncSession }).session;
+    const mCSess = (mC as unknown as { session: P2PTurnSyncSession }).session;
+    const mESess = (mE as unknown as { session: P2PTurnSyncSession }).session;
+    const mASess = (mA as unknown as { session: P2PTurnSyncSession }).session;
+    const foxFactionId = mBSess.getSnapshot().slots[5]!.factionId;
+    const vB = mBSess.voteBotTakeover(foxFactionId).outbound[0]!;
+    const vC = mCSess.voteBotTakeover(foxFactionId).outbound[0]!;
+    const vE = mESess.voteBotTakeover(foxFactionId).outbound[0]!;
+    for (const s of [mASess, mBSess, mCSess, mESess]) {
+      const pid = s.getSnapshot().localPeerId;
+      for (const [from, msg] of [
+        ["peer-bravo", vB],
+        ["peer-charlie", vC],
+        ["peer-echo", vE]
+      ] as const) {
+        if (from !== pid) s.handleMessage(from, msg);
+      }
+    }
+    expect(mASess.getSnapshot().slots[5]!.controller).toBe("BOT");
+    expect(mBSess.getSnapshot().slots[5]!.controller).toBe("BOT");
+
+    const noFoxSlotsHash = computeSlotsHash(mBSess.getSnapshot().slots);
+    const turn1Entry = mBSess.getSnapshot().turnHashChain[0]!;
+    const makeNoFoxAck1 = (peerId: string) => ({
+      protocolVersion: 1,
+      roomId: "P28-M4-CLIENT",
+      type: "STATE_HASH_ACK" as const,
+      turn: 1,
+      peerId,
+      stateHash: turn1Entry.stateHash,
+      chainHash: turn1Entry.chainHash,
+      slotsHash: noFoxSlotsHash
+    });
+
+    const aStaleSess = (ctrlA as unknown as { session: P2PTurnSyncSession }).session;
+    const dSess = (ctrlD as unknown as { session: P2PTurnSyncSession }).session;
+    expect(dSess.getSnapshot().phase).toBe("PLANNING");
+    expect(dSess.getSnapshot().slots[5]!.controller).toBe("HUMAN");
+
+    const dInternal = ctrlD as unknown as {
+      needsReconnectSync: boolean;
+      staleSnapshotPeersForResync: Set<string>;
+      retriedStaleResyncPeers: Set<string>;
+      transport: { broadcast: (payload: unknown) => number };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+    };
+    const dBroadcasts: unknown[] = [];
+    dInternal.transport.broadcast = (payload: unknown) => {
+      dBroadcasts.push(payload);
+      return 1;
+    };
+    const countReconnectReqs = () =>
+      dBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    // 1. {peer-bravo, peer-charlie, peer-echo} (3/5 remote peers) attest Turn 1 (S1, C1, H_no_foxtrot)
+    //    -> ctrlD (non-DESYNCED PLANNING) MUST immediately auto-trigger RECONNECT_REQUEST #1!
+    dInternal.handleIncomingMessage("peer-bravo", makeNoFoxAck1("peer-bravo"));
+    dInternal.handleIncomingMessage("peer-charlie", makeNoFoxAck1("peer-charlie"));
+    expect(countReconnectReqs()).toBe(0);
+    dInternal.handleIncomingMessage("peer-echo", makeNoFoxAck1("peer-echo"));
+    expect(dSess.getSnapshot().phase).toBe("PLANNING");
+    expect(countReconnectReqs()).toBe(1);
+    expect(dInternal.needsReconnectSync).toBe(true);
+
+    // 2. Responder #1 peer-alpha is still pre-convergence (H_all_6) and sends stale Turn 1 SNAPSHOT_SYNC -> rejected & tracked in staleSnapshotPeersForResync!
+    const req1 = dBroadcasts.find(
+      (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+    )!;
+    const aStaleSnap = aStaleSess
+      .handleMessage("peer-delta", req1 as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    expect(aStaleSnap).toBeDefined();
+    dInternal.handleIncomingMessage("peer-alpha", aStaleSnap);
+    expect(dSess.getSnapshot().slots[5]!.controller).toBe("HUMAN");
+    const staleBaseKey = `1:${turn1Entry.stateHash}:${turn1Entry.chainHash}:${noFoxSlotsHash}`;
+    expect(dInternal.staleSnapshotPeersForResync.has(`${staleBaseKey}\0peer-alpha`)).toBe(true);
+
+    // 3. peer-alpha converges to H_no_foxtrot and sends STATE_HASH_ACK(1, H_no_foxtrot) -> ctrlD MUST retry RECONNECT_REQUEST #2!
+    dInternal.handleIncomingMessage("peer-alpha", makeNoFoxAck1("peer-alpha"));
+    expect(countReconnectReqs()).toBe(2);
+    expect(dInternal.retriedStaleResyncPeers.has(`${staleBaseKey}\0peer-alpha`)).toBe(true);
+
+    // 4. peer-alpha responds with converged SNAPSHOT_SYNC(1, H_no_foxtrot) (rewritten roomId) -> ctrlD applies & converges!
+    const req2 = dBroadcasts
+      .filter((m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST")
+      .at(-1)!;
+    const req2ForMA = { ...(req2 as Record<string, unknown>), roomId: "P28-M4-MAJ" };
+    const aConvSnap = mASess
+      .handleMessage("peer-delta", req2ForMA as Parameters<P2PTurnSyncSession["handleMessage"]>[1])
+      .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
+    expect(aConvSnap).toBeDefined();
+    dInternal.handleIncomingMessage("peer-alpha", { ...aConvSnap, roomId: "P28-M4-CLIENT" });
+    expect(dSess.getSnapshot().slots[5]!.controller).toBe("BOT");
+    expect(dInternal.needsReconnectSync).toBe(false);
+
+    for (const c of [ctrlA, ctrlB, ctrlC, ctrlD, ctrlE, ctrlF, mA, mB, mC, mD, mE, mF]) {
+      c.dispose();
+    }
   });
 });
