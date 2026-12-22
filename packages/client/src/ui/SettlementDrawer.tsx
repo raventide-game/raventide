@@ -5,6 +5,11 @@ import {
   canAfford,
   canBuildFaithBuilding,
   computeSettlementCapacity,
+  countPendingBuilds,
+  getBuildingTrack,
+  RECRUITABLE_REGIMENT_KINDS,
+  REGIMENT_RECRUIT_SPECS,
+  REGIMENT_SPECS,
   computeMonthlySettlementYield,
   computeSettlementYield,
   seasonalShare,
@@ -21,13 +26,16 @@ import {
   RATIONING_POLICIES,
   RATIONING_SPECS,
   WORKSHOP_IDLE_GRACE_TURNS,
+  type ActiveConstruction,
   type BuildingKind,
+  type ConstructionTrack,
   type DiplomaticRelation,
   type FactionState,
   type FactionTreasury,
   type FaithBuildingCheckResult,
   type HallTier,
   type RationingPolicy,
+  type RecruitableRegimentKind,
   type ResourceBundle,
   type Season,
   type Settlement,
@@ -48,7 +56,9 @@ export interface SettlementDrawerProps {
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
-  readonly onCancelConstruction: () => void;
+  readonly onCancelConstruction: (track: ConstructionTrack) => void;
+  readonly onRecruit: (regimentType: RecruitableRegimentKind) => void;
+  readonly onCancelRecruitment: (regimentType: RecruitableRegimentKind) => void;
   readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
   readonly onSallyOut?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -67,6 +77,9 @@ function formatSigned(val: number): string {
   return val >= 0 ? `+${val}` : `${val}`;
 }
 
+const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
+const TRACK_LABEL: Record<ConstructionTrack, string> = { CIVIL: "Civil", MILITARY: "Military" };
+
 export function SettlementDrawer({
   settlement,
   treasury,
@@ -82,6 +95,8 @@ export function SettlementDrawer({
   onUpgradeBuilding,
   onUpgradeHall,
   onCancelConstruction,
+  onRecruit,
+  onCancelRecruitment,
   onSetRations,
   onSallyOut,
   onClose
@@ -107,16 +122,25 @@ export function SettlementDrawer({
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
     settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
-  const hasActiveBuild = settlement.activeConstruction !== null;
-
-  const builtKinds = new Set(settlement.buildings.map((b) => b.kind));
-  const buildableKinds = BUILDING_KINDS.filter(
-    (k) => !builtKinds.has(k) && (!BUILDING_SPECS[k].requiresHarbor || settlement.hasHarbor)
-  );
-
-  const activeBuildLabel = (() => {
-    const active = settlement.activeConstruction;
-    if (!active) return null;
+  const activeByTrack: Record<ConstructionTrack, ActiveConstruction | null> = {
+    CIVIL: settlement.activeConstruction,
+    MILITARY: settlement.militaryConstruction
+  };
+  const trackBusyReason = (track: ConstructionTrack): string | null => {
+    const active = activeByTrack[track];
+    if (active === null) return null;
+    return active.startedTurn === currentTurn
+      ? `${TRACK_LABEL[track]} track already used this turn`
+      : `${TRACK_LABEL[track]} track busy`;
+  };
+  const trackStatus = (track: ConstructionTrack): string => {
+    const active = activeByTrack[track];
+    if (active === null) return "free";
+    return active.startedTurn === currentTurn
+      ? "slot used this turn"
+      : `building ${describeBuild(active)} (${active.turnsRemaining} turn(s))`;
+  };
+  const describeBuild = (active: ActiveConstruction): string => {
     if (active.action === "UPGRADE_HALL") {
       return HALL_TIER_SPECS[active.targetTier as HallTier].label;
     }
@@ -124,7 +148,14 @@ export function SettlementDrawer({
       return BUILDING_SPECS[active.buildingKind].tiers[active.targetTier - 1]?.label ?? active.buildingKind;
     }
     return "Construction";
-  })();
+  };
+  const cancelRefundLabel = (active: ActiveConstruction): string =>
+    active.startedTurn === currentTurn ? "Full Refund" : "50% Refund";
+
+  const builtKinds = new Set(settlement.buildings.map((b) => b.kind));
+  const buildableKinds = BUILDING_KINDS.filter(
+    (k) => !builtKinds.has(k) && (!BUILDING_SPECS[k].requiresHarbor || settlement.hasHarbor)
+  );
 
   const totalPop = settlement.karls + settlement.thralls + settlement.refugees;
   const isGateSabotaged = settlement.gateSabotagedUntilTurn > currentTurn;
@@ -287,22 +318,30 @@ export function SettlementDrawer({
           </div>
         )}
 
-        {settlement.activeConstruction && (
-          <div className="construction-banner" data-testid="active-construction-banner">
-            <div>
-              <strong>Building:</strong> {activeBuildLabel} (
-              {settlement.activeConstruction.turnsRemaining} turn(s) remaining)
-            </div>
-            <button
-              type="button"
-              className="cam-btn"
-              data-testid="cancel-construction-btn"
-              onClick={onCancelConstruction}
+        {CONSTRUCTION_TRACKS.map((track) => {
+          const active = activeByTrack[track];
+          if (!active) return null;
+          return (
+            <div
+              key={track}
+              className="construction-banner"
+              data-testid={track === "CIVIL" ? "active-construction-banner" : "active-military-banner"}
             >
-              Cancel (50% Refund)
-            </button>
-          </div>
-        )}
+              <div>
+                <strong>{TRACK_LABEL[track]} track:</strong> {describeBuild(active)} (
+                {active.turnsRemaining} turn(s) remaining)
+              </div>
+              <button
+                type="button"
+                className="cam-btn"
+                data-testid={track === "CIVIL" ? "cancel-construction-btn" : "cancel-military-btn"}
+                onClick={() => onCancelConstruction(track)}
+              >
+                Cancel ({cancelRefundLabel(active)})
+              </button>
+            </div>
+          );
+        })}
 
         <div className="settlement-section">
           <div className="hud-section-label">Central Hold Chain</div>
@@ -322,7 +361,9 @@ export function SettlementDrawer({
                 type="button"
                 className="hud-btn-secondary"
                 data-testid="upgrade-hall-btn"
-                disabled={hasActiveBuild || !canAfford(treasury, nextHallSpec.upgradeCost)}
+                disabled={
+                  trackBusyReason("CIVIL") !== null || !canAfford(treasury, nextHallSpec.upgradeCost)
+                }
                 onClick={onUpgradeHall}
               >
                 Upgrade Hold
@@ -354,8 +395,9 @@ export function SettlementDrawer({
                   if (!faithCheck.allowed) {
                     upgradeDisabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
                   }
-                  if (hasActiveBuild) {
-                    upgradeDisabledReasons.push("Construction already in progress");
+                  const trackBusy = trackBusyReason(getBuildingTrack(b.kind));
+                  if (trackBusy) {
+                    upgradeDisabledReasons.push(trackBusy);
                   }
                   if (!canAfford(treasury, nextSpec.cost)) {
                     upgradeDisabledReasons.push("Insufficient resources");
@@ -417,53 +459,143 @@ export function SettlementDrawer({
 
         <div className="settlement-section">
           <div className="hud-section-label">Construct New Building</div>
+          {CONSTRUCTION_TRACKS.map((track) => {
+            const trackKinds = buildableKinds.filter((k) => getBuildingTrack(k) === track);
+            const busy = trackBusyReason(track);
+            return (
+              <div key={track} data-testid={`track-section-${track}`}>
+                <div className="building-meta" data-testid={`track-status-${track}`}>
+                  {TRACK_LABEL[track]} track: {trackStatus(track)}
+                </div>
+                <div className="building-grid">
+                  {trackKinds.map((kind) => {
+                    const chain = BUILDING_SPECS[kind];
+                    const spec = chain.tiers[0]!;
+                    const affordable = canAfford(treasury, spec.cost);
+                    const slotsFull =
+                      settlement.buildings.length + countPendingBuilds(settlement) >= capacity.maxSlots;
+                    const faithCheck: FaithBuildingCheckResult = faction
+                      ? canBuildFaithBuilding(faction.religion, kind, 1)
+                      : { allowed: true };
+                    const disabledReasons: string[] = [];
+                    if (!faithCheck.allowed) {
+                      disabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
+                    }
+                    if (busy) {
+                      disabledReasons.push(busy);
+                    }
+                    if (slotsFull) {
+                      disabledReasons.push("No free building slots");
+                    }
+                    if (!affordable) {
+                      disabledReasons.push("Insufficient resources");
+                    }
+                    return (
+                      <div key={kind} className="building-card">
+                        <div className="building-name">{spec.label}</div>
+                        <div className="building-meta">
+                          {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
+                        </div>
+                        {!faithCheck.allowed && faithCheck.reason && (
+                          <div className="building-meta" style={{ color: "#ff9c94" }}>
+                            {faithCheck.reason}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid={`build-${kind}`}
+                          disabled={disabledReasons.length > 0}
+                          title={disabledReasons.length > 0 ? disabledReasons.join(" · ") : undefined}
+                          onClick={() => onBuild(kind)}
+                        >
+                          Build
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="settlement-section" data-testid="recruitment-section">
+          <div className="hud-section-label">Recruit Regiments</div>
           <div className="building-grid">
-            {buildableKinds.map((kind) => {
-              const chain = BUILDING_SPECS[kind];
-              const spec = chain.tiers[0]!;
-              const affordable = canAfford(treasury, spec.cost);
-              const slotsFull = settlement.buildings.length >= capacity.maxSlots;
-              const faithCheck: FaithBuildingCheckResult = faction
-                ? canBuildFaithBuilding(faction.religion, kind, 1)
-                : { allowed: true };
+            {RECRUITABLE_REGIMENT_KINDS.map((kind) => {
+              const spec = REGIMENT_RECRUIT_SPECS[kind];
+              const buildingLabel =
+                BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
+              const hasBuilding = settlement.buildings.some(
+                (b) => b.kind === spec.buildingKind && b.tier >= spec.buildingMinTier
+              );
+              const buildingTraining = settlement.recruitments.some(
+                (r) => r.buildingKind === spec.buildingKind
+              );
+              const cost: ResourceBundle = {
+                timber: 0,
+                iron: spec.iron,
+                stone: 0,
+                silver: spec.silver
+              };
               const disabledReasons: string[] = [];
-              if (!faithCheck.allowed) {
-                disabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
+              if (!hasBuilding) {
+                disabledReasons.push(`Requires ${buildingLabel}`);
               }
-              if (hasActiveBuild) {
-                disabledReasons.push("Construction already in progress");
+              if (buildingTraining) {
+                disabledReasons.push("Building already training a regiment");
               }
-              if (slotsFull) {
-                disabledReasons.push("No free building slots");
+              if (settlement.karls < spec.karls) {
+                disabledReasons.push("Insufficient Karls");
               }
-              if (!affordable) {
+              if (settlement.food < spec.food) {
+                disabledReasons.push("Insufficient food");
+              }
+              if (!canAfford(treasury, cost)) {
                 disabledReasons.push("Insufficient resources");
               }
               return (
-                <div key={kind} className="building-card">
-                  <div className="building-name">{spec.label}</div>
+                <div key={kind} className="building-card" data-testid={`recruit-card-${kind}`}>
+                  <div className="building-name">{REGIMENT_SPECS[kind].label}</div>
                   <div className="building-meta">
-                    {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
+                    {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
+                    {spec.turns}t
                   </div>
-                  {!faithCheck.allowed && faithCheck.reason && (
-                    <div className="building-meta" style={{ color: "#ff9c94" }}>
-                      {faithCheck.reason}
-                    </div>
-                  )}
                   <button
                     type="button"
                     className="hud-btn-secondary"
-                    data-testid={`build-${kind}`}
+                    data-testid={`recruit-${kind}`}
                     disabled={disabledReasons.length > 0}
                     title={disabledReasons.length > 0 ? disabledReasons.join(" · ") : undefined}
-                    onClick={() => onBuild(kind)}
+                    onClick={() => onRecruit(kind)}
                   >
-                    Build
+                    Recruit
                   </button>
                 </div>
               );
             })}
           </div>
+          {settlement.recruitments.map((order) => (
+            <div
+              key={order.regimentKind}
+              className="construction-banner"
+              data-testid={`recruitment-banner-${order.regimentKind}`}
+            >
+              <div>
+                <strong>Training:</strong> {REGIMENT_SPECS[order.regimentKind].label} (
+                {order.turnsRemaining} turn(s) remaining)
+              </div>
+              <button
+                type="button"
+                className="cam-btn"
+                data-testid={`cancel-recruit-${order.regimentKind}`}
+                onClick={() => onCancelRecruitment(order.regimentKind)}
+              >
+                Cancel (Full Refund)
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     </div>

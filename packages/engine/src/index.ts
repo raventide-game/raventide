@@ -141,6 +141,7 @@ export {
   SEASON_MODIFIERS,
   canAfford,
   cancelSettlementConstruction,
+  countPendingBuilds,
   getBuildingTrack,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,

@@ -62,12 +62,14 @@ import {
   type BreakableTreatyKind,
   type BuildingKind,
   type ChosenFaithPath,
+  type ConstructionTrack,
   type CovertMissionKind,
   type FactionId,
   type FactionVisibility,
   type GameCommand,
   type GameState,
   type ISimEngine,
+  type RecruitableRegimentKind,
   type LandBattleInput,
   type LandBattleResult,
   type MapDefinition,
@@ -1521,12 +1523,13 @@ export function App() {
     }
   };
 
-  const handleCancelConstruction = (settlementId: string) => {
+  const handleCancelConstruction = (settlementId: string, track: ConstructionTrack) => {
     if (advancingTurnRef.current) return;
     const cmd: GameCommand = {
       type: "CANCEL_CONSTRUCTION",
       factionId: activeFactionId,
-      settlementId
+      settlementId,
+      track
     };
     if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
       return;
@@ -1535,7 +1538,64 @@ export function App() {
       const res = applyCommand(gameState, cmd, hexMap);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({ kind: "ok", message: "Construction cancelled (50% refunded)" });
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Construction cancelled"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleRecruit = (settlementId: string, regimentType: RecruitableRegimentKind) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "RECRUIT_REGIMENT",
+      factionId: activeFactionId,
+      settlementId,
+      regimentType
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyCommand(gameState, cmd, hexMap);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Recruitment started"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleCancelRecruitment = (settlementId: string, regimentType: RecruitableRegimentKind) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "CANCEL_RECRUITMENT",
+      factionId: activeFactionId,
+      settlementId,
+      regimentType
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyCommand(gameState, cmd, hexMap);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Recruitment cancelled"
+      });
     } catch (err) {
       setConstructionMessage({
         kind: "err",
@@ -3613,7 +3673,11 @@ export function App() {
           onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
           onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
-          onCancelConstruction={() => handleCancelConstruction(openSettlement.id)}
+          onCancelConstruction={(track) => handleCancelConstruction(openSettlement.id, track)}
+          onRecruit={(regimentType) => handleRecruit(openSettlement.id, regimentType)}
+          onCancelRecruitment={(regimentType) =>
+            handleCancelRecruitment(openSettlement.id, regimentType)
+          }
           onSetRations={(policy) => handleSetSiegeRations(openSettlement.id, policy)}
           onSallyOut={
             openSettlementSiege && wasmStatus === "ready"

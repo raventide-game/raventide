@@ -1,0 +1,66 @@
+import { expect, test } from "@playwright/test";
+
+test("M10 two construction tracks and regiment recruitment from a Training Yard", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+
+  await page.getByTestId("build-TRAINING_YARD").click();
+  await expect(page.getByTestId("active-military-banner")).toContainText("Training Yard");
+  await expect(page.getByTestId("build-LUMBER_CAMP")).toBeEnabled();
+
+  await page.getByTestId("build-LUMBER_CAMP").click();
+  await expect(page.getByTestId("active-construction-banner")).toContainText("Lumber Camp");
+  await expect(page.getByTestId("build-FARMSTEAD")).toBeDisabled();
+  await expect(page.getByTestId("track-status-CIVIL")).toContainText("slot used this turn");
+
+  await page.getByTestId("cancel-construction-btn").click();
+  await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
+  await expect(page.getByTestId("build-FARMSTEAD")).toBeEnabled();
+
+  await page.getByTestId("close-settlement-btn").click();
+  for (let turn = 0; turn < 3; turn++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
+  await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
+
+  await page.getByTestId("recruit-SPEARMEN").click();
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("6 turn(s)");
+  await page.getByTestId("close-settlement-btn").click();
+
+  for (let turn = 0; turn < 5; turn++) {
+    await page.getByTestId("advance-season-btn").click();
+  }
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("1 turn(s)");
+  await page.getByTestId("close-settlement-btn").click();
+
+  await page.getByTestId("advance-season-btn").click();
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
+  await page.getByTestId("close-settlement-btn").click();
+
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await expect(page.getByTestId("warband-panel")).toContainText("Fyrd Spearmen");
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
