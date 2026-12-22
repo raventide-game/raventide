@@ -8,6 +8,8 @@ Raventide is a turn-based strategy game for the browser, set in the Viking Age.
 You lead a Norse clan as its jarl.
 You settle, raid, trade, and fight on a hex map while the seasons change.
 
+**Play:** <https://raventi.de>
+
 ## Features
 
 - **Illustrated 3D hex map** with rivers, fjords, forests, mountains, and fog of war.
