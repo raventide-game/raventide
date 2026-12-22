@@ -900,6 +900,7 @@ export class MultiplayerController {
     }
 
     const prevSnap = this.session.getSnapshot();
+    const prevPhase = prevSnap.phase;
     const prevTurn = prevSnap.turn;
     const prevStateHash = prevSnap.stateHash;
     const prevController = prevSnap.slots.find(
@@ -920,6 +921,7 @@ export class MultiplayerController {
     if (
       nextSnap.turn > prevTurn ||
       nextSnap.stateHash !== prevStateHash ||
+      (prevPhase === "DESYNCED" && nextSnap.phase !== "DESYNCED") ||
       (nextLocalSlot?.controller === "BOT" && prevController !== "BOT")
     ) {
       this.queuedCommandCount = 0;
@@ -929,7 +931,7 @@ export class MultiplayerController {
     if (
       msg.type === "SNAPSHOT_SYNC" &&
       msg.targetPeerId === this.localPeerId &&
-      !result.violation
+      result.snapshotApplied === true
     ) {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();

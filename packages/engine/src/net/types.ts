@@ -190,6 +190,7 @@ export interface P2PStepResult {
   readonly turnResolved?: TurnResult;
   readonly violation?: P2PSecurityViolation;
   readonly migratedCoordinator?: PeerId | null;
+  readonly snapshotApplied?: boolean;
 }
 
 export interface P2PSessionSnapshot {
