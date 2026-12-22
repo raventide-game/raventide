@@ -811,9 +811,10 @@ export class MultiplayerController {
       );
       const localSlot = snap.slots.find((s) => s.factionId === snap.localFactionId);
 
+      const hasMajorityAhead = this.session.hasMajorityAheadAck();
       const localIsReconnecting =
         this.needsReconnectSync ||
-        snap.phase === "DESYNCED" ||
+        (snap.phase === "DESYNCED" && hasMajorityAhead) ||
         localSlot?.connectionState === "DISCONNECTED" ||
         localSlot?.controller !== "HUMAN";
 
@@ -837,7 +838,10 @@ export class MultiplayerController {
         }
       }
 
-      if (localIsReconnecting && remoteSlot) {
+      const updatedSnap = this.session.getSnapshot();
+      const isUnattestedDesync =
+        updatedSnap.phase === "DESYNCED" && !this.session.hasMajorityAheadAck();
+      if (localIsReconnecting && remoteSlot && !isUnattestedDesync) {
         if (!this.reconnectRequestedPeers.has(remotePeerId)) {
           this.needsReconnectSync = true;
           this.reconnectRequestedPeers.add(remotePeerId);
@@ -845,7 +849,6 @@ export class MultiplayerController {
             this.reconnectRequestedPeers.add(peerId);
           }
 
-          const updatedSnap = this.session.getSnapshot();
           const expectedCoordinator =
             this.session.getMajorityAheadAttestation()?.coordinatorPeerId ??
             electCoordinatorExcluding(updatedSnap.slots, this.localPeerId);
@@ -899,7 +902,9 @@ export class MultiplayerController {
           s.peerId !== this.localPeerId &&
           s.connectionState === "CONNECTED"
       );
-      if (hasOtherHumanSlot && !hasOtherConnectedHumanSlot) {
+      const unattestedDesync =
+        snap.phase === "DESYNCED" && !this.session.hasMajorityAheadAck();
+      if (hasOtherHumanSlot && !hasOtherConnectedHumanSlot && !unattestedDesync) {
         this.needsReconnectSync = true;
       }
       if (result.migratedCoordinator !== undefined) {
@@ -909,8 +914,12 @@ export class MultiplayerController {
         this.statusMessage = `Peer ${remotePeerId} disconnected`;
       }
       this.applyStepResult(result, true);
+      const latestSnap = this.session.getSnapshot();
+      const latestUnattestedDesync =
+        latestSnap.phase === "DESYNCED" && !this.session.hasMajorityAheadAck();
       if (
         this.needsReconnectSync &&
+        !latestUnattestedDesync &&
         this.transport &&
         this.transport.getConnectedPeers().some((peerId) => peerId !== remotePeerId)
       ) {

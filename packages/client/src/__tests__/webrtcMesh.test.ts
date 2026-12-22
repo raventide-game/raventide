@@ -7440,4 +7440,98 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       ctrlD.dispose();
     }
   });
+
+  it("Carbon Pass 14 MAJOR #4: blocks automatic reconnect bounce while DESYNCED without majority attestation (2-human match) while keeping manual requestReconnectSnapshot() working", async () => {
+    const mapDef = getBuiltinMap("twin-fjords")!;
+    const bus = new FakeBroadcastBus();
+    const rtcNet = new FakeRtcNetwork();
+
+    const makeCtrl = () =>
+      new MultiplayerController({
+        allowPreferredPeerIdForTesting: true,
+        createTransport: (opts) =>
+          new WebRtcMeshTransport({
+            ...opts,
+            createPeerConnection: rtcNet.createPeerConnection,
+            createBroadcastChannel: (name) => new FakeBroadcastChannel(name, bus)
+          })
+      });
+
+    const ctrlA = makeCtrl();
+    const ctrlB = makeCtrl();
+
+    await ctrlA.joinRoom({ roomCode: "P14-DESYNC-BOUNCE", playerName: "Alpha", preferredPeerId: "peer-a" });
+    await ctrlB.joinRoom({ roomCode: "P14-DESYNC-BOUNCE", playerName: "Bravo", preferredPeerId: "peer-b" });
+    await flushAsync(20);
+
+    ctrlA.startMatch(mapDef, 79957);
+    await flushAsync(20);
+    expect(ctrlA.getSnapshot().mode).toBe("in_match");
+    expect(ctrlB.getSnapshot().mode).toBe("in_match");
+
+    const bInternal = ctrlB as unknown as {
+      needsReconnectSync: boolean;
+      session: {
+        hasMajorityAheadAck: () => boolean;
+        getSnapshot: () => { phase: string; turn: number; slots: Array<{ factionId: string; peerId: string | null }> };
+      };
+      transport: {
+        broadcast: (payload: unknown) => number;
+        getConnectedPeers: () => string[];
+      };
+      handleIncomingMessage: (from: string, payload: unknown) => void;
+      handlePeerDisconnected: (peerId: string) => void;
+      handlePeerConnected: (peerId: string) => void;
+    };
+
+    const bBroadcasts: unknown[] = [];
+    const origBroadcast = bInternal.transport.broadcast.bind(bInternal.transport);
+    bInternal.transport.broadcast = (payload: unknown) => {
+      bBroadcasts.push(payload);
+      return origBroadcast(payload);
+    };
+
+    const countReconnectReqs = () =>
+      bBroadcasts.filter(
+        (m) => typeof m === "object" && m !== null && (m as { type?: string }).type === "RECONNECT_REQUEST"
+      ).length;
+
+    // 1. Byzantine coordinator peer-a forces peer-b into DESYNCED at Turn 1 without majority attestation
+    bInternal.handleIncomingMessage("peer-a", {
+      protocolVersion: 1,
+      roomId: "P14-DESYNC-BOUNCE",
+      type: "STATE_HASH_ACK",
+      turn: 1,
+      peerId: "peer-a",
+      stateHash: "f".repeat(64),
+      chainHash: "e".repeat(64),
+      slotsHash: "d".repeat(64)
+    });
+    expect(bInternal.session.getSnapshot().phase).toBe("DESYNCED");
+    expect(bInternal.session.hasMajorityAheadAck()).toBe(false);
+    expect(bInternal.needsReconnectSync).toBe(false);
+    expect(countReconnectReqs()).toBe(0);
+
+    // 2. Byzantine peer-a bounces its WebRTC connection (disconnect + reconnect)
+    bInternal.handlePeerDisconnected("peer-a");
+    expect(bInternal.needsReconnectSync).toBe(false);
+    expect(countReconnectReqs()).toBe(0);
+
+    bInternal.handlePeerConnected("peer-a");
+    expect(bInternal.needsReconnectSync).toBe(false);
+    expect(countReconnectReqs()).toBe(0);
+
+    // 3. Even if needsReconnectSync had been true before, handlePeerConnected while unattested DESYNCED MUST NOT auto-call requestReconnect()
+    bInternal.needsReconnectSync = true;
+    bInternal.handlePeerDisconnected("peer-a");
+    bInternal.handlePeerConnected("peer-a");
+    expect(countReconnectReqs()).toBe(0);
+
+    // 4. Explicit user-triggered manual requestReconnectSnapshot() STILL works!
+    ctrlB.requestReconnectSnapshot();
+    expect(countReconnectReqs()).toBe(1);
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+  });
 });
