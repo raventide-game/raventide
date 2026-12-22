@@ -183,8 +183,10 @@ interface PeerEntry {
   makingOffer: boolean;
   offerInFlight: boolean;
   ignoreOffer: boolean;
+  answerSent: boolean;
   remoteDescriptionSet: boolean;
   pendingIceCandidates: RTCIceCandidateInit[];
+  pendingLocalIce: RTCIceCandidateInit[];
   chunkBuffers: Map<string, ChunkAssembly>;
   chunkBytesInFlight: number;
   handshakeTimer: ReturnType<typeof setTimeout> | null;
@@ -1701,12 +1703,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
   }
 
-  private sendPresence(to?: string): void {
+  private sendPresence(targetPeerId?: string): void {
     this.sendSignal({
       roomId: this.roomId,
       kind: "PRESENCE",
       from: this.localPeerId,
-      ...(to ? { to } : {})
+      ...(targetPeerId ? { to: targetPeerId } : {})
     });
   }
 
@@ -2286,6 +2288,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
     targetedTo: string | undefined,
     sessionNonce: string | undefined
   ): void {
+    if (targetedTo !== undefined && targetedTo !== this.localPeerId) {
+      return;
+    }
     const existing = this.peers.get(remotePeerId);
     if (existing) {
       const isDead =
@@ -2321,7 +2326,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     if (this.localPeerId < remotePeerId) {
       void this.initiateConnection(remotePeerId, sessionNonce ?? null);
-    } else if (!targetedTo) {
+    } else {
       this.sendPresence(remotePeerId);
     }
   }
@@ -2441,6 +2446,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     }
 
     peer.offerInFlight = true;
+    peer.answerSent = false;
     try {
       if (offerCollision && peer.pc.signalingState !== "stable") {
         await peer.pc.setLocalDescription({ type: "rollback" });
@@ -2482,6 +2488,20 @@ export class WebRtcMeshTransport implements IPeerTransport {
         ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
         sdp: serializeDescription(desc)
       });
+      peer.answerSent = true;
+      if (peer.pendingLocalIce.length > 0) {
+        const queuedLocalIce = peer.pendingLocalIce.splice(0, peer.pendingLocalIce.length);
+        for (const candidate of queuedLocalIce) {
+          this.sendSignal({
+            roomId: this.roomId,
+            kind: "ICE",
+            from: this.localPeerId,
+            to: remotePeerId,
+            ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
+            candidate
+          });
+        }
+      }
     } catch (err) {
       this.emitError(`Failed to handle offer from ${remotePeerId}: ${String(err)}`);
       this.teardownPeer(remotePeerId, true);
@@ -2696,8 +2716,10 @@ export class WebRtcMeshTransport implements IPeerTransport {
       makingOffer: false,
       offerInFlight: false,
       ignoreOffer: false,
+      answerSent: !trickleIce || initiator,
       remoteDescriptionSet,
       pendingIceCandidates: matchingEarlyCandidates,
+      pendingLocalIce: [],
       chunkBuffers: new Map(),
       chunkBytesInFlight: 0,
       handshakeTimer: null,
@@ -2756,13 +2778,20 @@ export class WebRtcMeshTransport implements IPeerTransport {
         if (this.disposed || this.peers.get(peerId) !== peer || !ev.candidate) {
           return;
         }
+        const candidate = serializeIceCandidate(ev.candidate);
+        if (!peer.answerSent) {
+          if (peer.pendingLocalIce.length < MAX_BUFFERED_ICE_CANDIDATES) {
+            peer.pendingLocalIce.push(candidate);
+          }
+          return;
+        }
         this.sendSignal({
           roomId: this.roomId,
           kind: "ICE",
           from: this.localPeerId,
           to: peerId,
           ...(peer.localSessionNonce ? { sessionNonce: peer.localSessionNonce } : {}),
-          candidate: serializeIceCandidate(ev.candidate)
+          candidate
         });
       };
     }
@@ -2832,7 +2861,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
               const epoch = this.connectEpoch;
               void this.rotateSessionNonceAndRefreshBye(epoch).then(() => {
                 if (!this.disposed && this.status === "connected" && this.connectEpoch === epoch) {
-                  this.sendPresence();
+                  this.sendPresence(peerId);
                 }
               });
             }
@@ -2923,6 +2952,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     peer.chunkBuffers.clear();
     peer.chunkBytesInFlight = 0;
     peer.pendingIceCandidates.length = 0;
+    peer.pendingLocalIce.length = 0;
 
     if (peer.dc) {
       this.safeCloseChannel(peer.dc);

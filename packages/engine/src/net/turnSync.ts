@@ -455,6 +455,7 @@ function isValidPeerSlot(raw: unknown): raw is PeerSlot {
   } else {
     if (raw.peerId !== null) return false;
     if (raw.connectionState !== "DISCONNECTED") return false;
+    if (raw.botPersonality === null) return false;
   }
 
   if (raw.botPersonality !== null) {
@@ -1022,11 +1023,38 @@ export function verifyAndConstructLobbyStart(
       };
 }
 
-function slotsMatchStateFactions(slots: readonly PeerSlot[], state: GameState): boolean {
+function slotsMatchStateFactions(
+  slots: readonly PeerSlot[],
+  state: GameState,
+  referenceFactions?: GameState["factions"]
+): boolean {
   if (slots.length !== state.factions.length) return false;
-  const stateFactionIds = new Set(state.factions.map((f) => f.id));
+  const factionById = new Map(state.factions.map((f) => [f.id, f]));
+  if (factionById.size !== state.factions.length) return false;
   for (const s of slots) {
-    if (!stateFactionIds.has(s.factionId)) return false;
+    const faction = factionById.get(s.factionId);
+    if (!faction) return false;
+    if (faction.name !== s.factionName) return false;
+    if (s.controller === "HUMAN") {
+      if (faction.isHuman !== true || faction.botPersonality !== null) return false;
+    } else if (s.originalPeerId === null) {
+      if (faction.isHuman !== false || faction.botPersonality !== s.botPersonality) return false;
+    }
+  }
+  if (referenceFactions !== undefined) {
+    if (state.factions.length !== referenceFactions.length) return false;
+    for (let i = 0; i < referenceFactions.length; i++) {
+      const ref = referenceFactions[i]!;
+      const inc = state.factions[i]!;
+      if (
+        inc.id !== ref.id ||
+        inc.name !== ref.name ||
+        inc.isHuman !== ref.isHuman ||
+        inc.botPersonality !== ref.botPersonality
+      ) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -1069,7 +1097,6 @@ export class P2PTurnSyncSession {
   private readonly violations: P2PSecurityViolation[] = [];
   private awaitingReconnectSync = false;
   private awaitingReconnectRequestTurn: number | null = null;
-  private awaitingReconnectMajorityCoordinator: PeerId | null = null;
   private lastSupersededReconnectFromTurn: number | null = null;
   private lastSupersededReconnectCoordinator: PeerId | null = null;
 
@@ -1080,6 +1107,10 @@ export class P2PTurnSyncSession {
   private lastTurnNumber = 0;
   private readonly gossipedReveals = new Set<string>();
   private readonly ackedPeersByTurn = new Map<number, Set<PeerId>>();
+  private readonly aheadAckByPeer = new Map<
+    PeerId,
+    { readonly turn: number; readonly stateHash: string; readonly chainHash: string }
+  >();
   private readonly botTakeoverVotes = new Map<FactionId, Set<PeerId>>();
   private readonly nextTurnCommitBuffer = new Map<PeerId, TurnCommitMessage>();
   private readonly nextTurnAckBuffer = new Map<PeerId, StateHashAckMessage>();
@@ -1502,35 +1533,81 @@ export class P2PTurnSyncSession {
     return buildStepResult(outbound, outcome.turnResolved, finalMigrated, outcome.violation);
   }
 
-  requestReconnect(trustedMajorityPeers?: ReadonlySet<PeerId>): P2PStepResult {
-    this.awaitingReconnectSync = true;
-    this.awaitingReconnectRequestTurn = this.phase === "DESYNCED" ? 1 : this.state.turn;
-    let majorityCoordinator: PeerId | null = null;
-    if (trustedMajorityPeers !== undefined) {
-      const remoteHumanPeers = new Set<PeerId>();
-      for (const slot of this.slots) {
-        if (
-          slot.controller === "HUMAN" &&
-          slot.peerId !== null &&
-          slot.peerId !== this.localPeerId
-        ) {
-          remoteHumanPeers.add(slot.peerId);
-        }
-      }
-      const validRemoteHumans: PeerId[] = [];
-      for (const peerId of trustedMajorityPeers) {
-        if (remoteHumanPeers.has(peerId)) {
-          validRemoteHumans.push(peerId);
-        }
-      }
+  getMajorityAheadAttestation(): {
+    readonly turn: number;
+    readonly stateHash: string;
+    readonly chainHash: string;
+    readonly coordinatorPeerId: PeerId;
+    readonly attestors: readonly PeerId[];
+  } | null {
+    const remoteHumanPeers = new Set<PeerId>();
+    for (const slot of this.slots) {
       if (
-        remoteHumanPeers.size > 0 &&
-        validRemoteHumans.length > Math.floor(remoteHumanPeers.size / 2)
+        slot.controller === "HUMAN" &&
+        slot.peerId !== null &&
+        slot.peerId !== this.localPeerId
       ) {
-        majorityCoordinator = electLowestPeerId(validRemoteHumans);
+        remoteHumanPeers.add(slot.peerId);
       }
     }
-    this.awaitingReconnectMajorityCoordinator = majorityCoordinator;
+    const remoteHumanCount = remoteHumanPeers.size;
+    if (remoteHumanCount === 0) {
+      return null;
+    }
+
+    const groups = new Map<
+      string,
+      {
+        readonly turn: number;
+        readonly stateHash: string;
+        readonly chainHash: string;
+        readonly attestors: PeerId[];
+      }
+    >();
+    for (const [peerId, entry] of this.aheadAckByPeer.entries()) {
+      if (!remoteHumanPeers.has(peerId)) continue;
+      if (entry.turn <= this.state.turn) continue;
+      const key = `${entry.turn}\0${entry.stateHash}\0${entry.chainHash}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          turn: entry.turn,
+          stateHash: entry.stateHash,
+          chainHash: entry.chainHash,
+          attestors: []
+        };
+        groups.set(key, group);
+      }
+      group.attestors.push(peerId);
+    }
+
+    const majorityThreshold = Math.floor(remoteHumanCount / 2);
+    for (const group of groups.values()) {
+      if (group.attestors.length >= 1 && group.attestors.length > majorityThreshold) {
+        const sortedAttestors = [...group.attestors].sort(compareCodeUnits);
+        return {
+          turn: group.turn,
+          stateHash: group.stateHash,
+          chainHash: group.chainHash,
+          coordinatorPeerId: electLowestPeerId(sortedAttestors)!,
+          attestors: sortedAttestors
+        };
+      }
+    }
+    return null;
+  }
+
+  hasMajorityAheadAck(): boolean {
+    return this.getMajorityAheadAttestation() !== null;
+  }
+
+  getMajorityAheadTurn(): number | null {
+    return this.getMajorityAheadAttestation()?.turn ?? null;
+  }
+
+  requestReconnect(): P2PStepResult {
+    this.awaitingReconnectSync = true;
+    this.awaitingReconnectRequestTurn = this.phase === "DESYNCED" ? 1 : this.state.turn;
     this.lastSupersededReconnectFromTurn = null;
     this.lastSupersededReconnectCoordinator = null;
     const anchorEntry =
@@ -1958,16 +2035,28 @@ export class P2PTurnSyncSession {
       );
     }
 
-    if (msg.turn === this.state.turn + 1) {
-      this.nextTurnAckBuffer.set(msg.peerId, msg);
+    if (msg.turn >= this.state.turn + 1) {
+      if (authenticatedSenderPeerId !== this.localPeerId) {
+        const existingAhead = this.aheadAckByPeer.get(authenticatedSenderPeerId);
+        if (!existingAhead || msg.turn >= existingAhead.turn) {
+          this.aheadAckByPeer.set(authenticatedSenderPeerId, {
+            turn: msg.turn,
+            stateHash: msg.stateHash,
+            chainHash: msg.chainHash
+          });
+        }
+      }
+      if (msg.turn === this.state.turn + 1) {
+        this.nextTurnAckBuffer.set(msg.peerId, msg);
+      }
       return { outbound: [] };
     }
 
-    if (msg.turn < 1 || msg.turn > this.state.turn) {
+    if (msg.turn < 1 || msg.turn < this.state.turn - 1) {
       return this.fail(
         "STALE_TURN",
         authenticatedSenderPeerId,
-        `STATE_HASH_ACK turn ${msg.turn} is outside local chain range 1..${this.state.turn}`
+        `STATE_HASH_ACK turn ${msg.turn} is outside acceptable local window ${Math.max(1, this.state.turn - 1)}..${this.state.turn}`
       );
     }
 
@@ -2182,11 +2271,81 @@ export class P2PTurnSyncSession {
       return { outbound: [] };
     }
 
-    if (!this.awaitingReconnectSync && this.lastSupersededReconnectFromTurn === null) {
+    const incomingStateRec = msg.state as unknown as Record<string, unknown>;
+    const incomingTurn = incomingStateRec.turn;
+    const expectedCoordinator = electCoordinatorExcluding(this.slots, this.localPeerId);
+
+    if (!this.awaitingReconnectSync) {
+      const isValidSupersededCoordinator =
+        msg.fromCoordinatorId === expectedCoordinator ||
+        (this.lastSupersededReconnectCoordinator !== null &&
+          msg.fromCoordinatorId === this.lastSupersededReconnectCoordinator);
+      if (
+        this.lastSupersededReconnectFromTurn === null ||
+        !isSafeInt(incomingTurn) ||
+        incomingTurn < this.lastSupersededReconnectFromTurn ||
+        incomingTurn > this.state.turn ||
+        !isValidSupersededCoordinator
+      ) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          "Unsolicited SNAPSHOT_SYNC rejected (no reconnect request pending)"
+        );
+      }
+    } else if (!isSafeInt(incomingTurn) || incomingTurn < 1) {
       return this.fail(
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
-        "Unsolicited SNAPSHOT_SYNC rejected (no reconnect request pending)"
+        "SNAPSHOT_SYNC contains invalid GameState schema"
+      );
+    }
+
+    const isExpectedCoordinator = msg.fromCoordinatorId === expectedCoordinator;
+    const majorityAttestation =
+      this.awaitingReconnectSync && !isExpectedCoordinator && incomingTurn > this.state.turn
+        ? this.getMajorityAheadAttestation()
+        : null;
+    if (this.awaitingReconnectSync) {
+      const isMajorityPreAuthorized =
+        majorityAttestation !== null &&
+        msg.fromCoordinatorId === majorityAttestation.coordinatorPeerId &&
+        incomingTurn === majorityAttestation.turn &&
+        msg.fromCoordinatorId === electCoordinatorExcluding(msg.slots, this.localPeerId);
+      if (!isExpectedCoordinator && !isMajorityPreAuthorized) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          `SNAPSHOT_SYNC sender '${msg.fromCoordinatorId}' is not the elected Coordinator ('${String(expectedCoordinator)}')`
+        );
+      }
+    }
+
+    if (incomingStateRec.mapId !== this.hexMap.id) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        `SNAPSHOT_SYNC state.mapId '${String(incomingStateRec.mapId)}' does not match session map '${this.hexMap.id}'`
+      );
+    }
+
+    if (incomingStateRec.seed !== this.immutableSeed) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        `SNAPSHOT_SYNC state.seed ${String(incomingStateRec.seed)} does not match immutable session seed ${this.immutableSeed}`
+      );
+    }
+
+    const rawTipEntry: unknown =
+      msg.turnHashChain.length > 0
+        ? msg.turnHashChain[msg.turnHashChain.length - 1]
+        : undefined;
+    if (!isPlainObject(rawTipEntry)) {
+      return this.fail(
+        "INVALID_SNAPSHOT",
+        authenticatedSenderPeerId,
+        "SNAPSHOT_SYNC turnHashChain tip entry must be a plain object"
       );
     }
 
@@ -2195,22 +2354,6 @@ export class P2PTurnSyncSession {
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
         "SNAPSHOT_SYNC contains invalid GameState schema"
-      );
-    }
-
-    if (msg.state.mapId !== this.hexMap.id) {
-      return this.fail(
-        "INVALID_SNAPSHOT",
-        authenticatedSenderPeerId,
-        `SNAPSHOT_SYNC state.mapId '${msg.state.mapId}' does not match session map '${this.hexMap.id}'`
-      );
-    }
-
-    if (msg.state.seed !== this.immutableSeed) {
-      return this.fail(
-        "INVALID_SNAPSHOT",
-        authenticatedSenderPeerId,
-        `SNAPSHOT_SYNC state.seed ${msg.state.seed} does not match immutable session seed ${this.immutableSeed}`
       );
     }
 
@@ -2251,15 +2394,9 @@ export class P2PTurnSyncSession {
       );
     }
 
-    const rawTipEntry: unknown =
-      msg.turnHashChain.length > 0
-        ? msg.turnHashChain[msg.turnHashChain.length - 1]
-        : undefined;
-    const incomingTipEntry = isPlainObject(rawTipEntry)
-      ? (rawTipEntry as unknown as TurnHashChainEntry)
-      : undefined;
+    const incomingTipEntry = rawTipEntry as unknown as TurnHashChainEntry;
 
-    if (!slotsMatchStateFactions(msg.slots, msg.state)) {
+    if (!slotsMatchStateFactions(msg.slots, msg.state, this.state.factions)) {
       return this.fail(
         "INVALID_SNAPSHOT",
         authenticatedSenderPeerId,
@@ -2297,22 +2434,11 @@ export class P2PTurnSyncSession {
       );
     }
 
-    const expectedCoordinator = electCoordinatorExcluding(this.slots, this.localPeerId);
-
     if (!this.awaitingReconnectSync) {
-      const isValidSupersededCoordinator =
-        msg.fromCoordinatorId === expectedCoordinator ||
-        (this.lastSupersededReconnectCoordinator !== null &&
-          msg.fromCoordinatorId === this.lastSupersededReconnectCoordinator);
       const localHistoryEntry =
         msg.state.turn >= 1 ? this.turnHashChain[msg.state.turn - 1] : undefined;
       if (
-        this.lastSupersededReconnectFromTurn !== null &&
-        msg.state.turn >= this.lastSupersededReconnectFromTurn &&
-        msg.state.turn <= this.state.turn &&
-        isValidSupersededCoordinator &&
         localHistoryEntry !== undefined &&
-        incomingTipEntry !== undefined &&
         localHistoryEntry.turn === msg.state.turn &&
         incomingTipEntry.turn === msg.state.turn &&
         incomingTipEntry.chainHash === localHistoryEntry.chainHash
@@ -2328,18 +2454,19 @@ export class P2PTurnSyncSession {
       );
     }
 
-    const isExpectedCoordinator = msg.fromCoordinatorId === expectedCoordinator;
-    const isMajorityCatchUpCoordinator =
-      msg.state.turn > this.state.turn &&
-      this.awaitingReconnectMajorityCoordinator !== null &&
-      msg.fromCoordinatorId === this.awaitingReconnectMajorityCoordinator &&
-      msg.fromCoordinatorId === electCoordinatorExcluding(msg.slots, this.localPeerId);
-    if (!isExpectedCoordinator && !isMajorityCatchUpCoordinator) {
-      return this.fail(
-        "INVALID_SNAPSHOT",
-        authenticatedSenderPeerId,
-        `SNAPSHOT_SYNC sender '${msg.fromCoordinatorId}' is not the elected Coordinator ('${String(expectedCoordinator)}')`
-      );
+    if (!isExpectedCoordinator) {
+      if (
+        majorityAttestation === null ||
+        computedStateHash !== majorityAttestation.stateHash ||
+        incomingTipEntry.chainHash !== majorityAttestation.chainHash ||
+        msg.fromCoordinatorId !== electCoordinatorExcluding(msg.slots, this.localPeerId)
+      ) {
+        return this.fail(
+          "INVALID_SNAPSHOT",
+          authenticatedSenderPeerId,
+          `SNAPSHOT_SYNC sender '${msg.fromCoordinatorId}' does not match attested majority state/chain hash`
+        );
+      }
     }
 
     if (this.phase !== "DESYNCED" && msg.state.turn < this.state.turn) {
@@ -2568,7 +2695,12 @@ export class P2PTurnSyncSession {
     }
 
     const prevCoordinator = this.coordinatorPeerId;
-    const wasSameTurn = msg.state.turn === this.state.turn;
+    const prevPhase = this.phase;
+    const prevStateHash = this.stateHash;
+    const wasSameTurn =
+      msg.state.turn === this.state.turn &&
+      prevPhase !== "DESYNCED" &&
+      prevStateHash === computedStateHash;
     const prevLocalPendingReveal = this.localPendingReveal;
     const prevVerifiedReveals = wasSameTurn ? new Map(this.verifiedRevealsByFaction) : null;
 
@@ -2590,13 +2722,13 @@ export class P2PTurnSyncSession {
     this.nextTurnCommitBuffer.clear();
     this.nextTurnAckBuffer.clear();
     this.nextTurnVoteBuffer.clear();
+    this.aheadAckByPeer.clear();
     this.localPendingReveal = null;
     this.localRevealEmitted = false;
     this.desyncInfo = null;
     this.phase = "PLANNING";
     this.awaitingReconnectSync = false;
     this.awaitingReconnectRequestTurn = null;
-    this.awaitingReconnectMajorityCoordinator = null;
     this.lastSupersededReconnectFromTurn = null;
     this.lastSupersededReconnectCoordinator = null;
 
@@ -2892,6 +3024,7 @@ export class P2PTurnSyncSession {
       }
       this.nextTurnAckBuffer.delete(evictedId);
       this.nextTurnCommitBuffer.delete(evictedId);
+      this.aheadAckByPeer.delete(evictedId);
     }
     for (const [voteKey, bufferedVote] of this.nextTurnVoteBuffer.entries()) {
       if (
@@ -3007,27 +3140,35 @@ export class P2PTurnSyncSession {
 
     const commitsHash = computeCommitsRootHash(commitEntries);
 
-    const botSlotsByFaction = new Map<FactionId, PeerSlot>();
+    const slotsByFaction = new Map<FactionId, PeerSlot>();
+    let hasBotSlots = false;
     for (const slot of this.slots) {
+      slotsByFaction.set(slot.factionId, slot);
       if (slot.controller === "BOT") {
-        botSlotsByFaction.set(slot.factionId, slot);
+        hasBotSlots = true;
       }
     }
 
     let botCommands: readonly GameCommand[] = [];
-    if (botSlotsByFaction.size > 0) {
+    if (hasBotSlots) {
       const plannerViewState: GameState = {
         ...this.state,
         factions: this.state.factions.map((f) => {
-          const botSlot = botSlotsByFaction.get(f.id);
-          if (!botSlot) return f;
+          const slot = slotsByFaction.get(f.id);
+          if (!slot || slot.controller === "HUMAN") {
+            return {
+              ...f,
+              isHuman: true,
+              botPersonality: null
+            };
+          }
           return {
             ...f,
             isHuman: false,
             botPersonality:
-              botSlot.botPersonality ??
+              slot.botPersonality ??
               f.botPersonality ??
-              BOT_PERSONALITIES[botSlot.slot % BOT_PERSONALITIES.length]!
+              BOT_PERSONALITIES[slot.slot % BOT_PERSONALITIES.length]!
           };
         })
       };
@@ -3058,6 +3199,12 @@ export class P2PTurnSyncSession {
     this.stateHash = result.stateHash;
     this.turnHashChain.push(nextEntry);
 
+    for (const [peerId, entry] of this.aheadAckByPeer.entries()) {
+      if (entry.turn <= this.state.turn) {
+        this.aheadAckByPeer.delete(peerId);
+      }
+    }
+
     this.commitsByFaction.clear();
     this.revealsByFaction.clear();
     this.verifiedRevealsByFaction.clear();
@@ -3072,9 +3219,11 @@ export class P2PTurnSyncSession {
       const prevAwaitingRequestTurn = this.awaitingReconnectRequestTurn ?? resolvedTurn;
       this.awaitingReconnectSync = false;
       this.awaitingReconnectRequestTurn = null;
-      this.awaitingReconnectMajorityCoordinator = null;
       this.lastSupersededReconnectFromTurn = prevAwaitingRequestTurn;
       this.lastSupersededReconnectCoordinator = prevSupersededCoordinator;
+    } else {
+      this.lastSupersededReconnectFromTurn = null;
+      this.lastSupersededReconnectCoordinator = null;
     }
 
     const prevCoordinator = this.coordinatorPeerId;

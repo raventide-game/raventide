@@ -186,7 +186,6 @@ export class MultiplayerController {
   private needsReconnectSync = false;
   private readonly reconnectRequestedPeers = new Set<PeerId>();
   private lastAutoResyncObservedTurn = 0;
-  private readonly aheadTurnPeers = new Map<PeerId, number>();
 
   private queuedCommandCount = 0;
   private statusMessage = "";
@@ -242,7 +241,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       this.session = null;
       this.lastTurnResolved = null;
       this.queuedCommandCount = 0;
@@ -286,7 +284,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       this.session = null;
       this.statusMessage = "";
       this.errorMessage = err instanceof Error ? err.message : String(err);
@@ -309,7 +306,6 @@ export class MultiplayerController {
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncObservedTurn = 0;
-    this.aheadTurnPeers.clear();
     this.session = null;
     this.lastTurnResolved = null;
     this.queuedCommandCount = 0;
@@ -466,7 +462,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${mapDefinition.name} (${slots.length} players)`;
 
@@ -513,7 +508,7 @@ export class MultiplayerController {
     this.applyStepResult(result);
   }
 
-  requestReconnectSnapshot(trustedMajorityPeers?: ReadonlySet<PeerId>): void {
+  requestReconnectSnapshot(): void {
     if (this.mode !== "in_match" || !this.session || !this.transport) {
       return;
     }
@@ -532,13 +527,10 @@ export class MultiplayerController {
     }
 
     const snap = this.session.getSnapshot();
-    const expectedCoordinator = electCoordinatorExcluding(snap.slots, this.localPeerId);
-    const effectiveTrustedPeers =
-      trustedMajorityPeers ?? this.getMajorityAheadPeers(snap)?.peers;
-    const res =
-      effectiveTrustedPeers !== undefined
-        ? this.session.requestReconnect(effectiveTrustedPeers)
-        : this.session.requestReconnect();
+    const expectedCoordinator =
+      this.session.getMajorityAheadAttestation()?.coordinatorPeerId ??
+      electCoordinatorExcluding(snap.slots, this.localPeerId);
+    const res = this.session.requestReconnect();
     this.needsReconnectSync = true;
     this.reconnectRequestedPeers.clear();
     for (const peerId of this.transport.getConnectedPeers()) {
@@ -719,7 +711,6 @@ export class MultiplayerController {
     this.needsReconnectSync = false;
     this.reconnectRequestedPeers.clear();
     this.lastAutoResyncObservedTurn = 0;
-    this.aheadTurnPeers.clear();
     this.session = null;
     this.queuedCommandCount = 0;
     this.lastTurnResolved = null;
@@ -821,10 +812,9 @@ export class MultiplayerController {
           }
 
           const updatedSnap = this.session.getSnapshot();
-          const expectedCoordinator = electCoordinatorExcluding(
-            updatedSnap.slots,
-            this.localPeerId
-          );
+          const expectedCoordinator =
+            this.session.getMajorityAheadAttestation()?.coordinatorPeerId ??
+            electCoordinatorExcluding(updatedSnap.slots, this.localPeerId);
           const res = this.session.requestReconnect();
           this.dispatchOutbound(res.outbound);
           if (res.violation) {
@@ -864,10 +854,14 @@ export class MultiplayerController {
     if (this.mode === "in_match" && this.session) {
       const prevSnap = this.session.getSnapshot();
       const prevRemoteCoord = electCoordinatorExcluding(prevSnap.slots, this.localPeerId);
+      const prevMajorityCoord =
+        this.session.getMajorityAheadAttestation()?.coordinatorPeerId ?? null;
       const result = this.session.handlePeerDisconnected(remotePeerId);
       this.reconnectRequestedPeers.delete(remotePeerId);
       const snap = this.session.getSnapshot();
       const nextRemoteCoord = electCoordinatorExcluding(snap.slots, this.localPeerId);
+      const nextMajorityCoord =
+        this.session.getMajorityAheadAttestation()?.coordinatorPeerId ?? null;
       const hasOtherHumanSlot = snap.slots.some(
         (s) => s.controller === "HUMAN" && s.peerId !== null && s.peerId !== this.localPeerId
       );
@@ -888,11 +882,11 @@ export class MultiplayerController {
         this.statusMessage = `Peer ${remotePeerId} disconnected`;
       }
       this.applyStepResult(result, true);
-      if (
-        this.needsReconnectSync &&
-        prevRemoteCoord !== nextRemoteCoord &&
-        nextRemoteCoord !== null
-      ) {
+      const wasMajorityCoordinator =
+        prevMajorityCoord !== null &&
+        (remotePeerId === prevMajorityCoord || prevMajorityCoord !== nextMajorityCoord);
+      const remoteCoordChanged = prevRemoteCoord !== nextRemoteCoord && nextRemoteCoord !== null;
+      if (this.needsReconnectSync && (wasMajorityCoordinator || remoteCoordChanged)) {
         this.reconnectRequestedPeers.clear();
         if ((this.transport?.getConnectedPeers().length ?? 0) > 0) {
           this.requestReconnectSnapshot();
@@ -966,7 +960,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       if (this.transport) {
         this.session.syncConnectedPeers(new Set(this.transport.getConnectedPeers()));
       }
@@ -975,36 +968,20 @@ export class MultiplayerController {
       preserveStatus = true;
     }
 
-    const incomingTurn = "turn" in msg && typeof msg.turn === "number" ? msg.turn : null;
-    if (
-      result.violation?.code === "STALE_TURN" &&
-      incomingTurn !== null &&
-      incomingTurn > nextSnap.turn + 1
-    ) {
-      const isRemoteHumanSlot = nextSnap.slots.some(
-        (s) => s.controller === "HUMAN" && s.peerId === fromPeerId && fromPeerId !== this.localPeerId
-      );
-      if (isRemoteHumanSlot) {
-        const prevReported = this.aheadTurnPeers.get(fromPeerId) ?? 0;
-        if (incomingTurn > prevReported) {
-          this.aheadTurnPeers.set(fromPeerId, incomingTurn);
-        }
-        const majority = this.getMajorityAheadPeers(nextSnap);
-        if (
-          majority !== null &&
-          (!this.needsReconnectSync || majority.quorumTurn > this.lastAutoResyncObservedTurn)
-        ) {
-          this.lastAutoResyncObservedTurn = majority.quorumTurn;
-          this.needsReconnectSync = true;
-          this.reconnectRequestedPeers.clear();
-          this.applyStepResult(result, preserveStatus);
-          this.requestReconnectSnapshot(majority.peers);
-          return;
-        }
+    this.applyStepResult(result, preserveStatus);
+
+    if (this.session.hasMajorityAheadAck()) {
+      const majorityTurn = this.session.getMajorityAheadTurn();
+      if (
+        majorityTurn !== null &&
+        (!this.needsReconnectSync || majorityTurn > this.lastAutoResyncObservedTurn)
+      ) {
+        this.needsReconnectSync = true;
+        this.lastAutoResyncObservedTurn = majorityTurn;
+        this.reconnectRequestedPeers.clear();
+        this.requestReconnectSnapshot();
       }
     }
-
-    this.applyStepResult(result, preserveStatus);
   }
 
   private handleLobbyHello(fromPeerId: PeerId, msg: LobbyHelloMessage): void {
@@ -1156,7 +1133,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Match started on ${msg.mapId} (Turn ${verified.initialState.turn})`;
     } catch (err) {
@@ -1202,7 +1178,6 @@ export class MultiplayerController {
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.lastAutoResyncObservedTurn = 0;
-      this.aheadTurnPeers.clear();
       this.errorMessage = "";
       this.statusMessage = `Turn ${result.turnResolved.state.turn - 1} resolved · Now Turn ${result.turnResolved.state.turn}`;
     } else if (result.migratedCoordinator !== undefined && !preserveStatus) {
@@ -1228,44 +1203,6 @@ export class MultiplayerController {
     }
 
     this.notify();
-  }
-
-  private getMajorityAheadPeers(
-    snap: P2PSessionSnapshot
-  ): { readonly peers: Set<PeerId>; readonly quorumTurn: number } | null {
-    const remoteHumanPeerIds = new Set<PeerId>();
-    for (const slot of snap.slots) {
-      if (
-        slot.controller === "HUMAN" &&
-        slot.peerId !== null &&
-        slot.peerId !== this.localPeerId
-      ) {
-        remoteHumanPeerIds.add(slot.peerId);
-      }
-    }
-    const remoteHumanCount = remoteHumanPeerIds.size;
-    if (remoteHumanCount === 0) {
-      return null;
-    }
-
-    const aheadPeerSet = new Set<PeerId>();
-    const aheadTurns: number[] = [];
-    for (const [peerId, reportedTurn] of this.aheadTurnPeers) {
-      if (remoteHumanPeerIds.has(peerId) && reportedTurn > snap.turn + 1) {
-        aheadPeerSet.add(peerId);
-        aheadTurns.push(reportedTurn);
-      }
-    }
-
-    const aheadCount = aheadPeerSet.size;
-    const quorumCount = Math.floor(remoteHumanCount / 2) + 1;
-    if (aheadCount < 1 || aheadCount <= Math.floor(remoteHumanCount / 2)) {
-      return null;
-    }
-
-    aheadTurns.sort((a, b) => b - a);
-    const quorumTurn = aheadTurns[quorumCount - 1] ?? aheadTurns[aheadTurns.length - 1]!;
-    return { peers: aheadPeerSet, quorumTurn };
   }
 
   private getConnectedLobbyPeersSorted(): LobbyPeerEntry[] {
