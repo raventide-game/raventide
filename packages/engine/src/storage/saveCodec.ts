@@ -480,7 +480,15 @@ function isValidWarband(value: unknown): boolean {
   if (value.fleetMode !== "naval_shallow" && value.fleetMode !== "naval_ocean") return false;
   if (typeof value.fieldDrill !== "boolean") return false;
   if (value.fieldDrill && value.remainingMp !== 0) return false;
+  if (value.expedition !== undefined && !isValidExpedition(value.expedition)) return false;
   return true;
+}
+
+function isValidExpedition(value: unknown): boolean {
+  if (!isPlainObject(value) || !isSafeInt(value.startedTurn) || value.startedTurn < 0) return false;
+  if (value.kind === "EXPLORE") return value.targetSettlementId === undefined;
+  if (value.kind === "RAID") return isNonEmptyString(value.targetSettlementId);
+  return false;
 }
 
 function isValidSiege(value: unknown): boolean {
@@ -801,6 +809,11 @@ export function isValidGameState(state: unknown): state is GameState {
     if (!owner) return false;
     if (w.fleetMode === "naval_ocean" && owner.unlockedShipClass !== "DRAKKAR") return false;
     if (w.fieldDrill && w.embarked) return false;
+    if (w.expedition !== undefined) {
+      if (!w.embarked) return false;
+      const target = w.expedition.targetSettlementId;
+      if (target !== undefined && !settlementById.has(target)) return false;
+    }
     if (warbandById.has(w.id)) return false;
     warbandById.set(w.id, w);
     for (const r of w.regiments) {

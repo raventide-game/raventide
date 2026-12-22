@@ -38,7 +38,11 @@ import type {
   NorseCultFocus
 } from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
-import type { RecruitableRegimentKind, Warband } from "../systems/warbands.js";
+import type {
+  ExpeditionKind,
+  RecruitableRegimentKind,
+  Warband
+} from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
 export type { IVisibilityEngine } from "../hex/visibility.js";
 
@@ -150,6 +154,18 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly settlementId: string;
       readonly regimentType: RecruitableRegimentKind;
+    }
+  | {
+      readonly type: "START_EXPEDITION";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly kind: ExpeditionKind;
+      readonly targetSettlementId?: string;
+    }
+  | {
+      readonly type: "CANCEL_EXPEDITION";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
     }
   | {
       readonly type: "START_SIEGE";
@@ -276,6 +292,10 @@ export interface TurnEvent {
     | "RECRUITMENT_STARTED"
     | "RECRUITMENT_CANCELLED"
     | "RECRUITMENT_COMPLETED"
+    | "EXPEDITION_STARTED"
+    | "EXPEDITION_CANCELLED"
+    | "EXPEDITION_RESOLVED"
+    | "EXPEDITION_DISCOVERY"
     | "FAMINE"
     | "WINTER_ATTRITION"
     | "SIEGE_STARTED"

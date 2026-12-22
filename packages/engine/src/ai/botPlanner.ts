@@ -10,6 +10,7 @@ import { TsPathfinder } from "../hex/pathfinder.js";
 import { computeStepCost, isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
+import { canExplore, listRaidOptions } from "../systems/expeditions.js";
 import type {
   BotPersonality,
   FactionId,
@@ -87,6 +88,7 @@ import {
 } from "../systems/siege.js";
 import {
   computeWarbandMaxMp,
+  computeWarbandPower,
   getWarbandMovementMode,
   isScoutWarband,
   REGIMENT_RECRUIT_SPECS,
@@ -135,6 +137,7 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
 
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
+const BOT_EXPLORE_PCT = 20;
 
 interface PersonalityProfile {
   readonly traditionPriority: readonly TraditionBranch[];
@@ -656,11 +659,7 @@ function computeFactionStrengths(state: GameState): Map<FactionId, number> {
     strengths.set(f.id, 0);
   }
   for (const w of state.warbands) {
-    let power = 0;
-    for (const r of w.regiments) {
-      power += r.count * (100 + r.gearTier * 15);
-    }
-    strengths.set(w.factionId, (strengths.get(w.factionId) ?? 0) + Math.floor(power / 100));
+    strengths.set(w.factionId, (strengths.get(w.factionId) ?? 0) + computeWarbandPower(w));
   }
   for (const s of state.settlements) {
     const holdPower = 100 + s.hallTier * 30 + s.buildings.length * 10;
@@ -1730,6 +1729,14 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
+      if (wb.embarked && !scout) {
+        const expedition = this.planBotExpedition(state, map, wb, personality, rng, shadow);
+        if (expedition) {
+          commands.push(expedition);
+          continue;
+        }
+      }
+
       // Determine warband movement goal
       if (scout) {
         const patrolPath = this.planScoutPatrol(
@@ -2446,6 +2453,38 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     return null;
+  }
+
+  private planBotExpedition(
+    state: GameState,
+    map: HexMap,
+    wb: Warband,
+    personality: BotPersonality,
+    rng: Xoshiro128StarStar,
+    shadow: BatchShadow
+  ): GameCommand | undefined {
+    const base = { type: "START_EXPEDITION" as const, factionId: wb.factionId, warbandId: wb.id };
+    if (personality === "BERSERKER_RAIDER") {
+      const pick = listRaidOptions(state, map, wb)
+        .filter(
+          (o) =>
+            !shadow.pillagedSettlementIds.has(o.settlementId) &&
+            !shadow.targetedEnemySettlementIds.has(o.settlementId) &&
+            !shadow.sieges.some((sg) => sg.settlementId === o.settlementId)
+        )
+        .sort(
+          (a, b) =>
+            b.lootEstimate - a.lootEstimate ||
+            (a.settlementId < b.settlementId ? -1 : a.settlementId > b.settlementId ? 1 : 0)
+        )[0];
+      if (!pick) return undefined;
+      shadow.targetedEnemySettlementIds.add(pick.settlementId);
+      return { ...base, kind: "RAID", targetSettlementId: pick.settlementId };
+    }
+    if (rng.nextInt(100) < BOT_EXPLORE_PCT && canExplore(state, map, wb)) {
+      return { ...base, kind: "EXPLORE" };
+    }
+    return undefined;
   }
 
   private findAdjacentAttackableSettlement(

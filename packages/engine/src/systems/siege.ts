@@ -408,7 +408,7 @@ function assertUniqueRegimentId(id: string, usedIds: Set<string>): string {
   return id;
 }
 
-function computeIntrinsicGarrisonBase(settlement: Settlement): number {
+export function computeIntrinsicGarrisonBase(settlement: Settlement): number {
   const cap = computeSettlementCapacity(settlement);
   return Math.max(20, Math.floor(cap.garrisonCap / 2));
 }

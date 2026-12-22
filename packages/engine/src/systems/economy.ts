@@ -1433,6 +1433,10 @@ export function cancelDisallowedFaithConstructions(
   return currentFaction;
 }
 
+export function computePillageBaseLoot(settlement: Settlement): number {
+  return 20 + settlement.hallTier * 10 + settlement.buildings.length * 6;
+}
+
 export function pillageSettlement(
   turn: number,
   faction: FactionState,
@@ -1483,7 +1487,17 @@ export function pillageSettlement(
       throw new Error(`Warband ${warband.name} must stand on passable land to pillage`);
     }
   }
-  const baseLoot = 20 + settlement.hallTier * 10 + settlement.buildings.length * 6;
+  return applyPillageLoot(turn, faction, warband, settlement, victimFaction);
+}
+
+export function applyPillageLoot(
+  turn: number,
+  faction: FactionState,
+  warband: Warband,
+  settlement: Settlement,
+  victimFaction?: FactionState
+): ReturnType<typeof pillageSettlement> {
+  const baseLoot = computePillageBaseLoot(settlement);
   const stolenFromTreasury = victimFaction
     ? Math.min(victimFaction.treasury.silver, baseLoot)
     : 0;

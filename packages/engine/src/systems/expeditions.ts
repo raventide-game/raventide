@@ -1,0 +1,417 @@
+import { axialKey, hexDistance, hexNeighbors, type AxialCoord } from "../hex/coords.js";
+import { isWaterTerrain } from "../hex/terrain.js";
+import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
+import type { HexMap } from "../maps/grid.js";
+import type { Xoshiro128StarStar } from "../prng.js";
+import type {
+  FactionId,
+  FactionState,
+  GameState,
+  Season,
+  TurnEvent,
+  UnlockedShipClass
+} from "../state/types.js";
+import { applyPillageLoot, computePillageBaseLoot, type Settlement } from "./economy.js";
+import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
+import { computeIntrinsicGarrisonBase, type SiegeState } from "./siege.js";
+import {
+  computeWarbandObserver,
+  computeWarbandPower,
+  type ExpeditionKind,
+  type Warband,
+  type WarbandExpedition
+} from "./warbands.js";
+
+export const EXPEDITION_RANGE_BY_SHIP: Readonly<Record<UnlockedShipClass, number>> = {
+  COASTAL: 2,
+  KARVE: 3,
+  KNARR: 4,
+  DRAKKAR: 5
+};
+export const WINTER_EXPEDITION_RANGE_PENALTY = 2;
+export const PILLAGE_COOLDOWN_TURNS = 6;
+export const RAID_REPEL_LOSS_PCT = 30;
+export const STORM_LOSS_PCT = 20;
+export const RAID_THRALLS_RANGE = { min: 1, max: 3 } as const;
+export const EXPLORE_TREASURE_SILVER = 40;
+export const EXPLORE_TREASURE_RENOWN = 2;
+
+export const EXPLORE_OUTCOMES = ["TREASURE", "DISCOVERY", "NOTHING", "STORM"] as const;
+export type ExploreOutcome = (typeof EXPLORE_OUTCOMES)[number];
+
+export const EXPLORE_OUTCOME_WEIGHTS: Readonly<Record<Season, Readonly<Record<ExploreOutcome, number>>>> = {
+  Spring: { TREASURE: 35, DISCOVERY: 20, NOTHING: 35, STORM: 10 },
+  Summer: { TREASURE: 35, DISCOVERY: 20, NOTHING: 35, STORM: 10 },
+  Autumn: { TREASURE: 30, DISCOVERY: 20, NOTHING: 35, STORM: 15 },
+  Winter: { TREASURE: 20, DISCOVERY: 15, NOTHING: 35, STORM: 30 }
+};
+
+const REPEL_BASE_PCT = 25;
+const REPEL_MAX_PCT = 85;
+
+export interface ExpeditionView {
+  readonly turn: number;
+  readonly season: Season;
+  readonly map: HexMap;
+  readonly factionMap: ReadonlyMap<FactionId, FactionState>;
+  readonly settlements: readonly Settlement[];
+  readonly warbands: readonly Warband[];
+  readonly sieges: readonly SiegeState[];
+  readonly relations: readonly DiplomaticRelation[];
+}
+
+export interface RaidOption {
+  readonly settlementId: string;
+  readonly landing: AxialCoord;
+  readonly seaDistance: number;
+  readonly repelPct: number;
+  readonly lootEstimate: number;
+}
+
+export interface SeaNode {
+  readonly coord: AxialCoord;
+  readonly depth: number;
+  readonly parent: number;
+}
+
+export interface ExpeditionResolution {
+  readonly settlements: Settlement[];
+  readonly warbands: Warband[];
+  readonly raids: readonly { readonly factionId: FactionId; readonly targetFactionId: FactionId }[];
+}
+
+export function getExpeditionRange(faction: FactionState, season: Season): number {
+  const base = EXPEDITION_RANGE_BY_SHIP[faction.unlockedShipClass];
+  return season === "Winter" ? Math.max(1, base - WINTER_EXPEDITION_RANGE_PENALTY) : base;
+}
+
+function viewOfState(state: GameState, map: HexMap): ExpeditionView {
+  return {
+    turn: state.turn,
+    season: state.season,
+    map,
+    factionMap: new Map(state.factions.map((f) => [f.id, f])),
+    settlements: state.settlements,
+    warbands: state.warbands,
+    sieges: state.sieges,
+    relations: state.diplomaticRelations
+  };
+}
+
+export function withoutExpedition(warband: Warband): Warband {
+  const { expedition: _expedition, ...rest } = warband;
+  return rest;
+}
+
+export function computeSeaReach(map: HexMap, origin: AxialCoord, range: number): SeaNode[] {
+  const nodes: SeaNode[] = [{ coord: origin, depth: 0, parent: -1 }];
+  const seen = new Set<string>([axialKey(origin)]);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    if (node.depth >= range) continue;
+    for (const next of hexNeighbors(node.coord)) {
+      const key = axialKey(next);
+      if (seen.has(key)) continue;
+      const tile = map.getTile(next);
+      if (!tile || !isWaterTerrain(tile.terrain)) continue;
+      seen.add(key);
+      nodes.push({ coord: next, depth: node.depth + 1, parent: i });
+    }
+  }
+  return nodes;
+}
+
+function seaPathTo(nodes: readonly SeaNode[], index: number): AxialCoord[] {
+  const path: AxialCoord[] = [];
+  for (let i = index; i >= 0; i = nodes[i]!.parent) {
+    path.push(nodes[i]!.coord);
+  }
+  return path.reverse();
+}
+
+function computeGarrisonPower(view: ExpeditionView, settlement: Settlement): number {
+  const stationed = view.warbands.filter(
+    (w) =>
+      w.factionId === settlement.factionId &&
+      !w.embarked &&
+      w.coord.q === settlement.coord.q &&
+      w.coord.r === settlement.coord.r
+  );
+  return (
+    computeIntrinsicGarrisonBase(settlement) +
+    stationed.reduce((sum, w) => sum + computeWarbandPower(w), 0)
+  );
+}
+
+function computeRepelPct(garrisonPower: number, raiderPower: number): number {
+  const share = Math.floor((garrisonPower * 100) / (garrisonPower + raiderPower));
+  return Math.min(REPEL_MAX_PCT, Math.max(0, share - REPEL_BASE_PCT));
+}
+
+function findRaidOption(
+  view: ExpeditionView,
+  warband: Warband,
+  settlement: Settlement,
+  reach: readonly SeaNode[]
+): RaidOption | string {
+  if (settlement.factionId === warband.factionId) {
+    return "Cannot raid your own settlement";
+  }
+  if (!settlement.hasHarbor) {
+    return "Only coastal settlements can be raided from the sea";
+  }
+  if (view.sieges.some((s) => s.settlementId === settlement.id)) {
+    return "Cannot raid a settlement currently under siege";
+  }
+  const treaty = isHostileActionBlockedByTreaty(
+    view.relations,
+    warband.factionId,
+    settlement.factionId,
+    view.turn
+  );
+  if (treaty.blocked) {
+    return treaty.reason ?? "Cannot raid due to active treaty";
+  }
+  if (settlement.lastPillagedTurn > 0 && view.turn - settlement.lastPillagedTurn < PILLAGE_COOLDOWN_TURNS) {
+    return "Settlement was recently pillaged";
+  }
+  const landingIndex = reach.findIndex((node) => hexDistance(node.coord, settlement.coord) === 1);
+  if (landingIndex === -1) {
+    return `${settlement.name} is out of expedition range over water`;
+  }
+  const victim = view.factionMap.get(settlement.factionId);
+  const raiderPower = computeWarbandPower(warband);
+  const garrisonPower = computeGarrisonPower(view, settlement);
+  return {
+    settlementId: settlement.id,
+    landing: reach[landingIndex]!.coord,
+    seaDistance: reach[landingIndex]!.depth,
+    repelPct: computeRepelPct(garrisonPower, raiderPower),
+    lootEstimate: victim
+      ? Math.min(victim.treasury.silver, computePillageBaseLoot(settlement)) +
+        Math.min(10, settlement.food)
+      : Math.min(10, settlement.food)
+  };
+}
+
+export function listRaidOptions(state: GameState, map: HexMap, warband: Warband): RaidOption[] {
+  const view = viewOfState(state, map);
+  const faction = view.factionMap.get(warband.factionId);
+  if (!faction || !warband.embarked || warband.expedition) {
+    return [];
+  }
+  const reach = computeSeaReach(view.map, warband.coord, getExpeditionRange(faction, view.season));
+  const options: RaidOption[] = [];
+  for (const settlement of view.settlements) {
+    const option = findRaidOption(view, warband, settlement, reach);
+    if (typeof option !== "string") options.push(option);
+  }
+  return options;
+}
+
+export function canExplore(state: GameState, map: HexMap, warband: Warband): boolean {
+  const faction = state.factions.find((f) => f.id === warband.factionId);
+  return (
+    faction !== undefined &&
+    computeSeaReach(map, warband.coord, getExpeditionRange(faction, state.season)).length >= 2
+  );
+}
+
+export function beginExpedition(
+  view: ExpeditionView,
+  warband: Warband,
+  kind: ExpeditionKind,
+  targetSettlementId: string | undefined
+): WarbandExpedition {
+  if (!warband.embarked) {
+    throw new Error(`${warband.name} must embark at the coast before starting an expedition`);
+  }
+  if (warband.expedition) {
+    throw new Error(`${warband.name} already has an expedition set; cancel it first`);
+  }
+  if (warband.fieldDrill) {
+    throw new Error(`Disable Field Drill before sailing with ${warband.name}`);
+  }
+  const faction = view.factionMap.get(warband.factionId);
+  if (!faction) {
+    throw new Error(`Unknown faction ${warband.factionId}`);
+  }
+  const reach = computeSeaReach(view.map, warband.coord, getExpeditionRange(faction, view.season));
+  if (kind === "RAID") {
+    if (targetSettlementId === undefined) {
+      throw new Error("RAID expedition requires a target settlement");
+    }
+    const settlement = view.settlements.find((s) => s.id === targetSettlementId);
+    if (!settlement) {
+      throw new Error(`Unknown target settlement ${targetSettlementId}`);
+    }
+    const option = findRaidOption(view, warband, settlement, reach);
+    if (typeof option === "string") {
+      throw new Error(option);
+    }
+    return { kind, startedTurn: view.turn, targetSettlementId };
+  }
+  if (targetSettlementId !== undefined) {
+    throw new Error("EXPLORE expedition takes no target settlement");
+  }
+  if (reach.length < 2) {
+    throw new Error(`No open sea within expedition range of ${warband.name}`);
+  }
+  return { kind, startedTurn: view.turn };
+}
+
+function applyRegimentLosses(warband: Warband, pct: number): Warband {
+  return {
+    ...warband,
+    regiments: warband.regiments.map((r) => ({
+      ...r,
+      count: r.count - Math.floor((r.count * pct) / 100)
+    }))
+  };
+}
+
+function rollOutcome(weights: Readonly<Record<ExploreOutcome, number>>, roll: number): ExploreOutcome {
+  let cumulative = 0;
+  for (const outcome of EXPLORE_OUTCOMES) {
+    cumulative += weights[outcome];
+    if (roll < cumulative) return outcome;
+  }
+  return "NOTHING";
+}
+
+export function resolveExpeditionsForTurn(input: {
+  readonly turn: number;
+  readonly season: Season;
+  readonly map: HexMap | null;
+  readonly factionMap: Map<FactionId, FactionState>;
+  readonly settlements: readonly Settlement[];
+  readonly warbands: readonly Warband[];
+  readonly sieges: readonly SiegeState[];
+  readonly relations: readonly DiplomaticRelation[];
+  readonly exploredByFaction: Record<FactionId, readonly number[]>;
+  readonly rng: Xoshiro128StarStar;
+  readonly events: TurnEvent[];
+}): ExpeditionResolution {
+  const settlements: Settlement[] = [...input.settlements];
+  const warbands: Warband[] = [...input.warbands];
+  const raids: { factionId: FactionId; targetFactionId: FactionId }[] = [];
+  const { map, factionMap, events, rng } = input;
+
+  for (let i = 0; i < warbands.length; i++) {
+    const warband = warbands[i]!;
+    if (!warband.expedition) continue;
+    const faction = factionMap.get(warband.factionId);
+    if (!map || !faction) {
+      warbands[i] = withoutExpedition(warband);
+      continue;
+    }
+    const view: ExpeditionView = {
+      turn: input.turn,
+      season: input.season,
+      map,
+      factionMap,
+      settlements,
+      warbands,
+      sieges: input.sieges,
+      relations: input.relations
+    };
+
+    if (warband.expedition.kind === "RAID") {
+      const target = settlements.findIndex((s) => s.id === warband.expedition!.targetSettlementId);
+      const reach = computeSeaReach(map, warband.coord, getExpeditionRange(faction, input.season));
+      const option =
+        target === -1 ? "Target settlement no longer exists" : findRaidOption(view, warband, settlements[target]!, reach);
+      if (typeof option === "string") {
+        warbands[i] = withoutExpedition(warband);
+        events.push({ turn: input.turn, kind: "EXPEDITION_CANCELLED", message: `${warband.name} abandoned its raid: ${option}` });
+        continue;
+      }
+      const settlement = settlements[target]!;
+      const victimId = settlement.factionId;
+      raids.push({ factionId: warband.factionId, targetFactionId: victimId });
+      const landed: Warband = { ...warband, coord: option.landing, embarked: true };
+      if (rng.nextInt(100) < option.repelPct) {
+        const bloodied = applyRegimentLosses(landed, RAID_REPEL_LOSS_PCT);
+        warbands[i] = withoutExpedition(bloodied);
+        events.push({
+          turn: input.turn,
+          kind: "EXPEDITION_RESOLVED",
+          message: `${settlement.name} repelled ${warband.name}'s raid; the raiders lost regiment strength`
+        });
+        continue;
+      }
+      const victim = factionMap.get(victimId);
+      const result = applyPillageLoot(input.turn, factionMap.get(faction.id)!, landed, settlement, victim);
+      factionMap.set(faction.id, result.faction);
+      if (result.victimFaction) {
+        factionMap.set(result.victimFaction.id, result.victimFaction);
+      }
+      settlements[target] = result.settlement;
+      warbands[i] = withoutExpedition({ ...result.warband, coord: option.landing, embarked: true });
+      const thralls = RAID_THRALLS_RANGE.min + rng.nextInt(RAID_THRALLS_RANGE.max - RAID_THRALLS_RANGE.min + 1);
+      const capitalIndex = settlements.findIndex((s) => s.factionId === faction.id && s.isCapital);
+      if (capitalIndex !== -1) {
+        const capital = settlements[capitalIndex]!;
+        settlements[capitalIndex] = { ...capital, thralls: capital.thralls + thralls };
+      }
+      events.push({
+        turn: input.turn,
+        kind: "EXPEDITION_RESOLVED",
+        message: `${warband.name} raided ${settlement.name} for ${result.silverLooted} Silver and ${thralls} thralls`
+      });
+      continue;
+    }
+
+    const reach = computeSeaReach(map, warband.coord, getExpeditionRange(faction, input.season));
+    const maxDepth = Math.max(...reach.map((n) => n.depth));
+    const candidates = reach.flatMap((node, index) => (node.depth === maxDepth ? [index] : []));
+    const destinationIndex = candidates[rng.nextInt(candidates.length)]!;
+    const path = seaPathTo(reach, destinationIndex);
+    const observers: ObserverSpec[] = [];
+    for (const coord of path) {
+      const observer = computeWarbandObserver(map, { ...warband, coord, embarked: true });
+      if (observer) observers.push(observer);
+    }
+    const prev = input.exploredByFaction[faction.id] ?? [];
+    input.exploredByFaction[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
+    const destination = reach[destinationIndex]!.coord;
+
+    const outcome = rollOutcome(EXPLORE_OUTCOME_WEIGHTS[input.season], rng.nextInt(100));
+    let moved: Warband = { ...warband, coord: destination };
+    if (outcome === "TREASURE") {
+      const live = factionMap.get(faction.id)!;
+      factionMap.set(faction.id, {
+        ...live,
+        renown: live.renown + EXPLORE_TREASURE_RENOWN,
+        treasury: { ...live.treasury, silver: live.treasury.silver + EXPLORE_TREASURE_SILVER }
+      });
+      events.push({
+        turn: input.turn,
+        kind: "EXPEDITION_RESOLVED",
+        message: `${warband.name} returned with treasure: ${EXPLORE_TREASURE_SILVER} Silver and ${EXPLORE_TREASURE_RENOWN} renown`
+      });
+    } else if (outcome === "DISCOVERY") {
+      events.push({
+        turn: input.turn,
+        kind: "EXPEDITION_DISCOVERY",
+        message: `${warband.name} sighted an uncharted coast`
+      });
+    } else if (outcome === "STORM") {
+      moved = applyRegimentLosses(moved, STORM_LOSS_PCT);
+      events.push({
+        turn: input.turn,
+        kind: "EXPEDITION_RESOLVED",
+        message: `${warband.name} weathered a storm and lost regiment strength`
+      });
+    } else {
+      events.push({
+        turn: input.turn,
+        kind: "EXPEDITION_RESOLVED",
+        message: `${warband.name} sailed the coast and found nothing of note`
+      });
+    }
+    warbands[i] = withoutExpedition(moved);
+  }
+
+  return { settlements, warbands, raids };
+}

@@ -72,6 +72,12 @@ import {
 } from "../systems/economy.js";
 import { resolveWarbandExperienceTurn } from "../systems/experience.js";
 import {
+  beginExpedition,
+  resolveExpeditionsForTurn,
+  withoutExpedition,
+  type ExpeditionView
+} from "../systems/expeditions.js";
+import {
   computeFactionWarbandMpBonus,
   hasTradition,
   SCIENCE_SPECS,
@@ -763,6 +769,63 @@ function executeCommandInPlace(
     return false;
   }
 
+  if (cmd.type === "START_EXPEDITION") {
+    if (!map) {
+      throw new Error(`Map '${state.mapId}' is required to execute START_EXPEDITION`);
+    }
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in START_EXPEDITION: ${cmd.warbandId}`);
+    }
+    const warband = warbandList[wbIdx]!;
+    if (warband.factionId !== cmd.factionId) {
+      throw new Error(
+        `Faction ${cmd.factionId} does not own warband ${cmd.warbandId} (owned by ${warband.factionId})`
+      );
+    }
+    const view: ExpeditionView = {
+      turn: state.turn,
+      season: state.season,
+      map,
+      factionMap,
+      settlements: settlementList,
+      warbands: warbandList,
+      sieges: siegeList,
+      relations: m7.relations
+    };
+    const expedition = beginExpedition(view, warband, cmd.kind, cmd.targetSettlementId);
+    warbandList[wbIdx] = { ...warband, expedition };
+    events.push({
+      turn: state.turn,
+      kind: "EXPEDITION_STARTED",
+      message: `${warband.name} set sail to ${cmd.kind === "RAID" ? "raid" : "explore"}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "CANCEL_EXPEDITION") {
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in CANCEL_EXPEDITION: ${cmd.warbandId}`);
+    }
+    const warband = warbandList[wbIdx]!;
+    if (warband.factionId !== cmd.factionId) {
+      throw new Error(
+        `Faction ${cmd.factionId} does not own warband ${cmd.warbandId} (owned by ${warband.factionId})`
+      );
+    }
+    if (!warband.expedition) {
+      throw new Error(`Warband ${warband.name} has no expedition to cancel`);
+    }
+    warbandList[wbIdx] = withoutExpedition(warband);
+    events.push({
+      turn: state.turn,
+      kind: "EXPEDITION_CANCELLED",
+      message: `${warband.name} cancelled its expedition`
+    });
+    return false;
+  }
+
   if (cmd.type === "START_SIEGE") {
     if (!map) {
       throw new Error(`Map '${state.mapId}' is required to execute START_SIEGE`);
@@ -1370,6 +1433,9 @@ function executeCommandInPlace(
     }
     if (warband.fieldDrill) {
       throw new Error(`Cannot march ${warband.name} while Field Drill is active`);
+    }
+    if (warband.expedition) {
+      throw new Error(`Cannot march ${warband.name} while an expedition is set`);
     }
 
     const landMaxMp = computeWarbandMaxMp(warband.regiments, warband.commander, 0);
@@ -2247,8 +2313,33 @@ export function applyTurnBatch(
     events
   );
 
+  const expeditionResult = resolveExpeditionsForTurn({
+    turn: state.turn,
+    season: state.season,
+    map,
+    factionMap,
+    settlements: recruitResult.settlements,
+    warbands: recruitResult.warbands,
+    sieges: siegeResult.sieges,
+    relations: m7.relations,
+    exploredByFaction: exploredMap,
+    rng: m7.rng,
+    events
+  });
+  for (const raid of expeditionResult.raids) {
+    autoDeclareWarIfNeeded(
+      m7,
+      factionMap,
+      raid.factionId,
+      raid.targetFactionId,
+      state.turn,
+      events,
+      undefined
+    );
+  }
+
   const nextTurn = state.turn + 1;
-  const mutableSettlements: Settlement[] = [...recruitResult.settlements];
+  const mutableSettlements: Settlement[] = [...expeditionResult.settlements];
   const remainingDelayed = resolveDelayedConsequencesForTurn(
     nextTurn,
     factionMap,
@@ -2306,7 +2397,7 @@ export function applyTurnBatch(
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = mutableSettlements.sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextWarbands = recruitResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = expeditionResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)

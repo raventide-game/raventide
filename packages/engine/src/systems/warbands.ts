@@ -158,6 +158,23 @@ export interface Warband {
   readonly embarked: boolean;
   readonly fleetMode: "naval_shallow" | "naval_ocean";
   readonly fieldDrill: boolean;
+  readonly expedition?: WarbandExpedition;
+}
+
+export type ExpeditionKind = "RAID" | "EXPLORE";
+
+export interface WarbandExpedition {
+  readonly kind: ExpeditionKind;
+  readonly startedTurn: number;
+  readonly targetSettlementId?: string;
+}
+
+export function computeWarbandPower(warband: Pick<Warband, "regiments">): number {
+  let power = 0;
+  for (const r of warband.regiments) {
+    power += r.count * (100 + r.gearTier * 15);
+  }
+  return Math.floor(power / 100);
 }
 
 export function computeWarbandMaxMp(

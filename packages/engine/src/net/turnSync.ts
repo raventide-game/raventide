@@ -99,6 +99,8 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
+  START_EXPEDITION: new Set(["type", "factionId", "warbandId", "kind", "targetSettlementId"]),
+  CANCEL_EXPEDITION: new Set(["type", "factionId", "warbandId"]),
   SET_CULT_FOCUS: new Set(["type", "factionId", "cult"]),
   CHOOSE_FAITH_PATH: new Set(["type", "factionId", "faithPath"]),
   RESOLVE_DILEMMA: new Set(["type", "factionId", "instanceId", "optionId"]),
@@ -616,6 +618,14 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
     case "RECRUIT_REGIMENT":
     case "CANCEL_RECRUITMENT":
       return isSafeString(raw.settlementId, 128) && isSafeString(raw.regimentType, 64);
+    case "START_EXPEDITION":
+      return (
+        isSafeString(raw.warbandId, 128) &&
+        (raw.kind === "RAID" || raw.kind === "EXPLORE") &&
+        (raw.targetSettlementId === undefined || isSafeString(raw.targetSettlementId, 128))
+      );
+    case "CANCEL_EXPEDITION":
+      return isSafeString(raw.warbandId, 128);
     case "START_SIEGE":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);
     case "SET_SIEGE_RATIONS":

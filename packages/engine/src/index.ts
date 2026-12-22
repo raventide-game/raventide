@@ -131,8 +131,16 @@ export {
   type RegimentSpec,
   type SettlementBlocker,
   type ValidatedMove,
-  type Warband
+  type Warband,
+  type ExpeditionKind,
+  type WarbandExpedition
 } from "./systems/warbands.js";
+export {
+  EXPEDITION_RANGE_BY_SHIP,
+  getExpeditionRange,
+  listRaidOptions,
+  type RaidOption
+} from "./systems/expeditions.js";
 export {
   BUILDING_KINDS,
   BUILDING_SPECS,
