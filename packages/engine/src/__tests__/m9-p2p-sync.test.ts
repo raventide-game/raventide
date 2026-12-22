@@ -16932,9 +16932,9 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     expect(echo.getSnapshot().slots[2]!.controller).toBe("HUMAN");
 
     // NECESSARY #1: Advance {alpha, bravo, charlie, echo} to Turn 2.
-    // On Turn 2, delta (evictedAtTurn: 1) is still in the Turn 2 roster, so the takeover denominator for charlie is 4
-    // (alpha, bravo, delta, echo) and the quorum is 3. A Turn 2 SNAPSHOT_SYNC carrying 3 votes against charlie MUST be rejected,
-    // while 2 votes stay below quorum and MUST NOT evict charlie.
+    // On Turn 2, delta (evictedAtTurn: 1) can no longer vote and leaves the takeover denominator, so the denominator for charlie
+    // is 3 (alpha, bravo, echo) and the quorum is 2. A Turn 2 SNAPSHOT_SYNC carrying 3 votes against charlie MUST be rejected,
+    // while 1 vote stays below quorum and MUST NOT evict charlie.
     const active4 = new Map<PeerId, P2PTurnSyncSession>([
       ["peer-alpha", alpha],
       ["peer-bravo", bravo],
@@ -16966,13 +16966,13 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     };
     const resInflated = echo.handleMessage("peer-alpha", inflatedVotesSnap2);
     expect(resInflated.violation?.code).toBe("INVALID_SNAPSHOT");
-    expect(resInflated.violation?.detail).toContain("meets or exceeds takeover quorum (3/4)");
+    expect(resInflated.violation?.detail).toContain("meets or exceeds takeover quorum (3/3)");
     expect(resInflated.snapshotApplied).toBeUndefined();
 
     const belowQuorumSnap2: SnapshotSyncMessage = {
       ...snap2,
       pendingBotTakeoverVotes: {
-        "clan-cormac": ["peer-alpha", "peer-bravo"]
+        "clan-cormac": ["peer-alpha"]
       }
     };
     const resBelowQuorum = echo.handleMessage("peer-alpha", belowQuorumSnap2);
@@ -17374,11 +17374,11 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(adopt.violation).toBeUndefined();
       expect(adopt.snapshotApplied).toBe(true);
 
-      // Now 2 Byzantine peers (alpha, bravo) send forged Turn 3 ACKs -> MUST NOT form majority (eligible remote count MUST still be 4, needing 3/4)!
+      // Turn 1 evictee charlie left the roster at Turn 3 (evictedAtTurn 1 = turn - 2), so its forged Turn 3 ACK MUST NOT count
       const fakeState = "a".repeat(64);
       const fakeChain = "b".repeat(64);
-      const fakeSlots = computeSlotsHash(echo.getSnapshot().slots);
-      for (const pid of ["peer-alpha", "peer-bravo"] as const) {
+      const rivalSlots = "9".repeat(64);
+      for (const pid of ["peer-alpha", "peer-charlie"] as const) {
         echo.handleMessage(pid, {
           protocolVersion: MP_PROTOCOL_VERSION,
           roomId: ROOM_ID,
@@ -17387,7 +17387,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
           peerId: pid,
           stateHash: fakeState,
           chainHash: fakeChain,
-          slotsHash: fakeSlots
+          slotsHash: rivalSlots
         });
       }
       expect(echo.getMajorityAheadAttestation()).toBeNull();
@@ -17490,13 +17490,25 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
         chainHash: fakeT3Chain,
         slotsHash: fakeT3Slots
       });
-      // Delta (still in the Turn 2 roster) sending matching Turn 3 ACK MUST be counted as 2/3 majority!
+      // Delta (evicted at Turn 1) left the Turn 3 roster, so its matching Turn 3 ACK MUST NOT count
       bravo.handleMessage("peer-delta", {
         protocolVersion: MP_PROTOCOL_VERSION,
         roomId: ROOM_ID,
         type: "STATE_HASH_ACK",
         turn: 3,
         peerId: "peer-delta",
+        stateHash: fakeT3State,
+        chainHash: fakeT3Chain,
+        slotsHash: fakeT3Slots
+      });
+      expect(bravo.getMajorityAheadAttestation()).toBeNull();
+      // Charlie (still in the Turn 3 roster) completes the 2/2 majority with alpha
+      bravo.handleMessage("peer-charlie", {
+        protocolVersion: MP_PROTOCOL_VERSION,
+        roomId: ROOM_ID,
+        type: "STATE_HASH_ACK",
+        turn: 3,
+        peerId: "peer-charlie",
         stateHash: fakeT3State,
         chainHash: fakeT3Chain,
         slotsHash: fakeT3Slots
@@ -18548,13 +18560,19 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(bD.getSnapshot().phase).toBe("PLANNING");
       expect(bD.hasMajorityAheadAck()).toBe(false);
 
-      // Also verify awaitingReconnectSync re-emission anchors at Turn 1 when cAck3 completes the majority
+      // charlie left the Turn 3 roster (evictedAtTurn 1 = turn - 2), so its Turn 3 ACK MUST NOT count
+      const cIgnored = bD.handleMessage("peer-charlie", cAck3);
+      expect(cIgnored.violation).toBeUndefined();
+      expect(bD.hasMajorityAheadAck()).toBe(false);
+
+      // alpha's Turn 3 ACK completes the Turn 3 majority of {alpha, bravo} and re-emits the request anchored at Turn 1
+      const aAck3 = hA.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
       const preReq = bD.requestReconnect().outbound[0] as ReconnectRequestMessage;
       expect(preReq.lastTurn).toBe(2);
-      const cAckRes = bD.handleMessage("peer-charlie", cAck3);
-      expect(cAckRes.violation).toBeUndefined();
+      const aAckRes = bD.handleMessage("peer-alpha", aAck3);
+      expect(aAckRes.violation).toBeUndefined();
       expect(bD.getSnapshot().phase).toBe("PLANNING");
-      const reemittedReq = cAckRes.outbound.find(
+      const reemittedReq = aAckRes.outbound.find(
         (m): m is ReconnectRequestMessage => m.type === "RECONNECT_REQUEST"
       );
       expect(reemittedReq).toBeDefined();
@@ -18564,18 +18582,17 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(maj).not.toBeNull();
       expect(maj!.turn).toBe(3);
       expect(maj!.stateHash).toBe(hB.getSnapshot().stateHash);
-      expect(maj!.attestors).toEqual(["peer-bravo", "peer-charlie"]);
+      expect(maj!.attestors).toEqual(["peer-alpha", "peer-bravo"]);
 
       const req = bD.requestReconnect().outbound[0] as ReconnectRequestMessage;
       expect(req.lastTurn).toBe(1);
 
-      // Charlie (prevTurnEvictedSlotPeer) responds with Turn 3 rival-fork SNAPSHOT_SYNC -> MUST succeed!
-      hC.handlePeerDisconnected("peer-alpha");
-      const cSnap3 = hC
+      // Alpha (rival-fork coordinator, still on the Turn 3 roster) responds with Turn 3 SNAPSHOT_SYNC -> MUST succeed!
+      const cSnap3 = hA
         .handleMessage("peer-delta", req)
         .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
       expect(cSnap3).toBeDefined();
-      const applyRes = bD.handleMessage("peer-charlie", cSnap3);
+      const applyRes = bD.handleMessage("peer-alpha", cSnap3);
       expect(applyRes.violation).toBeUndefined();
       expect(applyRes.snapshotApplied).toBe(true);
       expect(bD.getSnapshot().turn).toBe(3);
@@ -18638,26 +18655,25 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       expect(remoteRosterOf(bE)).toEqual(new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-charlie", "peer-delta"]));
 
       expect(bE.handleMessage("peer-bravo", bAck3).violation).toBeUndefined();
-      expect(bE.handleMessage("peer-delta", dAck3).violation).toBeUndefined();
-      expect(bE.hasMajorityAheadAck()).toBe(false);
       expect(bE.handleMessage("peer-charlie", cAck3).violation).toBeUndefined();
+      expect(bE.hasMajorityAheadAck()).toBe(false);
+      expect(bE.handleMessage("peer-delta", dAck3).violation).toBeUndefined();
       expect(bE.getSnapshot().phase).toBe("PLANNING");
 
       const maj = bE.getMajorityAheadAttestation();
       expect(maj).not.toBeNull();
       expect(maj!.turn).toBe(3);
       expect(maj!.stateHash).toBe(hC.getSnapshot().stateHash);
-      expect(maj!.attestors).toEqual(["peer-bravo", "peer-charlie", "peer-delta"]);
+      expect(maj!.attestors).toEqual(["peer-bravo", "peer-delta"]);
 
       const req = bE.requestReconnect().outbound[0] as ReconnectRequestMessage;
       expect(req.lastTurn).toBe(1);
 
-      hC.handlePeerDisconnected("peer-alpha");
-      const cSnap3 = hC
+      const aSnap3 = hA
         .handleMessage("peer-echo", req)
         .outbound.find((m): m is SnapshotSyncMessage => m.type === "SNAPSHOT_SYNC")!;
-      expect(cSnap3).toBeDefined();
-      const applyRes = bE.handleMessage("peer-charlie", cSnap3);
+      expect(aSnap3).toBeDefined();
+      const applyRes = bE.handleMessage("peer-alpha", aSnap3);
       expect(applyRes.violation).toBeUndefined();
       expect(applyRes.snapshotApplied).toBe(true);
       expect(bE.getSnapshot().turn).toBe(3);

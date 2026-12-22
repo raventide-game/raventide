@@ -367,14 +367,19 @@ function attestationQuorum(eligibleCount: number): number {
   return Math.max(2, majorityOf(eligibleCount));
 }
 
-function computeTurnRoster(slots: readonly PeerSlot[], turn: number): Set<PeerId> {
+function computeTurnRoster(
+  slots: readonly PeerSlot[],
+  turn: number,
+  includePrevTurnEvictees = true
+): Set<PeerId> {
   const roster = new Set<PeerId>();
   for (const s of slots) {
     if (s.controller === "HUMAN") {
       if (s.peerId !== null) roster.add(s.peerId);
     } else if (
       s.originalPeerId !== null &&
-      (s.evictedAtTurn === turn || s.evictedAtTurn === turn - 1)
+      (s.evictedAtTurn === turn ||
+        (includePrevTurnEvictees && s.evictedAtTurn === turn - 1))
     ) {
       roster.add(s.originalPeerId);
     }
@@ -1788,11 +1793,12 @@ export class P2PTurnSyncSession {
     if (!isSafeInt(turn) || turn < 1) {
       return null;
     }
-    const eligiblePeers = this.getRemoteTurnRoster();
+    const quorumTurn = turn > this.state.turn + 1 ? this.state.turn : turn;
+    const eligiblePeers = this.getRemoteTurnRoster(quorumTurn);
     if (eligiblePeers.size === 0) {
       return null;
     }
-    const evictedPeers = this.getEvictedRosterPeers();
+    const evictedPeers = this.getEvictedRosterPeers(quorumTurn);
 
     const localSlotsHash = computeSlotsHash(this.slots);
     const groups = new Map<
@@ -3791,7 +3797,7 @@ export class P2PTurnSyncSession {
         .filter((s) => s.controller === "HUMAN" && s.peerId !== null)
         .map((s) => s.peerId!)
     );
-    const snapshotRoster = computeTurnRoster(msg.slots, msg.state.turn);
+    const snapshotRoster = computeTurnRoster(msg.slots, msg.state.turn, false);
     for (const [targetFactionId, voters] of Object.entries(msg.pendingBotTakeoverVotes)) {
       const targetSlot = snapshotSlotByFaction.get(targetFactionId);
       if (!targetSlot || targetSlot.controller !== "HUMAN") {
@@ -4783,7 +4789,7 @@ export class P2PTurnSyncSession {
       }
     }
 
-    const eligibleVoters = computeTurnRoster(this.slots, this.state.turn);
+    const eligibleVoters = computeTurnRoster(this.slots, this.state.turn, false);
     if (targetSlot.peerId !== null) eligibleVoters.delete(targetSlot.peerId);
     if (validVoteCount < majorityOf(eligibleVoters.size)) {
       return false;
@@ -5441,8 +5447,8 @@ export class P2PTurnSyncSession {
     return roster;
   }
 
-  private getEvictedRosterPeers(): Set<PeerId> {
-    const evicted = this.getRemoteTurnRoster();
+  private getEvictedRosterPeers(turn = this.state.turn): Set<PeerId> {
+    const evicted = this.getRemoteTurnRoster(turn);
     for (const s of this.slots) {
       if (s.controller === "HUMAN" && s.peerId !== null) evicted.delete(s.peerId);
     }
