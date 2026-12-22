@@ -901,6 +901,7 @@ export class MultiplayerController {
 
     const prevSnap = this.session.getSnapshot();
     const prevTurn = prevSnap.turn;
+    const prevStateHash = prevSnap.stateHash;
     const prevController = prevSnap.slots.find(
       (s) => s.factionId === prevSnap.localFactionId
     )?.controller;
@@ -914,21 +915,22 @@ export class MultiplayerController {
       return;
     }
 
+    const nextSnap = this.session.getSnapshot();
+    const nextLocalSlot = nextSnap.slots.find((s) => s.factionId === nextSnap.localFactionId);
+    if (
+      nextSnap.turn > prevTurn ||
+      nextSnap.stateHash !== prevStateHash ||
+      (nextLocalSlot?.controller === "BOT" && prevController !== "BOT")
+    ) {
+      this.queuedCommandCount = 0;
+    }
+
     let preserveStatus = false;
     if (
       msg.type === "SNAPSHOT_SYNC" &&
       msg.targetPeerId === this.localPeerId &&
       !result.violation
     ) {
-      const nextSnap = this.session.getSnapshot();
-      const nextLocalSlot = nextSnap.slots.find((s) => s.factionId === nextSnap.localFactionId);
-      if (
-        nextSnap.turn > prevTurn ||
-        nextLocalSlot?.controller === "BOT" ||
-        (prevController !== undefined && nextLocalSlot?.controller !== prevController)
-      ) {
-        this.queuedCommandCount = 0;
-      }
       this.needsReconnectSync = false;
       this.reconnectRequestedPeers.clear();
       this.errorMessage = "";
