@@ -465,26 +465,30 @@ export function resolveReligionAndDilemmasForTurn(
     }
 
     // 2. Christian gradual thrall emancipation into Karls
-    if (nextReligion.faithPath === "CHRISTIAN") {
-      for (let i = 0; i < settlements.length; i++) {
-        const s = settlements[i]!;
-        if (s.factionId !== factionId || s.thralls <= 0) continue;
-        const freed = seasonalShare(
-          computeThrallEmancipationCount(nextReligion, s.thralls),
-          monthInSeason
-        );
-        if (freed > 0) {
-          settlements[i] = {
-            ...s,
-            thralls: s.thralls - freed,
-            karls: s.karls + freed
-          };
-          events.push({
-            turn: nextTurn,
-            kind: "THRALLS_EMANCIPATED",
-            message: `${s.name} emancipated ${freed} thralls into freemen under Christian law`
-          });
-        }
+    for (let i = 0; i < settlements.length; i++) {
+      const s = settlements[i]!;
+      if (s.factionId !== factionId) continue;
+      const seasonPool = monthInSeason === 0 ? s.thralls : s.thrallSeasonPool;
+      const freed =
+        nextReligion.faithPath === "CHRISTIAN"
+          ? Math.min(
+              s.thralls,
+              seasonalShare(computeThrallEmancipationCount(nextReligion, seasonPool), monthInSeason)
+            )
+          : 0;
+      if (freed === 0 && seasonPool === s.thrallSeasonPool) continue;
+      settlements[i] = {
+        ...s,
+        thrallSeasonPool: seasonPool,
+        thralls: s.thralls - freed,
+        karls: s.karls + freed
+      };
+      if (freed > 0) {
+        events.push({
+          turn: nextTurn,
+          kind: "THRALLS_EMANCIPATED",
+          message: `${s.name} emancipated ${freed} thralls into freemen under Christian law`
+        });
       }
     }
 

@@ -829,6 +829,7 @@ export interface Settlement {
   readonly gateSabotagedUntilTurn: number;
   readonly lastCivilStartTurn: number;
   readonly lastMilitaryStartTurn: number;
+  readonly thrallSeasonPool: number;
 }
 
 export interface SeasonModifier {
@@ -1121,7 +1122,8 @@ export function createStartingSettlement(
     lastPillagedTurn: 0,
     gateSabotagedUntilTurn: 0,
     lastCivilStartTurn: 0,
-    lastMilitaryStartTurn: 0
+    lastMilitaryStartTurn: 0,
+    thrallSeasonPool: 0
   };
 }
 

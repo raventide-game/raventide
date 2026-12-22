@@ -303,6 +303,30 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(canBuildFaithBuilding(synFaction.religion, "SHRINE", 2).allowed).toBe(false);
   });
 
+  it("emancipates exactly 20% of the season-start thrall pool across each season", () => {
+    const { state, map } = makeBaseState();
+    const christian = withFaction(state, {
+      religion: { ...state.factions.find((f) => f.id === "clan-bjorn")!.religion, faithPath: "CHRISTIAN" }
+    });
+    const capitalId = christian.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!.id;
+    const withThralls: GameState = {
+      ...christian,
+      settlements: christian.settlements.map((s) => (s.id === capitalId ? { ...s, thralls: 100 } : s))
+    };
+    const thralls = (g: GameState) => g.settlements.find((s) => s.id === capitalId)!.thralls;
+
+    const freedPerMonth: number[] = [];
+    let cur = withThralls;
+    for (let month = 0; month < 6; month++) {
+      const next = applyTurnBatch(cur, { turn: cur.turn, commands: [] }, map).state;
+      freedPerMonth.push(thralls(cur) - thralls(next));
+      cur = next;
+    }
+
+    expect(freedPerMonth.slice(0, 3).reduce((a, b) => a + b, 0)).toBe(20);
+    expect(freedPerMonth.slice(3, 6).reduce((a, b) => a + b, 0)).toBe(16);
+  });
+
   it("resolves Refugee Boats with quadratic thrall-revolt scaling and multi-turn delayed consequences", () => {
     const { state, map } = makeBaseState(6003);
     const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
