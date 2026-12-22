@@ -26,3 +26,8 @@ Online play over the internet comes in a later version.
 - **Maps**: three handcrafted maps, a procedural generator, and a map editor.
 - **Peer-to-peer multiplayer** with simultaneous turns and no game server.
 - **Encrypted save files** that you can download and load again.
+
+## License
+
+Raventide is free software under the GNU General Public License v3.0.
+See [LICENSE](LICENSE) for the full text.
