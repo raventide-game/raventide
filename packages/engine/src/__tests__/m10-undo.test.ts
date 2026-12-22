@@ -122,7 +122,7 @@ function embarkedHird(): GameState {
 }
 
 function undoOnce(log: UndoLog): { log: UndoLog; state: GameState } {
-  const next = undoLastCommand(log, twinFjords);
+  const next = undoLastCommand(log, twinFjords)!;
   return { log: next, state: next.state };
 }
 
@@ -145,10 +145,10 @@ describe("undo by replay", () => {
     const after = apply(before, command);
     const log = recordCommand(null, before, command, after);
 
-    expect(canUndoLastCommand(log, after)).toBe(true);
+    expect(canUndoLastCommand(log, after, twinFjords)).toBe(true);
     const undone = undoOnce(log);
     expect(hashOf(undone.state)).toBe(hashOf(before));
-    expect(canUndoLastCommand(undone.log, undone.state)).toBe(false);
+    expect(canUndoLastCommand(undone.log, undone.state, twinFjords)).toBe(false);
   });
 
   it("restores the exact pre-action hash after a started recruitment", () => {
@@ -206,7 +206,7 @@ describe("undo by replay", () => {
     expect(hashOf(step2.state)).toBe(hashOf(s1));
     const step1 = undoOnce(step2.log);
     expect(hashOf(step1.state)).toBe(hashOf(s0));
-    expect(canUndoLastCommand(step1.log, step1.state)).toBe(false);
+    expect(canUndoLastCommand(step1.log, step1.state, twinFjords)).toBe(false);
   });
 
   it("replayCommands with no commands returns the snapshot", () => {
@@ -215,32 +215,106 @@ describe("undo by replay", () => {
   });
 });
 
+function firstLegalMove(state: GameState): GameCommand {
+  const hird = state.warbands.find((w: Warband) => w.id === BJORN_HIRD)!;
+  for (const coord of hexNeighbors(hird.coord)) {
+    const tile = twinFjords.getTile(coord);
+    if (tile === undefined || isWaterTerrain(tile.terrain)) continue;
+    const command: GameCommand = {
+      type: "MOVE_WARBAND",
+      factionId: BJORN,
+      warbandId: BJORN_HIRD,
+      path: [hird.coord, coord]
+    };
+    try {
+      applyCommand(state, command, twinFjords);
+      return command;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error("hird has no legal move");
+}
+
+describe("undo past replayable commands", () => {
+  it("removes an earlier construction and keeps a later move", () => {
+    const s0 = newState();
+    const build = buildCommand("FARMSTEAD", s0);
+    const s1 = apply(s0, build);
+    const move = firstLegalMove(s1);
+    const s2 = apply(s1, move);
+
+    const log = recordCommand(recordCommand(null, s0, build, s1), s1, move, s2);
+    expect(log.commands).toEqual([build, move]);
+
+    const undone = undoOnce(log);
+    expect(hashOf(undone.state)).toBe(hashOf(apply(s0, move)));
+    expect(undone.log.commands).toEqual([move]);
+    expect(canUndoLastCommand(undone.log, undone.state, twinFjords)).toBe(false);
+  });
+
+  it("undoes the newest undoable command first and then reaches the earlier one past the move", () => {
+    const s0 = newState();
+    const build = buildCommand("FARMSTEAD", s0);
+    const s1 = apply(s0, build);
+    const move = firstLegalMove(s1);
+    const s2 = apply(s1, move);
+    const training = buildCommand("TRAINING_YARD", s2);
+    const s3 = apply(s2, training);
+
+    let log = recordCommand(null, s0, build, s1);
+    log = recordCommand(log, s1, move, s2);
+    log = recordCommand(log, s2, training, s3);
+
+    const undoneTraining = undoOnce(log);
+    expect(hashOf(undoneTraining.state)).toBe(hashOf(s2));
+    const undoneBuild = undoOnce(undoneTraining.log);
+    expect(hashOf(undoneBuild.state)).toBe(hashOf(apply(s0, move)));
+  });
+
+  it("refuses the undo when replaying the remaining commands throws", () => {
+    const s0 = newState();
+    const drillOn: GameCommand = { type: "SET_WARBAND_DRILL", factionId: BJORN, warbandId: BJORN_HIRD, enabled: true };
+    const base = apply(s0, drillOn);
+    const drillOff: GameCommand = { type: "SET_WARBAND_DRILL", factionId: BJORN, warbandId: BJORN_HIRD, enabled: false };
+    const s1 = apply(base, drillOff);
+    const move = firstLegalMove(s1);
+    const s2 = apply(s1, move);
+
+    const log = recordCommand(recordCommand(null, base, drillOff, s1), s1, move, s2);
+    expect(canUndoLastCommand(log, s2, twinFjords)).toBe(false);
+    expect(undoLastCommand(log, twinFjords)).toBeNull();
+    expect(log.state).toBe(s2);
+  });
+});
+
 describe("undo stack barriers", () => {
   it("empties the stack when a barrier command is applied", () => {
     const s0 = newState();
     const c1 = buildCommand("FARMSTEAD", s0);
     const s1 = apply(s0, c1);
-    const barrier: GameCommand = { type: "RECORD_DEED", factionId: BJORN, renownDelta: 1 };
+    const barrier: GameCommand = { type: "DECLARE_WAR", factionId: BJORN, targetFactionId: "clan-astrid" };
     const s2 = apply(s1, barrier);
 
     const log = recordCommand(recordCommand(null, s0, c1, s1), s1, barrier, s2);
     expect(log.commands).toHaveLength(0);
-    expect(canUndoLastCommand(log, s2)).toBe(false);
+    expect(canUndoLastCommand(log, s2, twinFjords)).toBe(false);
   });
 
   it("does not undo past a barrier when an undoable command follows it", () => {
     const s0 = newState();
-    const barrier: GameCommand = { type: "MOVE_WARBAND", factionId: BJORN, warbandId: BJORN_HIRD, path: [] };
-    const s1 = { ...s0 };
-    const c2 = buildCommand("FARMSTEAD", s1);
-    const s2 = apply(s1, c2);
+    const c1 = buildCommand("FARMSTEAD", s0);
+    const s1 = apply(s0, c1);
+    const barrier: GameCommand = { type: "DECLARE_WAR", factionId: BJORN, targetFactionId: "clan-astrid" };
+    const s2 = apply(s1, barrier);
+    const c3 = buildCommand("TRAINING_YARD", s2);
+    const s3 = apply(s2, c3);
 
-    const withBarrier = recordCommand(null, s0, barrier, s1);
-    const log = recordCommand(withBarrier, s1, c2, s2);
-    expect(log.commands).toEqual([c2]);
+    const log = recordCommand(recordCommand(recordCommand(null, s0, c1, s1), s1, barrier, s2), s2, c3, s3);
+    expect(log.commands).toEqual([c3]);
     const undone = undoOnce(log);
-    expect(hashOf(undone.state)).toBe(hashOf(s1));
-    expect(canUndoLastCommand(undone.log, undone.state)).toBe(false);
+    expect(hashOf(undone.state)).toBe(hashOf(s2));
+    expect(canUndoLastCommand(undone.log, undone.state, twinFjords)).toBe(false);
   });
 });
 
@@ -252,7 +326,7 @@ describe("undo log staleness", () => {
     const log = recordCommand(null, s0, c1, s1);
 
     const endOfTurn = advance(s1, 1);
-    expect(canUndoLastCommand(log, endOfTurn)).toBe(false);
+    expect(canUndoLastCommand(log, endOfTurn, twinFjords)).toBe(false);
   });
 
   it("restarts the log from the new turn state after End Turn", () => {

@@ -2,34 +2,36 @@ import type { HexMap } from "../maps/grid.js";
 import { applyCommand } from "./reducer.js";
 import type { GameCommand, GameState } from "./types.js";
 
-const UNDOABLE_BY_TYPE: Record<GameCommand["type"], boolean> = {
-  NOOP: false,
-  RECORD_DEED: false,
-  MOVE_WARBAND: false,
-  START_CONSTRUCTION: true,
-  CANCEL_CONSTRUCTION: true,
-  RECRUIT_REGIMENT: true,
-  CANCEL_RECRUITMENT: true,
-  START_EXPEDITION: true,
-  CANCEL_EXPEDITION: true,
-  START_SIEGE: false,
-  SET_SIEGE_RATIONS: false,
-  BUILD_SIEGE_EQUIPMENT: false,
-  LIFT_SIEGE: false,
-  RESOLVE_SIEGE_ASSAULT: false,
-  APPLY_WARBAND_BATTLE: false,
-  UNLOCK_TRADITION: true,
-  UNLOCK_SCIENCE: true,
-  SET_WARBAND_DRILL: true,
-  PILLAGE_SETTLEMENT: false,
-  SET_CULT_FOCUS: true,
-  CHOOSE_FAITH_PATH: false,
-  RESOLVE_DILEMMA: false,
-  PROPOSE_TREATY: false,
-  RESPOND_TREATY: false,
-  DECLARE_WAR: false,
-  BREAK_TREATY: false,
-  EXECUTE_COVERT_OP: false
+type UndoClass = "UNDOABLE" | "REPLAYABLE" | "BARRIER";
+
+const UNDO_CLASS_BY_TYPE: Record<GameCommand["type"], UndoClass> = {
+  NOOP: "REPLAYABLE",
+  RECORD_DEED: "REPLAYABLE",
+  MOVE_WARBAND: "REPLAYABLE",
+  START_CONSTRUCTION: "UNDOABLE",
+  CANCEL_CONSTRUCTION: "UNDOABLE",
+  RECRUIT_REGIMENT: "UNDOABLE",
+  CANCEL_RECRUITMENT: "UNDOABLE",
+  START_EXPEDITION: "UNDOABLE",
+  CANCEL_EXPEDITION: "UNDOABLE",
+  START_SIEGE: "BARRIER",
+  SET_SIEGE_RATIONS: "BARRIER",
+  BUILD_SIEGE_EQUIPMENT: "BARRIER",
+  LIFT_SIEGE: "BARRIER",
+  RESOLVE_SIEGE_ASSAULT: "BARRIER",
+  APPLY_WARBAND_BATTLE: "BARRIER",
+  UNLOCK_TRADITION: "UNDOABLE",
+  UNLOCK_SCIENCE: "UNDOABLE",
+  SET_WARBAND_DRILL: "UNDOABLE",
+  PILLAGE_SETTLEMENT: "BARRIER",
+  SET_CULT_FOCUS: "UNDOABLE",
+  CHOOSE_FAITH_PATH: "BARRIER",
+  RESOLVE_DILEMMA: "BARRIER",
+  PROPOSE_TREATY: "BARRIER",
+  RESPOND_TREATY: "BARRIER",
+  DECLARE_WAR: "BARRIER",
+  BREAK_TREATY: "BARRIER",
+  EXECUTE_COVERT_OP: "BARRIER"
 };
 
 export interface UndoLog {
@@ -38,8 +40,14 @@ export interface UndoLog {
   readonly state: GameState;
 }
 
+export interface UndoPlan {
+  readonly removed: GameCommand;
+  readonly commands: readonly GameCommand[];
+  readonly state: GameState;
+}
+
 export function isUndoableCommand(command: GameCommand): boolean {
-  return UNDOABLE_BY_TYPE[command.type];
+  return UNDO_CLASS_BY_TYPE[command.type] === "UNDOABLE";
 }
 
 export function replayCommands(
@@ -56,22 +64,40 @@ export function recordCommand(
   command: GameCommand,
   after: GameState
 ): UndoLog {
-  if (!isUndoableCommand(command)) {
+  if (UNDO_CLASS_BY_TYPE[command.type] === "BARRIER") {
     return { base: after, commands: [], state: after };
   }
   const current = log !== null && log.state === before ? log : { base: before, commands: [] };
   return { base: current.base, commands: [...current.commands, command], state: after };
 }
 
-export function canUndoLastCommand(log: UndoLog | null, current: GameState): boolean {
-  return log !== null && log.state === current && log.commands.length > 0;
+export function planUndo(
+  base: GameState,
+  commands: readonly GameCommand[],
+  hexMap: HexMap
+): UndoPlan | null {
+  for (let index = commands.length - 1; index >= 0; index--) {
+    const command = commands[index]!;
+    const undoClass = UNDO_CLASS_BY_TYPE[command.type];
+    if (undoClass === "BARRIER") return null;
+    if (undoClass !== "UNDOABLE") continue;
+    const remaining = commands.filter((_, i) => i !== index);
+    try {
+      const state = replayCommands(base, remaining, hexMap);
+      return { removed: command, commands: remaining, state };
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
-export function undoLastCommand(log: UndoLog, hexMap: HexMap): UndoLog {
-  const commands = log.commands.slice(0, -1);
-  return {
-    base: log.base,
-    commands,
-    state: replayCommands(log.base, commands, hexMap)
-  };
+export function canUndoLastCommand(log: UndoLog | null, current: GameState, hexMap: HexMap): boolean {
+  return log !== null && log.state === current && planUndo(log.base, log.commands, hexMap) !== null;
+}
+
+export function undoLastCommand(log: UndoLog, hexMap: HexMap): UndoLog | null {
+  const plan = planUndo(log.base, log.commands, hexMap);
+  if (plan === null) return null;
+  return { base: log.base, commands: plan.commands, state: plan.state };
 }

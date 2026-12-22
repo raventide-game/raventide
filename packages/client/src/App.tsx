@@ -7,7 +7,6 @@ import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   canAfford,
-  canUndoLastCommand,
   computeFactionDecayGraceTurns,
   computeFactionFieldDrillUpkeep,
   computeFactionResearchPerTurn,
@@ -95,8 +94,7 @@ import {
   recordCommand,
   seasonalShare,
   type Season,
-  isUndoableCommand,
-  undoLastCommand,
+  planUndo,
   type UndoLog,
   type TurnResult
 } from "@raventide/engine";
@@ -1278,29 +1276,29 @@ export function App() {
     gameState.monthIndex
   ]);
 
-  const undoTopCommand: GameCommand | undefined = isMpMatch
-    ? mpQueuedCommands.at(-1)
-    : undoLog !== null && canUndoLastCommand(undoLog, gameState)
-      ? undoLog.commands.at(-1)
-      : undefined;
+  const undoPlan = isMpMatch
+    ? planUndo(gameState, mpQueuedCommands, hexMap)
+    : undoLog !== null && undoLog.state === gameState
+      ? planUndo(undoLog.base, undoLog.commands, hexMap)
+      : null;
+  const undoTopCommand: GameCommand | undefined = undoPlan?.removed;
   const canUndo =
-    undoTopCommand !== undefined &&
-    isUndoableCommand(undoTopCommand) &&
+    undoPlan !== null &&
     !advancingTurn &&
     !(battleModalOpen && battleModalLocked) &&
     !(isMpMatch && mpSnapshot.localCommittedThisTurn);
 
   const handleUndo = () => {
-    if (!canUndo) return;
+    if (!canUndo || undoPlan === null) return;
     if (isMpMatch) {
-      setMpQueuedCommandsSynced(mpQueuedCommandsRef.current.slice(0, -1));
-      return;
+      setMpQueuedCommandsSynced([...undoPlan.commands]);
+    } else if (undoLog !== null) {
+      stateGenRef.current += 1;
+      setUndoLog({ base: undoLog.base, commands: undoPlan.commands, state: undoPlan.state });
+      setGameState(undoPlan.state);
     }
-    if (undoLog === null) return;
-    const next = undoLastCommand(undoLog, hexMap);
-    stateGenRef.current += 1;
-    setUndoLog(next);
-    setGameState(next.state);
+    setConstructionMessage({ kind: "", message: "" });
+    setExpeditionFeedback({ kind: "", message: "" });
   };
 
   const handleAdvanceSeason = async () => {
@@ -3231,7 +3229,7 @@ export function App() {
           disabled={!canUndo}
           title={
             undoTopCommand !== undefined && canUndo
-              ? `Undo: ${undoLabel(undoTopCommand)}`
+              ? `Undo: ${undoLabel(undoTopCommand)} (warband moves are kept)`
               : "Nothing to undo this turn"
           }
           onClick={handleUndo}

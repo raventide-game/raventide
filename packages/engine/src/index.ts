@@ -29,10 +29,12 @@ export {
 export {
   canUndoLastCommand,
   isUndoableCommand,
+  planUndo,
   recordCommand,
   replayCommands,
   undoLastCommand,
-  type UndoLog
+  type UndoLog,
+  type UndoPlan
 } from "./state/undo.js";
 export {
   MONTHS_PER_SEASON,
