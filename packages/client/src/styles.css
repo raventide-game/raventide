@@ -2257,3 +2257,245 @@ body,
     min-height: 360px;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* M9: Peer-to-Peer WebRTC Multiplayer Lobby, Sync HUD & Manual SDP           */
+/* -------------------------------------------------------------------------- */
+.mp-modal-overlay {
+  z-index: 55;
+}
+
+.mp-modal-box {
+  width: min(860px, 95vw);
+}
+
+.mp-status-banner {
+  font-size: 0.78rem;
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+
+.mp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-join-section,
+.mp-summary-section,
+.mp-roster-section,
+.mp-launch-section,
+.mp-match-actions-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mp-form-span-full {
+  grid-column: 1 / -1;
+}
+
+.mp-input {
+  width: 100%;
+  background: rgba(15, 25, 38, 0.92);
+  border: 1px solid rgba(135, 180, 219, 0.35);
+  border-radius: 6px;
+  color: #e6edf3;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  font-family: inherit;
+}
+
+.mp-input:focus {
+  outline: none;
+  border-color: #e7c58a;
+}
+
+.mp-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.mp-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.mp-chain-card {
+  grid-column: span 1;
+}
+
+.mp-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mp-roster-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+}
+
+.mp-roster-row.active {
+  border-color: rgba(231, 197, 138, 0.65);
+  background: rgba(198, 156, 87, 0.14);
+}
+
+.mp-roster-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-roster-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-coordinator-badge {
+  font-size: 0.66rem;
+  padding: 1px 7px;
+  letter-spacing: 0.03em;
+}
+
+.mp-launch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.mp-map-summary {
+  padding: 9px 11px;
+}
+
+.mp-helper-text {
+  font-size: 0.78rem;
+  color: #b7cadb;
+}
+
+.mp-desync-banner {
+  font-weight: 600;
+  border-color: rgba(255, 123, 114, 0.65);
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.mp-vote-bot-btn {
+  border-color: rgba(244, 196, 98, 0.55);
+  background: rgba(74, 46, 22, 0.72);
+  color: #fde4b4;
+}
+
+.mp-vote-bot-btn:hover:not(:disabled) {
+  background: rgba(102, 63, 28, 0.88);
+}
+
+.mp-sdp-panel {
+  gap: 10px;
+}
+
+.mp-sdp-step {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(16, 26, 38, 0.72);
+  border: 1px solid rgba(135, 180, 219, 0.22);
+}
+
+.mp-sdp-textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+/* Compact In-Match P2P Sync HUD Card */
+.mp-hud-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(17, 29, 43, 0.86);
+  border: 1px solid rgba(198, 156, 87, 0.52);
+  box-shadow: inset 0 0 0 1px rgba(135, 180, 219, 0.14);
+}
+
+.mp-hud-bar.desynced {
+  border-color: rgba(255, 123, 114, 0.75);
+  background: rgba(58, 18, 22, 0.82);
+}
+
+.mp-hud-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(198, 156, 87, 0.24);
+}
+
+.mp-hud-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #e7c58a;
+}
+
+.mp-hud-clan {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #cfe4f7;
+}
+
+.mp-hud-coord-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-hud-commit-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.mp-hud-votes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.mp-hud-vote-btn {
+  width: 100%;
+  height: auto;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .mp-form-grid,
+  .mp-launch-grid {
+    grid-template-columns: 1fr;
+  }
+}

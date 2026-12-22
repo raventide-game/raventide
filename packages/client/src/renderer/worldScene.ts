@@ -698,19 +698,19 @@ export function mountWorldScene(
     const startTime = lastTime;
 
     const wakeRenderLoop = (): void => {
-      if (!isSoftwareWebGL || disposed || contextLost) return;
+      if (disposed || contextLost || document.hidden) return;
       if (throttleTimerId !== 0) {
         window.clearTimeout(throttleTimerId);
         throttleTimerId = 0;
-        if (frameId === 0) {
-          lastTime = performance.now();
-          frameId = requestAnimationFrame(renderLoop);
-        }
+      }
+      if (frameId === 0) {
+        lastTime = performance.now();
+        frameId = requestAnimationFrame(renderLoop);
       }
     };
 
     const renderLoop = (now: number): void => {
-      if (disposed || contextLost || !renderer) {
+      if (disposed || contextLost || !renderer || document.hidden) {
         frameId = 0;
         return;
       }
@@ -746,16 +746,34 @@ export function mountWorldScene(
       warbandBundle.update(elapsed);
       renderer.render(scene, camera);
       frameId = 0;
+      if (disposed || contextLost || document.hidden) {
+        return;
+      }
       if (isSoftwareWebGL && keysHeld.size === 0) {
         // Yield main-thread headroom on CPU software WebGL (e.g. headless CI SwiftShader)
         throttleTimerId = window.setTimeout(() => {
           throttleTimerId = 0;
-          if (!disposed && !contextLost) {
+          if (!disposed && !contextLost && !document.hidden) {
             frameId = requestAnimationFrame(renderLoop);
           }
         }, 300);
       } else {
         frameId = requestAnimationFrame(renderLoop);
+      }
+    };
+
+    const onVisibilityChange = (): void => {
+      if (document.hidden) {
+        if (throttleTimerId !== 0) {
+          window.clearTimeout(throttleTimerId);
+          throttleTimerId = 0;
+        }
+        if (frameId !== 0) {
+          cancelAnimationFrame(frameId);
+          frameId = 0;
+        }
+      } else {
+        wakeRenderLoop();
       }
     };
 
@@ -774,7 +792,7 @@ export function mountWorldScene(
 
     const onContextRestored = (): void => {
       contextLost = false;
-      if (!disposed && frameId === 0 && throttleTimerId === 0) {
+      if (!disposed && !document.hidden && frameId === 0 && throttleTimerId === 0) {
         lastTime = performance.now();
         frameId = requestAnimationFrame(renderLoop);
       }
@@ -789,6 +807,7 @@ export function mountWorldScene(
     dom.addEventListener("contextmenu", onContextMenu);
     dom.addEventListener("webglcontextlost", onContextLost);
     dom.addEventListener("webglcontextrestored", onContextRestored);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("resize", onResize);
@@ -803,6 +822,7 @@ export function mountWorldScene(
       dom.removeEventListener("contextmenu", onContextMenu);
       dom.removeEventListener("webglcontextlost", onContextLost);
       dom.removeEventListener("webglcontextrestored", onContextRestored);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
@@ -814,7 +834,9 @@ export function mountWorldScene(
 
     renderer.render(scene, camera);
     const initMs = Math.round((performance.now() - initStart) * 100) / 100;
-    frameId = requestAnimationFrame(renderLoop);
+    if (!document.hidden) {
+      frameId = requestAnimationFrame(renderLoop);
+    }
 
     const activeRenderer = renderer;
 
