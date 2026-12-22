@@ -3242,7 +3242,7 @@ export function App() {
           disabled={!canUndo}
           title={
             undoTopCommand !== undefined && canUndo
-              ? `Undo: ${undoLabel(undoTopCommand)} (warband moves are kept)`
+              ? `Undo: ${undoLabel(undoTopCommand)}${undoPlan?.commands.some((c) => c.type === "MOVE_WARBAND") ? " (warband moves are kept)" : ""}`
               : "Nothing to undo this turn"
           }
           onClick={handleUndo}
