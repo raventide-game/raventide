@@ -1333,7 +1333,8 @@ export function App() {
             ...botCommands
           ]
         },
-        hexMap
+        hexMap,
+        { skipInvalidCommands: true }
       );
       stateGenRef.current += 1;
       setGameState(res.state);
