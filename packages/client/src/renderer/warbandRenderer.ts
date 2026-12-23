@@ -107,7 +107,6 @@ function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.B
 
 interface WarbandVisual {
   readonly root: THREE.Group;
-  readonly baseRingMat: THREE.MeshBasicMaterial;
   readonly stealthRing: THREE.Mesh;
   readonly primary: THREE.Color;
   readonly accent: THREE.Color;
@@ -117,6 +116,7 @@ interface WarbandVisual {
   baseY: number;
   embarked: boolean;
   isSelected: boolean;
+  isExhausted: boolean;
   anim: {
     readonly coords: readonly AxialCoord[];
     readonly points: readonly PathPoint[];
@@ -196,6 +196,15 @@ export function createWarbandRenderer(
   baseRingGeom.rotateX(-Math.PI / 2);
   const stealthRingGeom = track(new THREE.RingGeometry(0.49, 0.61, 18));
   stealthRingGeom.rotateX(-Math.PI / 2);
+  const baseRingMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
 
   const outlineMat = track(
     new THREE.MeshBasicMaterial({ color: 0x141920, side: THREE.BackSide })
@@ -224,6 +233,7 @@ export function createWarbandRenderer(
     readonly geom: THREE.BufferGeometry;
     readonly mat: THREE.Material;
     count: number;
+    renderOrder: number;
   }
   const parts: InstancedPart[] = [];
   const makePart = (geom: THREE.BufferGeometry, mat: THREE.Material): InstancedPart => {
@@ -231,7 +241,8 @@ export function createWarbandRenderer(
       mesh: new THREE.InstancedMesh(geom, mat, 16),
       geom,
       mat,
-      count: 0
+      count: 0,
+      renderOrder: 0
     };
     part.mesh.frustumCulled = false;
     part.mesh.visible = false;
@@ -245,6 +256,9 @@ export function createWarbandRenderer(
   const shieldPart = makePart(shieldGeom, tintMat);
   const spearPart = makePart(spearGeom, woodMat);
   const bowPart = makePart(bowGeom, woodMat);
+  const baseRingPart = makePart(baseRingGeom, baseRingMat);
+  baseRingPart.renderOrder = 4;
+  baseRingPart.mesh.renderOrder = 4;
   const polePart = makePart(bannerPoleGeom, woodMat);
   const clothPart = makePart(bannerClothGeom, tintMat);
   const emblemParts = new Map<FactionEmblem, InstancedPart>();
@@ -263,6 +277,7 @@ export function createWarbandRenderer(
     while (capacity < needed) capacity *= 2;
     part.mesh = new THREE.InstancedMesh(part.geom, part.mat, capacity);
     part.mesh.frustumCulled = false;
+    part.mesh.renderOrder = part.renderOrder;
     group.add(part.mesh);
   };
 
@@ -417,20 +432,7 @@ export function createWarbandRenderer(
 
   const buildVisualForWarband = (wb: Warband): WarbandVisual => {
     const palette = factionPalette(wb.factionId);
-    const baseRingMat = new THREE.MeshBasicMaterial({
-      color: palette.primary,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-
     const root = new THREE.Group();
-    const baseRing = new THREE.Mesh(baseRingGeom, baseRingMat);
-    baseRing.position.y = 0.03;
-    baseRing.renderOrder = 4;
-    root.add(baseRing);
-
     const stealthRing = new THREE.Mesh(stealthRingGeom, stealthMat);
     stealthRing.position.y = 0.035;
     stealthRing.visible = false;
@@ -440,7 +442,6 @@ export function createWarbandRenderer(
 
     return {
       root,
-      baseRingMat,
       stealthRing,
       layout: layoutWarband(wb.regiments, wb.embarked),
       primary: new THREE.Color(palette.primary),
@@ -450,6 +451,7 @@ export function createWarbandRenderer(
       baseY: 0,
       embarked: wb.embarked,
       isSelected: false,
+      isExhausted: false,
       anim: null
     };
   };
@@ -507,23 +509,12 @@ export function createWarbandRenderer(
 
       vis.stealthRing.visible = isWarbandStealthed(field.hexMap, wb);
 
-      const palette = factionPalette(wb.factionId);
-      if (vis.isSelected) {
-        vis.baseRingMat.color.setHex(0xffe07a);
-        vis.baseRingMat.opacity = 0.98;
-      } else if (wb.factionId === viewerFactionId && wb.remainingMp <= 0) {
-        vis.baseRingMat.color.setHex(0x708090);
-        vis.baseRingMat.opacity = 0.55;
-      } else {
-        vis.baseRingMat.color.setHex(palette.primary);
-        vis.baseRingMat.opacity = 0.95;
-      }
+      vis.isExhausted = wb.factionId === viewerFactionId && wb.remainingMp <= 0;
     }
 
     for (const [id, vis] of visuals) {
       if (!activeIds.has(id)) {
         group.remove(vis.root);
-        vis.baseRingMat.dispose();
         visuals.delete(id);
       }
     }
@@ -537,7 +528,7 @@ export function createWarbandRenderer(
     for (const part of [bodyPart, bodyOutlinePart, headPart, shieldPart, spearPart, bowPart]) {
       ensureCapacity(part, figures);
     }
-    for (const part of [polePart, clothPart, ...emblemParts.values()]) ensureCapacity(part, visuals.size);
+    for (const part of [baseRingPart, polePart, clothPart, ...emblemParts.values()]) ensureCapacity(part, visuals.size);
     for (const part of [shipWoodPart, shipSailPart, shipAccentPart]) ensureCapacity(part, ships);
   };
 
@@ -559,6 +550,9 @@ export function createWarbandRenderer(
   const tmpScale = new THREE.Vector3();
   const yAxis = new THREE.Vector3(0, 1, 0);
   const archerTint = new THREE.Color(0x6b5a3a);
+  const ringMatrix = new THREE.Matrix4();
+  const selectedRingColor = new THREE.Color(0xffe07a);
+  const exhaustedRingColor = new THREE.Color(0x708090);
   const tmpColor = new THREE.Color();
 
   const writeInstance = (part: InstancedPart, matrix: THREE.Matrix4, color?: THREE.Color): void => {
@@ -632,6 +626,17 @@ export function createWarbandRenderer(
         if (f.kind === "archer") writeInstance(bowPart, m);
       }
 
+      ringMatrix.compose(
+        tmpPos.set(vis.root.position.x, vis.root.position.y + 0.03, vis.root.position.z),
+        tmpQuat.identity(),
+        tmpScale.setScalar(1)
+      );
+      writeInstance(
+        baseRingPart,
+        ringMatrix,
+        vis.isSelected ? selectedRingColor : vis.isExhausted ? exhaustedRingColor : vis.primary
+      );
+
       const b = vis.layout.banner;
       writeInstance(polePart, placeLocal(b.x, 0, b.z, 0, 1));
       const clothMatrix = placeLocal(b.x, 0.7, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1);
@@ -666,7 +671,6 @@ export function createWarbandRenderer(
       clearReachable();
       for (const vis of visuals.values()) {
         group.remove(vis.root);
-        vis.baseRingMat.dispose();
       }
       visuals.clear();
       for (const part of parts) part.mesh.dispose();
