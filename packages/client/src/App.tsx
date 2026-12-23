@@ -116,10 +116,15 @@ import {
   type AutoSaveMeta
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
-import { DilemmaModal, formatTurnsLeft } from "./ui/DilemmaModal";
+import { DilemmaModal } from "./ui/DilemmaModal";
 import { FirstTurnGuide } from "./ui/FirstTurnGuide";
 import { TurnReport } from "./ui/TurnReport";
-import { buildTurnReportLines } from "./ui/turnReportLines";
+import {
+  buildNextHint,
+  buildProvisionLines,
+  buildTurnReportLines,
+  formatTurnsLeft
+} from "./ui/turnReportLines";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { MapEditorModal } from "./ui/MapEditorModal";
 import { GameSetupScreen } from "./ui/GameSetupScreen";
@@ -1351,7 +1356,11 @@ export function App() {
       const treasuryBefore = snapshotState.factions.find((f) => f.id === activeFactionId)?.treasury;
       const treasuryAfter = res.state.factions.find((f) => f.id === activeFactionId)?.treasury;
       if (treasuryBefore && treasuryAfter) {
-        setTurnReportLines(buildTurnReportLines(treasuryBefore, treasuryAfter, res.events));
+        setTurnReportLines([
+          ...buildTurnReportLines(treasuryBefore, treasuryAfter, res.events),
+          ...buildProvisionLines(res.state, activeFactionId),
+          buildNextHint(res.state, activeFactionId)
+        ]);
       }
       setMoveFeedback("");
       setSiegeFeedback({ kind: "", message: "" });

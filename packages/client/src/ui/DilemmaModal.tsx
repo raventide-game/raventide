@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { formatTurnsLeft } from "./turnReportLines";
 import {
   DILEMMA_BY_ID,
   dilemmaTurnsRemaining,
@@ -67,10 +68,6 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => el.offsetParent !== null
   );
-}
-
-export function formatTurnsLeft(turns: number): string {
-  return `expires in ${turns} ${turns === 1 ? "turn" : "turns"}`;
 }
 
 function formatSigned(value: number): string {
