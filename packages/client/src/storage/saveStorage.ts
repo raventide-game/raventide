@@ -13,7 +13,7 @@ export interface AutoSaveMeta {
 export interface StoredAutoSave {
   readonly bytes: Uint8Array;
   readonly meta: AutoSaveMeta;
-  readonly mapJson?: string;
+  readonly mapJson?: string | undefined;
 }
 
 const DB_NAME = "raventide-saves";
