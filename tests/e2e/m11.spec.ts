@@ -300,7 +300,7 @@ test("M11 main menu moves focus inside and keeps Tab inside", async ({ page }) =
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
 
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("main-menu-map-editor-btn")).toBeFocused();
+  await expect(page.getByTestId("music-credits").locator("summary")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
   await page.keyboard.press("Tab");

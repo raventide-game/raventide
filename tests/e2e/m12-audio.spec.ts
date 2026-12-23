@@ -54,6 +54,21 @@ test("M12 music starts only after the first input", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("M12 music can be muted from the main menu", async ({ page }) => {
+  const errors = collectErrors(page);
+  await probeAudio(page);
+  await page.goto("/");
+  await expect(page.getByTestId("main-menu")).toBeVisible();
+  const mute = page.getByTestId("main-menu").getByTestId("music-mute-btn");
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  expect(await audioState(page)).toEqual([expect.objectContaining({ muted: true })]);
+  await mute.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("main-menu").getByTestId("music-volume")).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test("M12 music volume and mute persist across reload", async ({ page }) => {
   const errors = collectErrors(page);
   await probeAudio(page);

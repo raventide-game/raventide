@@ -1,4 +1,5 @@
 import { useEffect, useRef, type JSX } from "react";
+import { MusicSettingsPanel } from "./MusicSettingsPanel";
 
 export interface MainMenuProps {
   readonly open: boolean;
@@ -38,8 +39,12 @@ export function MainMenu({
     if (!open) return;
     const dialog = dialogRef.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const buttons = (): HTMLButtonElement[] =>
-      Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+    const buttons = (): HTMLElement[] =>
+      Array.from(
+        dialog?.querySelectorAll<HTMLElement>(
+          "button:not([disabled]), input:not([disabled]), summary, details[open] a[href]"
+        ) ?? []
+      );
     buttons()[0]?.focus();
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key !== "Tab" || !dialog) return;
@@ -122,6 +127,7 @@ export function MainMenu({
             Map Editor
           </button>
         </div>
+        <MusicSettingsPanel />
         {status && (
           <div className="hud-save-status err" role="alert" data-testid="main-menu-status">
             {status}

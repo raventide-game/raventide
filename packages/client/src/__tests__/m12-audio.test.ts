@@ -9,6 +9,7 @@ import {
   parseMusicSettings,
   PLAYLIST
 } from "../audio/musicState.js";
+import { MainMenu } from "../ui/MainMenu.js";
 import { MusicSettingsPanel } from "../ui/MusicSettingsPanel.js";
 
 function fakeSetup(stored: string | null = null, rejectFirst = false) {
@@ -169,5 +170,25 @@ describe("MusicSettingsPanel", () => {
         expect(markup).toContain(text);
       }
     }
+  });
+});
+
+describe("MainMenu", () => {
+  it("offers the music controls before a game starts", () => {
+    const noop = (): void => undefined;
+    const markup = renderToStaticMarkup(
+      createElement(MainMenu, {
+        open: true,
+        continueLabel: null,
+        status: "",
+        onNewGame: noop,
+        onContinue: noop,
+        onLoadGame: noop,
+        onMultiplayer: noop,
+        onMapEditor: noop
+      })
+    );
+    expect(markup).toContain('data-testid="music-mute-btn"');
+    expect(markup).toContain('data-testid="music-volume"');
   });
 });
