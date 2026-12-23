@@ -3,11 +3,13 @@ import {
   computeStateHash,
   createInitialState,
   HexMap,
+  MAX_MAP_PLAYERS,
   TWIN_FJORDS_MAP,
   type NewGameConfig
 } from "@raventide/engine";
 import {
   buildGameConfigFromSetup,
+  MAX_BOT_SLOTS,
   parseSeedInput,
   type GameSetupInput
 } from "../setup/gameSetup.js";
@@ -90,5 +92,24 @@ describe("M11 game setup config", () => {
     expect(parseSeedInput("4294967295")).toBe(4294967295);
     expect(parseSeedInput("")).toBeNull();
     expect(parseSeedInput("12x")).toBeNull();
+  });
+
+  it("offers a bot slot for every other seat of the largest map", () => {
+    expect(MAX_BOT_SLOTS).toBe(MAX_MAP_PLAYERS - 1);
+  });
+
+  it("builds one bot per slot on a map with the maximum player count", () => {
+    const map = {
+      ...TWIN_FJORDS_MAP,
+      maxPlayers: MAX_MAP_PLAYERS,
+      starts: Array.from({ length: MAX_MAP_PLAYERS }, (_, i) => TWIN_FJORDS_MAP.starts[i % TWIN_FJORDS_MAP.starts.length]!)
+    };
+    const result = buildGameConfigFromSetup(
+      input({ map, botPersonalities: Array.from({ length: MAX_BOT_SLOTS }, () => "RANDOM" as const) })
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.factions).toHaveLength(MAX_MAP_PLAYERS);
+    expect(result.config.factions.filter((f) => !f.isHuman)).toHaveLength(MAX_BOT_SLOTS);
   });
 });

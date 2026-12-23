@@ -1,5 +1,6 @@
 import {
   BOT_PERSONALITIES,
+  MAX_MAP_PLAYERS,
   Xoshiro128StarStar,
   type BotPersonality,
   type MapDefinition,
@@ -9,6 +10,7 @@ import {
 export const HUMAN_FACTION_ID = "clan-bjorn";
 export const DEFAULT_PLAYER_NAME = "Clan Bjorn";
 export const MAX_PLAYER_NAME_LENGTH = 40;
+export const MAX_BOT_SLOTS = MAX_MAP_PLAYERS - 1;
 export const MAX_SETUP_SEED = 4294967295;
 export const SEED_ERROR_MESSAGE = `Seed must be a whole number from 0 to ${MAX_SETUP_SEED}.`;
 

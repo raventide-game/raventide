@@ -26,6 +26,7 @@ import {
 } from "@raventide/engine";
 import {
   DEFAULT_PLAYER_NAME,
+  MAX_BOT_SLOTS,
   MAX_PLAYER_NAME_LENGTH,
   SEED_ERROR_MESSAGE,
   botCountRange,
@@ -49,7 +50,6 @@ type SetupTab = "handcrafted" | "procedural";
 
 const SETUP_TABS: readonly SetupTab[] = ["handcrafted", "procedural"];
 const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
-const MAX_BOT_SLOTS = 7;
 
 const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 const PROC_SEED_DEBOUNCE_MS = 160;
