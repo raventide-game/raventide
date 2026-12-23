@@ -338,6 +338,11 @@ export function DilemmaModal({
                         type="button"
                         className="hud-btn-secondary"
                         data-testid={`choose-dilemma-${opt.id}`}
+                        aria-label={
+                          opt.costSilver !== undefined
+                            ? `Choose: ${opt.label} (${opt.costSilver} Silver)`
+                            : `Choose: ${opt.label}`
+                        }
                         disabled={isDisabled}
                         title={disabledTooltip}
                         onClick={() => onResolveDilemma(activePending.instanceId, opt.id)}
