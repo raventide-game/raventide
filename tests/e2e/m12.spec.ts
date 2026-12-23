@@ -145,8 +145,21 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Scouts");
   const hashBefore = (await page.getByTestId("state-hash").textContent())?.trim();
 
+  const start = await warbandRenderState(page, "clan-bjorn-scout");
+  expect(start).not.toBeNull();
   const target = await getTilePos(page, 4, 4);
   await page.mouse.click(target.x, target.y, { button: "right" });
+  await expect
+    .poll(
+      async () => {
+        const state = await warbandRenderState(page, "clan-bjorn-scout");
+        if (!state?.animating) return false;
+        const { q, r } = state.coord;
+        return !(q === start!.coord.q && r === start!.coord.r) && !(q === 4 && r === 4);
+      },
+      { intervals: [20], timeout: 5000 }
+    )
+    .toBe(true);
   await expect(page.getByTestId("warband-mp")).not.toHaveText("6.0 / 6.0 MP");
   const hashAfterMove = (await page.getByTestId("state-hash").textContent())?.trim();
   expect(hashAfterMove).not.toBe(hashBefore);
