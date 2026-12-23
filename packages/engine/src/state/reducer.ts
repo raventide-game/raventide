@@ -106,6 +106,11 @@ import {
   type SiegeState
 } from "../systems/siege.js";
 import {
+  evaluateVictory,
+  resolveVictoryRules,
+  VICTORY_PATH_LABELS
+} from "../systems/victory.js";
+import {
   computeWarbandMaxMp,
   computeWarbandObserver,
   findAdjacentSpawnTile,
@@ -186,6 +191,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   if (!Number.isSafeInteger(startYear)) {
     throw new RangeError(`startYear must be a safe integer, got ${startYear}`);
   }
+  const victoryRules = resolveVictoryRules(config.victory);
 
   const seenIds = new Set<string>();
   for (const f of config.factions) {
@@ -324,7 +330,9 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     covertCooldowns: [],
     covertLog: [],
     ownedSettlements,
-    exploredByFaction
+    exploredByFaction,
+    victoryRules,
+    victory: null
   };
 
   if (!map) {
@@ -2422,6 +2430,24 @@ export function applyTurnBatch(
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)
     : state.ownedSettlements;
 
+  const victory =
+    state.victory ??
+    evaluateVictory({
+      turn: state.turn,
+      rules: state.victoryRules,
+      factions: nextFactions,
+      settlements: nextSettlements,
+      relations: m7.relations
+    });
+  if (victory !== state.victory && victory !== null) {
+    const winner = nextFactions.find((f) => f.id === victory.factionId)!;
+    events.push({
+      turn: state.turn,
+      kind: "VICTORY_ACHIEVED",
+      message: `${winner.name} wins the ${VICTORY_PATH_LABELS[victory.path]}`
+    });
+  }
+
   const draftNext: GameState = {
     ...state,
     turn: nextTurn,
@@ -2440,7 +2466,8 @@ export function applyTurnBatch(
     covertCooldowns: nextCovertCooldowns,
     covertLog: m7.covertLog,
     ownedSettlements: nextOwned,
-    exploredByFaction: exploredMap
+    exploredByFaction: exploredMap,
+    victory
   };
 
   if (map) {

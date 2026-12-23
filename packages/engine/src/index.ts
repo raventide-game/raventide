@@ -477,6 +477,19 @@ export {
   type CovertOutcome
 } from "./systems/covert.js";
 export {
+  DEFAULT_RENOWN_TARGET,
+  evaluateVictory,
+  resolveVictoryRules,
+  VICTORY_PATH_LABELS,
+  VICTORY_PATHS,
+  VICTORY_TURN_LIMIT,
+  type VictoryConfig,
+  type VictoryInput,
+  type VictoryPath,
+  type VictoryResult,
+  type VictoryRules
+} from "./systems/victory.js";
+export {
   BOT_PERSONALITY_SPECS,
   TsBotPlanner,
   type BotPersonalitySpec

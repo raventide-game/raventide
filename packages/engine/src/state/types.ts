@@ -38,6 +38,7 @@ import type {
   NorseCultFocus
 } from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
+import type { VictoryConfig, VictoryResult, VictoryRules } from "../systems/victory.js";
 import type {
   ExpeditionKind,
   RecruitableRegimentKind,
@@ -100,12 +101,15 @@ export interface GameState {
   readonly covertLog: readonly CovertOpReport[];
   readonly ownedSettlements: Readonly<Record<FactionId, readonly AxialCoord[]>>;
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
+  readonly victoryRules: VictoryRules;
+  readonly victory: VictoryResult | null;
 }
 
 export interface NewGameConfig {
   readonly seed: number;
   readonly mapId: string;
   readonly startYear?: number;
+  readonly victory?: VictoryConfig;
   readonly factions: readonly {
     readonly id: FactionId;
     readonly name: string;
@@ -330,6 +334,7 @@ export interface TurnEvent {
     | "COVERT_OP_SUCCEEDED"
     | "COVERT_OP_FAILED"
     | "COVERT_OP_DETECTED"
+    | "VICTORY_ACHIEVED"
     | "COMMAND_SKIPPED";
   readonly message: string;
 }
