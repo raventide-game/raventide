@@ -1,4 +1,4 @@
-import type { Settlement, TerrainType } from "@raventide/engine";
+import type { Settlement, TerrainType, Village } from "@raventide/engine";
 import { isWaterTerrain } from "@raventide/engine";
 import { computeTerritoryOwners } from "./territory";
 import type { TerrainField } from "./terrainMath";
@@ -13,12 +13,18 @@ export interface MinimapExtent {
 
 export interface MinimapBundle {
   readonly canvas: HTMLCanvasElement;
-  update(settlements: readonly Settlement[], tiers: Uint8Array | null): void;
+  update(
+    settlements: readonly Settlement[],
+    tiers: Uint8Array | null,
+    villages: readonly Village[]
+  ): void;
   setViewport(corners: readonly { x: number; z: number }[]): void;
   dispose(): void;
 }
 
 export const MINIMAP_PIXELS = 336;
+
+const VILLAGE_MINIMAP_COLOUR = 0xb8bcc2;
 
 const TERRAIN_COLOURS: Readonly<Record<TerrainType, number>> = {
   DEEP_SEA: 0x2f6f96,
@@ -128,7 +134,11 @@ export function createMinimap(
     ctx.stroke();
   };
 
-  const update = (settlements: readonly Settlement[], tiers: Uint8Array | null): void => {
+  const update = (
+    settlements: readonly Settlement[],
+    tiers: Uint8Array | null,
+    villages: readonly Village[]
+  ): void => {
     if (!baseCtx) return;
     const owners = computeTerritoryOwners(
       field.hexMap,
@@ -156,6 +166,13 @@ export function createMinimap(
       const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
       baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
       baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
+    }
+    for (const v of villages) {
+      const idx = field.hexMap.getTileIndex(v.coord.q, v.coord.r);
+      if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
+      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      baseCtx.fillStyle = cssColour(VILLAGE_MINIMAP_COLOUR);
+      baseCtx.fillRect(p.x - half * 0.8, p.y - half * 0.8, size * 0.8, size * 0.8);
     }
     draw();
   };
