@@ -254,6 +254,7 @@ declare global {
       getRenderStats: () => { initMs: number; drawCalls: number; triangles: number };
       getWarbandRenderState: (id: string) => { coord: AxialCoord; animating: boolean } | null;
       getRoadSegmentCount: () => number;
+      getKeyboardCursor: () => AxialCoord | null;
     };
   }
 }
@@ -459,6 +460,14 @@ export function App() {
 
   const activeWarband =
     selectedWarband ?? (warbandOnSelectedTile?.factionId === activeFactionId ? warbandOnSelectedTile : null);
+
+  const keyboardCursorCoord =
+    activeWarband && activeWarband.factionId === activeFactionId ? activeWarband.coord : null;
+  const keyboardCursorCoordRef = useRef<AxialCoord | null>(null);
+  keyboardCursorCoordRef.current = keyboardCursorCoord;
+  useEffect(() => {
+    sceneRef.current?.setKeyboardCursor(keyboardCursorCoord);
+  }, [activeWarband?.id, activeWarband?.coord.q, activeWarband?.coord.r, activeFactionId]);
 
   const visibleWarbands = useMemo(
     () =>
@@ -905,11 +914,13 @@ export function App() {
         }
       });
       sceneRef.current = handle;
+      handle.setKeyboardCursor(keyboardCursorCoordRef.current);
       window.__RAVENTIDE_DEBUG__ = {
         getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord),
         getRenderStats: () => handle.getRenderStats(),
         getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id),
-        getRoadSegmentCount: () => handle.getRoadSegmentCount()
+        getRoadSegmentCount: () => handle.getRoadSegmentCount(),
+        getKeyboardCursor: () => handle.getKeyboardCursor()
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {
@@ -3691,6 +3702,8 @@ export function App() {
             })()}
             <div className="hud-muted">
               Right-Click any highlighted hex to march or embark.
+              <br />
+              Keys: with a warband selected, arrows move the cursor, Enter moves, Esc cancels. Otherwise arrows pan.
             </div>
             {adjacentBesiegeableSettlement && (() => {
               const siegeDisabledReasons: string[] = [];

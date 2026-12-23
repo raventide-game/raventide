@@ -1,0 +1,35 @@
+import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
+
+type KeyboardDebugWindow = Window & {
+  __RAVENTIDE_DEBUG__?: { getKeyboardCursor(): { q: number; r: number } | null };
+};
+
+function readKeyboardCursor(page: Page) {
+  return page.evaluate(() => (window as KeyboardDebugWindow).__RAVENTIDE_DEBUG__!.getKeyboardCursor());
+}
+
+function readCameraLabel(page: Page) {
+  return page.evaluate(() => document.body.innerText.match(/Cam \([^)]*\)/)?.[0] ?? "");
+}
+
+test("arrow keys step a hex cursor for the selected warband and Escape cancels it", async ({ page }) => {
+  await startDefaultGame(page);
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: 2, r: 4 });
+
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: 3, r: 4 });
+
+  await page.keyboard.press("Escape");
+  await expect.poll(() => readKeyboardCursor(page)).toBeNull();
+});
+
+test("arrow keys pan the camera on a single tap when no warband cursor is active", async ({ page }) => {
+  await startDefaultGame(page);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => readKeyboardCursor(page)).toBeNull();
+  const before = await readCameraLabel(page);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => readCameraLabel(page)).not.toBe(before);
+});

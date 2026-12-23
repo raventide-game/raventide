@@ -8,6 +8,7 @@ import {
   type MapTile,
   type ReachableTile,
   type Settlement,
+  hexNeighbors,
   type Warband,
   worldToAxial
 } from "@raventide/engine";
@@ -51,6 +52,12 @@ export interface WorldSceneCallbacks {
 }
 
 const START_VIEW_DISTANCE = 13;
+const CURSOR_KEY_DIRECTIONS: Readonly<Record<string, "up" | "down" | "left" | "right">> = {
+  arrowup: "up",
+  arrowdown: "down",
+  arrowleft: "left",
+  arrowright: "right"
+};
 const RIGHT_PANEL_INSET_PX = 336;
 
 export interface WorldSceneOptions extends WorldSceneCallbacks {
@@ -62,6 +69,10 @@ export interface WorldSceneOptions extends WorldSceneCallbacks {
 export interface WorldSceneHandle {
   selectHex(coord: AxialCoord | null): void;
   setPathPreview(path: readonly AxialCoord[]): void;
+  setKeyboardCursor(coord: AxialCoord | null): void;
+  getKeyboardCursor(): AxialCoord | null;
+  setKeyboardCursor(coord: AxialCoord | null): void;
+  getKeyboardCursor(): AxialCoord | null;
   setVisibility(visibility: FactionVisibility | null): void;
   syncWarbands(
     warbands: readonly Warband[],
@@ -353,6 +364,44 @@ export function mountWorldScene(
     track(hoverRing.geometry);
     track(hoverRing.material);
     scene.add(hoverRing.mesh);
+
+    const cursorRing = createConformingHexRing(0x7fd3ff, 0.95, 5);
+    track(cursorRing.geometry);
+    track(cursorRing.material);
+    scene.add(cursorRing.mesh);
+    let keyboardCursor: AxialCoord | null = null;
+    const setKeyboardCursorState = (coord: AxialCoord | null): void => {
+      keyboardCursor = coord ? { q: coord.q, r: coord.r } : null;
+      cursorRing.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
+      wakeRenderLoop();
+    };
+    const stepKeyboardCursor = (direction: "up" | "down" | "left" | "right"): void => {
+      if (keyboardCursor === null) return;
+      const from = hexMap.getTileIndex(keyboardCursor.q, keyboardCursor.r);
+      if (from === -1) return;
+      const fromX = field.tileCenters[from * 3]!;
+      const fromZ = field.tileCenters[from * 3 + 2]!;
+      const dirX = direction === "left" ? -1 : direction === "right" ? 1 : 0;
+      const dirZ = direction === "up" ? -1 : direction === "down" ? 1 : 0;
+      let best: AxialCoord | null = null;
+      let bestScore = 0.35;
+      for (const n of hexNeighbors(keyboardCursor)) {
+        const idx = hexMap.getTileIndex(n.q, n.r);
+        if (idx === -1) continue;
+        const dx = field.tileCenters[idx * 3]! - fromX;
+        const dz = field.tileCenters[idx * 3 + 2]! - fromZ;
+        const length = Math.hypot(dx, dz);
+        if (length === 0) continue;
+        const score = (dx * dirX + dz * dirZ) / length;
+        if (score > bestScore) {
+          bestScore = score;
+          best = n;
+        }
+      }
+      if (best) {
+        setKeyboardCursorState(best);
+      }
+    };
 
     // 5. Stylized Path Preview Group (3 draw calls total: instanced nodes, instanced outlines, line)
     const pathGroup = new THREE.Group();
@@ -694,7 +743,26 @@ export function mountWorldScene(
         return;
       }
       const k = ev.key.toLowerCase();
-      if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      const cursorDirection = CURSOR_KEY_DIRECTIONS[k];
+      if (keyboardCursor !== null && cursorDirection !== undefined) {
+        ev.preventDefault();
+        stepKeyboardCursor(cursorDirection);
+        wakeRenderLoop();
+      } else if (keyboardCursor !== null && k === "enter") {
+        ev.preventDefault();
+        const tile = hexMap.getTile(keyboardCursor);
+        if (tile) options.onSelectHex?.(tile, false, true);
+      } else if (keyboardCursor !== null && k === "escape") {
+        ev.preventDefault();
+        setKeyboardCursorState(null);
+      } else if (["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+        if (!ev.repeat) {
+          const step = distance * 0.12;
+          if (k === "a" || k === "arrowleft") panInViewSpace(-step, 0);
+          else if (k === "d" || k === "arrowright") panInViewSpace(step, 0);
+          else if (k === "w" || k === "arrowup") panInViewSpace(0, step);
+          else if (k === "s" || k === "arrowdown") panInViewSpace(0, -step);
+        }
         keysHeld.add(k);
         wakeRenderLoop();
       } else if (k === "+" || k === "=") {
@@ -892,6 +960,12 @@ export function mountWorldScene(
           field,
           isCoordUnexplored(currentSelectedCoord)
         );
+      },
+      setKeyboardCursor(coord: AxialCoord | null): void {
+        setKeyboardCursorState(coord);
+      },
+      getKeyboardCursor(): AxialCoord | null {
+        return keyboardCursor ? { q: keyboardCursor.q, r: keyboardCursor.r } : null;
       },
       setPathPreview(path: readonly AxialCoord[]): void {
         if (disposed) return;
