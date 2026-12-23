@@ -11,8 +11,8 @@ You settle, raid, trade, and fight on a hex map while the seasons change.
 **Play:** <https://raventi.de>
 
 This is an early alpha.
-Multiplayer connects only players on the same local network or tabs in the same browser.
-Online play over the internet comes in a later version.
+Multiplayer uses a room code. The game sets no default relay or STUN server.
+Players on different networks need a custom relay URL, and some networks block direct connections.
 
 ## Features
 
