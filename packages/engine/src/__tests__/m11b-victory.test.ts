@@ -174,7 +174,8 @@ describe("M11b victory: Faith Hegemony", () => {
   it("ignores the traditional Norse path because it is not a chosen faith", () => {
     const result = evaluate(
       factionsWith({ p1: { faith: "NORSE_TRADITIONAL" } }),
-      settlementsOwned({ p1: 4, p2: 1, p3: 1 })
+      settlementsOwned({ p1: 4, p2: 1, p3: 1 }),
+      { rules: { ...ALL_ON, highKing: false, sagaOfRenown: false } }
     );
     expect(result).toBeNull();
   });
