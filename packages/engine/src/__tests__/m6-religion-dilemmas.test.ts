@@ -30,6 +30,8 @@ import {
   decodeSaveFile,
   DILEMMA_BY_ID,
   DILEMMA_CATALOG,
+  DILEMMA_DEADLINE_TURNS,
+  dilemmaTurnsRemaining,
   encodeSaveFile,
   FAITH_PATH_SPECS,
   getFactionCropBonusPct,
@@ -1441,5 +1443,47 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       }
     }
     expect(triggeredTargetId).toBe(coastalThrallColony.id);
+  });
+});
+
+describe("M6 dilemma deadline", () => {
+  it("lapses a pending dilemma after the deadline without effects and frees the inbox", () => {
+    const { state } = makeBaseState(6101);
+    const bjorn = state.factions.find((f) => f.id === "clan-bjorn")!;
+    const capital = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const pending = {
+      instanceId: "d-3-clan-bjorn-REFUGEE_BOATS",
+      dilemmaId: "REFUGEE_BOATS",
+      factionId: "clan-bjorn",
+      settlementId: capital.id,
+      createdTurn: 3
+    };
+    const factionMap = new Map<string, FactionState>([
+      [bjorn.id, { ...bjorn, pendingDilemmas: [pending] }]
+    ]);
+    const settlements: Settlement[] = [{ ...capital }];
+    const events: TurnEvent[] = [];
+    const rng = Xoshiro128StarStar.fromSeed(6101);
+
+    resolveReligionAndDilemmasForTurn(8, "Spring", 0, rng, factionMap, settlements, events);
+    expect(factionMap.get(bjorn.id)!.pendingDilemmas).toEqual([pending]);
+    expect(events.some((e) => e.kind === "DILEMMA_EXPIRED")).toBe(false);
+
+    const silverBefore = factionMap.get(bjorn.id)!.treasury.silver;
+    resolveReligionAndDilemmasForTurn(9, "Spring", 0, rng, factionMap, settlements, events);
+    const after = factionMap.get(bjorn.id)!;
+    expect(after.pendingDilemmas.some((p) => p.instanceId === pending.instanceId)).toBe(false);
+    expect(after.treasury.silver).toBe(silverBefore);
+    expect(after.religion.faithPath).toBe(bjorn.religion.faithPath);
+    expect(events.filter((e) => e.kind === "DILEMMA_EXPIRED")).toHaveLength(1);
+  });
+});
+
+describe("M6 dilemma deadline countdown", () => {
+  it("counts down turns until the pending dilemma lapses", () => {
+    const pending = { instanceId: "d-4-x", dilemmaId: "REFUGEE_BOATS", factionId: "clan-bjorn", settlementId: "s", createdTurn: 4 };
+    expect(dilemmaTurnsRemaining(pending, 4)).toBe(DILEMMA_DEADLINE_TURNS);
+    expect(dilemmaTurnsRemaining(pending, 9)).toBe(1);
+    expect(dilemmaTurnsRemaining(pending, 10)).toBe(0);
   });
 });

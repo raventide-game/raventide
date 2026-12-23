@@ -387,6 +387,8 @@ export {
   type DilemmaSpec
 } from "./systems/dilemmaCatalog.js";
 export {
+  DILEMMA_DEADLINE_TURNS,
+  dilemmaTurnsRemaining,
   DILEMMA_TRIGGER_CHANCE_PCT,
   applyDilemmaEffectBundle,
   computeDilemmaWeight,

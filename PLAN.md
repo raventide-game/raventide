@@ -111,7 +111,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   3. **Freedom of Faith (Syncretic)**: Minimal religious revolt, open trade with both sides, unique dual-heritage events; slower religious unity and lower zealot peaks.
 
 ### 3.6 Dynamic Events & Dilemmas
-- Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player opens it from the Dilemma button and resolves it. No new dilemma rolls while one is pending.
+- Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player resolves it or six turns pass. An unanswered dilemma lapses with no effect and frees the inbox. No new dilemma rolls while one is pending.
 - Transparent immediate impacts + visible systemic consequences (e.g., welcoming refugees adds food load + cultural tension; enslaving adds thralls + raises slave-revolt probability; rejecting hurts renown/risks retaliation).
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War

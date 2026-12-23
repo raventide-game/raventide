@@ -45,6 +45,7 @@ export interface DilemmaHistoryEntry {
 }
 
 export const DILEMMA_TRIGGER_CHANCE_PCT = 14;
+export const DILEMMA_DEADLINE_TURNS = 6;
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -307,6 +308,10 @@ export function applyDilemmaEffectBundle(
   return nextFaction;
 }
 
+export function dilemmaTurnsRemaining(pending: PendingDilemma, currentTurn: number): number {
+  return Math.max(0, pending.createdTurn + DILEMMA_DEADLINE_TURNS - currentTurn);
+}
+
 export function resolveDilemmaChoice(
   faction: FactionState,
   settlements: Settlement[],
@@ -534,6 +539,19 @@ export function resolveReligionAndDilemmasForTurn(
         });
       }
     }
+
+    pendingDilemmas = pendingDilemmas.filter((p) => {
+      if (nextTurn - p.createdTurn < DILEMMA_DEADLINE_TURNS) return true;
+      const title = Object.hasOwn(DILEMMA_BY_ID, p.dilemmaId)
+        ? DILEMMA_BY_ID[p.dilemmaId]!.title
+        : p.dilemmaId;
+      events.push({
+        turn: nextTurn,
+        kind: "DILEMMA_EXPIRED",
+        message: `${faction.name} let '${title}' lapse unanswered`
+      });
+      return false;
+    });
 
     faction = {
       ...faction,
