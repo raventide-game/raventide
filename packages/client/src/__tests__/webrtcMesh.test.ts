@@ -870,7 +870,7 @@ describe("M9 WebRtcMeshTransport", () => {
     wrongRoomPeer.disconnect();
   });
 
-  it("never opens a WebSocket unless a valid ws:// or wss:// relayUrl is explicitly provided", async () => {
+  it("opens a relay WebSocket only for an explicit wss:// relayUrl or a loopback ws:// relayUrl", async () => {
     const rtcNet = new FakeRtcNetwork();
     const wsHub = new FakeWebSocketHub();
     const createWsSpy = vi.fn(wsHub.createWebSocket);
