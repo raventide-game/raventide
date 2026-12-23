@@ -239,6 +239,7 @@ declare global {
       getTileScreenPosition: (coord: AxialCoord) => { x: number; y: number } | null;
       getRenderStats: () => { initMs: number; drawCalls: number; triangles: number };
       getWarbandRenderState: (id: string) => { coord: AxialCoord; animating: boolean } | null;
+      getRoadSegmentCount: () => number;
     };
   }
 }
@@ -892,7 +893,8 @@ export function App() {
       window.__RAVENTIDE_DEBUG__ = {
         getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord),
         getRenderStats: () => handle.getRenderStats(),
-        getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id)
+        getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id),
+        getRoadSegmentCount: () => handle.getRoadSegmentCount()
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {
@@ -3450,6 +3452,14 @@ export function App() {
                 {selectedTile.isPass ? " (Pass)" : ""}
               </span>
             </div>
+            {selectedTile.hasRoad && (
+              <div className="hud-row">
+                <span>Road</span>
+                <span className="hud-value" data-testid="selected-hex-road">
+                  Half cost along road
+                </span>
+              </div>
+            )}
             <div className="hud-row">
               <span>Elevation</span>
               <span className="hud-value" data-testid="selected-hex-elevation">
@@ -3856,7 +3866,7 @@ export function App() {
             Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
             {isHoveredUnexplored
               ? "Unexplored"
-              : (hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label)}
+              : `${hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}${hoveredTile.hasRoad ? " · Road" : ""}`}
           </div>
         )}
       </aside>
