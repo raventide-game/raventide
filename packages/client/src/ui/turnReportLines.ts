@@ -5,6 +5,7 @@ import {
   DILEMMA_BY_ID,
   dilemmaTurnsRemaining,
   type GameState,
+  hasTrackStartedThisTurn,
   MONTHS_PER_SEASON,
   monthInSeasonFor,
   VOYAGE_DESTINATION_SPECS
@@ -93,6 +94,7 @@ export function buildProvisionLines(state: GameState, factionId: string): string
 }
 
 export function buildNextHint(state: GameState, factionId: string): string {
+  if (state.victory !== null) return "";
   const faction = state.factions.find((f) => f.id === factionId);
   const holds = state.settlements.filter((s) => s.factionId === factionId);
   const pending = faction?.pendingDilemmas[0];
@@ -107,7 +109,9 @@ export function buildNextHint(state: GameState, factionId: string): string {
   const open = holds.find(
     (s) =>
       computeSettlementCapacity(s, faction).maxSlots >
-      s.buildings.length + countPendingBuilds(s)
+        s.buildings.length + countPendingBuilds(s) &&
+      (!hasTrackStartedThisTurn(s, "CIVIL", state.turn) ||
+        !hasTrackStartedThisTurn(s, "MILITARY", state.turn))
   );
   if (open) {
     return `Next: Start a building at ${open.name}.`;

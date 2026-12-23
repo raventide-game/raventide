@@ -123,4 +123,24 @@ describe("turn report siege, deadline, and next-step lines", () => {
     const hold = base.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!;
     expect(buildNextHint(base, "clan-bjorn")).toBe(`Next: Start a building at ${hold.name}.`);
   });
+
+  it("does not suggest a build when every construction track already started this turn", () => {
+    const locked: GameState = {
+      ...base,
+      settlements: base.settlements.map((s) =>
+        s.factionId === "clan-bjorn"
+          ? { ...s, lastCivilStartTurn: base.turn, lastMilitaryStartTurn: base.turn }
+          : s
+      )
+    };
+    expect(buildNextHint(locked, "clan-bjorn")).toBe("Next: Move a warband or end the turn.");
+  });
+
+  it("gives no next step after the game has ended", () => {
+    const ended = {
+      ...base,
+      victory: { path: "HIGH_KING", factionId: "clan-astrid", turn: base.turn }
+    } as unknown as GameState;
+    expect(buildNextHint(ended, "clan-bjorn")).toBe("");
+  });
 });
