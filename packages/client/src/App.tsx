@@ -1343,11 +1343,12 @@ export function App() {
     }
   };
 
-  const openMultiplayerModal = (fromMenu = false) => {
-    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+  const openMultiplayerModal = (fromMenu = false): boolean => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return false;
     closeAllOverlays();
     multiplayerOpenedFromMenuRef.current = fromMenu;
     setMultiplayerModalOpen(true);
+    return true;
   };
 
   const closeMultiplayerModal = useCallback(() => {
@@ -4020,8 +4021,7 @@ export function App() {
         onContinue={() => void handleLoadAutoSave()}
         onLoadGame={() => fileInputRef.current?.click()}
         onMultiplayer={() => {
-          setScreen("game");
-          openMultiplayerModal(true);
+          if (openMultiplayerModal(true)) setScreen("game");
         }}
         onMapEditor={() => openMapEditorModal(activeMapDef)}
         onClose={menuOverGame ? () => setScreen("game") : undefined}
