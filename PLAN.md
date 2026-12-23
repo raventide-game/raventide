@@ -28,7 +28,7 @@ Status: **Living plan.** Milestones M0–M11 are done. The alpha is deployed at 
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
 - **Victory Paths** (set at match creation; all paths default on):
   - **High King**: a faction wins with a strict majority of all settlements on the map. Settlements of its vassals count for the overlord.
-  - **Faith Hegemony**: factions that chose the same faith path (Christian Kingdom, Resist & Fight Christianity, or Freedom of Faith) hold a strict majority of settlements, and one faction in that group holds the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
+  - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity, Resist & Fight Christianity, or Freedom of Faith) hold a strict majority of settlements, and one faction in that group holds the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
   - **Saga of Renown**: a faction wins when it reaches the renown target (default 5000). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years).
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
   - The check runs at the end of each turn. The first win is kept, and the game can continue after a win.
