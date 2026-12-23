@@ -270,6 +270,23 @@ export type GameCommand =
       readonly treaty: BreakableTreatyKind;
     }
   | {
+      readonly type: "SELL_THRALLS";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly count: number;
+    }
+  | {
+      readonly type: "FREE_THRALLS";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly count: number;
+    }
+  | {
+      readonly type: "HOLD_FEAST";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+    }
+  | {
       readonly type: "EXECUTE_COVERT_OP";
       readonly factionId: FactionId;
       readonly targetFactionId: FactionId;
@@ -300,6 +317,8 @@ export interface TurnEvent {
     | "EXPEDITION_CANCELLED"
     | "EXPEDITION_RESOLVED"
     | "EXPEDITION_DISCOVERY"
+    | "THRALLS_SOLD"
+    | "FEAST_HELD"
     | "FAMINE"
     | "WINTER_ATTRITION"
     | "SIEGE_STARTED"

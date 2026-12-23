@@ -428,6 +428,7 @@ function isValidSettlement(value: unknown): boolean {
   if (!isSafeInt(value.lastCivilStartTurn) || value.lastCivilStartTurn < 0) return false;
   if (!isSafeInt(value.lastMilitaryStartTurn) || value.lastMilitaryStartTurn < 0) return false;
   if (!isSafeInt(value.thrallSeasonPool) || value.thrallSeasonPool < 0) return false;
+  if (!isSafeInt(value.lastFeastTurn) || value.lastFeastTurn < 0) return false;
   return true;
 }
 

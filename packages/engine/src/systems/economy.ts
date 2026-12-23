@@ -833,6 +833,7 @@ export interface Settlement {
   readonly lastCivilStartTurn: number;
   readonly lastMilitaryStartTurn: number;
   readonly thrallSeasonPool: number;
+  readonly lastFeastTurn: number;
 }
 
 export interface SeasonModifier {
@@ -1126,7 +1127,8 @@ export function createStartingSettlement(
     gateSabotagedUntilTurn: 0,
     lastCivilStartTurn: 0,
     lastMilitaryStartTurn: 0,
-    thrallSeasonPool: 0
+    thrallSeasonPool: 0,
+    lastFeastTurn: 0
   };
 }
 
@@ -1431,6 +1433,110 @@ export function cancelRecruitment(
       recruitments: settlement.recruitments.filter((r) => r !== order)
     },
     label: REGIMENT_SPECS[regimentKind].label
+  };
+}
+
+export const THRALL_CONSTANTS = {
+  saleSilver: 20,
+  freeRenown: 1
+} as const;
+
+export const FEAST_CONSTANTS = {
+  foodBase: 20,
+  foodPer10Karls: 4,
+  silverBase: 30,
+  silverPer10Karls: 6,
+  renown: 3,
+  cohesionGain: 10,
+  cooldownTurns: 3
+} as const;
+
+export function computeFeastCost(karls: number): { food: number; silver: number } {
+  const tens = Math.floor(karls / 10);
+  return {
+    food: FEAST_CONSTANTS.foodBase + tens * FEAST_CONSTANTS.foodPer10Karls,
+    silver: FEAST_CONSTANTS.silverBase + tens * FEAST_CONSTANTS.silverPer10Karls
+  };
+}
+
+function assertThrallCount(settlement: Settlement, count: number): void {
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new RangeError(`Thrall count must be a positive integer, got ${count}`);
+  }
+  if (count > settlement.thralls) {
+    throw new Error(`${settlement.name} only holds ${settlement.thralls} thralls`);
+  }
+}
+
+export function sellThralls(
+  faction: FactionState,
+  settlement: Settlement,
+  count: number
+): { faction: FactionState; settlement: Settlement } {
+  if (settlement.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
+  }
+  assertThrallCount(settlement, count);
+  const proceeds = count * THRALL_CONSTANTS.saleSilver;
+  return {
+    faction: {
+      ...faction,
+      treasury: addResources(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: proceeds })
+    },
+    settlement: { ...settlement, thralls: settlement.thralls - count }
+  };
+}
+
+export function freeThralls(
+  faction: FactionState,
+  settlement: Settlement,
+  count: number
+): { faction: FactionState; settlement: Settlement } {
+  if (settlement.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
+  }
+  assertThrallCount(settlement, count);
+  return {
+    faction: { ...faction, renown: faction.renown + count * THRALL_CONSTANTS.freeRenown },
+    settlement: {
+      ...settlement,
+      thralls: settlement.thralls - count,
+      karls: settlement.karls + count
+    }
+  };
+}
+
+export function holdFeast(
+  faction: FactionState,
+  settlement: Settlement,
+  turn: number
+): { faction: FactionState; settlement: Settlement } {
+  if (settlement.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
+  }
+  if (settlement.lastFeastTurn > 0 && turn - settlement.lastFeastTurn < FEAST_CONSTANTS.cooldownTurns) {
+    const wait = FEAST_CONSTANTS.cooldownTurns - (turn - settlement.lastFeastTurn);
+    throw new Error(`${settlement.name} feasted recently; wait ${wait} more turns`);
+  }
+  const cost = computeFeastCost(settlement.karls);
+  if (settlement.food < cost.food) {
+    throw new Error(`Insufficient food for a feast at ${settlement.name}`);
+  }
+  if (!canAfford(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: cost.silver })) {
+    throw new Error(`Insufficient silver for a feast at ${settlement.name}`);
+  }
+  return {
+    faction: {
+      ...faction,
+      renown: faction.renown + FEAST_CONSTANTS.renown,
+      treasury: subtractResources(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: cost.silver })
+    },
+    settlement: {
+      ...settlement,
+      food: settlement.food - cost.food,
+      cohesion: Math.min(100, settlement.cohesion + FEAST_CONSTANTS.cohesionGain),
+      lastFeastTurn: turn
+    }
   };
 }
 

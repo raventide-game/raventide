@@ -103,6 +103,9 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   START_EXPEDITION: new Set(["type", "factionId", "warbandId", "kind", "targetSettlementId"]),
   CANCEL_EXPEDITION: new Set(["type", "factionId", "warbandId"]),
+  SELL_THRALLS: new Set(["type", "factionId", "settlementId", "count"]),
+  FREE_THRALLS: new Set(["type", "factionId", "settlementId", "count"]),
+  HOLD_FEAST: new Set(["type", "factionId", "settlementId"]),
   SET_CULT_FOCUS: new Set(["type", "factionId", "cult"]),
   CHOOSE_FAITH_PATH: new Set(["type", "factionId", "faithPath"]),
   RESOLVE_DILEMMA: new Set(["type", "factionId", "instanceId", "optionId"]),
@@ -636,6 +639,11 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
       );
     case "CANCEL_EXPEDITION":
       return isSafeString(raw.warbandId, 128);
+    case "SELL_THRALLS":
+    case "FREE_THRALLS":
+      return isSafeString(raw.settlementId, 128) && isSafeInt(raw.count) && raw.count >= 1;
+    case "HOLD_FEAST":
+      return isSafeString(raw.settlementId, 128);
     case "START_SIEGE":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);
     case "SET_SIEGE_RATIONS":

@@ -85,6 +85,7 @@ function settlement(overrides: Partial<Settlement> = {}): Settlement {
     lastCivilStartTurn: 0,
     lastMilitaryStartTurn: 0,
     thrallSeasonPool: 0,
+    lastFeastTurn: 0,
     ...overrides
   };
 }

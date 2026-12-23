@@ -55,15 +55,20 @@ import {
   computeSettlementCapacity,
   countPendingBuilds,
   createStartingSettlement,
+  FEAST_CONSTANTS,
+  freeThralls,
   getBuildingTrack,
   hasTrackStartedThisTurn,
   HALL_TIER_SPECS,
+  holdFeast,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
   resolveEconomyAndSeasonTurn,
   resolveRecruitmentForTurn,
+  sellThralls,
   startRecruitment,
   startSettlementConstruction,
+  THRALL_CONSTANTS,
   type BuildingKind,
   type HallTier,
   type ResourceBundle,
@@ -774,6 +779,51 @@ function executeCommandInPlace(
       turn: state.turn,
       kind: "RECRUITMENT_CANCELLED",
       message: `${result.settlement.name} cancelled recruiting ${result.label} (refunded)`
+    });
+    return false;
+  }
+
+  if (cmd.type === "SELL_THRALLS" || cmd.type === "FREE_THRALLS") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in ${cmd.type}: ${cmd.settlementId}`);
+    }
+    const settlement = settlementList[sIdx]!;
+    const result =
+      cmd.type === "SELL_THRALLS"
+        ? sellThralls(faction, settlement, cmd.count)
+        : freeThralls(faction, settlement, cmd.count);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push(
+      cmd.type === "SELL_THRALLS"
+        ? {
+            turn: state.turn,
+            kind: "THRALLS_SOLD",
+            message: `${settlement.name} sold ${cmd.count} thralls for ${cmd.count * THRALL_CONSTANTS.saleSilver} Silver`
+          }
+        : {
+            turn: state.turn,
+            kind: "THRALLS_EMANCIPATED",
+            message: `${settlement.name} freed ${cmd.count} thralls into freemen for ${cmd.count * THRALL_CONSTANTS.freeRenown} renown`
+          }
+    );
+    return false;
+  }
+
+  if (cmd.type === "HOLD_FEAST") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in HOLD_FEAST: ${cmd.settlementId}`);
+    }
+    const settlement = settlementList[sIdx]!;
+    const result = holdFeast(faction, settlement, state.turn);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[sIdx] = result.settlement;
+    events.push({
+      turn: state.turn,
+      kind: "FEAST_HELD",
+      message: `${settlement.name} held a feast: +${FEAST_CONSTANTS.renown} renown and +${FEAST_CONSTANTS.cohesionGain} cohesion`
     });
     return false;
   }
