@@ -11,6 +11,7 @@ import { computeStepCost, isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import { canExplore, listRaidOptions } from "../systems/expeditions.js";
+import { monthInSeasonFor } from "../state/calendar.js";
 import type {
   BotPersonality,
   FactionId,
@@ -1024,6 +1025,9 @@ export class TsBotPlanner implements IBotPlanner {
     const desiredCult = getDesiredCultFocus(personality, factionId, desiredFaith);
 
     const commands: GameCommand[] = [];
+    if (monthInSeasonFor(state.monthIndex) === 0) {
+      commands.push({ type: "RECORD_DEED", factionId, renownDelta: 5 });
+    }
     const dummyEvents: { push(e: unknown): number } = { push: () => 0 };
 
     // Shadow budgets reflect starting state + any silver lost to earlier-faction pillages in this batch
