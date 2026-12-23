@@ -335,6 +335,16 @@ export function TopBand({
           </Tooltip>
           {openMenu === "save" && (
             <div className="band-menu" data-testid="band-menu-save">
+              <div className="band-menu-head">
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="band-menu-save-close"
+                  onClick={() => setOpenMenu(null)}
+                >
+                  Close
+                </button>
+              </div>
               {saveMenu}
             </div>
           )}
@@ -358,6 +368,16 @@ export function TopBand({
             </button>
           </Tooltip>
           <div className="band-menu" data-testid="band-menu-settings" hidden={openMenu !== "settings"}>
+            <div className="band-menu-head">
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="band-menu-settings-close"
+                onClick={() => setOpenMenu(null)}
+              >
+                Close
+              </button>
+            </div>
             {settingsMenu}
           </div>
         </div>

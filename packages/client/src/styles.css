@@ -2920,6 +2920,11 @@ body,
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
 }
 
+.band-menu-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .band-menu[hidden] {
   display: none;
 }
