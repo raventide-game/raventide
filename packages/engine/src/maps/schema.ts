@@ -16,6 +16,8 @@ export interface MapTile {
   readonly settlementName?: string;
   /** Only valid on SETTLEMENT tiles adjacent to at least one COAST tile. */
   readonly hasHarbor?: boolean;
+  /** Derived by HexMap from the settlements; map data never supplies it. */
+  readonly hasRoad?: boolean;
 }
 
 export interface StartPosition {

@@ -91,6 +91,7 @@ export {
   TERRAIN_SPECS,
   TERRAIN_TYPES,
   computeStepCost,
+  roadStepCost,
   isLandPassable,
   isTileValidForMode,
   isWaterTerrain,

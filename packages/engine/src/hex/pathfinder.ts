@@ -1,5 +1,10 @@
 import { hexDistanceCoords, type AxialCoord } from "./coords.js";
-import { isTileValidForMode, MIN_STEP_COST, type MovementMode } from "./terrain.js";
+import {
+  isTileValidForMode,
+  MIN_STEP_COST,
+  roadStepCost,
+  type MovementMode
+} from "./terrain.js";
 import type { HexMap } from "../maps/grid.js";
 
 export const MAX_PATH_COST = 1_000_000_000;
@@ -39,7 +44,7 @@ export interface IPathfinder {
  * Deterministic binary min-heap backed by flat Int32Arrays.
  * Strict total ordering: (fScore, hScore, r, q).
  */
-class DeterministicMinHeap {
+export class DeterministicMinHeap {
   private nodeIdx: Int32Array;
   private fScore: Int32Array;
   private hScore: Int32Array;
@@ -244,7 +249,8 @@ export class TsPathfinder implements IPathfinder {
 
     const goalQ = goalTile.q;
     const goalR = goalTile.r;
-    const startH = hexDistanceCoords(startTile.q, startTile.r, goalQ, goalR) * MIN_STEP_COST;
+    const minStepCost = map.roadSegments.length > 0 ? roadStepCost(MIN_STEP_COST) : MIN_STEP_COST;
+    const startH = hexDistanceCoords(startTile.q, startTile.r, goalQ, goalR) * minStepCost;
 
     gScore[startIdx] = 0;
     gStamp[startIdx] = stamp;
@@ -302,7 +308,7 @@ export class TsPathfinder implements IPathfinder {
           parent[nextIdx] = current;
           const nq = tileQ[nextIdx]!;
           const nr = tileR[nextIdx]!;
-          const h = hexDistanceCoords(nq, nr, goalQ, goalR) * MIN_STEP_COST;
+          const h = hexDistanceCoords(nq, nr, goalQ, goalR) * minStepCost;
           heap.push(nextIdx, tentativeG + h, h, nr, nq);
         }
       }

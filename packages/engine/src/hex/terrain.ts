@@ -191,6 +191,10 @@ export const TERRAIN_SPECS: Readonly<Record<TerrainType, TerrainSpec>> = {
   }
 };
 
+export function roadStepCost(cost: number): number {
+  return Math.ceil(cost / 2);
+}
+
 export function isLandPassable(tile: MapTile): boolean {
   const spec = TERRAIN_SPECS[tile.terrain];
   if (spec.landMoveCost === null) {
@@ -247,7 +251,7 @@ export function computeStepCost(
       if (to.elevation > from.elevation) {
         cost += (to.elevation - from.elevation) * ELEVATION_CLIMB_COST;
       }
-      return cost;
+      return from.hasRoad === true && to.hasRoad === true ? roadStepCost(cost) : cost;
     }
 
     case "naval_shallow": {

@@ -7,6 +7,7 @@ import {
   type HexDirection
 } from "../hex/coords.js";
 import { computeStepCost, type MovementMode } from "../hex/terrain.js";
+import { computeRoadSegments, type RoadSegment } from "./roads.js";
 import type { MapDefinition, MapTile, StartPosition } from "./schema.js";
 
 const MAX_GRID_CELLS = 4_000_000;
@@ -19,6 +20,8 @@ export class HexMap {
   readonly maxPlayers: number;
   readonly tiles: readonly MapTile[];
   readonly starts: readonly StartPosition[];
+  /** Road links as pairs of adjacent tile indices. */
+  readonly roadSegments: readonly RoadSegment[];
 
   readonly minQ: number;
   readonly maxQ: number;
@@ -83,7 +86,7 @@ export class HexMap {
     }
 
     const sortedTiles: MapTile[] = [...definition.tiles]
-      .map((t) =>
+      .map(({ hasRoad: _suppliedRoad, ...t }) =>
         Object.freeze({
           ...t,
           q: normalizeZero(t.q),
@@ -125,6 +128,12 @@ export class HexMap {
       }
     }
 
+    const roadSegments = computeRoadSegments(sortedTiles, neighborIndices);
+    for (const i of roadSegments.flat()) {
+      sortedTiles[i] = Object.freeze({ ...sortedTiles[i]!, hasRoad: true });
+    }
+
+    this.roadSegments = Object.freeze(roadSegments);
     this.id = definition.id;
     this.name = definition.name;
     this.description = definition.description;
