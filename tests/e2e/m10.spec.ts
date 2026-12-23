@@ -112,6 +112,7 @@ test("M10 embarked warband starts and cancels an explore expedition that resolve
   );
   expect(coastPos).not.toBeNull();
   await page.mouse.click(coastPos!.x, coastPos!.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
 
   await expect(page.getByTestId("expedition-section")).toBeVisible();

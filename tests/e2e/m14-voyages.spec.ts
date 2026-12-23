@@ -34,6 +34,7 @@ test("M14 embarked warband sails on a voyage and its outcome appears in the turn
   );
   expect(coastPos).not.toBeNull();
   await page.mouse.click(coastPos!.x, coastPos!.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
 
   await page.getByTestId("voyage-destination-select").selectOption("IRISH_MONASTERIES");

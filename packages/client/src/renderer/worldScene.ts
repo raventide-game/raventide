@@ -412,6 +412,7 @@ export function mountWorldScene(
       }
       if (best) {
         setKeyboardCursorState(best);
+        options.onHoverHex?.(hexMap.getTile(best) ?? null);
       }
     };
 
@@ -773,7 +774,7 @@ export function mountWorldScene(
       } else if (keyboardCursor !== null && k === "enter") {
         ev.preventDefault();
         const tile = hexMap.getTile(keyboardCursor);
-        if (tile) options.onSelectHex?.(tile, false, true);
+        if (tile) options.onSelectHex?.(tile, true, false);
       } else if (keyboardCursor !== null && k === "escape") {
         ev.preventDefault();
         setKeyboardCursorState(null);

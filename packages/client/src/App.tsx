@@ -127,6 +127,7 @@ import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
 import { FirstTurnGuide } from "./ui/FirstTurnGuide";
 import { TurnReport } from "./ui/TurnReport";
+import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import {
   buildNextHint,
   buildProvisionLines,
@@ -163,6 +164,12 @@ import {
   defaultBotPersonality,
   HUMAN_FACTION_ID
 } from "./setup/gameSetup";
+
+interface MarchOrder {
+  readonly warbandId: string;
+  readonly destination: AxialCoord;
+  readonly turn: number;
+}
 
 const EMPTY_MP_SNAPSHOT: MpControllerSnapshot = {
   mode: "idle",
@@ -406,6 +413,7 @@ export function App() {
     return wb ? wb.id : null;
   });
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
+  const [marchOrder, setMarchOrder] = useState<MarchOrder | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
@@ -556,20 +564,31 @@ export function App() {
     );
   }, [hexMap, pathfinder, selectedTile, targetTile, effectivePathMode, selectedWarband, hostileSettlementTileIndices]);
 
-  const canMarchToTarget = useMemo(() => {
+  const findMarchRoute = useCallback(
+    (warband: Warband, from: AxialCoord, to: AxialCoord): MarchRoute | null => {
+      const route = pathfinder.findPath(
+        hexMap,
+        from,
+        to,
+        getWarbandMovementMode(warband),
+        hostileSettlementTileIndices
+      );
+      return route.found ? { path: route.path, cost: route.totalCost } : null;
+    },
+    [hexMap, pathfinder, hostileSettlementTileIndices]
+  );
+
+  const marchPlan = useMemo(() => {
     if (
       !activeWarband ||
       activeWarband.fieldDrill ||
       !pathResult?.found ||
       pathResult.path.length < 2
     ) {
-      return false;
+      return null;
     }
     if (!axialEquals(pathResult.path[0]!, activeWarband.coord)) {
-      return false;
-    }
-    if (pathResult.totalCost > activeWarband.remainingMp) {
-      return false;
+      return null;
     }
     const dest = pathResult.path[pathResult.path.length - 1]!;
     if (
@@ -577,12 +596,51 @@ export function App() {
         .slice(1)
         .some((step) => hostileSettlements.some((s) => axialEquals(s.coord, step)))
     ) {
-      return false;
+      return null;
     }
-    return !visibleWarbands.some(
-      (other) => other.id !== activeWarband.id && axialEquals(other.coord, dest)
+    if (
+      visibleWarbands.some((other) => other.id !== activeWarband.id && axialEquals(other.coord, dest))
+    ) {
+      return null;
+    }
+    const plan = planMarchTurns(
+      activeWarband.coord,
+      dest,
+      activeWarband.remainingMp,
+      computeSeasonalWarbandMaxMp(activeWarband, gameState.season),
+      (from, to) => findMarchRoute(activeWarband, from, to)
     );
-  }, [activeWarband, pathResult, visibleWarbands, hostileSettlements]);
+    return plan
+      ? { turns: plan.turns, steps: pathResult.path.length - 1, totalCost: pathResult.totalCost }
+      : null;
+  }, [
+    activeWarband,
+    pathResult,
+    visibleWarbands,
+    hostileSettlements,
+    gameState.season,
+    findMarchRoute
+  ]);
+
+  const orderWarband = marchOrder
+    ? (gameState.warbands.find((w) => w.id === marchOrder.warbandId) ?? null)
+    : null;
+
+  const orderPlan = useMemo(() => {
+    if (!orderWarband || !marchOrder) return null;
+    return planMarchTurns(
+      orderWarband.coord,
+      marchOrder.destination,
+      orderWarband.remainingMp,
+      computeSeasonalWarbandMaxMp(orderWarband, gameState.season),
+      (from, to) => findMarchRoute(orderWarband, from, to)
+    );
+  }, [orderWarband, marchOrder, gameState.season, findMarchRoute]);
+
+  const orderRoutePath = useMemo(() => {
+    if (!orderWarband || !marchOrder) return [];
+    return findMarchRoute(orderWarband, orderWarband.coord, marchOrder.destination)?.path ?? [];
+  }, [orderWarband, marchOrder, findMarchRoute]);
 
   const closeAllOverlays = useCallback(() => {
     setOpenSettlementId(null);
@@ -695,7 +753,7 @@ export function App() {
   }, [isMpMatch, mpSnapshot.localCommittedThisTurn, setMpQueuedCommandsSynced]);
 
   const executeWarbandMove = useCallback(
-    (warband: Warband, destTile: MapTile): boolean => {
+    (warband: Warband, destTile: MapTile, options: { readonly partial?: boolean } = {}): boolean => {
       if (advancingTurnRef.current) {
         return false;
       }
@@ -707,16 +765,42 @@ export function App() {
         setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
         return false;
       }
-      const route = pathfinder.findPath(
+      let route = pathfinder.findPath(
         hexMap,
         warband.coord,
         destTile,
         getWarbandMovementMode(warband),
         hostileSettlementTileIndices
       );
-      if (!route.found || route.path.length < 2 || route.totalCost > warband.remainingMp) {
+      if (!route.found || route.path.length < 2) {
         setMoveFeedback("Target out of remaining movement range");
         return false;
+      }
+      let nextOrder: MarchOrder | null = null;
+      if (route.totalCost > warband.remainingMp) {
+        const stop = options.partial
+          ? furthestStop(route.path, warband.coord, warband.remainingMp, (from, to) =>
+              findMarchRoute(warband, from, to)
+            )
+          : null;
+        const stopTile = stop ? hexMap.getTile(stop) : undefined;
+        if (!stopTile) {
+          setMoveFeedback("Target out of remaining movement range");
+          return false;
+        }
+        nextOrder = {
+          warbandId: warband.id,
+          destination: { q: destTile.q, r: destTile.r },
+          turn: gameState.turn
+        };
+        destTile = stopTile;
+        route = pathfinder.findPath(
+          hexMap,
+          warband.coord,
+          destTile,
+          getWarbandMovementMode(warband),
+          hostileSettlementTileIndices
+        );
       }
       if (
         route.path
@@ -747,6 +831,7 @@ export function App() {
         setMoveFeedback(outcome.message);
         if (outcome.ok) {
           setTargetTile(null);
+          setMarchOrder(nextOrder);
           return true;
         }
         return false;
@@ -759,8 +844,11 @@ export function App() {
         setSelectedTile(destTile);
         setSelectedWarbandId(warband.id);
         setTargetTile(null);
+        setMarchOrder(nextOrder);
         setMoveFeedback(
-          `Marched ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP)`
+          nextOrder
+            ? `Marching ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP this turn). The order continues next turn.`
+            : `Marched ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP)`
         );
         return true;
       } catch (err) {
@@ -784,9 +872,23 @@ export function App() {
       activeFactionId,
       isMpMatch,
       mpSnapshot.session,
-      validateAndQueueMpCommand
+      validateAndQueueMpCommand,
+      findMarchRoute
     ]
   );
+
+  useEffect(() => {
+    if (marchOrder === null || marchOrder.turn >= gameState.turn) return;
+    const warband = gameState.warbands.find((w) => w.id === marchOrder.warbandId);
+    const destTile = hexMap.getTile(marchOrder.destination);
+    if (!warband || !destTile || axialEquals(warband.coord, marchOrder.destination)) {
+      setMarchOrder(null);
+      return;
+    }
+    if (!executeWarbandMove(warband, destTile, { partial: true })) {
+      setMarchOrder(null);
+    }
+  }, [marchOrder, gameState.turn, gameState.warbands, hexMap, executeWarbandMove]);
 
   // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
   const selectHandlerRef = useRef<(tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean) => void>(
@@ -796,8 +898,9 @@ export function App() {
     if (isRightClick) {
       if (advancingTurnRef.current) return;
       if (tile && activeWarband && activeWarband.factionId === activeFactionId) {
-        const moved = executeWarbandMove(activeWarband, tile);
-        if (moved) return;
+        setTargetTile(tile);
+        setMoveFeedback("");
+        return;
       }
     }
     if (isPathClick) {
@@ -963,8 +1066,8 @@ export function App() {
   }, [selectedTile]);
 
   useEffect(() => {
-    sceneRef.current?.setPathPreview(pathResult?.found ? pathResult.path : []);
-  }, [pathResult]);
+    sceneRef.current?.setPathPreview(pathResult?.found ? pathResult.path : orderRoutePath);
+  }, [pathResult, orderRoutePath]);
 
   useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;
@@ -2654,7 +2757,6 @@ export function App() {
       selectedTile ?? (hexMap.starts[0] ? (hexMap.getTile(hexMap.starts[0]) ?? null) : null);
     const rival = hexMap.starts[1] ? (hexMap.getTile(hexMap.starts[1]) ?? null) : null;
     if (!origin || !rival) return;
-    setSelectedWarbandId(null);
     setSelectedTile(origin);
     setTargetTile(rival);
   };
@@ -2662,8 +2764,39 @@ export function App() {
   const handleMarchSelected = () => {
     if (advancingTurnRef.current) return;
     if (!activeWarband || !targetTile) return;
-    executeWarbandMove(activeWarband, targetTile);
+    executeWarbandMove(activeWarband, targetTile, { partial: true });
   };
+
+  useEffect(() => {
+    if (targetTile === null) return;
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        if (
+          openSettlementId !== null ||
+          progressionModalOpen ||
+          religionModalOpen ||
+          dilemmaModalOpen ||
+          diplomacyModalOpen ||
+          mapEditorModalOpen ||
+          multiplayerModalOpen ||
+          battleModalOpen
+        ) {
+          return;
+        }
+        setTargetTile(null);
+        if (activeWarband) sceneRef.current?.setKeyboardCursor(activeWarband.coord);
+        return;
+      }
+      if (ev.key !== "Enter" || !marchPlan || ev.target instanceof HTMLButtonElement) return;
+      const cursor = sceneRef.current?.getKeyboardCursor() ?? null;
+      if (cursor && cursor.q === targetTile.q && cursor.r === targetTile.r) {
+        ev.preventDefault();
+        handleMarchSelected();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
   const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
@@ -3755,7 +3888,7 @@ export function App() {
               );
             })()}
             <div className="hud-muted">
-              Right-Click any highlighted hex to march or embark.
+              Right-click a highlighted hex to preview a march or embark. Press Enter or Confirm to go.
               <br />
               Keys: with a warband selected, arrows move the cursor, Enter moves, Esc cancels. Otherwise arrows pan.
             </div>
@@ -4007,16 +4140,51 @@ export function App() {
           Plot Route to {hexMap.starts[1]?.name ?? "Rival Hold"}
         </button>
 
-        {canMarchToTarget && (
-          <button
-            type="button"
-            className="hud-btn"
-            data-testid="march-warband-btn"
-            disabled={advancingTurn}
-            onClick={handleMarchSelected}
-          >
-            March {activeWarband?.name} Here
-          </button>
+        {marchPlan && (
+          <div className="hud-march-plan" data-testid="march-plan">
+            <div className="hud-value" data-testid="march-plan-summary">
+              {activeWarband?.name} to ({targetTile?.q}, {targetTile?.r}) · {marchPlan.steps} steps ·{" "}
+              {(marchPlan.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ·{" "}
+              {marchPlan.turns === 1 ? "arrives this turn" : `${marchPlan.turns} turns`}
+            </div>
+            <div className="hud-chip-row">
+              <button
+                type="button"
+                className="hud-btn"
+                data-testid="march-warband-btn"
+                disabled={advancingTurn}
+                onClick={handleMarchSelected}
+              >
+                Confirm march (Enter)
+              </button>
+              <button
+                type="button"
+                className="hud-chip"
+                data-testid="cancel-march-btn"
+                onClick={() => setTargetTile(null)}
+              >
+                Cancel (Esc)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {marchOrder && orderWarband && orderPlan && (
+          <div className="hud-march-plan" data-testid="march-order">
+            <div className="hud-value">
+              March order: {orderWarband.name} to ({marchOrder.destination.q},{" "}
+              {marchOrder.destination.r}) ·{" "}
+              {orderPlan.turns === 1 ? "arrives this turn" : `arrives in ${orderPlan.turns} turns`}
+            </div>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="cancel-march-order-btn"
+              onClick={() => setMarchOrder(null)}
+            >
+              Cancel order
+            </button>
+          </div>
         )}
 
         {moveFeedback && (

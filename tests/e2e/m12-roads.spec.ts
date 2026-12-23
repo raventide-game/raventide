@@ -67,6 +67,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
     (window as DebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition({ q: -3, r: 9 })
   );
   await page.mouse.click(target!.x, target!.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-mp")).toHaveText("1.5 / 4.0 MP");
   await expect
     .poll(

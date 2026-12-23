@@ -60,6 +60,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await page.getByTestId("focus-start-0").click();
   const coastPos = await getTilePos(page, 3, 4);
   await page.mouse.click(coastPos.x, coastPos.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
   await expect(page.getByTestId("warband-mp")).toHaveText("3.0 / 4.0 MP");
 
@@ -74,6 +75,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   // Right-click inland east tile (4, 4) to march scout and push back Fog of War
   const inlandPos = await getTilePos(page, 4, 4);
   await page.mouse.click(inlandPos.x, inlandPos.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
 
   // Verify scout spent MP and pushed back Fog of War (fewer shroud tiles than initial!)
   await expect(page.getByTestId("warband-mp")).not.toHaveText("6.0 / 6.0 MP");
