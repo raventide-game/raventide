@@ -9,7 +9,7 @@ import { applyRegimentLosses } from "./expeditions.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
 
 export const VILLAGE_CONSTANTS = {
-  landHexesPerVillage: 50,
+  landHexesPerVillage: 60,
   minSpacing: 3,
   minStartDistance: 4,
   populationStart: 60,

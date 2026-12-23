@@ -1530,6 +1530,9 @@ export function holdFeast(
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
+  if (settlement.kind) {
+    throw new Error(`${settlement.name} is too small to hold a feast`);
+  }
   if (settlement.lastFeastTurn > 0 && turn - settlement.lastFeastTurn < FEAST_CONSTANTS.cooldownTurns) {
     const wait = FEAST_CONSTANTS.cooldownTurns - (turn - settlement.lastFeastTurn);
     throw new Error(`${settlement.name} feasted recently; wait ${wait} more turns`);

@@ -6,7 +6,8 @@ import {
   TsBotPlanner,
   TWIN_FJORDS_MAP,
   VICTORY_TURN_LIMIT,
-  type BotPersonality
+  type BotPersonality,
+  type Settlement
 } from "../index.js";
 
 const PERSONALITIES: readonly BotPersonality[] = [
@@ -16,8 +17,11 @@ const PERSONALITIES: readonly BotPersonality[] = [
   "STEADFAST_BUILDER"
 ];
 
-function ownerSignature(settlements: readonly { factionId: string }[]): string {
-  return settlements.map((s) => s.factionId).join(",");
+function ownerSignature(settlements: readonly Settlement[]): string {
+  return settlements
+    .filter((s) => !s.kind)
+    .map((s) => `${s.id}:${s.factionId}`)
+    .join(",");
 }
 
 describe("M7 1v1 bot capture soak", () => {

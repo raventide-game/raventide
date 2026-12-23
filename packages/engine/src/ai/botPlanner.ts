@@ -313,7 +313,8 @@ interface BatchShadow {
 const MAX_PATH_SEARCH_DISTANCE = 26;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
-const BOT_FOUNDING_SILVER_RESERVE = 200;
+const BOT_MINOR_TARGET_PENALTY = 12;
+const BOT_FOUNDING_SILVER_RESERVE = 800;
 const BOT_FOUNDING_MAX_SETTLEMENTS = 4;
 
 const BOT_VILLAGE_HOLD_TARGET: Readonly<Record<BotPersonality, number>> = {
@@ -735,7 +736,7 @@ function computeFactionStrengths(state: GameState): Map<FactionId, number> {
     strengths.set(w.factionId, (strengths.get(w.factionId) ?? 0) + computeWarbandPower(w));
   }
   for (const s of state.settlements) {
-    const holdPower = 100 + s.hallTier * 30 + s.buildings.length * 10;
+    const holdPower = s.kind ? 0 : 100 + s.hallTier * 30 + s.buildings.length * 10;
     strengths.set(s.factionId, (strengths.get(s.factionId) ?? 0) + holdPower);
   }
   return strengths;
@@ -2718,6 +2719,7 @@ export class TsBotPlanner implements IBotPlanner {
       settlement.lastFeastTurn === 0 || settlement.lastFeastTurn + FEAST_CONSTANTS.cooldownTurns <= turn;
     const feast = computeFeastCost(settlement.karls);
     if (
+      !settlement.kind &&
       cooldownOver &&
       settlement.food >= feast.food + BOT_FEAST_FOOD_RESERVE &&
       treasury.silver - feast.silver >= BOT_FEAST_SILVER_RESERVE
@@ -2964,9 +2966,11 @@ export class TsBotPlanner implements IBotPlanner {
     enemySettlements: readonly Settlement[],
     shadow: BatchShadow
   ): readonly AxialCoord[] | null {
+    const reach = (s: Settlement): number =>
+      hexDistance(wb.coord, s.coord) + (s.kind ? BOT_MINOR_TARGET_PENALTY : 0);
     const sortedTargets = [...enemySettlements].sort(
       (a, b) =>
-        hexDistance(wb.coord, a.coord) - hexDistance(wb.coord, b.coord) ||
+        reach(a) - reach(b) ||
         compareCodeUnits(a.id, b.id)
     );
 

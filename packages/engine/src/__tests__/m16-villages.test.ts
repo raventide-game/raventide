@@ -291,6 +291,19 @@ describe("founding", () => {
   });
 });
 
+describe("minor settlements", () => {
+  it("cannot hold feasts, so they do not farm renown", () => {
+    const state = rich(newGame());
+    const minor = {
+      ...state,
+      settlements: state.settlements.map((s) => ({ ...s, kind: "VILLAGE" as const }))
+    };
+    expect(() =>
+      applyCommand(minor, { type: "HOLD_FEAST", factionId: "a", settlementId: capital(state).id }, map)
+    ).toThrow(/too small/);
+  });
+});
+
 describe("founding races", () => {
   it("drops founding quietly when a rival besieged the source earlier in the batch", () => {
     const state = rich(newGame());
