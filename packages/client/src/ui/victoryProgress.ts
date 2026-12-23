@@ -19,9 +19,10 @@ export function renownTooltipText(renownTarget: number | null): string {
 
 export function buildVictoryProgressRows(state: GameState, factionId: string): VictoryProgressRow[] {
   const { victoryRules: rules } = state;
-  const total = state.settlements.length;
+  const holds = state.settlements.filter((s) => s.kind === undefined);
+  const total = holds.length;
   const needed = Math.floor(total / 2) + 1;
-  const owned = (id: string): number => state.settlements.filter((s) => s.factionId === id).length;
+  const owned = (id: string): number => holds.filter((s) => s.factionId === id).length;
   const player = state.factions.find((f) => f.id === factionId);
   const rows: VictoryProgressRow[] = [];
   let held = owned(factionId);

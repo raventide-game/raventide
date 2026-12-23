@@ -28,6 +28,16 @@ function rowLabels(state: GameState, factionId: string): string[] {
   return buildVictoryProgressRows(state, factionId).map((row) => row.label);
 }
 
+describe("M11b victory progress counts full holds only", () => {
+  it("ignores captured villages and founded settlements in the hold count", () => {
+    const withoutVillage = buildVictoryProgressRows(base, "p1");
+    const owned = base.settlements.find((s) => s.factionId === "p1")!;
+    const villageHold = { ...owned, id: "village-capture", kind: "VILLAGE" as const };
+    const withVillage: GameState = { ...base, settlements: [...base.settlements, villageHold] };
+    expect(buildVictoryProgressRows(withVillage, "p1")).toEqual(withoutVillage);
+  });
+});
+
 describe("M11b renown tooltip", () => {
   it("names the Saga of Renown target when that path is enabled", () => {
     const text = renownTooltipText(DEFAULT_RENOWN_TARGET);
