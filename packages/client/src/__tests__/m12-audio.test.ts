@@ -162,6 +162,8 @@ describe("MusicSettingsPanel", () => {
     const markup = renderToStaticMarkup(createElement(MusicSettingsPanel));
     expect(markup).toContain('data-testid="music-volume"');
     expect(markup).toContain('data-testid="music-mute-btn"');
+    expect(markup).toMatch(/<button[^>]*aria-pressed="false"[^>]*>Mute music<\/button>/);
+    expect(markup).toMatch(/<label[^>]*>Music volume<input/);
     for (const track of PLAYLIST) {
       for (const text of [track.title, track.author, track.sourceUrl, track.licenseName, track.licenseUrl]) {
         expect(markup).toContain(text);

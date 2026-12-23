@@ -18,10 +18,10 @@ export function MusicSettingsPanel() {
         aria-pressed={muted}
         onClick={() => musicPlayer.update({ muted: !muted })}
       >
-        Music: {muted ? "Muted" : "On"}
+        Mute music
       </button>
       <label className="music-volume">
-        Volume
+        Music volume
         <input
           type="range"
           min={0}
