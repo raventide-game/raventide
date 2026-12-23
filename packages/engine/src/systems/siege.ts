@@ -8,7 +8,13 @@ import {
 } from "../hex/coords.js";
 import { isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
-import { seasonalShare } from "../state/calendar.js";
+import {
+  MONTHS_PER_SEASON,
+  MONTHS_PER_YEAR,
+  monthInSeasonFor,
+  seasonalShare,
+  seasonIndexForMonth
+} from "../state/calendar.js";
 import type {
   BattleDoctrine,
   CombatRegimentInput,
@@ -18,7 +24,14 @@ import type {
   LandBattleResult,
   RegimentOutcome
 } from "../combat/types.js";
-import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
+import {
+  SEASONS,
+  type FactionId,
+  type FactionState,
+  type GameState,
+  type Season,
+  type TurnEvent
+} from "../state/types.js";
 import { GATE_SABOTAGE_FORT_PENALTY_PCT } from "./covert.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
 import {
@@ -230,14 +243,20 @@ export function computeSiegeSurvivalTurns(
   if (settlement.food <= 0) {
     return 0;
   }
-  const drainPerTurn = Math.max(
-    1,
-    seasonalShare(
-      computeSiegeFoodDrain(settlement, policy, coastalBlockaded, season, defenderFaction),
-      monthInSeason
-    )
-  );
-  return Math.ceil(settlement.food / drainPerTurn);
+  const startMonth = SEASONS.indexOf(season) * MONTHS_PER_SEASON + monthInSeason;
+  let food = settlement.food;
+  for (let turns = 1; turns <= MONTHS_PER_YEAR * 40; turns++) {
+    const month = (startMonth + turns - 1) % MONTHS_PER_YEAR;
+    const monthSeason = SEASONS[seasonIndexForMonth(month)]!;
+    food -= seasonalShare(
+      computeSiegeFoodDrain(settlement, policy, coastalBlockaded, monthSeason, defenderFaction),
+      monthInSeasonFor(month)
+    );
+    if (food <= 0) {
+      return turns;
+    }
+  }
+  return MONTHS_PER_YEAR * 40;
 }
 
 export function startSiege(
