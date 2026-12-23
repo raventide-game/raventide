@@ -3466,7 +3466,12 @@ export function App() {
               <Tooltip
                 content={activeWarbandStats ? <WarbandSummary summary={activeWarbandStats} /> : null}
               >
-                <span className="hud-value" data-testid="warband-name" tabIndex={0}>
+                <span
+                  className="hud-value"
+                  data-testid="warband-name"
+                  tabIndex={0}
+                  aria-label={`Warband ${activeWarband.name}`}
+                >
                   {activeWarband.name}
                 </span>
               </Tooltip>
@@ -3519,7 +3524,9 @@ export function App() {
                   >
                     <div className="hud-regiment-top">
                       <Tooltip content={regStats ? <RegimentSummary summary={regStats} /> : null}>
-                        <span tabIndex={0}>{REGIMENT_SPECS[reg.kind].label}</span>
+                        <span tabIndex={0} aria-label={`${REGIMENT_SPECS[reg.kind].label} ${reg.count}/${reg.maxCount}`}>
+                          {REGIMENT_SPECS[reg.kind].label}
+                        </span>
                       </Tooltip>
                       <span>
                         {reg.count}/{reg.maxCount}
@@ -3532,7 +3539,9 @@ export function App() {
                       <span>CR {combatRating}</span>
                       {regStats?.trait && (
                         <Tooltip content={<span className="band-tip-meaning">{regStats.trait.effect}</span>}>
-                          <span tabIndex={0}>{regStats.trait.name}</span>
+                          <span tabIndex={0} aria-label={`Trait ${regStats.trait.name}`}>
+                            {regStats.trait.name}
+                          </span>
                         </Tooltip>
                       )}
                     </div>

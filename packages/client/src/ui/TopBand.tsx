@@ -116,7 +116,12 @@ export function TopBand({
 
   return (
     <header className="top-band" data-testid="top-band">
-      <span className="band-calendar" tabIndex={0} data-testid="band-calendar">
+      <span
+        className="band-calendar"
+        tabIndex={0}
+        aria-label={`${turnLabel}, ${seasonEffect}`}
+        data-testid="band-calendar"
+      >
         <span className="band-value" data-testid="turn-label">
           {turnLabel}
         </span>{" "}
@@ -131,7 +136,12 @@ export function TopBand({
             key={key}
             content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
           >
-            <span className="band-res" tabIndex={0} data-testid={`band-res-${key}`}>
+            <span
+              className="band-res"
+              tabIndex={0}
+              aria-label={`${resources[key]} ${RESOURCE_META[key].label}`}
+              data-testid={`band-res-${key}`}
+            >
               <span data-testid={`treasury-${key}`}>
                 {resources[key]} {RESOURCE_META[key].label}
               </span>
@@ -141,7 +151,12 @@ export function TopBand({
         <Tooltip
           content={<span className="band-tip-meaning">Renown is gained from events and battles and spent to unlock traditions.</span>}
         >
-          <span className="band-res" tabIndex={0} data-testid="band-res-renown">
+          <span
+            className="band-res"
+            tabIndex={0}
+            aria-label={`${renown} Renown`}
+            data-testid="band-res-renown"
+          >
             <span data-testid="treasury-renown">{renown} Renown</span>
           </span>
         </Tooltip>
@@ -152,7 +167,12 @@ export function TopBand({
             </span>
           }
         >
-          <span className="band-res" tabIndex={0} data-testid="band-res-research">
+          <span
+            className="band-res"
+            tabIndex={0}
+            aria-label={`${research} Research, +${researchPerTurn} per turn`}
+            data-testid="band-res-research"
+          >
             <span data-testid="treasury-research">
               {research} Res (+{researchPerTurn}/t)
             </span>
