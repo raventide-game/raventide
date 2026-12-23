@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 export const DEFAULT_GAME_SEED = "79301";
 
@@ -27,4 +27,39 @@ export async function openNewGameFromBand(page: Page): Promise<void> {
   await returnToMainMenuFromBand(page);
   await page.getByTestId("main-menu-new-game-btn").click();
   await expect(page.getByTestId("game-setup")).toBeVisible();
+}
+
+export async function addLoopbackIceTwins(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const origAddIceCandidate = RTCPeerConnection.prototype.addIceCandidate as (
+      this: RTCPeerConnection,
+      candidate?: RTCIceCandidateInit | null
+    ) => Promise<void>;
+    RTCPeerConnection.prototype.addIceCandidate = function (
+      this: RTCPeerConnection,
+      candidate?: RTCIceCandidateInit | null
+    ): Promise<void> {
+      const result = origAddIceCandidate.call(this, candidate);
+      if (
+        candidate &&
+        typeof candidate.candidate === "string" &&
+        candidate.candidate.includes(" typ host ")
+      ) {
+        const loopbackCandidate = candidate.candidate.replace(
+          /\b(?!127\.0\.0\.1\b)\d{1,3}(?:\.\d{1,3}){3}\b/,
+          "127.0.0.1"
+        );
+        if (loopbackCandidate !== candidate.candidate) {
+          origAddIceCandidate
+            .call(this, {
+              candidate: loopbackCandidate,
+              sdpMid: candidate.sdpMid ?? null,
+              sdpMLineIndex: candidate.sdpMLineIndex ?? null
+            })
+            .catch(() => {});
+        }
+      }
+      return result;
+    } as typeof RTCPeerConnection.prototype.addIceCandidate;
+  });
 }

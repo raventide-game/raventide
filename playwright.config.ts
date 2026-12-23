@@ -15,10 +15,18 @@ export default defineConfig({
       args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
     }
   },
-  webServer: {
-    command: "npm run preview --workspace=@raventide/client -- --host 127.0.0.1",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000
-  }
+  webServer: [
+    {
+      command: "npm run preview --workspace=@raventide/client -- --host 127.0.0.1",
+      url: "http://127.0.0.1:4173",
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000
+    },
+    {
+      command: "node packages/relay/dist/devServer.js --port 8787",
+      port: 8787,
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000
+    }
+  ]
 });
