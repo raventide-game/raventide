@@ -1,0 +1,12 @@
+{
+  "name": "@raventide/relay",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "node dist/devServer.js --port 8787",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

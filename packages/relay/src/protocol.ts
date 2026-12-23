@@ -1,0 +1,85 @@
+export const MAX_SIGNAL_FRAME_BYTES = 64 * 1024;
+export const MAX_PEERS_PER_ROOM = 16;
+export const RATE_WINDOW_MS = 10_000;
+export const RATE_MAX_MESSAGES = 500;
+
+const ROOM_PATH_RE = /^\/([A-Z0-9_-]{1,32})$/;
+const PEER_ID_RE = /^[\x21-\x7e]{1,64}$/;
+const FORBIDDEN_PEER_IDS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const SIGNAL_KINDS = new Set<string>(["PRESENCE", "OFFER", "ANSWER", "ICE", "BYE"]);
+const textEncoder = new TextEncoder();
+
+export interface FrameRejection {
+  readonly closeCode: 1003 | 1008 | 1009;
+  readonly reason: string;
+}
+
+export function parseRoomPath(pathname: string): string | null {
+  const match = ROOM_PATH_RE.exec(pathname);
+  return match ? (match[1] ?? null) : null;
+}
+
+function isValidPeerId(value: unknown): value is string {
+  return typeof value === "string" && PEER_ID_RE.test(value) && !FORBIDDEN_PEER_IDS.has(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function reject(closeCode: FrameRejection["closeCode"], reason: string): FrameRejection {
+  return { closeCode, reason };
+}
+
+export function checkSignalFrame(data: unknown, roomId: string): FrameRejection | null {
+  if (typeof data !== "string") {
+    return reject(1003, "Only text frames are accepted");
+  }
+  if (
+    data.length > MAX_SIGNAL_FRAME_BYTES ||
+    textEncoder.encode(data).byteLength > MAX_SIGNAL_FRAME_BYTES
+  ) {
+    return reject(1009, "Frame exceeds the size limit");
+  }
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(data);
+  } catch {
+    return reject(1008, "Frame is not valid JSON");
+  }
+  if (!isRecord(envelope)) {
+    return reject(1008, "Envelope must be a JSON object");
+  }
+  if (envelope.roomId !== roomId) {
+    return reject(1008, "Envelope roomId does not match the room");
+  }
+  if (typeof envelope.kind !== "string" || !SIGNAL_KINDS.has(envelope.kind)) {
+    return reject(1008, "Envelope kind is unknown");
+  }
+  if (!isValidPeerId(envelope.from)) {
+    return reject(1008, "Envelope from is invalid");
+  }
+  if (envelope.to !== undefined && !isValidPeerId(envelope.to)) {
+    return reject(1008, "Envelope to is invalid");
+  }
+  return null;
+}
+
+export function createRateLimiter(
+  options: { readonly windowMs?: number; readonly maxMessages?: number; readonly now?: () => number } = {}
+): () => boolean {
+  const windowMs = options.windowMs ?? RATE_WINDOW_MS;
+  const maxMessages = options.maxMessages ?? RATE_MAX_MESSAGES;
+  const now = options.now ?? Date.now;
+  let windowStart = now();
+  let count = 0;
+  return () => {
+    const t = now();
+    if (t - windowStart >= windowMs) {
+      windowStart = t;
+      count = 0;
+    }
+    count += 1;
+    return count <= maxMessages;
+  };
+}
