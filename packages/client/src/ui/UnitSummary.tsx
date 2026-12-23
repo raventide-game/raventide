@@ -36,19 +36,19 @@ export function SettlementSummary({ summary }: { summary: SettlementStats }) {
         {summary.name} · {summary.owner}
       </span>
       <span>
-        Hall tier {summary.hallTier} · Pop {summary.population}/{summary.popCap} · Garrison{" "}
-        {summary.garrison}
+        Hall tier {summary.hallTier} · Pop {summary.population}/{summary.popCap}
+        {summary.garrison !== null && <> · Garrison {summary.garrison}</>}
       </span>
       <span>Cohesion {summary.cohesion}/100</span>
-      {summary.religiousUnrestTurns > 0 && (
+      {summary.religiousUnrestTurns !== null && summary.religiousUnrestTurns > 0 && (
         <span>Religious unrest ({summary.religiousUnrestTurns}t)</span>
       )}
-      {summary.constructions.map((line, idx) => (
+      {summary.constructions?.map((line, idx) => (
         <span key={`c-${idx}`}>
           Building: {line.label} · {line.turnsRemaining}t
         </span>
       ))}
-      {summary.recruitments.map((line, idx) => (
+      {summary.recruitments?.map((line, idx) => (
         <span key={`r-${idx}`}>
           Training: {line.label} · {line.turnsRemaining}t
         </span>

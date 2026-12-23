@@ -59,10 +59,10 @@ export interface SettlementStats {
   readonly population: number;
   readonly popCap: number;
   readonly cohesion: number;
-  readonly garrison: number;
-  readonly religiousUnrestTurns: number;
-  readonly constructions: readonly QueueLine[];
-  readonly recruitments: readonly QueueLine[];
+  readonly garrison: number | null;
+  readonly religiousUnrestTurns: number | null;
+  readonly constructions: readonly QueueLine[] | null;
+  readonly recruitments: readonly QueueLine[] | null;
 }
 
 export interface QueueLine {
@@ -145,6 +145,7 @@ export function buildSettlementSummary(
     return null;
   }
   const capacity = computeSettlementCapacity(settlement);
+  const isOwn = settlement.factionId === view.viewerFactionId;
   return {
     id: settlement.id,
     name: settlement.name,
@@ -153,16 +154,20 @@ export function buildSettlementSummary(
     population: settlement.karls + settlement.thralls + settlement.refugees,
     popCap: capacity.popCap,
     cohesion: settlement.cohesion,
-    garrison: computeIntrinsicGarrisonBase(settlement),
-    religiousUnrestTurns: view.religiousUnrestTurns,
-    constructions: settlement.constructions.map((c) => ({
-      label: describeConstruction(c),
-      turnsRemaining: c.turnsRemaining
-    })),
-    recruitments: settlement.recruitments.map((order) => ({
-      label: REGIMENT_SPECS[order.regimentKind].label,
-      turnsRemaining: order.turnsRemaining
-    }))
+    garrison: isOwn ? computeIntrinsicGarrisonBase(settlement) : null,
+    religiousUnrestTurns: isOwn ? view.religiousUnrestTurns : null,
+    constructions: isOwn
+      ? settlement.constructions.map((c) => ({
+          label: describeConstruction(c),
+          turnsRemaining: c.turnsRemaining
+        }))
+      : null,
+    recruitments: isOwn
+      ? settlement.recruitments.map((order) => ({
+          label: REGIMENT_SPECS[order.regimentKind].label,
+          turnsRemaining: order.turnsRemaining
+        }))
+      : null
   };
 }
 

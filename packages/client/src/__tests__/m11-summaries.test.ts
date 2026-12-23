@@ -156,6 +156,24 @@ describe("M11 settlement summary", () => {
     expect(summary!.popCap).toBeGreaterThan(0);
     expect(summary!.garrison).toBeGreaterThan(0);
   });
+
+  it("shows only public facts for a visible town of another faction", () => {
+    const summary = buildSettlementSummary(settlement({ factionId: ENEMY }), {
+      ...ENEMY_TOWN,
+      visible: true,
+      religiousUnrestTurns: 3
+    });
+    expect(summary).toMatchObject({
+      name: "Hjalmhold",
+      owner: "Clan Harald",
+      hallTier: 2,
+      population: 55,
+      garrison: null,
+      religiousUnrestTurns: null,
+      constructions: null,
+      recruitments: null
+    });
+  });
 });
 
 describe("M11 building and regiment type details", () => {
