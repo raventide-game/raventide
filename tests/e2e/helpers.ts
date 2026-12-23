@@ -63,3 +63,20 @@ export async function addLoopbackIceTwins(context: BrowserContext): Promise<void
     } as typeof RTCPeerConnection.prototype.addIceCandidate;
   });
 }
+
+export async function openBandPanel(page: Page, panel: "army" | "holds"): Promise<void> {
+  const title = panel === "army" ? "Army" : "Holds";
+  const heading = page.getByTestId("band-panel-heading");
+  if ((await heading.count()) === 0 || (await heading.textContent())?.trim() !== title) {
+    await page.getByTestId(`band-btn-${panel}`).click();
+  }
+  await expect(heading).toHaveText(title);
+}
+
+export async function openBandSettings(page: Page): Promise<void> {
+  const menu = page.getByTestId("band-menu-settings");
+  if (!(await menu.isVisible())) {
+    await page.getByTestId("band-btn-settings").click();
+  }
+  await expect(menu).toBeVisible();
+}

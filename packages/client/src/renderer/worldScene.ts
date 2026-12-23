@@ -45,7 +45,8 @@ export interface RenderStats {
 }
 
 export interface WorldSceneCallbacks {
-  onSelectHex?: (tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean) => void;
+  onSelectHex?: (tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean, isTouch?: boolean) => void;
+  onKeyboardCursorChange?: (tile: MapTile | null) => void;
   onHoverHex?: (tile: MapTile | null) => void;
   onCameraChange?: (state: CameraViewState) => void;
   onGridModeChange?: (mode: HexGridMode) => void;
@@ -385,6 +386,7 @@ export function mountWorldScene(
       keyboardCursor = coord ? { q: coord.q, r: coord.r } : null;
       cursorOutline.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
       cursorRing.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
+      if (keyboardCursor) options.onKeyboardCursorChange?.(hexMap.getTile(keyboardCursor) ?? null);
       wakeRenderLoop();
     };
     const stepKeyboardCursor = (direction: "up" | "down" | "left" | "right"): void => {
@@ -621,6 +623,10 @@ export function mountWorldScene(
     let hoverFrameId: number | null = null;
     let pendingHoverX = 0;
     let pendingHoverY = 0;
+    const touchPoints = new Map<number, { x: number; y: number }>();
+    let pinch: { distance: number; angle: number; midX: number; cameraDistance: number; yaw: number } | null = null;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+    const LONG_PRESS_MS = 500;
 
     const flushHoverPick = (): void => {
       hoverFrameId = null;
@@ -652,7 +658,37 @@ export function mountWorldScene(
       emitCameraChange();
     };
 
+    const pinchGeometry = (): { distance: number; angle: number; midX: number } => {
+      const [a, b] = Array.from(touchPoints.values());
+      return {
+        distance: Math.hypot(b!.x - a!.x, b!.y - a!.y),
+        angle: Math.atan2(b!.y - a!.y, b!.x - a!.x),
+        midX: (a!.x + b!.x) / 2
+      };
+    };
+
+    const cancelLongPress = (): void => {
+      if (longPressTimer !== null) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
     const onPointerDown = (ev: PointerEvent): void => {
+      if (ev.pointerType === "touch") {
+        touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (touchPoints.size === 2) {
+          cancelLongPress();
+          pinch = { ...pinchGeometry(), cameraDistance: distance, yaw };
+          pointerDown = false;
+          activePointerId = null;
+          dragged = true;
+          return;
+        }
+        if (touchPoints.size > 2 || pinch !== null) {
+          return;
+        }
+      }
       if (activePointerId !== null) {
         return;
       }
@@ -664,9 +700,31 @@ export function mountWorldScene(
       lastPointerX = ev.clientX;
       lastPointerY = ev.clientY;
       dragged = false;
+      if (ev.pointerType === "touch") {
+        cancelLongPress();
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          const tile = pickTileAtClientPoint(dragStartX, dragStartY);
+          if (!pointerDown || dragged || !tile) return;
+          dragged = true;
+          currentSelectedCoord = { q: tile.q, r: tile.r };
+          selectedRing.updateForCoord(currentSelectedCoord, field, isCoordUnexplored(currentSelectedCoord));
+          options.onSelectHex?.(tile, false, false, true);
+        }, LONG_PRESS_MS);
+      }
     };
 
     const onPointerMove = (ev: PointerEvent): void => {
+      if (pinch !== null && touchPoints.has(ev.pointerId)) {
+        touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        const geometry = pinchGeometry();
+        distance = pinch.cameraDistance * (pinch.distance / Math.max(1, geometry.distance));
+        yaw = pinch.yaw - (geometry.angle - pinch.angle) - ((geometry.midX - pinch.midX) * 0.008);
+        applyCamera();
+        emitCameraChange();
+        wakeRenderLoop();
+        return;
+      }
       if (pointerDown && ev.pointerId !== activePointerId) {
         return;
       }
@@ -694,6 +752,7 @@ export function mountWorldScene(
 
         if (Math.hypot(ev.clientX - dragStartX, ev.clientY - dragStartY) > 6) {
           dragged = true;
+          cancelLongPress();
         }
 
         if (dragged) {
@@ -717,6 +776,14 @@ export function mountWorldScene(
     };
 
     const onPointerUp = (ev: PointerEvent): void => {
+      if (ev.pointerType === "touch") {
+        touchPoints.delete(ev.pointerId);
+        cancelLongPress();
+        if (pinch !== null) {
+          if (touchPoints.size === 0) pinch = null;
+          return;
+        }
+      }
       if (!pointerDown || ev.pointerId !== activePointerId) return;
       const wasDragged = dragged;
       const btn = pointerButton;
@@ -737,7 +804,7 @@ export function mountWorldScene(
               isCoordUnexplored(currentSelectedCoord)
             );
           }
-          options.onSelectHex?.(tile, isPathClick, isRightClick);
+          options.onSelectHex?.(tile, isPathClick, isRightClick, ev.pointerType === "touch");
         } else if (!isPathClick) {
           currentSelectedCoord = null;
           selectedRing.updateForCoord(null, field);
@@ -815,6 +882,9 @@ export function mountWorldScene(
       activePointerId = null;
       pointerDown = false;
       dragged = false;
+      touchPoints.clear();
+      pinch = null;
+      cancelLongPress();
     };
 
     const onResize = (): void => {
