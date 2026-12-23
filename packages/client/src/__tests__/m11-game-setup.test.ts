@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeStateHash,
+  createInitialState,
+  HexMap,
+  TWIN_FJORDS_MAP,
+  type NewGameConfig
+} from "@raventide/engine";
+import {
+  buildGameConfigFromSetup,
+  parseSeedInput,
+  type GameSetupInput
+} from "../setup/gameSetup.js";
+
+const OLD_DEFAULT_CONFIG: NewGameConfig = {
+  seed: 79301,
+  mapId: "twin-fjords",
+  factions: [
+    { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
+    {
+      id: "clan-astrid",
+      name: "Clan Astrid",
+      isHuman: false,
+      botPersonality: "MERCHANT_JARL"
+    }
+  ]
+};
+
+function input(overrides: Partial<GameSetupInput> = {}): GameSetupInput {
+  return {
+    map: TWIN_FJORDS_MAP,
+    playerName: "Clan Bjorn",
+    seedText: "79301",
+    botPersonalities: ["MERCHANT_JARL"],
+    ...overrides
+  };
+}
+
+describe("M11 game setup config", () => {
+  it("builds the same config and initial state hash as the old default game", () => {
+    const result = buildGameConfigFromSetup(input());
+    expect(result).toEqual({ ok: true, config: OLD_DEFAULT_CONFIG });
+    if (!result.ok) return;
+    const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    expect(computeStateHash(createInitialState(result.config, hexMap))).toBe(
+      computeStateHash(createInitialState(OLD_DEFAULT_CONFIG, hexMap))
+    );
+  });
+
+  it("creates one human faction and one faction per bot", () => {
+    const result = buildGameConfigFromSetup(
+      input({ botPersonalities: ["BERSERKER_RAIDER", "FAITH_ZEALOT"] })
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.factions.map((f) => f.isHuman)).toEqual([true, false, false]);
+    expect(result.config.factions[2]?.botPersonality).toBe("FAITH_ZEALOT");
+  });
+
+  it("rejects a bot count outside the map start slots", () => {
+    const tooMany = buildGameConfigFromSetup(
+      input({ botPersonalities: Array(TWIN_FJORDS_MAP.starts.length).fill("RANDOM") })
+    );
+    expect(tooMany.ok).toBe(false);
+    const none = buildGameConfigFromSetup(input({ botPersonalities: [] }));
+    expect(none.ok).toBe(false);
+  });
+
+  it("rejects a non-numeric or out-of-range seed", () => {
+    for (const seedText of ["", "abc", "1.5", "-1", "4294967296"]) {
+      expect(buildGameConfigFromSetup(input({ seedText })).ok).toBe(false);
+    }
+  });
+
+  it("rejects an empty player clan name", () => {
+    expect(buildGameConfigFromSetup(input({ playerName: "   " })).ok).toBe(false);
+  });
+
+  it("resolves a Random bot personality deterministically from the seed", () => {
+    const first = buildGameConfigFromSetup(input({ botPersonalities: ["RANDOM"] }));
+    const second = buildGameConfigFromSetup(input({ botPersonalities: ["RANDOM"] }));
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.config.factions[1]?.botPersonality).toBeDefined();
+    expect(first.config).toEqual(second.config);
+  });
+
+  it("parses a seed as a whole number and rejects everything else", () => {
+    expect(parseSeedInput(" 42 ")).toBe(42);
+    expect(parseSeedInput("4294967295")).toBe(4294967295);
+    expect(parseSeedInput("")).toBeNull();
+    expect(parseSeedInput("12x")).toBeNull();
+  });
+});
