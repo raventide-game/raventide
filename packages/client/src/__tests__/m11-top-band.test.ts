@@ -93,18 +93,19 @@ describe("M14 thralls counter", () => {
 });
 
 describe("R3 top band layout", () => {
-  it("places the turn label and Advance button in a centre group between resources and actions", () => {
+  it("places Advance alone in the centre, with the turn label in the left group", () => {
     const { markup } = render({
       advance: { label: "End Turn", disabled: false, onClick: () => undefined }
     });
+    const left = markup.indexOf('class="band-left"');
+    const turn = markup.indexOf('data-testid="turn-label"');
     const center = markup.indexOf('class="band-center"');
-    const resources = markup.indexOf('data-testid="treasury-bar"');
+    const advance = markup.indexOf('data-testid="advance-season-btn"');
     const actions = markup.indexOf('class="band-actions"');
-    expect(center).toBeGreaterThan(resources);
-    expect(center).toBeLessThan(actions);
-    expect(markup.indexOf('data-testid="turn-label"')).toBeGreaterThan(center);
-    expect(markup.indexOf('data-testid="advance-season-btn"')).toBeGreaterThan(center);
-    expect(markup.indexOf('data-testid="advance-season-btn"')).toBeLessThan(actions);
+    expect(turn).toBeGreaterThan(left);
+    expect(turn).toBeLessThan(center);
+    expect(advance).toBeGreaterThan(center);
+    expect(advance).toBeLessThan(actions);
   });
 });
 

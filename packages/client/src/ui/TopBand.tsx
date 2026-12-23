@@ -124,114 +124,114 @@ export function TopBand({
 
   return (
     <header className="top-band" data-testid="top-band">
-      <div className="band-resources" data-testid="treasury-bar">
-        {RESOURCE_KEYS.map((key) => (
+      <div className="band-left">
+        <div className="band-resources" data-testid="treasury-bar">
+          {RESOURCE_KEYS.map((key) => (
+            <Tooltip
+              key={key}
+              content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
+            >
+              <span
+                className="band-res"
+                role="img"
+                tabIndex={0}
+                aria-label={`${BAND_COUNTERS[key].label} ${resources[key]}`}
+                data-testid={`band-res-${key}`}
+              >
+                <Icon name={BAND_COUNTERS[key].icon} />
+                <span data-testid={`treasury-${key}`}>{resources[key]}</span>
+              </span>
+            </Tooltip>
+          ))}
           <Tooltip
-            key={key}
-            content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
+            content={
+              <span className="band-tip">
+                <span className="band-tip-title">{BAND_COUNTERS.thralls.label}</span>
+                <span className="band-tip-meaning">
+                  Unfree workers add output and revolt risk. A hold sells one for 20 Silver or frees
+                  one for 1 Renown.
+                </span>
+              </span>
+            }
           >
             <span
               className="band-res"
               role="img"
               tabIndex={0}
-              aria-label={`${BAND_COUNTERS[key].label} ${resources[key]}`}
-              data-testid={`band-res-${key}`}
+              aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
+              data-testid="band-thralls"
             >
-              <Icon name={BAND_COUNTERS[key].icon} />
-              <span data-testid={`treasury-${key}`}>{resources[key]}</span>
+              <Icon name={BAND_COUNTERS.thralls.icon} />
+              <span data-testid="thralls-count">{thralls}</span>
             </span>
           </Tooltip>
-        ))}
-        <Tooltip
-          content={
-            <span className="band-tip">
-              <span className="band-tip-title">{BAND_COUNTERS.thralls.label}</span>
-              <span className="band-tip-meaning">
-                Unfree workers add output and revolt risk. A hold sells one for 20 Silver or frees
-                one for 1 Renown.
+          <Tooltip
+            content={
+              <span className="band-tip">
+                <span className="band-tip-title">{BAND_COUNTERS.renown.label}</span>
+                <span className="band-tip-meaning">{renownTooltipText(renownTarget)}</span>
               </span>
-            </span>
-          }
-        >
-          <span
-            className="band-res"
-            role="img"
-            tabIndex={0}
-            aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
-            data-testid="band-thralls"
+            }
           >
-            <Icon name={BAND_COUNTERS.thralls.icon} />
-            <span data-testid="thralls-count">{thralls}</span>
-          </span>
-        </Tooltip>
-        <Tooltip
-          content={
-            <span className="band-tip">
-              <span className="band-tip-title">{BAND_COUNTERS.renown.label}</span>
-              <span className="band-tip-meaning">{renownTooltipText(renownTarget)}</span>
+            <span
+              className="band-res"
+              role="img"
+              tabIndex={0}
+              aria-label={`${BAND_COUNTERS.renown.label} ${renown}`}
+              data-testid="band-res-renown"
+            >
+              <Icon name={BAND_COUNTERS.renown.icon} />
+              <span data-testid="treasury-renown">{renown}</span>
             </span>
-          }
-        >
-          <span
-            className="band-res"
-            role="img"
-            tabIndex={0}
-            aria-label={`${BAND_COUNTERS.renown.label} ${renown}`}
-            data-testid="band-res-renown"
+          </Tooltip>
+          <Tooltip
+            content={
+              <span className="band-tip">
+                <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
+                {victoryRows.map((row) => (
+                  <span key={row.path} className="band-tip-row" data-testid={`band-victory-${row.path}`}>
+                    {row.label}: {row.detail}
+                  </span>
+                ))}
+              </span>
+            }
           >
-            <Icon name={BAND_COUNTERS.renown.icon} />
-            <span data-testid="treasury-renown">{renown}</span>
-          </span>
-        </Tooltip>
-        <Tooltip
-          content={
-            <span className="band-tip">
-              <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
-              {victoryRows.map((row) => (
-                <span key={row.path} className="band-tip-row" data-testid={`band-victory-${row.path}`}>
-                  {row.label}: {row.detail}
+            <span
+              className="band-res"
+              role="img"
+              tabIndex={0}
+              aria-label={BAND_COUNTERS.victory.label}
+              data-testid="band-victory"
+            >
+              <Icon name={BAND_COUNTERS.victory.icon} />
+              <span data-testid="treasury-victory">{`${renown}/${renownTarget}`}</span>
+            </span>
+          </Tooltip>
+          <Tooltip
+            content={
+              <span className="band-tip">
+                <span className="band-tip-title">{BAND_COUNTERS.research.label}</span>
+                <span className="band-tip-meaning">
+                  Research points unlock science nodes. Scholars add more per turn.
                 </span>
-              ))}
-            </span>
-          }
-        >
-          <span
-            className="band-res"
-            role="img"
-            tabIndex={0}
-            aria-label={BAND_COUNTERS.victory.label}
-            data-testid="band-victory"
+              </span>
+            }
           >
-            <Icon name={BAND_COUNTERS.victory.icon} />
-            <span data-testid="treasury-victory">{`${renown}/${renownTarget}`}</span>
-          </span>
-        </Tooltip>
-        <Tooltip
-          content={
-            <span className="band-tip">
-              <span className="band-tip-title">{BAND_COUNTERS.research.label}</span>
-              <span className="band-tip-meaning">
-                Research points unlock science nodes. Scholars add more per turn.
+            <span
+              className="band-res"
+              role="img"
+              tabIndex={0}
+              aria-label={`${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
+              data-testid="band-res-research"
+            >
+              <Icon name={BAND_COUNTERS.research.icon} />
+              <span data-testid="treasury-research">
+                {research} +{researchPerTurn}/t
               </span>
             </span>
-          }
-        >
-          <span
-            className="band-res"
-            role="img"
-            tabIndex={0}
-            aria-label={`${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
-            data-testid="band-res-research"
-          >
-            <Icon name={BAND_COUNTERS.research.icon} />
-            <span data-testid="treasury-research">
-              {research} +{researchPerTurn}/t
-            </span>
-          </span>
-        </Tooltip>
-      </div>
+          </Tooltip>
+        </div>
 
-      <div className="band-center">
         <span
           className="band-calendar"
           tabIndex={0}
@@ -245,6 +245,9 @@ export function TopBand({
             {seasonEffect}
           </span>
         </span>
+      </div>
+
+      <div className="band-center">
         {advance && (
           <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Ends the month. Bots take their turns, then the economy resolves.`}>
             <button

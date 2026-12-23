@@ -2644,18 +2644,31 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.hud-march-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.band-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .band-resources {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1 1 0;
 }
 
 .band-center {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex: none;
 }
 
@@ -2682,6 +2695,7 @@ body,
 
 .band-actions {
   flex: 1 1 0;
+  min-width: 0;
   display: flex;
   justify-content: flex-end;
   align-items: center;
