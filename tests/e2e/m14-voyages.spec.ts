@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { startDefaultGame } from "./helpers";
 
 async function advanceOneTurn(page: import("@playwright/test").Page): Promise<string> {
+  const before = await page.getByTestId("turn-label").innerText();
   await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("turn-label")).not.toHaveText(before);
   const report = page.getByTestId("turn-report");
   if (!(await report.isVisible())) return "";
   const text = await report.innerText();

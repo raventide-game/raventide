@@ -18,7 +18,9 @@ test("M14 an Iron Mine unlocks Axemen in the recruit panel", async ({ page }) =>
   await page.getByTestId("build-IRON_MINE").click();
   await page.getByTestId("close-settlement-btn").click();
   for (let turn = 0; turn < 6; turn++) {
+    const before = await page.getByTestId("turn-label").innerText();
     await page.getByTestId("advance-season-btn").click();
+    await expect(page.getByTestId("turn-label")).not.toHaveText(before);
     if (await page.getByTestId("turn-report").isVisible()) {
       await page.getByTestId("dismiss-turn-report").click();
     }
