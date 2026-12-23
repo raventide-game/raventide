@@ -22,6 +22,7 @@ import {
   type TerrainField
 } from "./terrainMath";
 import { createTerrainMesh } from "./terrainMesh";
+import { cameraDistanceLimits } from "./cameraLimits";
 import { createTerrainPatternSet } from "./terrainPatterns";
 import { createRoads } from "./roads";
 import { createSettlementOverlay } from "./settlementOverlay";
@@ -518,8 +519,7 @@ export function mountWorldScene(
     let distance = defaultDistance;
     let yaw = defaultYaw;
 
-    const minDistance = 9;
-    const maxDistance = Math.max(44, Math.min(72, Math.round(diag * 0.85)));
+    const { min: minDistance, max: maxDistance } = cameraDistanceLimits(diag);
 
     const clampCamera = (): void => {
       targetX = Math.max(field.bounds.minX - 2, Math.min(field.bounds.maxX + 2, targetX));

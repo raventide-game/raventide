@@ -410,6 +410,10 @@ void main() {
 }
 `;
 
+export function terrainCellSize(mapDiagonal: number): number {
+  return Math.max(0.2, mapDiagonal / 420);
+}
+
 export function createTerrainMesh(
   field: TerrainField,
   patterns: TerrainPatternSet,
@@ -425,7 +429,7 @@ export function createTerrainMesh(
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
   const diag = Math.hypot(spanX, spanZ);
-  const cellSize = Math.max(0.2, diag / 300);
+  const cellSize = terrainCellSize(diag);
   const segX = Math.max(32, Math.round(spanX / cellSize));
   const segZ = Math.max(24, Math.round(spanZ / cellSize));
 
