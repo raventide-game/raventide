@@ -65,6 +65,18 @@ describe("RoomRelay", () => {
     expect(sockets[0]!.closed).toBeNull();
   });
 
+  it("keeps delivering to the other peers when one peer send throws", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 3);
+    sockets[1]!.send = () => {
+      throw new Error("socket is closing");
+    };
+    const text = frame("ROOM-A", "jarl-pk-1");
+
+    new RoomRelay(state).webSocketMessage(sockets[0]!, text);
+
+    expect(sockets[2]!.sent).toEqual([text]);
+  });
+
   it("closes the sender with 1008 on a malformed envelope and forwards nothing", () => {
     const { state, sockets } = joinedRoom("ROOM-A", 2);
     new RoomRelay(state).webSocketMessage(sockets[0]!, "{not json");

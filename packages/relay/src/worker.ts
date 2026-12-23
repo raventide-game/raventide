@@ -72,7 +72,9 @@ export class RoomRelay {
     }
     for (const peer of this.state.getWebSockets()) {
       if (peer !== socket) {
-        peer.send(message);
+        try {
+          peer.send(message);
+        } catch {}
       }
     }
   }
