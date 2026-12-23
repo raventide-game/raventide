@@ -1352,6 +1352,15 @@ export function App() {
     setScreen("menu");
   }, []);
 
+  const handleReturnToMainMenu = () => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    if (!window.confirm("Return to the main menu? Progress since the last save will be lost.")) {
+      return;
+    }
+    closeAllOverlays();
+    setScreen("menu");
+  };
+
   const openMapEditorModal = (baseMap?: MapDefinition) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     closeAllOverlays();
@@ -2759,6 +2768,20 @@ export function App() {
               title="Toggle 3-Tier Fog of War Shader"
             >
               FoW: {fogEnabled ? "On" : "Off"}
+            </button>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="band-main-menu-btn"
+              disabled={mpSnapshot.mode !== "idle"}
+              title={
+                mpSnapshot.mode !== "idle"
+                  ? "Leave the multiplayer room before returning to the main menu"
+                  : "Return to the main menu"
+              }
+              onClick={handleReturnToMainMenu}
+            >
+              Main Menu
             </button>
           </>
         }
