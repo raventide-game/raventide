@@ -1,3 +1,12 @@
+import { getMaxHallTier } from "../systems/economy.js";
+import {
+  getFoundingBlock,
+  getFoundingCost,
+  getVillageActionBlock,
+  VILLAGE_CONSTANTS,
+  type Village,
+  type VillageAction
+} from "../systems/villages.js";
 import {
   axialEquals,
   HEX_DIRECTIONS,
@@ -292,6 +301,7 @@ interface BatchShadow {
   readonly targetedEnemySettlementIds: Set<string>;
   readonly silverByFaction: Map<FactionId, number>;
   readonly voyagedHoldIds: Set<string>;
+  readonly targetedVillageIds: Set<string>;
   readonly warbandCoords: Map<string, AxialCoord>;
   readonly faithByFaction: Map<FactionId, FaithPath>;
   futureWarPairs: Set<string>;
@@ -302,6 +312,37 @@ interface BatchShadow {
 
 const MAX_PATH_SEARCH_DISTANCE = 26;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
+const BOT_VILLAGE_MARCH_RADIUS = 9;
+const BOT_FOUNDING_SILVER_RESERVE = 200;
+const BOT_FOUNDING_MAX_SETTLEMENTS = 4;
+
+const BOT_VILLAGE_HOLD_TARGET: Readonly<Record<BotPersonality, number>> = {
+  BERSERKER_RAIDER: 0,
+  CUNNING_OPPORTUNIST: 1,
+  MERCHANT_JARL: 3,
+  STEADFAST_BUILDER: 4,
+  FAITH_ZEALOT: 2
+};
+
+function wantsVillageSettlement(personality: BotPersonality, owned: readonly Settlement[]): boolean {
+  const held = owned.filter((s) => s.kind === "VILLAGE").length;
+  return held < BOT_VILLAGE_HOLD_TARGET[personality];
+}
+
+function chooseVillageAction(
+  personality: BotPersonality,
+  village: Village,
+  owned: readonly Settlement[],
+  rng: Xoshiro128StarStar
+): VillageAction {
+  if (wantsVillageSettlement(personality, owned)) return "CAPTURE";
+  if (personality === "BERSERKER_RAIDER") {
+    return village.population < VILLAGE_CONSTANTS.populationStart || rng.nextInt(100) < 25
+      ? "RAZE"
+      : "RAID";
+  }
+  return personality === "FAITH_ZEALOT" ? "RAZE" : "RAID";
+}
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -390,6 +431,7 @@ function createBatchShadow(state: GameState): BatchShadow {
     targetedEnemySettlementIds: new Set<string>(),
     silverByFaction,
     voyagedHoldIds: new Set<string>(),
+    targetedVillageIds: new Set<string>(),
     warbandCoords,
     faithByFaction,
     futureWarPairs: new Set<string>(),
@@ -1787,6 +1829,21 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
+      if (!scout && !wb.embarked) {
+        const founding = commands.some((c) => c.type === "FOUND_SETTLEMENT")
+          ? null
+          : this.planBotFounding(state, map, faction, wb, ownedSettlements, remainingTreasury);
+        if (founding) {
+          commands.push(founding);
+          continue;
+        }
+        const villageCmd = this.planBotVillageAction(state, wb, personality, ownedSettlements, shadow, rng);
+        if (villageCmd) {
+          commands.push(villageCmd);
+          continue;
+        }
+      }
+
       if (wb.embarked && !scout) {
         const expedition = this.planBotExpedition(state, map, wb, personality, rng, shadow);
         if (expedition) {
@@ -1852,6 +1909,24 @@ export class TsBotPlanner implements IBotPlanner {
             warbandId: wb.id,
             path: marchPath
           });
+          continue;
+        }
+      }
+
+      if (homeSettlement && !wb.embarked && !myHoldUnderSiege) {
+        const villagePath = this.planMarchTowardVillage(
+          state,
+          map,
+          wb,
+          effectiveRemainingMp,
+          homeSettlement.coord,
+          personality,
+          ownedSettlements,
+          shadow
+        );
+        if (villagePath) {
+          shadow.warbandCoords.set(wb.id, villagePath[villagePath.length - 1]!);
+          commands.push({ type: "MOVE_WARBAND", factionId, warbandId: wb.id, path: villagePath });
           continue;
         }
       }
@@ -2415,7 +2490,7 @@ export class TsBotPlanner implements IBotPlanner {
     const wantsHallUpgrade =
       isCivil &&
       !hallUpgradePending &&
-      settlement.hallTier < 5 &&
+      settlement.hallTier < getMaxHallTier(settlement) &&
       (profile.hallUpgradePriority
         ? settlement.buildings.length >= 2 || !hasFreeSlot
         : !hasFreeSlot || (settlement.hallTier === 1 && settlement.buildings.length >= 3));
@@ -2504,7 +2579,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // 5. Fallback: upgrade Hall if affordable
-    if (isCivil && !hallUpgradePending && settlement.hallTier < 5) {
+    if (isCivil && !hallUpgradePending && settlement.hallTier < getMaxHallTier(settlement)) {
       const nextTier = (settlement.hallTier + 1) as HallTier;
       const upgradeCost = HALL_TIER_SPECS[nextTier].upgradeCost;
       if (canAfford(treasury, upgradeCost)) {
@@ -2651,6 +2726,92 @@ export class TsBotPlanner implements IBotPlanner {
       commands.push({ type: "HOLD_FEAST", factionId, settlementId: settlement.id });
     }
     return commands;
+  }
+
+  private planBotFounding(
+    state: GameState,
+    map: HexMap,
+    faction: FactionState,
+    wb: Warband,
+    owned: readonly Settlement[],
+    treasury: MutableTreasury
+  ): GameCommand | null {
+    const cost = getFoundingCost(faction);
+    if (
+      treasury.silver < cost.silver + BOT_FOUNDING_SILVER_RESERVE ||
+      treasury.timber < cost.timber ||
+      owned.length >= BOT_FOUNDING_MAX_SETTLEMENTS ||
+      state.villages.some((v) => hexDistance(v.coord, wb.coord) <= BOT_VILLAGE_MARCH_RADIUS)
+    ) {
+      return null;
+    }
+    const source = owned.find((s) => getFoundingBlock(state, map, faction, wb, s) === null);
+    if (!source) return null;
+    subtractCost(treasury, { timber: cost.timber, iron: 0, stone: 0, silver: cost.silver });
+    return { type: "FOUND_SETTLEMENT", factionId: faction.id, warbandId: wb.id, settlementId: source.id };
+  }
+
+  private planBotVillageAction(
+    state: GameState,
+    wb: Warband,
+    personality: BotPersonality,
+    owned: readonly Settlement[],
+    shadow: BatchShadow,
+    rng: Xoshiro128StarStar
+  ): GameCommand | null {
+    for (const village of state.villages) {
+      if (shadow.targetedVillageIds.has(village.id)) continue;
+      if (hexDistance(wb.coord, village.coord) > 1) continue;
+      const action = chooseVillageAction(personality, village, owned, rng);
+      if (getVillageActionBlock(state, wb, village, action) !== null) continue;
+      shadow.targetedVillageIds.add(village.id);
+      return {
+        type: `${action}_VILLAGE`,
+        factionId: wb.factionId,
+        warbandId: wb.id,
+        villageId: village.id
+      };
+    }
+    return null;
+  }
+
+  private planMarchTowardVillage(
+    state: GameState,
+    map: HexMap,
+    wb: Warband,
+    effectiveRemainingMp: number,
+    home: AxialCoord,
+    personality: BotPersonality,
+    owned: readonly Settlement[],
+    shadow: BatchShadow
+  ): readonly AxialCoord[] | null {
+    const power = computeWarbandPower(wb);
+    const onlyRaids = !wantsVillageSettlement(personality, owned);
+    const targets = state.villages
+      .filter(
+        (v) =>
+          power > v.militia &&
+          !shadow.targetedVillageIds.has(v.id) &&
+          hexDistance(home, v.coord) <= BOT_VILLAGE_MARCH_RADIUS &&
+          !(
+            onlyRaids &&
+            v.lastRaidedTurn > 0 &&
+            state.turn - v.lastRaidedTurn < VILLAGE_CONSTANTS.raidCooldownTurns
+          )
+      )
+      .sort(
+        (a, b) =>
+          hexDistance(wb.coord, a.coord) - hexDistance(wb.coord, b.coord) ||
+          compareCodeUnits(a.id, b.id)
+      );
+    for (const village of targets.slice(0, 2)) {
+      const path = this.planPathToCoord(state, map, wb, effectiveRemainingMp, village.coord, shadow);
+      if (path) {
+        shadow.targetedVillageIds.add(village.id);
+        return path;
+      }
+    }
+    return null;
   }
 
   private findAdjacentAttackableSettlement(

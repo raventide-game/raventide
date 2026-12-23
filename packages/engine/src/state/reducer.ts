@@ -943,6 +943,10 @@ function executeCommandInPlace(
     if (!source) {
       throw new Error(`Unknown settlementId in FOUND_SETTLEMENT: ${cmd.settlementId}`);
     }
+    const siegedBy = batchTracker?.siegedSettlements.get(source.id);
+    if (siegedBy !== undefined && siegedBy !== cmd.factionId) {
+      return false;
+    }
     const result = foundSettlement({
       state: { turn: state.turn, settlements: settlementList, villages: land.villages, sieges: siegeList },
       map,

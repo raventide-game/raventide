@@ -21,6 +21,7 @@ import {
   loadSimWasm,
   MP_PROTOCOL_VERSION,
   TWIN_FJORDS_MAP,
+  TsBotPlanner,
   VILLAGE_CONSTANTS,
   validateWireMessage,
   type AxialCoord,
@@ -28,6 +29,7 @@ import {
   type Settlement,
   type Village
 } from "../index.js";
+import { turnFactionRank } from "../state/turnOrder.js";
 
 const wasmPath = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -289,6 +291,36 @@ describe("founding", () => {
   });
 });
 
+describe("founding races", () => {
+  it("drops founding quietly when a rival besieged the source earlier in the batch", () => {
+    const state = rich(newGame());
+    const source = capital(state);
+    const site = foundingSite(state);
+    const besiegerAt = freeNeighbor(state, source.coord);
+    const cleared = {
+      ...state,
+      warbands: state.warbands.filter((w) => w.id !== "a-scout" && w.id !== "b-scout")
+    };
+    const staged = withHirdAt(withHirdAt(cleared, "a", site), "b", besiegerAt);
+    const turn = [1, 2].find(
+      (t) => turnFactionRank(["a", "b"], t).get("b")! < turnFactionRank(["a", "b"], t).get("a")!
+    )!;
+    const result = applyTurnBatch(
+      { ...staged, turn },
+      {
+        turn,
+        commands: [
+          { type: "START_SIEGE", factionId: "b", warbandId: "b-hird", settlementId: source.id },
+          { type: "FOUND_SETTLEMENT", factionId: "a", warbandId: "a-hird", settlementId: source.id }
+        ]
+      },
+      map
+    );
+    expect(result.state.sieges).toHaveLength(1);
+    expect(result.events.some((e) => e.kind === "SETTLEMENT_FOUNDED")).toBe(false);
+  });
+});
+
 describe("victory and trust boundaries", () => {
   it("does not count villages or founded settlements toward High King", () => {
     const state = newGame();
@@ -352,5 +384,59 @@ describe("victory and trust boundaries", () => {
     }
     expect(wire({ ...base, type: "FOUND_SETTLEMENT", settlementId: "s" })).not.toBeNull();
     expect(wire({ ...base, type: "FOUND_SETTLEMENT", settlementId: "s", name: "x" })).toBeNull();
+  });
+});
+
+describe("bots and villages", () => {
+  function botGame(seed: number): GameState {
+    return createInitialState(
+      {
+        seed,
+        mapId: map.id,
+        factions: (["BERSERKER_RAIDER", "STEADFAST_BUILDER"] as const).map((botPersonality, i) => ({
+          id: `bot${i}`,
+          name: `Bot${i}`,
+          isHuman: false,
+          botPersonality
+        }))
+      },
+      map
+    );
+  }
+
+  it("raid and capture villages without invalid commands", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 4; seed++) {
+      let state = botGame(seed);
+      const planner = new TsBotPlanner();
+      for (let t = 0; t < 80; t++) {
+        const commands = planner.planAllBotsTurn(state, map);
+        const result = applyTurnBatch(state, { turn: state.turn, commands }, map, {
+          skipInvalidCommands: true
+        });
+        for (const e of result.events) {
+          seen.add(e.kind);
+          if (e.kind === "COMMAND_SKIPPED") expect(e.message).not.toMatch(/VILLAGE|FOUND/);
+        }
+        state = result.state;
+      }
+    }
+    expect(seen).toContain("VILLAGE_RAIDED");
+    expect(seen).toContain("VILLAGE_CAPTURED");
+  });
+
+  it("found only when rich and no village is near", () => {
+    const base = botGame(3);
+    const site = foundingSite({ ...base, villages: [] });
+    const at = (state: GameState): GameState => ({
+      ...state,
+      warbands: state.warbands.map((w) => (w.id === "bot1-hird" ? { ...w, coord: site } : w))
+    });
+    const founds = (state: GameState) =>
+      new TsBotPlanner()
+        .planFactionTurn(state, map, "bot1")
+        .some((c) => c.type === "FOUND_SETTLEMENT");
+    expect(founds(at({ ...rich(base), villages: [] }))).toBe(true);
+    expect(founds(at({ ...base, villages: [] }))).toBe(false);
   });
 });
