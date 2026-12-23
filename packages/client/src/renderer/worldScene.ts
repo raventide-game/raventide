@@ -436,11 +436,14 @@ export function mountWorldScene(
     };
 
     // Isometric Camera Controller State
-    const defaultTargetX = field.bounds.centerX;
-    const defaultTargetZ = field.bounds.centerZ;
     const defaultDistance = 28;
     const defaultYaw = 0;
     const PITCH = 0.86;
+    const LEFT_PANEL_INSET_PX = 344;
+    const panelShift =
+      (LEFT_PANEL_INSET_PX / 2) * ((2 * defaultDistance * Math.tan((20 * Math.PI) / 180)) / height);
+    const defaultTargetX = field.bounds.centerX - Math.cos(defaultYaw) * panelShift;
+    const defaultTargetZ = field.bounds.centerZ + Math.sin(defaultYaw) * panelShift;
 
     let targetX = defaultTargetX;
     let targetZ = defaultTargetZ;

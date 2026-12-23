@@ -57,6 +57,8 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await page.screenshot({ path: "test-results/m12-roads-closeup.png" });
   await toggleFog(page);
   await page.getByTestId("cam-reset").click();
+  await page.getByTestId("cam-pan-left").click();
+  await page.getByTestId("cam-pan-left").click();
   await page.waitForTimeout(800);
 
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
