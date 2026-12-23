@@ -60,7 +60,7 @@ export function Tooltip({ content, children }: TooltipProps) {
       onKeyDown={onKeyDown}
     >
       {cloneElement(children, open ? { "aria-describedby": id } : {})}
-      {open && (
+      {open && content !== null && (
         <span
           role="tooltip"
           id={id}
