@@ -16,6 +16,8 @@ function render(overrides: Partial<TopBandProps> = {}) {
     resources: ZERO,
     getDeltas,
     renown: 0,
+    renownTarget: 3000,
+    victoryRows: [],
     research: 0,
     researchPerTurn: 0,
     undo: { disabled: true, tooltip: "Nothing to undo this turn", onClick: () => undefined },

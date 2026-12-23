@@ -79,6 +79,7 @@ import {
   type MovementMode,
   type NewGameConfig,
   type NorseCultFocus,
+  type VictoryResult,
   type PathResult,
   type ProposalTreatyKind,
   type RationingPolicy,
@@ -125,6 +126,8 @@ import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { TopBand } from "./ui/TopBand";
+import { VictoryOverlay } from "./ui/VictoryOverlay";
+import { buildVictoryProgressRows } from "./ui/victoryProgress";
 import { HoverCard } from "./ui/HoverCard";
 import { Tooltip } from "./ui/Tooltip";
 import { RegimentSummary, WarbandSummary } from "./ui/UnitSummary";
@@ -346,6 +349,10 @@ export function App() {
   const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
+  const [dismissedVictory, setDismissedVictory] = useState<VictoryResult | null>(null);
+  const pendingVictory =
+    gameState.victory !== null && gameState.victory !== dismissedVictory ? gameState.victory : null;
+  const dismissVictory = useCallback(() => setDismissedVictory(gameState.victory), [gameState.victory]);
   const [undoLog, setUndoLog] = useState<UndoLog | null>(null);
   const applyLocalCommand = (command: GameCommand): TurnResult => {
     const res = applyCommand(gameState, command, hexMap);
@@ -2733,6 +2740,8 @@ export function App() {
         resources={humanFaction?.treasury ?? { timber: 0, iron: 0, stone: 0, silver: 0 }}
         getDeltas={getResourceDeltas}
         renown={humanFaction?.renown ?? 0}
+        renownTarget={gameState.victoryRules.sagaOfRenown ? gameState.victoryRules.renownTarget : null}
+        victoryRows={buildVictoryProgressRows(gameState, humanFaction?.id ?? "")}
         research={humanFaction?.research ?? 0}
         researchPerTurn={researchPerTurn}
         undo={{ disabled: !canUndo, tooltip: undoTooltip, onClick: handleUndo }}
@@ -2873,6 +2882,18 @@ export function App() {
           </>
         }
       />
+      {pendingVictory && (
+        <VictoryOverlay
+          victory={pendingVictory}
+          winnerName={
+            gameState.factions.find((f) => f.id === pendingVictory.factionId)?.name ??
+            pendingVictory.factionId
+          }
+          playerWon={pendingVictory.factionId === humanFaction?.id}
+          onKeepPlaying={dismissVictory}
+          onMainMenu={handleReturnToMainMenu}
+        />
+      )}
       <input
         ref={fileInputRef}
         type="file"

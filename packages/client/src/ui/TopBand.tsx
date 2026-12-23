@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ResourceBundle, ResourceDeltas } from "@raventide/engine";
 import { Tooltip } from "./Tooltip";
+import { renownTooltipText, type VictoryProgressRow } from "./victoryProgress";
 
 export type DeltaTone = "gain" | "loss" | "neutral";
 
@@ -33,6 +34,8 @@ interface TopBandProps {
   resources: ResourceBundle;
   getDeltas: () => ResourceDeltas;
   renown: number;
+  renownTarget: number | null;
+  victoryRows: readonly VictoryProgressRow[];
   research: number;
   researchPerTurn: number;
   undo: { disabled: boolean; tooltip: string; onClick: () => void };
@@ -84,6 +87,8 @@ export function TopBand({
   resources,
   getDeltas,
   renown,
+  renownTarget,
+  victoryRows,
   research,
   researchPerTurn,
   undo,
@@ -149,7 +154,7 @@ export function TopBand({
           </Tooltip>
         ))}
         <Tooltip
-          content={<span className="band-tip-meaning">Renown is gained from events and battles and spent to unlock traditions.</span>}
+          content={<span className="band-tip-meaning">{renownTooltipText(renownTarget)}</span>}
         >
           <span
             className="band-res"
@@ -158,6 +163,26 @@ export function TopBand({
             data-testid="band-res-renown"
           >
             <span data-testid="treasury-renown">{renown} Renown</span>
+          </span>
+        </Tooltip>
+        <Tooltip
+          content={
+            <span className="band-tip">
+              {victoryRows.map((row) => (
+                <span key={row.path} className="band-tip-row" data-testid={`band-victory-${row.path}`}>
+                  {row.label}: {row.detail}
+                </span>
+              ))}
+            </span>
+          }
+        >
+          <span
+            className="band-res"
+            tabIndex={0}
+            aria-label="Victory progress"
+            data-testid="band-victory"
+          >
+            Victory
           </span>
         </Tooltip>
         <Tooltip
