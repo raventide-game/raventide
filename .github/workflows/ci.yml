@@ -60,7 +60,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Playwright --shard splits by test count, which puts all slow m2-m9 tests in one shard.
+        # "rest" is a catch-all: a new spec file runs there until you move it.
+        include:
+          - group: heavy
+            specs: 'm[569]\.spec'
+          - group: medium
+            specs: '(m[23478]|m11b-victory)\.spec'
+          - group: rest
+            specs: 'e2e/(?!(m[2-9]|m11b-victory)\.spec)'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,7 +102,7 @@ jobs:
         run: npx playwright install chromium
 
       - name: Run Playwright E2E tests
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/3 --reporter=list
+        run: npm run test:e2e -- '${{ matrix.specs }}' --reporter=list
 
   build-and-verify:
     if: always()
