@@ -26,6 +26,7 @@ import { cameraDistanceLimits } from "./cameraLimits";
 import { createTerrainPatternSet } from "./terrainPatterns";
 import { createRoads } from "./roads";
 import { createSettlementOverlay } from "./settlementOverlay";
+import { createMinimap } from "./minimap";
 import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
@@ -344,6 +345,17 @@ export function mountWorldScene(
     const settlementOverlay = track(createSettlementOverlay(field, container, patterns.toonGradient));
     scene.add(settlementOverlay.group);
 
+    let minimapSettlements: readonly Settlement[] = [];
+    const minimap = track(
+      createMinimap(field, container, (x, z) => {
+        targetX = x;
+        targetZ = z;
+        applyCamera();
+        emitCameraChange();
+        wakeRenderLoop();
+      })
+    );
+
     let currentVisibilityTiers: Uint8Array | null = options.initialVisibility
       ? options.initialVisibility.tiers
       : null;
@@ -353,6 +365,8 @@ export function mountWorldScene(
       propsBundle.updateVisibility(currentVisibilityTiers);
       roadsBundle.updateVisibility(currentVisibilityTiers);
     }
+
+    minimap.update(minimapSettlements, currentVisibilityTiers);
 
     let currentSelectedCoord: AxialCoord | null = null;
     let currentHoveredCoord: AxialCoord | null = null;
@@ -537,6 +551,18 @@ export function mountWorldScene(
       emitCameraChange();
     };
 
+    const viewportGroundCorners = (): Array<{ x: number; z: number }> => {
+      const corners: Array<{ x: number; z: number }> = [];
+      const corner = new THREE.Vector3();
+      for (const [ndcX, ndcY] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        corner.set(ndcX, ndcY, 0.5).unproject(camera).sub(camera.position);
+        if (corner.y >= 0) return [];
+        const t = (0.4 - camera.position.y) / corner.y;
+        corners.push({ x: camera.position.x + corner.x * t, z: camera.position.z + corner.z * t });
+      }
+      return corners;
+    };
+
     const applyCamera = (): void => {
       clampCamera();
       const horiz = Math.cos(PITCH) * distance;
@@ -548,6 +574,7 @@ export function mountWorldScene(
       );
       camera.lookAt(targetX, 0.4, targetZ);
       camera.updateMatrixWorld(true);
+      minimap.setViewport(viewportGroundCorners());
     };
 
     const emitCameraChange = (): void => {
@@ -1111,6 +1138,7 @@ export function mountWorldScene(
         propsBundle.updateVisibility(tiers);
         roadsBundle.updateVisibility(tiers);
         settlementOverlay.setVisibility(tiers);
+        minimap.update(minimapSettlements, tiers);
         selectedRing.updateForCoord(
           currentSelectedCoord,
           field,
@@ -1138,6 +1166,8 @@ export function mountWorldScene(
       syncSettlements(settlements: readonly Settlement[], viewerFactionId: FactionId): void {
         if (disposed) return;
         settlementOverlay.sync(settlements, viewerFactionId, currentVisibilityTiers);
+        minimapSettlements = settlements;
+        minimap.update(settlements, currentVisibilityTiers);
         wakeRenderLoop();
       },
       animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {

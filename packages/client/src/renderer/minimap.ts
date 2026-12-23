@@ -1,0 +1,188 @@
+import type { Settlement, TerrainType } from "@raventide/engine";
+import { isWaterTerrain } from "@raventide/engine";
+import { computeTerritoryOwners } from "./territory";
+import type { TerrainField } from "./terrainMath";
+import { factionPalette } from "./warbandRenderer";
+
+export interface MinimapExtent {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxZ: number;
+}
+
+export interface MinimapBundle {
+  readonly canvas: HTMLCanvasElement;
+  update(settlements: readonly Settlement[], tiers: Uint8Array | null): void;
+  setViewport(corners: readonly { x: number; z: number }[]): void;
+  dispose(): void;
+}
+
+export const MINIMAP_PIXELS = 336;
+
+const TERRAIN_COLOURS: Readonly<Record<TerrainType, number>> = {
+  DEEP_SEA: 0x2f6f96,
+  COAST: 0x2f6f96,
+  FARMLAND: 0x7da35a,
+  LIGHT_FOREST: 0x4f7a43,
+  DENSE_FOREST: 0x2f5a35,
+  HILLS: 0x7d7a66,
+  MOUNTAINS: 0x8a8f96,
+  TUNDRA: 0xa9b4b8,
+  SETTLEMENT: 0xe0b865
+};
+const UNEXPLORED_COLOUR = 0x0b131b;
+
+export function minimapTerrainColor(terrain: TerrainType): number {
+  return isWaterTerrain(terrain) ? TERRAIN_COLOURS.DEEP_SEA : TERRAIN_COLOURS[terrain];
+}
+
+function layout(extent: MinimapExtent, size: number) {
+  const spanX = extent.maxX - extent.minX;
+  const spanZ = extent.maxZ - extent.minZ;
+  const scale = size / Math.max(spanX, spanZ);
+  return {
+    scale,
+    offsetX: (size - spanX * scale) / 2,
+    offsetY: (size - spanZ * scale) / 2
+  };
+}
+
+export function worldToMinimap(
+  extent: MinimapExtent,
+  size: number,
+  x: number,
+  z: number
+): { x: number; y: number } {
+  const l = layout(extent, size);
+  return { x: (x - extent.minX) * l.scale + l.offsetX, y: (z - extent.minZ) * l.scale + l.offsetY };
+}
+
+export function minimapToWorld(
+  extent: MinimapExtent,
+  size: number,
+  px: number,
+  py: number
+): { x: number; z: number } {
+  const l = layout(extent, size);
+  return { x: (px - l.offsetX) / l.scale + extent.minX, z: (py - l.offsetY) / l.scale + extent.minZ };
+}
+
+function mixColour(a: number, b: number, t: number): number {
+  const channel = (shift: number) => {
+    const ca = (a >> shift) & 0xff;
+    const cb = (b >> shift) & 0xff;
+    return Math.round(ca + (cb - ca) * t);
+  };
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+}
+
+function cssColour(hex: number): string {
+  return `#${hex.toString(16).padStart(6, "0")}`;
+}
+
+export function createMinimap(
+  field: TerrainField,
+  container: HTMLElement,
+  onJump: (x: number, z: number) => void
+): MinimapBundle {
+  const extent: MinimapExtent = {
+    minX: field.bounds.minX,
+    minZ: field.bounds.minZ,
+    maxX: field.bounds.maxX,
+    maxZ: field.bounds.maxZ
+  };
+  const canvas = document.createElement("canvas");
+  canvas.className = "map-minimap";
+  canvas.width = MINIMAP_PIXELS;
+  canvas.height = MINIMAP_PIXELS;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Minimap. Click or tap to move the camera.");
+  const ctx = canvas.getContext("2d");
+
+  const base = document.createElement("canvas");
+  base.width = MINIMAP_PIXELS;
+  base.height = MINIMAP_PIXELS;
+  const baseCtx = base.getContext("2d");
+
+  let viewport: readonly { x: number; z: number }[] = [];
+  const tileSize = (): number => {
+    const scale = layout(extent, MINIMAP_PIXELS).scale;
+    return Math.max(2, Math.ceil(scale * field.hexRadius * 1.8));
+  };
+
+  const draw = (): void => {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
+    ctx.drawImage(base, 0, 0);
+    if (viewport.length < 3) return;
+    ctx.beginPath();
+    viewport.forEach((corner, i) => {
+      const p = worldToMinimap(extent, MINIMAP_PIXELS, corner.x, corner.z);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#fff4d6";
+    ctx.stroke();
+  };
+
+  const update = (settlements: readonly Settlement[], tiers: Uint8Array | null): void => {
+    if (!baseCtx) return;
+    const owners = computeTerritoryOwners(
+      field.hexMap,
+      settlements.map((s) => ({ id: s.id, factionId: s.factionId, coord: s.coord, isCapital: s.isCapital }))
+    );
+    baseCtx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
+    const size = tileSize();
+    const half = size / 2;
+    for (let i = 0; i < field.hexMap.tiles.length; i++) {
+      const tile = field.hexMap.tiles[i]!;
+      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[i * 3]!, field.tileCenters[i * 3 + 2]!);
+      const owner = owners[i];
+      let colour = tiers !== null && (tiers[i] ?? 0) === 0
+        ? UNEXPLORED_COLOUR
+        : minimapTerrainColor(tile.terrain);
+      if (owner && colour !== UNEXPLORED_COLOUR) {
+        colour = mixColour(colour, factionPalette(owner).primary, 0.5);
+      }
+      baseCtx.fillStyle = cssColour(colour);
+      baseCtx.fillRect(p.x - half, p.y - half, size, size);
+    }
+    for (const s of settlements) {
+      const idx = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
+      if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
+      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
+      baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
+    }
+    draw();
+  };
+
+  const onPointerDown = (ev: PointerEvent): void => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const px = ((ev.clientX - rect.left) / rect.width) * MINIMAP_PIXELS;
+    const py = ((ev.clientY - rect.top) / rect.height) * MINIMAP_PIXELS;
+    const target = minimapToWorld(extent, MINIMAP_PIXELS, px, py);
+    ev.preventDefault();
+    ev.stopPropagation();
+    onJump(target.x, target.z);
+  };
+  canvas.addEventListener("pointerdown", onPointerDown);
+  container.appendChild(canvas);
+
+  return {
+    canvas,
+    update,
+    setViewport(corners): void {
+      viewport = corners;
+      draw();
+    },
+    dispose(): void {
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.remove();
+    }
+  };
+}
