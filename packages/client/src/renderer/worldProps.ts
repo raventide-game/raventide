@@ -342,6 +342,34 @@ const LIGHT_FOREST_TREES = 8;
 const DENSE_FOREST_TREES = 13;
 const FARM_BARN_THRESHOLD = 0.6;
 const HAMLET_HOUSES_PER_NEIGHBOR = 2;
+const LONE_TREE_THRESHOLD = 0.55;
+const GRASS_TUFTS_PER_TILE = 7;
+const PEBBLES_PER_TILE = 2;
+
+function loneTreeCount(tile: { q: number; r: number; terrain: TerrainType }): number {
+  if (tile.terrain !== "FARMLAND" && tile.terrain !== "TUNDRA" && tile.terrain !== "HILLS") return 0;
+  const h = hashCoords(tile.q * 43 + 5, tile.r * 37 - 11);
+  if (h < LONE_TREE_THRESHOLD) return 0;
+  return h > 0.88 ? 2 : 1;
+}
+
+function hasGroundClutter(terrain: TerrainType): boolean {
+  return terrain === "FARMLAND" || terrain === "TUNDRA" || terrain === "HILLS" || terrain === "LIGHT_FOREST";
+}
+
+function buildGrassTuft(): THREE.BufferGeometry {
+  const blades: THREE.BufferGeometry[] = [];
+  for (let b = 0; b < 4; b++) {
+    const blade = new THREE.ConeGeometry(0.03, 0.15 - b * 0.018, 3);
+    blade.translate(0, 0.07, 0);
+    blade.rotateZ(0.32);
+    blade.rotateY((b / 4) * Math.PI * 2 + b * 0.4);
+    blades.push(blade);
+  }
+  const merged = mergeSimpleGeometries(blades);
+  for (const blade of blades) blade.dispose();
+  return merged;
+}
 const HAMLET_GROUND: ReadonlySet<TerrainType> = new Set<TerrainType>(["FARMLAND", "LIGHT_FOREST", "TUNDRA", "HILLS"]);
 
 export function createWorldProps(
@@ -415,9 +443,12 @@ export function createWorldProps(
   let farmAccentCount = 0;
   let settlementCount = 0;
   let harborCount = 0;
+  let clutterTileCount = 0;
 
   for (let i = 0; i < hexMap.tiles.length; i++) {
     const tile = hexMap.tiles[i]!;
+    treeCount += loneTreeCount(tile);
+    if (hasGroundClutter(tile.terrain)) clutterTileCount += 1;
     if (tile.terrain === "LIGHT_FOREST") treeCount += LIGHT_FOREST_TREES;
     else if (tile.terrain === "DENSE_FOREST") treeCount += DENSE_FOREST_TREES;
     else if (tile.terrain === "MOUNTAINS") {
@@ -470,10 +501,11 @@ export function createWorldProps(
     let tIdx = 0;
     for (let i = 0; i < hexMap.tiles.length; i++) {
       const tile = hexMap.tiles[i]!;
-      if (tile.terrain !== "LIGHT_FOREST" && tile.terrain !== "DENSE_FOREST") continue;
+      const lone = loneTreeCount(tile);
+      if (tile.terrain !== "LIGHT_FOREST" && tile.terrain !== "DENSE_FOREST" && lone === 0) continue;
 
       const isDense = tile.terrain === "DENSE_FOREST";
-      const count = isDense ? DENSE_FOREST_TREES : LIGHT_FOREST_TREES;
+      const count = lone > 0 ? lone : isDense ? DENSE_FOREST_TREES : LIGHT_FOREST_TREES;
       const cx = field.tileCenters[i * 3]!;
       const cz = field.tileCenters[i * 3 + 2]!;
 
@@ -481,7 +513,9 @@ export function createWorldProps(
         const seedA = hashCoords(tile.q * 17 + k * 3, tile.r * 31 - k);
         const seedB = hashCoords(tile.q * 29 - k, tile.r * 13 + k * 5);
         const angle = (k / count) * Math.PI * 2 + seedA * 0.85;
-        const dist = (isDense ? 0.08 + seedB * 0.64 : 0.12 + seedB * 0.56) * field.hexRadius;
+        const dist =
+          (lone > 0 ? 0.45 + seedB * 0.35 : isDense ? 0.08 + seedB * 0.64 : 0.12 + seedB * 0.56) *
+          field.hexRadius;
         const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
         if (!pos) continue;
         const { x: tx, y: ty, z: tz } = pos;
@@ -505,7 +539,9 @@ export function createWorldProps(
 
         // Rich Nordic spruce palette (deep pine, mossy cedar, blue-spruce hints)
         const baseColor =
-          tile.terrain === "DENSE_FOREST"
+          lone > 0
+            ? 0x55803f
+            : tile.terrain === "DENSE_FOREST"
             ? seedA > 0.65
               ? 0x1f4030
               : 0x264b34
@@ -537,6 +573,78 @@ export function createWorldProps(
         [trunkMesh, foliageMesh]
       );
       group.add(treeShadows, trunkMesh, foliageMesh, foliageOutline);
+    }
+  }
+
+  // 1b. Ground clutter: grass tufts and pebbles on open land
+  if (clutterTileCount > 0) {
+    const tuftCapacity = clutterTileCount * GRASS_TUFTS_PER_TILE;
+    const pebbleCapacity = clutterTileCount * PEBBLES_PER_TILE;
+    const tuftGeom = track(buildGrassTuft());
+    const pebbleGeom = track(new THREE.DodecahedronGeometry(0.06, 0));
+    const tuftMat = track(
+      new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: patterns.toonGradient })
+    );
+    const pebbleMat = track(
+      new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: patterns.toonGradient })
+    );
+    const tuftMesh = track(new THREE.InstancedMesh(tuftGeom, tuftMat, tuftCapacity));
+    const pebbleMesh = track(new THREE.InstancedMesh(pebbleGeom, pebbleMat, pebbleCapacity));
+    const tuftTileIndices = new Int32Array(tuftCapacity);
+    const pebbleTileIndices = new Int32Array(pebbleCapacity);
+
+    let gIdx = 0;
+    let rIdx = 0;
+    for (let i = 0; i < hexMap.tiles.length; i++) {
+      const tile = hexMap.tiles[i]!;
+      if (!hasGroundClutter(tile.terrain)) continue;
+      const cx = field.tileCenters[i * 3]!;
+      const cz = field.tileCenters[i * 3 + 2]!;
+      const total = GRASS_TUFTS_PER_TILE + PEBBLES_PER_TILE;
+      for (let k = 0; k < total; k++) {
+        const sA = hashCoords(tile.q * 53 + k * 7, tile.r * 61 - k * 3);
+        const sB = hashCoords(tile.q * 67 - k * 5, tile.r * 71 + k * 11);
+        const angle = sA * Math.PI * 2;
+        const dist = (0.2 + Math.sqrt(sB) * 0.72) * field.hexRadius;
+        const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
+        if (!pos) continue;
+        dummy.position.set(pos.x, pos.y - 0.01, pos.z);
+        dummy.rotation.set((sB - 0.5) * 0.3, sA * 9.1, (sA - 0.5) * 0.3);
+        const s = 0.75 + sB * 0.6;
+        if (k < GRASS_TUFTS_PER_TILE) {
+          dummy.scale.set(s, s * (0.8 + sA * 0.5), s);
+          dummy.updateMatrix();
+          tuftMesh.setMatrixAt(gIdx, dummy.matrix);
+          color.setHex(tile.terrain === "TUNDRA" ? 0x8c9a6a : sA > 0.5 ? 0x7f9a3a : 0x9aa548);
+          color.offsetHSL((sB - 0.5) * 0.04, 0, (sA - 0.5) * 0.08);
+          tuftMesh.setColorAt(gIdx, color);
+          tuftTileIndices[gIdx] = i;
+          gIdx += 1;
+        } else {
+          dummy.scale.set(s, s * 0.6, s * 0.85);
+          dummy.updateMatrix();
+          pebbleMesh.setMatrixAt(rIdx, dummy.matrix);
+          color.setHex(0x8a8678);
+          color.offsetHSL(0, 0, (sA - 0.5) * 0.14);
+          pebbleMesh.setColorAt(rIdx, color);
+          pebbleTileIndices[rIdx] = i;
+          rIdx += 1;
+        }
+      }
+    }
+    tuftMesh.count = gIdx;
+    pebbleMesh.count = rIdx;
+    tuftMesh.instanceMatrix.needsUpdate = true;
+    pebbleMesh.instanceMatrix.needsUpdate = true;
+    if (tuftMesh.instanceColor) tuftMesh.instanceColor.needsUpdate = true;
+    if (pebbleMesh.instanceColor) pebbleMesh.instanceColor.needsUpdate = true;
+    if (gIdx > 0) {
+      registerTrackedSet(tuftTileIndices, gIdx, [tuftMesh], [tuftMesh]);
+      group.add(tuftMesh);
+    }
+    if (rIdx > 0) {
+      registerTrackedSet(pebbleTileIndices, rIdx, [pebbleMesh], [pebbleMesh]);
+      group.add(pebbleMesh);
     }
   }
 
