@@ -182,3 +182,18 @@ export function sanitizeRoomCode(raw: string): string {
     .replace(/[^A-Z0-9_-]/g, "")
     .slice(0, 32);
 }
+
+const ROOM_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const ROOM_CODE_LENGTH = 10;
+
+export function generateRoomCode(): string {
+  let code = "";
+  while (code.length < ROOM_CODE_LENGTH) {
+    const byte = globalThis.crypto.getRandomValues(new Uint8Array(1))[0]!;
+    // 252 is the largest multiple of 36 below 256, so the modulo stays unbiased.
+    if (byte < 252) {
+      code += ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length];
+    }
+  }
+  return code;
+}

@@ -28,6 +28,7 @@ import {
   DEFAULT_RELAY_URL,
   MAX_SIGNAL_FRAME_BYTES,
   generatePeerId,
+  generateRoomCode,
   generateTurnNonce,
   sanitizeRoomCode,
   type IPeerTransport,
@@ -87,7 +88,6 @@ function hasWebCryptoSubtle(): boolean {
   );
 }
 
-const DEFAULT_MANUAL_ROOM_CODE = "RAVEN-793";
 const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/g;
 const FORBIDDEN_NAMES = new Set<string>(["__proto__", "constructor", "prototype"]);
@@ -617,7 +617,7 @@ export class MultiplayerController {
     playerName?: string
   ): Promise<ManualSdpOfferResult> {
     const cleanRoomArg = roomCode ? sanitizeRoomCode(roomCode) : "";
-    const targetRoomCode = cleanRoomArg || this.roomId || DEFAULT_MANUAL_ROOM_CODE;
+    const targetRoomCode = cleanRoomArg || this.roomId || generateRoomCode();
     const targetPlayerName =
       playerName !== undefined && playerName.trim().length > 0
         ? sanitizePlayerName(playerName)
@@ -675,7 +675,7 @@ export class MultiplayerController {
     const hadActiveTransport = Boolean(this.transport && this.mode !== "idle");
     const targetRoomCode = hadActiveTransport
       ? this.roomId
-      : (tokenRoomId ?? this.roomId) || DEFAULT_MANUAL_ROOM_CODE;
+      : (tokenRoomId ?? this.roomId) || generateRoomCode();
     const targetPlayerName =
       playerName !== undefined && playerName.trim().length > 0
         ? sanitizePlayerName(playerName)
@@ -730,7 +730,7 @@ export class MultiplayerController {
     const transportBeforeEnsure = this.transport;
 
     const ensured = await this.ensureTransportForManualSdp(
-      this.roomId || DEFAULT_MANUAL_ROOM_CODE,
+      this.roomId || generateRoomCode(),
       this.localPlayerName || DEFAULT_PLAYER_NAME
     );
     if (

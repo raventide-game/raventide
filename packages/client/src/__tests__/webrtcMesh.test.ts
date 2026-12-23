@@ -9,6 +9,7 @@ import {
 import {
   createSignedPeerIdentity,
   generatePeerId,
+  generateRoomCode,
   generateTurnNonce,
   HANDSHAKE_TIMEOUT_MS,
   ICE_DISCONNECT_GRACE_MS,
@@ -1095,6 +1096,16 @@ describe("M9 WebRtcMeshTransport", () => {
 
     peer.disconnect();
     dropped.disconnect();
+  });
+
+  it("generates random room codes that survive sanitizing unchanged", () => {
+    const codes = Array.from({ length: 20 }, () => generateRoomCode());
+
+    for (const code of codes) {
+      expect(code).toMatch(/^[A-Z0-9]{10}$/);
+      expect(sanitizeRoomCode(code)).toBe(code);
+    }
+    expect(new Set(codes).size).toBe(codes.length);
   });
 
   it("rejects relay URLs that embed a username or password", async () => {

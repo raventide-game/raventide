@@ -9,6 +9,7 @@ import type { FactionId, MapDefinition } from "@raventide/engine";
 import type { MpControllerSnapshot } from "../net/mpController";
 import {
   DEFAULT_RELAY_URL,
+  generateRoomCode,
   type ManualSdpAnswerResult,
   type ManualSdpOfferResult
 } from "../net/transport";
@@ -45,7 +46,6 @@ type MpModalTab = "room" | "manual-sdp";
 
 const MP_MODAL_TABS: readonly MpModalTab[] = ["room", "manual-sdp"];
 
-const DEFAULT_ROOM_CODE = "RAVEN-793";
 const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
 
 const FOCUSABLE_SELECTOR = [
@@ -118,7 +118,7 @@ export function MultiplayerModal({
 }: MultiplayerModalProps): JSX.Element | null {
   const [activeTab, setActiveTab] = useState<MpModalTab>("room");
 
-  const [roomCodeInput, setRoomCodeInput] = useState<string>(DEFAULT_ROOM_CODE);
+  const [roomCodeInput, setRoomCodeInput] = useState<string>(generateRoomCode);
   const [playerNameInput, setPlayerNameInput] = useState<string>(DEFAULT_PLAYER_NAME);
   const [relayUrlInput, setRelayUrlInput] = useState<string>("");
   const [relayEnabled, setRelayEnabled] = useState<boolean>(true);
