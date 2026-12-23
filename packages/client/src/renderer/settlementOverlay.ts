@@ -26,6 +26,7 @@ const BORDER_INNER = 0.8;
 const BORDER_LIFT = 0.05;
 const BORDER_SEGMENTS = 4;
 const NAMEPLATE_LIFT = 1.1;
+const OVERLAP_CHECK_MS = 250;
 
 interface Nameplate {
   readonly settlement: Settlement;
@@ -33,6 +34,7 @@ interface Nameplate {
   readonly tileIndex: number;
   readonly anchor: THREE.Vector3;
   el: HTMLDivElement | null;
+  occluded: boolean;
 }
 
 function isUnobstructed(container: HTMLElement, x: number, y: number): boolean {
@@ -66,6 +68,7 @@ export function createSettlementOverlay(
   let viewer: FactionId | null = null;
   let tiers: Uint8Array | null = null;
   let plates: Nameplate[] = [];
+  let lastOverlapCheck = -Infinity;
   const projected = new THREE.Vector3();
   const color = new THREE.Color();
 
@@ -158,7 +161,7 @@ export function createSettlementOverlay(
               Math.max(WATER_LEVEL, field.tileCenters[tileIndex * 3 + 1]!) + NAMEPLATE_LIFT,
               field.tileCenters[tileIndex * 3 + 2]!
             );
-      return { settlement: s, isOwn: s.factionId === viewer, tileIndex, anchor, el: null };
+      return { settlement: s, isOwn: s.factionId === viewer, tileIndex, anchor, el: null, occluded: false };
     });
   };
 
@@ -194,6 +197,8 @@ export function createSettlementOverlay(
       rebuildBorders();
     },
     updateLabels(camera: THREE.Camera, width: number, height: number): void {
+      const now = performance.now();
+      const checkOverlap = now - lastOverlapCheck >= OVERLAP_CHECK_MS;
       for (const plate of plates) {
         if (!isSettlementNameplateVisible(plate.tileIndex, tiers, plate.isOwn)) {
           if (plate.el) plate.el.hidden = true;
@@ -207,18 +212,20 @@ export function createSettlementOverlay(
           const y = ((1 - projected.y) / 2) * height;
           plate.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         }
-        plate.el.hidden = !visible;
+        plate.el.hidden = !visible || (!checkOverlap && plate.occluded);
       }
-      if (typeof document.elementFromPoint !== "function") return;
+      if (!checkOverlap || typeof document.elementFromPoint !== "function") return;
+      lastOverlapCheck = now;
       for (const plate of plates) {
         if (!plate.el || plate.el.hidden) continue;
         const rect = plate.el.getBoundingClientRect();
-        plate.el.hidden = !(
+        plate.occluded = !(
           isUnobstructed(container, rect.left, rect.top) &&
           isUnobstructed(container, rect.right - 1, rect.top) &&
           isUnobstructed(container, rect.left, rect.bottom - 1) &&
           isUnobstructed(container, rect.right - 1, rect.bottom - 1)
         );
+        plate.el.hidden = plate.occluded;
       }
     },
     dispose(): void {

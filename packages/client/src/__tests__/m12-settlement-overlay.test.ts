@@ -118,4 +118,29 @@ describe("M12 settlement overlay", () => {
     expect(layer.children[0]!.hidden).toBe(false);
   });
 
+  it("checks HUD overlap at most every 250 ms and picks up a new panel within that time", () => {
+    const bundle = overlay();
+    const camera = cameraOver(center);
+    bundle.sync([settlement("own", "clan-bjorn")], "clan-bjorn", null);
+    bundle.updateLabels(camera, 800, 800);
+    const plate = container.children[0]!.children[0]!;
+    expect(plate.hidden).toBe(false);
+    expect(elementFromPoint).toHaveBeenCalledTimes(4);
+
+    hit = new FakeElement();
+    for (let i = 0; i < 10; i++) {
+      now += 20;
+      bundle.updateLabels(camera, 800, 800);
+    }
+    expect(elementFromPoint).toHaveBeenCalledTimes(4);
+    expect(plate.hidden).toBe(false);
+
+    now += 50;
+    bundle.updateLabels(camera, 800, 800);
+    expect(elementFromPoint.mock.calls.length).toBeGreaterThan(4);
+    expect(plate.hidden).toBe(true);
+    now += 20;
+    bundle.updateLabels(camera, 800, 800);
+    expect(plate.hidden).toBe(true);
+  });
 });
