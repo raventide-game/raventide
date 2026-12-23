@@ -13,6 +13,8 @@ You settle, raid, trade, and fight on a hex map while the seasons change.
 This is an early alpha.
 Multiplayer uses a room code and the signaling relay at `wss://relay.raventi.de`.
 The game uses public STUN servers only. Some networks block direct connections, and the game provides no TURN server for them.
+The default STUN servers (Google and Cloudflare) see players' IP addresses. The relay operator sees signaling messages, including IP candidates.
+Room codes are shared secrets. Anyone with a room code can join that room.
 To run your own relay, see `docs/relay-deploy.md`.
 
 ## Features
