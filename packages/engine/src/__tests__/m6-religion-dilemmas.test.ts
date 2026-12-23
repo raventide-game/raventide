@@ -327,6 +327,28 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     expect(freedPerMonth.slice(3, 6).reduce((a, b) => a + b, 0)).toBe(16);
   });
 
+  it("frees only the remaining monthly shares when converting mid-season and says so in the Christian path text", () => {
+    const { state, map } = makeBaseState();
+    const capitalId = state.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!.id;
+    const seasonStart: GameState = {
+      ...state,
+      monthIndex: 1,
+      settlements: state.settlements.map((s) =>
+        s.id === capitalId ? { ...s, thralls: 100, thrallSeasonPool: 100 } : s
+      )
+    };
+    const converted = withFaction(seasonStart, {
+      religion: { ...seasonStart.factions.find((f) => f.id === "clan-bjorn")!.religion, faithPath: "CHRISTIAN" }
+    });
+    const thralls = (g: GameState) => g.settlements.find((s) => s.id === capitalId)!.thralls;
+
+    const month1 = applyTurnBatch(converted, { turn: converted.turn, commands: [] }, map).state;
+    const month2 = applyTurnBatch(month1, { turn: month1.turn, commands: [] }, map).state;
+
+    expect(thralls(converted) - thralls(month2)).toBe(14);
+    expect(FAITH_PATH_SPECS.CHRISTIAN.cons.join(" ")).toContain("mid-season");
+  });
+
   it("resolves Refugee Boats with quadratic thrall-revolt scaling and multi-turn delayed consequences", () => {
     const { state, map } = makeBaseState(6003);
     const hold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;

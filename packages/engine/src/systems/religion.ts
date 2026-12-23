@@ -132,7 +132,7 @@ export const FAITH_PATH_SPECS: Readonly<Record<FaithPath, FaithPathSpec>> = {
     ],
     cons: [
       "Forbids Norse cults, Shrines, new thralls, and Thrall Quarters",
-      "Emancipates 20% of thralls per season into Karls",
+      "Emancipates 20% of thralls per season into Karls; mid-season conversion frees only the remaining months of that season",
       "-10 immediate cohesion shock, 12 turns of -8 cohesion unrest, and -20 Norse standing"
     ]
   },
