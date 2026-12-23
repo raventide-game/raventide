@@ -236,6 +236,21 @@ varying vec2 vExtra;
 varying float vShadowAO;
 varying float vFogDepth;
 
+float paintHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float paintNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(paintHash(i), paintHash(i + vec2(1.0, 0.0)), u.x),
+    mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
 void main() {
   vec3 N = normalize(vNormal);
   vec2 wp = vWorldPos.xz;
@@ -296,6 +311,14 @@ void main() {
     colSettlement * vBiome1.z +
     colSeabed * vBiome1.w;
 
+  float patchA = paintNoise(wp * 0.21 + vec2(3.7, 1.9)) * 0.65 + paintNoise(wp * 0.53 - vec2(8.1, 2.3)) * 0.35;
+  float patchB = paintNoise(wp * 0.33 + vec2(-5.2, 7.4));
+  vec3 patchTint = mix(vec3(0.70, 0.88, 0.66), vec3(1.04, 1.12, 0.70), smoothstep(0.30, 0.50, patchA));
+  patchTint = mix(patchTint, vec3(1.30, 1.04, 0.60), smoothstep(0.56, 0.74, patchA));
+  patchTint = mix(patchTint, vec3(0.78, 0.94, 0.74), smoothstep(0.62, 0.86, patchB) * 0.55);
+  float patchLand = clamp(vBiome0.x + vBiome0.y + vBiome0.z * 0.45 + vBiome0.w * 0.8 + vBiome1.y * 0.5 + vBiome1.z * 0.6, 0.0, 1.0);
+  albedo *= mix(vec3(1.0), patchTint, patchLand);
+
   // Mountain pass packed-stone trail tint
   if (vExtra.x > 0.02) {
     vec3 passCol = mix(texEarth, texCliff, 0.35) * vec3(0.98, 0.92, 0.82);
@@ -304,16 +327,19 @@ void main() {
 
   // Humankind-style terraced cliff faces: steep slopes automatically expose stratified basalt rock
   float slope = clamp(1.0 - N.y, 0.0, 1.0);
-  float cliffMask = smoothstep(0.1, 0.34, slope);
-  float strata = 0.84 + 0.16 * smoothstep(-0.3, 0.3, sin(vWorldPos.y * 15.0 + texMacro.r * 4.0));
-  vec3 cliffRock = texCliff * vec3(0.82, 0.76, 0.68) * strata;
-  albedo = mix(albedo, cliffRock, cliffMask * 0.9);
+  float rockiness = clamp(vBiome1.x * 1.2 + vBiome0.w * 0.35 + vBiome1.w, 0.0, 1.0);
+  float cliffMask = smoothstep(mix(0.34, 0.16, rockiness), mix(0.52, 0.34, rockiness), slope);
+  float strataWarp = paintNoise(wp * 0.9) * 2.4 + texMacro.r * 3.0;
+  float strata = 0.72 + 0.28 * smoothstep(-0.35, 0.35, sin(vWorldPos.y * 11.0 + strataWarp));
+  strata *= 0.9 + 0.1 * smoothstep(0.2, 0.8, paintNoise(vec2(wp.x + wp.y, vWorldPos.y * 6.0)));
+  vec3 cliffRock = texCliff * mix(vec3(0.84, 0.76, 0.66), vec3(0.94, 0.86, 0.74), vBiome1.x) * strata;
+  albedo = mix(albedo, cliffRock, cliffMask * 0.92);
 
   // Coastal shoreline sand/pebble & damp waterline band
   float aboveWater = vWorldPos.y - uWaterLevel;
-  float beachBand = (1.0 - smoothstep(0.02, 0.26, abs(aboveWater - 0.06))) * (1.0 - cliffMask * 0.75);
-  vec3 beachCol = texEarth * vec3(1.06, 0.98, 0.78);
-  albedo = mix(albedo, beachCol, beachBand * 0.58);
+  float beachBand = (1.0 - smoothstep(0.05, 0.22, abs(aboveWater - 0.08))) * (1.0 - cliffMask * 0.75);
+  vec3 beachCol = texEarth * vec3(1.18, 1.04, 0.74);
+  albedo = mix(albedo, beachCol, beachBand * 0.78);
 
   // Wet darkened shoreline rim right at water contact
   float wetRim = 1.0 - smoothstep(0.0, 0.11, abs(aboveWater));
@@ -358,9 +384,8 @@ void main() {
   vec3 color = albedo * (ambient + uSunColor * litDiff * 1.12) + vec3(0.08, 0.16, 0.27) * rim * 0.16;
 
   // Restrained comic ink accent at cliff terrace edges / crevices (linear space)
-  float creaseEdge = smoothstep(0.18, 0.32, slope) * (1.0 - smoothstep(0.36, 0.58, slope));
-  float cliffLip = smoothstep(0.08, 0.16, slope) * (1.0 - smoothstep(0.16, 0.26, slope));
-  float inkCrease = clamp(creaseEdge * 0.3 + cliffLip * 0.22 + (1.0 - vShadowAO) * 0.1, 0.0, 0.42);
+  float creaseEdge = cliffMask * (1.0 - smoothstep(0.5, 0.72, slope));
+  float inkCrease = clamp(creaseEdge * 0.24 + (1.0 - vShadowAO) * 0.1, 0.0, 0.36);
   color = mix(color, vec3(0.006, 0.009, 0.014), inkCrease);
 
   // 3-Tier GPU Fog of War mask (VISIBLE -> dimmed FOG -> dark UNEXPLORED shroud)

@@ -389,68 +389,160 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
     return tileIndexLookup[row * widthQ + col]!;
   };
 
-  const apothem = hexRadius * HALF_SQRT3;
-  const invApothem = 1 / apothem;
   const riverCarveRadius = 0.35 * hexRadius;
   const riverCarveRadiusSq = riverCarveRadius * riverCarveRadius;
+  const tileRough = new Float32Array(hexMap.tiles.length);
+  for (let i = 0; i < hexMap.tiles.length; i++) {
+    tileRough[i] = tileRoughnessAmp(hexMap.tiles[i]!);
+  }
 
-  const applyTileHeightDetail = (x: number, z: number, baseH: number): number => {
-    let h = baseH;
+  let nbH = 0;
+  let nbRough = 0;
+  let nbHill = 0;
+  let nbMount = 0;
+  let nbLand = 0;
+  let bFarmland = 0;
+  let bLightForest = 0;
+  let bDenseForest = 0;
+  let bHills = 0;
+  let bMountains = 0;
+  let bTundra = 0;
+  let bSettlement = 0;
+  let bWaterCoast = 0;
+  let bPass = 0;
+  let bSnow = 0;
+
+  const accumulateNeighborhood = (x: number, z: number): void => {
+    const sx = x + fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
+    const sz = z + fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
+    worldToAxialFast(sx, sz);
+    const cq = outQ;
+    const cr = outR;
+    const bwx = fbm2D(x * 0.31 - 23.7, z * 0.31 + 5.9) * 0.4 * hexRadius;
+    const bwz = fbm2D(x * 0.31 + 17.2, z * 0.31 - 9.4) * 0.4 * hexRadius;
+
+    let sumH = 0;
+    let sumRough = 0;
+    let sumHill = 0;
+    let sumMount = 0;
+    let sumLand = 0;
+    let totalHW = 0;
+    bFarmland = 0;
+    bLightForest = 0;
+    bDenseForest = 0;
+    bHills = 0;
+    bMountains = 0;
+    bTundra = 0;
+    bSettlement = 0;
+    bWaterCoast = 0;
+    bPass = 0;
+    bSnow = 0;
+    let totalBW = 0;
+
+    for (let k = 0; k < 7; k++) {
+      const q = cq + dirQ[k]!;
+      const r = cr + dirR[k]!;
+      const tIdx = lookupIndex(q, r);
+      const dx = sx - hexRadius * SQRT3 * (q + r * 0.5);
+      const dz = sz - hexRadius * 1.5 * r;
+      const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
+      const tid = tIdx >= 0 ? tileTerrainIds[tIdx]! : -1;
+
+      const hw = smoothstep(2.0, 0.0, dist);
+      if (hw > 0) {
+        totalHW += hw;
+        if (tIdx < 0) {
+          sumH += OUT_OF_MAP_HEIGHT * hw;
+          sumRough += 0.05 * hw;
+        } else {
+          sumH += tileBaseHeights[tIdx]! * hw;
+          sumRough += tileRough[tIdx]! * hw;
+          if (tid === 5) sumHill += hw;
+          else if (tid === 6 && tileIsPass[tIdx] === 1) sumHill += hw * 0.6;
+          else if (tid === 6) sumMount += hw;
+          if (tid > 1) sumLand += hw;
+        }
+      }
+
+      const bdx = dx + bwx;
+      const bdz = dz + bwz;
+      const bw = smoothstep(1.4, 0.0, Math.sqrt(bdx * bdx + bdz * bdz) * invRadius);
+      if (bw <= 0) continue;
+      totalBW += bw;
+      if (tid === 2) bFarmland += bw;
+      else if (tid === 3) bLightForest += bw;
+      else if (tid === 4) bDenseForest += bw;
+      else if (tid === 5) bHills += bw;
+      else if (tid === 6) {
+        bMountains += bw;
+        if (tileIsPass[tIdx] === 1) bPass += bw;
+        else bSnow += bw;
+      } else if (tid === 7) {
+        bTundra += bw;
+        bSnow += bw * 0.25;
+      } else if (tid === 8) {
+        bSettlement += bw;
+      } else {
+        bWaterCoast += bw;
+      }
+    }
+
+    const invHW = totalHW > 0 ? 1 / totalHW : 0;
+    nbH = totalHW > 0 ? sumH * invHW : OUT_OF_MAP_HEIGHT;
+    nbRough = sumRough * invHW;
+    nbHill = sumHill * invHW;
+    nbMount = sumMount * invHW;
+    nbLand = sumLand * invHW;
+
+    const invBW = totalBW > 0 ? 1 / totalBW : 1;
+    bFarmland *= invBW;
+    bLightForest *= invBW;
+    bDenseForest *= invBW;
+    bHills *= invBW;
+    bMountains *= invBW;
+    bTundra *= invBW;
+    bSettlement *= invBW;
+    bWaterCoast *= invBW;
+    bPass *= invBW;
+    bSnow *= invBW;
+  };
+
+  const sculptHeight = (x: number, z: number): number => {
+    const detail = fbm2D(x * 0.85, z * 0.85);
+    let h = nbH + detail * nbRough;
+    h += nbLand * fbm2D(x * 0.21 - 3.3, z * 0.21 + 8.1) * 0.16;
+
+    if (nbHill > 0) {
+      const lumps = Math.max(0, fbm2D(x * 1.25 + 7.3, z * 1.25 - 3.1) + 0.35);
+      h += nbHill * (0.12 + lumps * 0.26);
+    }
+    if (nbMount > 0) {
+      const ridge = 1 - Math.abs(fbm2D(x * 0.72 + 3.1, z * 0.72 - 2.3));
+      const crag = 1 - Math.abs(fbm2D(x * 1.9 - 5.4, z * 1.9 + 1.7));
+      h += nbMount * nbMount * (ridge * ridge * 0.95 + crag * 0.22 - 0.25);
+    }
+    const shore = nbLand * (1 - nbLand) * 4;
+    if (shore > 0) {
+      h += shore * fbm2D(x * 0.8 + 19.1, z * 0.8 + 4.3) * 0.34;
+    }
+
     worldToAxialFast(x, z);
     const exactQ = outQ;
     const exactR = outR;
     const exactIdx = lookupIndex(exactQ, exactR);
-    const exactTile = exactIdx >= 0 ? hexMap.tiles[exactIdx]! : null;
+    const lx = x - hexRadius * SQRT3 * (exactQ + exactR * 0.5);
+    const lz = z - hexRadius * 1.5 * exactR;
+    const coreFade = smoothstep(0.84, 0.32, Math.sqrt(lx * lx + lz * lz) * invRadius);
 
-    const cx = hexRadius * SQRT3 * (exactQ + exactR * 0.5);
-    const cz = hexRadius * 1.5 * exactR;
-    const lx = x - cx;
-    const lz = z - cz;
-    const d0 = Math.abs(lx);
-    const d1 = Math.abs(0.5 * lx + HALF_SQRT3 * lz);
-    const d2 = Math.abs(-0.5 * lx + HALF_SQRT3 * lz);
-    const edgeNorm = Math.max(d0, d1, d2) * invApothem;
-    const edgeFade = smoothstep(0.95, 0.38, edgeNorm);
-
-    const detail = fbm2D(x * 0.85, z * 0.85);
-    h += detail * 0.05;
-
-    if (exactTile) {
-      const amp = tileRoughnessAmp(exactTile);
-
-      if (exactTile.terrain === "DEEP_SEA" || exactTile.terrain === "COAST") {
-        h += detail * (amp - 0.05) * edgeFade;
-        const maxWaterFloor = exactTile.terrain === "COAST" ? WATER_LEVEL - 0.08 : WATER_LEVEL - 0.32;
-        if (h > maxWaterFloor) {
-          h += (maxWaterFloor - h) * edgeFade;
-        }
-      } else {
-        const radial = Math.min(1, Math.sqrt(lx * lx + lz * lz) * invRadius);
-
-        if (exactTile.terrain === "MOUNTAINS" && !exactTile.isPass) {
-          const peakLift = (1 - radial * radial) * 0.42 * edgeFade;
-          const ridge = Math.abs(fbm2D(x * 1.45 + 3.1, z * 1.45 - 2.3)) * 0.26 * edgeFade;
-          h += peakLift + ridge + detail * (amp * 0.6 - 0.05) * edgeFade;
-        } else if (exactTile.terrain === "MOUNTAINS" && exactTile.isPass) {
-          const saddleDip = (1 - radial) * -0.14 * edgeFade;
-          h += saddleDip + detail * (amp - 0.05) * edgeFade;
-        } else if (exactTile.terrain === "HILLS") {
-          const mound = (1 - radial * radial) * 0.26 * edgeFade;
-          h += mound + detail * (amp - 0.05) * edgeFade;
-        } else {
-          h += detail * (amp - 0.05) * edgeFade;
-        }
-
+    if (coreFade > 0) {
+      const exactTid = exactIdx >= 0 ? tileTerrainIds[exactIdx]! : -1;
+      if (exactTid > 1) {
         const landFloor = WATER_LEVEL + 0.12;
-        if (h < landFloor) {
-          const landFloorFade = smoothstep(0.76, 0.38, edgeNorm);
-          h += (landFloor - h) * landFloorFade;
-        }
-      }
-    } else {
-      const outFloor = WATER_LEVEL - 0.35;
-      if (h > outFloor) {
-        h += (outFloor - h) * edgeFade;
+        if (h < landFloor) h += (landFloor - h) * coreFade;
+      } else {
+        const ceiling =
+          exactTid === 1 ? WATER_LEVEL - 0.08 : exactTid === 0 ? WATER_LEVEL - 0.32 : WATER_LEVEL - 0.35;
+        if (h > ceiling) h += (ceiling - h) * coreFade;
       }
     }
 
@@ -491,47 +583,10 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
   };
 
   const sampleHeight = (x: number, z: number): number => {
-    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
-    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
-    const sx = x + warpX;
-    const sz = z + warpZ;
-    worldToAxialFast(sx, sz);
-    const cq = outQ;
-    const cr = outR;
-
-    const cIdx = lookupIndex(cq, cr);
-    const centerH = cIdx >= 0 ? tileBaseHeights[cIdx]! : OUT_OF_MAP_HEIGHT;
-
-    let weightedH = 0;
-    let totalW = 0;
-
-    for (let k = 0; k < 7; k++) {
-      const q = cq + dirQ[k]!;
-      const r = cr + dirR[k]!;
-      const idx = lookupIndex(q, r);
-      const h = idx >= 0 ? tileBaseHeights[idx]! : OUT_OF_MAP_HEIGHT;
-
-      const wx = hexRadius * SQRT3 * (q + r * 0.5);
-      const wz = hexRadius * 1.5 * r;
-      const dx = sx - wx;
-      const dz = sz - wz;
-      const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
-
-      const w = smoothstep(1.26, 0.34, dist);
-      if (w > 0) {
-        weightedH += h * w;
-        totalW += w;
-      }
-    }
-
-    const baseH = totalW > 0 ? weightedH / totalW : centerH;
-    return applyTileHeightDetail(x, z, baseH);
+    accumulateNeighborhood(x, z);
+    return sculptHeight(x, z);
   };
 
-  /**
-   * Combined zero-allocation height + biome sampler sharing warp noise and the
-   * 7-hex neighborhood loop for fast terrain mesh generation.
-   */
   const sampleVertexInto = (
     x: number,
     z: number,
@@ -541,94 +596,21 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
     extra: Float32Array,
     idx: number
   ): number => {
-    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
-    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
-    const sx = x + warpX;
-    const sz = z + warpZ;
-    worldToAxialFast(sx, sz);
-    const cq = outQ;
-    const cr = outR;
-
-    const cIdx = lookupIndex(cq, cr);
-    const centerH = cIdx >= 0 ? tileBaseHeights[cIdx]! : OUT_OF_MAP_HEIGHT;
-
-    let weightedH = 0;
-    let totalHW = 0;
-    let farmland = 0;
-    let lightForest = 0;
-    let denseForest = 0;
-    let hills = 0;
-    let mountains = 0;
-    let tundra = 0;
-    let settlement = 0;
-    let waterCoast = 0;
-    let passW = 0;
-    let snowW = 0;
-    let totalBW = 0;
-
-    for (let k = 0; k < 7; k++) {
-      const q = cq + dirQ[k]!;
-      const r = cr + dirR[k]!;
-      const tIdx = lookupIndex(q, r);
-      const h = tIdx >= 0 ? tileBaseHeights[tIdx]! : OUT_OF_MAP_HEIGHT;
-
-      const wx = hexRadius * SQRT3 * (q + r * 0.5);
-      const wz = hexRadius * 1.5 * r;
-      const dx = sx - wx;
-      const dz = sz - wz;
-      const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
-
-      const hw = smoothstep(1.26, 0.34, dist);
-      if (hw > 0) {
-        weightedH += h * hw;
-        totalHW += hw;
-      }
-
-      const b0 = smoothstep(1.18, 0.36, dist);
-      const bw = b0 * b0;
-      if (bw > 0) {
-        totalBW += bw;
-        if (tIdx < 0) {
-          waterCoast += bw;
-        } else {
-          const tid = tileTerrainIds[tIdx]!;
-          if (tid === 2) farmland += bw;
-          else if (tid === 3) lightForest += bw;
-          else if (tid === 4) denseForest += bw;
-          else if (tid === 5) hills += bw;
-          else if (tid === 6) {
-            mountains += bw;
-            if (tileIsPass[tIdx] === 1) passW += bw;
-            else snowW += bw;
-          } else if (tid === 7) {
-            tundra += bw;
-            snowW += bw * 0.25;
-          } else if (tid === 8) {
-            settlement += bw;
-          } else {
-            waterCoast += bw;
-          }
-        }
-      }
-    }
-
-    const baseH = totalHW > 0 ? weightedH / totalHW : centerH;
-    const h = applyTileHeightDetail(x, z, baseH);
-
+    accumulateNeighborhood(x, z);
+    const h = sculptHeight(x, z);
     heights[idx] = h;
-    const invBW = totalBW > 0 ? 1 / totalBW : 1;
     const o4 = idx * 4;
-    biome0[o4] = farmland * invBW;
-    biome0[o4 + 1] = lightForest * invBW;
-    biome0[o4 + 2] = denseForest * invBW;
-    biome0[o4 + 3] = hills * invBW;
-    biome1[o4] = mountains * invBW;
-    biome1[o4 + 1] = tundra * invBW;
-    biome1[o4 + 2] = settlement * invBW;
-    biome1[o4 + 3] = waterCoast * invBW;
+    biome0[o4] = bFarmland;
+    biome0[o4 + 1] = bLightForest;
+    biome0[o4 + 2] = bDenseForest;
+    biome0[o4 + 3] = bHills;
+    biome1[o4] = bMountains;
+    biome1[o4 + 1] = bTundra;
+    biome1[o4 + 2] = bSettlement;
+    biome1[o4 + 3] = bWaterCoast;
     const o2 = idx * 2;
-    extra[o2] = passW * invBW;
-    extra[o2 + 1] = snowW * invBW;
+    extra[o2] = bPass;
+    extra[o2 + 1] = bSnow;
     return h;
   };
 
@@ -649,68 +631,11 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
   };
 
   const sampleBiome = (x: number, z: number): BiomeSample => {
-    const warpX = fbm2D(x * 0.52 + 11.3, z * 0.52 - 4.7) * 0.14 * hexRadius;
-    const warpZ = fbm2D(x * 0.52 - 7.1, z * 0.52 + 13.9) * 0.14 * hexRadius;
-    const sx = x + warpX;
-    const sz = z + warpZ;
-    worldToAxialFast(sx, sz);
-    const cq = outQ;
-    const cr = outR;
-
-    let farmland = 0;
-    let lightForest = 0;
-    let denseForest = 0;
-    let hills = 0;
-    let mountains = 0;
-    let tundra = 0;
-    let settlement = 0;
-    let waterCoast = 0;
-    let passW = 0;
-    let snowW = 0;
-    let totalW = 0;
-
-    for (let k = 0; k < 7; k++) {
-      const q = cq + dirQ[k]!;
-      const r = cr + dirR[k]!;
-      const tIdx = lookupIndex(q, r);
-      const wx = hexRadius * SQRT3 * (q + r * 0.5);
-      const wz = hexRadius * 1.5 * r;
-      const dx = sx - wx;
-      const dz = sz - wz;
-      const dist = Math.sqrt(dx * dx + dz * dz) * invRadius;
-      const w0 = smoothstep(1.18, 0.36, dist);
-      const w = w0 * w0;
-      if (w <= 0) continue;
-      totalW += w;
-
-      if (tIdx < 0) {
-        waterCoast += w;
-      } else {
-        const tid = tileTerrainIds[tIdx]!;
-        if (tid === 2) farmland += w;
-        else if (tid === 3) lightForest += w;
-        else if (tid === 4) denseForest += w;
-        else if (tid === 5) hills += w;
-        else if (tid === 6) {
-          mountains += w;
-          if (tileIsPass[tIdx] === 1) passW += w;
-          else snowW += w;
-        } else if (tid === 7) {
-          tundra += w;
-          snowW += w * 0.25;
-        } else if (tid === 8) {
-          settlement += w;
-        } else {
-          waterCoast += w;
-        }
-      }
-    }
-
-    const inv = totalW > 0 ? 1 / totalW : 1;
+    accumulateNeighborhood(x, z);
     return {
-      w0: [farmland * inv, lightForest * inv, denseForest * inv, hills * inv],
-      w1: [mountains * inv, tundra * inv, settlement * inv, waterCoast * inv],
-      extra: [passW * inv, snowW * inv]
+      w0: [bFarmland, bLightForest, bDenseForest, bHills],
+      w1: [bMountains, bTundra, bSettlement, bWaterCoast],
+      extra: [bPass, bSnow]
     };
   };
 
