@@ -39,6 +39,7 @@ import type {
 } from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
 import type { VictoryConfig, VictoryResult, VictoryRules } from "../systems/victory.js";
+import type { Voyage, VoyageDestination } from "../systems/voyages.js";
 import type {
   ExpeditionKind,
   RecruitableRegimentKind,
@@ -93,6 +94,7 @@ export interface GameState {
   readonly factions: readonly FactionState[];
   readonly settlements: readonly Settlement[];
   readonly warbands: readonly Warband[];
+  readonly voyages: readonly Voyage[];
   readonly sieges: readonly SiegeState[];
   readonly delayedConsequences: readonly ScheduledConsequence[];
   readonly diplomaticRelations: readonly DiplomaticRelation[];
@@ -270,6 +272,12 @@ export type GameCommand =
       readonly treaty: BreakableTreatyKind;
     }
   | {
+      readonly type: "START_VOYAGE";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly destination: VoyageDestination;
+    }
+  | {
       readonly type: "SELL_THRALLS";
       readonly factionId: FactionId;
       readonly settlementId: string;
@@ -319,6 +327,9 @@ export interface TurnEvent {
     | "EXPEDITION_DISCOVERY"
     | "THRALLS_SOLD"
     | "FEAST_HELD"
+    | "VOYAGE_DEPARTED"
+    | "VOYAGE_RETURNED"
+    | "VOYAGE_LOST"
     | "FAMINE"
     | "WINTER_ATTRITION"
     | "SIEGE_STARTED"

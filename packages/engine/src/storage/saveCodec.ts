@@ -53,6 +53,11 @@ import {
 import { canBuildFaithBuilding, isValidReligionState } from "../systems/religion.js";
 import type { VictoryRules } from "../systems/victory.js";
 import {
+  VOYAGE_DESTINATIONS,
+  VOYAGE_MAX_TURNS,
+  type Voyage
+} from "../systems/voyages.js";
+import {
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
   type SiegeState
@@ -491,6 +496,20 @@ function isValidWarband(value: unknown): boolean {
   return true;
 }
 
+function isValidVoyage(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId)) return false;
+  if (!isNonEmptyString(value.homeSettlementId)) return false;
+  if (!(VOYAGE_DESTINATIONS as readonly unknown[]).includes(value.destination)) return false;
+  if (!isSafeInt(value.departedTurn) || value.departedTurn < 1) return false;
+  if (!isSafeInt(value.returnTurn)) return false;
+  const duration = value.returnTurn - value.departedTurn;
+  if (duration < 1 || duration > VOYAGE_MAX_TURNS) return false;
+  if (!isValidWarband(value.warband)) return false;
+  const warband = value.warband as Warband;
+  return warband.embarked && warband.expedition === undefined && !warband.fieldDrill;
+}
+
 function isValidExpedition(value: unknown): boolean {
   if (!isPlainObject(value) || !isSafeInt(value.startedTurn) || value.startedTurn < 0) return false;
   if (value.kind === "EXPLORE") return value.targetSettlementId === undefined;
@@ -860,6 +879,23 @@ export function isValidGameState(state: unknown): state is GameState {
     if (warbandById.has(w.id)) return false;
     warbandById.set(w.id, w);
     for (const r of w.regiments) {
+      if (r.gearTier > owner.unlockedGearTier) return false;
+      if (seenRegimentIds.has(r.id)) return false;
+      seenRegimentIds.add(r.id);
+    }
+  }
+
+  if (!Array.isArray(state.voyages) || !state.voyages.every(isValidVoyage)) {
+    return false;
+  }
+  const voyageIds = new Set<string>();
+  for (const v of state.voyages as Voyage[]) {
+    const owner = factionById.get(v.factionId);
+    if (!owner || v.warband.factionId !== v.factionId) return false;
+    if (!settlementById.has(v.homeSettlementId)) return false;
+    if (voyageIds.has(v.id) || warbandById.has(v.warband.id)) return false;
+    voyageIds.add(v.id);
+    for (const r of v.warband.regiments) {
       if (r.gearTier > owner.unlockedGearTier) return false;
       if (seenRegimentIds.has(r.id)) return false;
       seenRegimentIds.add(r.id);

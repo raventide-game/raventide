@@ -35,6 +35,7 @@ const EXPECTED_UNDOABLE: Record<GameCommand["type"], boolean> = {
   CANCEL_RECRUITMENT: true,
   START_EXPEDITION: true,
   CANCEL_EXPEDITION: true,
+  START_VOYAGE: true,
   SELL_THRALLS: true,
   FREE_THRALLS: true,
   HOLD_FEAST: true,

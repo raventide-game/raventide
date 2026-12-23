@@ -116,6 +116,12 @@ import {
   VICTORY_PATH_LABELS
 } from "../systems/victory.js";
 import {
+  beginVoyage,
+  resolveVoyagesForTurn,
+  VOYAGE_DESTINATION_SPECS,
+  type Voyage
+} from "../systems/voyages.js";
+import {
   computeWarbandMaxMp,
   computeWarbandObserver,
   findAdjacentSpawnTile,
@@ -329,6 +335,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     settlements,
     warbands,
     sieges: [],
+    voyages: [],
     delayedConsequences: [],
     diplomaticRelations: createInitialDiplomaticRelations(factions.map((f) => f.id)),
     diplomaticProposals: [],
@@ -648,6 +655,7 @@ function executeCommandInPlace(
   factionMap: Map<string, FactionState>,
   settlementList: Settlement[],
   warbandList: Warband[],
+  voyageList: Voyage[],
   siegeList: SiegeState[],
   delayedList: ScheduledConsequence[],
   m7: M7MutableContext,
@@ -858,6 +866,37 @@ function executeCommandInPlace(
       turn: state.turn,
       kind: "EXPEDITION_STARTED",
       message: `${warband.name} set sail to ${cmd.kind === "RAID" ? "raid" : "explore"}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "START_VOYAGE") {
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
+    if (wbIdx === -1) {
+      throw new Error(`Unknown warbandId in START_VOYAGE: ${cmd.warbandId}`);
+    }
+    const warband = warbandList[wbIdx]!;
+    if (warband.factionId !== cmd.factionId) {
+      throw new Error(
+        `Faction ${cmd.factionId} does not own warband ${cmd.warbandId} (owned by ${warband.factionId})`
+      );
+    }
+    const result = beginVoyage({
+      faction,
+      settlements: settlementList,
+      warband,
+      destination: cmd.destination,
+      turn: state.turn
+    });
+    const homeIdx = settlementList.findIndex((s) => s.id === result.settlement.id);
+    factionMap.set(cmd.factionId, result.faction);
+    settlementList[homeIdx] = result.settlement;
+    warbandList.splice(wbIdx, 1);
+    voyageList.push(result.voyage);
+    events.push({
+      turn: state.turn,
+      kind: "VOYAGE_DEPARTED",
+      message: `${warband.name} sailed for ${VOYAGE_DESTINATION_SPECS[cmd.destination].label}, back in ${result.voyage.returnTurn - state.turn} turns`
     });
     return false;
   }
@@ -2072,6 +2111,7 @@ export function applyCommand(
   );
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const voyageList: Voyage[] = [...state.voyages];
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
   const m7: M7MutableContext = {
@@ -2088,6 +2128,7 @@ export function applyCommand(
     factionMap,
     settlementList,
     warbandList,
+    voyageList,
     siegeList,
     delayedList,
     m7,
@@ -2101,6 +2142,7 @@ export function applyCommand(
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   settlementList.sort((a, b) => compareCodeUnits(a.id, b.id));
   warbandList.sort((a, b) => compareCodeUnits(a.id, b.id));
+  voyageList.sort((a, b) => compareCodeUnits(a.id, b.id));
   siegeList.sort((a, b) => compareCodeUnits(a.id, b.id));
   delayedList.sort((a, b) => a.triggerTurn - b.triggerTurn || compareCodeUnits(a.id, b.id));
 
@@ -2114,6 +2156,7 @@ export function applyCommand(
     factions: nextFactions,
     settlements: settlementList,
     warbands: warbandList,
+    voyages: voyageList,
     sieges: siegeList,
     delayedConsequences: delayedList,
     diplomaticRelations: m7.relations,
@@ -2209,6 +2252,7 @@ export function applyTurnBatch(
   );
   const settlementList: Settlement[] = state.settlements.map((s) => ({ ...s }));
   const warbandList: Warband[] = state.warbands.map((w) => ({ ...w }));
+  const voyageList: Voyage[] = [...state.voyages];
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
   const m7: M7MutableContext = {
@@ -2232,6 +2276,7 @@ export function applyTurnBatch(
           factionMap,
           settlementList,
           warbandList,
+          voyageList,
           siegeList,
           delayedList,
           m7,
@@ -2251,6 +2296,7 @@ export function applyTurnBatch(
     const snapFactions = new Map(factionMap);
     const snapSettlements = [...settlementList];
     const snapWarbands = [...warbandList];
+    const snapVoyages = [...voyageList];
     const snapSieges = [...siegeList];
     const snapDelayed = [...delayedList];
     const snapRelations = [...m7.relations];
@@ -2269,6 +2315,7 @@ export function applyTurnBatch(
           factionMap,
           settlementList,
           warbandList,
+          voyageList,
           siegeList,
           delayedList,
           m7,
@@ -2289,6 +2336,8 @@ export function applyTurnBatch(
       settlementList.push(...snapSettlements);
       warbandList.length = 0;
       warbandList.push(...snapWarbands);
+      voyageList.length = 0;
+      voyageList.push(...snapVoyages);
       siegeList.length = 0;
       siegeList.push(...snapSieges);
       delayedList.length = 0;
@@ -2403,6 +2452,16 @@ export function applyTurnBatch(
     rng: m7.rng,
     events
   });
+  const voyageResult = resolveVoyagesForTurn({
+    turn: state.turn,
+    season: state.season,
+    factionMap,
+    settlements: expeditionResult.settlements,
+    warbands: expeditionResult.warbands,
+    voyages: voyageList,
+    rng: m7.rng,
+    events
+  });
   for (const raid of expeditionResult.raids) {
     autoDeclareWarIfNeeded(
       m7,
@@ -2416,7 +2475,7 @@ export function applyTurnBatch(
   }
 
   const nextTurn = state.turn + 1;
-  const mutableSettlements: Settlement[] = [...expeditionResult.settlements];
+  const mutableSettlements: Settlement[] = [...voyageResult.settlements];
   const remainingDelayed = resolveDelayedConsequencesForTurn(
     nextTurn,
     factionMap,
@@ -2474,7 +2533,8 @@ export function applyTurnBatch(
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSettlements = mutableSettlements.sort((a, b) => compareCodeUnits(a.id, b.id));
-  const nextWarbands = expeditionResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextWarbands = voyageResult.warbands.sort((a, b) => compareCodeUnits(a.id, b.id));
+  const nextVoyages = voyageResult.voyages.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextSieges = siegeResult.sieges.sort((a, b) => compareCodeUnits(a.id, b.id));
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)
@@ -2509,6 +2569,7 @@ export function applyTurnBatch(
     factions: nextFactions,
     settlements: nextSettlements,
     warbands: nextWarbands,
+    voyages: nextVoyages,
     sieges: nextSieges,
     delayedConsequences: remainingDelayed,
     diplomaticRelations: m7.relations,

@@ -1,6 +1,7 @@
 import { TsBotPlanner } from "../ai/botPlanner.js";
 import { canonicalStringify, computeStateHash, sha256Hex } from "../hash.js";
 import { HexMap } from "../maps/grid.js";
+import { VOYAGE_DESTINATIONS } from "../systems/voyages.js";
 import { getBuiltinMap, parseMapJson, serializeMapJson } from "../maps/registry.js";
 import { MAP_SCHEMA_VERSION, type MapDefinition } from "../maps/schema.js";
 import { validateMap } from "../maps/validator.js";
@@ -103,6 +104,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   START_EXPEDITION: new Set(["type", "factionId", "warbandId", "kind", "targetSettlementId"]),
   CANCEL_EXPEDITION: new Set(["type", "factionId", "warbandId"]),
+  START_VOYAGE: new Set(["type", "factionId", "warbandId", "destination"]),
   SELL_THRALLS: new Set(["type", "factionId", "settlementId", "count"]),
   FREE_THRALLS: new Set(["type", "factionId", "settlementId", "count"]),
   HOLD_FEAST: new Set(["type", "factionId", "settlementId"]),
@@ -276,6 +278,10 @@ function isValidHex64(value: unknown): value is string {
 
 function isKnownBuildingKind(value: unknown): value is string {
   return isSafeString(value, 64) && Object.hasOwn(BUILDING_SPECS, value);
+}
+
+function isKnownVoyageDestination(value: unknown): value is string {
+  return isSafeString(value, 64) && (VOYAGE_DESTINATIONS as readonly string[]).includes(value);
 }
 
 function isKnownRegimentKind(value: unknown): value is string {
@@ -639,6 +645,8 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
       );
     case "CANCEL_EXPEDITION":
       return isSafeString(raw.warbandId, 128);
+    case "START_VOYAGE":
+      return isSafeString(raw.warbandId, 128) && isKnownVoyageDestination(raw.destination);
     case "SELL_THRALLS":
     case "FREE_THRALLS":
       return isSafeString(raw.settlementId, 128) && isSafeInt(raw.count) && raw.count >= 1;

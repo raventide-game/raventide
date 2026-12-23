@@ -222,12 +222,7 @@ export function canExplore(state: GameState, map: HexMap, warband: Warband): boo
   );
 }
 
-export function beginExpedition(
-  view: ExpeditionView,
-  warband: Warband,
-  kind: ExpeditionKind,
-  targetSettlementId: string | undefined
-): WarbandExpedition {
+export function assertWarbandCanSail(warband: Warband): void {
   if (!warband.embarked) {
     throw new Error(`${warband.name} must embark at the coast before starting an expedition`);
   }
@@ -237,6 +232,15 @@ export function beginExpedition(
   if (warband.fieldDrill) {
     throw new Error(`Disable Field Drill before sailing with ${warband.name}`);
   }
+}
+
+export function beginExpedition(
+  view: ExpeditionView,
+  warband: Warband,
+  kind: ExpeditionKind,
+  targetSettlementId: string | undefined
+): WarbandExpedition {
+  assertWarbandCanSail(warband);
   const faction = view.factionMap.get(warband.factionId);
   if (!faction) {
     throw new Error(`Unknown faction ${warband.factionId}`);
@@ -265,7 +269,7 @@ export function beginExpedition(
   return { kind, startedTurn: view.turn };
 }
 
-function applyRegimentLosses(warband: Warband, pct: number): Warband {
+export function applyRegimentLosses(warband: Warband, pct: number): Warband {
   return {
     ...warband,
     regiments: warband.regiments.map((r) => ({

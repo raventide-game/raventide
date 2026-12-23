@@ -150,6 +150,21 @@ export {
   type WarbandExpedition
 } from "./systems/warbands.js";
 export {
+  VOYAGE_DESTINATIONS,
+  VOYAGE_DESTINATION_SPECS,
+  VOYAGE_PROVISIONS,
+  VOYAGE_SHIP_SPECS,
+  VOYAGE_OUTCOMES,
+  computeVoyageDuration,
+  computeVoyageLostPct,
+  beginVoyage,
+  resolveVoyagesForTurn,
+  type Voyage,
+  type VoyageDestination,
+  type VoyageDestinationSpec,
+  type VoyageOutcome
+} from "./systems/voyages.js";
+export {
   EXPEDITION_RANGE_BY_SHIP,
   nextExpeditionShipClass,
   getExpeditionRange,
