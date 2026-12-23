@@ -119,7 +119,7 @@ export function TopBand({
       <span
         className="band-calendar"
         tabIndex={0}
-        aria-label={`${turnLabel}, ${seasonEffect}`}
+        aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
         data-testid="band-calendar"
       >
         <span className="band-value" data-testid="turn-label">
