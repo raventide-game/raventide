@@ -89,7 +89,7 @@ Players can also choose a relay in the multiplayer dialog:
 - To use another relay for one session, type its URL in the field.
 - To use no relay, clear "Use WebSocket signaling relay".
 
-Caution: A relay URL must start with `wss://`. Use `ws://` only for `localhost` or `127.0.0.1`.
+Caution: A relay URL must start with `wss://`. Use `ws://` only for `localhost` or `127.0.0.1`. A relay URL must not contain a username or password.
 
 ## Relay limits
 
