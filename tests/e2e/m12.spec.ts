@@ -151,6 +151,7 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   const target = await getTilePos(page, 4, 4);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.mouse.click(target.x, target.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-mp")).not.toHaveText("6.0 / 6.0 MP");
   const hashAfterMove = (await page.getByTestId("state-hash").textContent())?.trim();
   expect(hashAfterMove).not.toBe(hashBefore);
@@ -169,14 +170,6 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   expect((await page.getByTestId("state-hash").textContent())?.trim()).toBe(hashAfterMove);
   await page.clock.resume();
 
-  await page.getByTestId("cam-pan-right").click();
-  await page.getByTestId("cam-zoom-in").click();
-  await page.getByTestId("cam-zoom-in").click();
-  await page.getByTestId("cam-zoom-in").click();
-  await page.getByTestId("cam-zoom-in").click();
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: "test-results/m12-warbands.png" });
-
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
@@ -189,6 +182,7 @@ test("M12 reduced motion snaps the warband to the target without animating", asy
 
   const coast = await getTilePos(page, 3, 4);
   await page.mouse.click(coast.x, coast.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
   const hash = (await page.getByTestId("state-hash").textContent())?.trim();
   expect(await warbandRenderState(page, "clan-bjorn-hird")).toEqual({
