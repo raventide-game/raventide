@@ -142,3 +142,91 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+async function getTileCenter(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
+  const pos = await page.evaluate(
+    (coord) =>
+      (
+        window as unknown as {
+          __RAVENTIDE_DEBUG__?: {
+            getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
+          };
+        }
+      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null,
+    { q, r }
+  );
+  expect(pos).not.toBeNull();
+  return pos!;
+}
+
+test("M11 hover card shows the player's town and warband on their hex", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  await page.getByTestId("focus-start-0").click();
+  const hrafnsvik = await getTileCenter(page, 2, 4);
+  await page.mouse.move(hrafnsvik.x, hrafnsvik.y);
+
+  const card = page.getByTestId("hover-card");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Hrafnsvik");
+  await expect(card).toContainText(/Garrison \d+/);
+  await expect(card).toContainText("Clan Bjorn Hird");
+  await expect(card).toContainText(/CR \d+/);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("M11 hover card shows nothing for an unexplored hex", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  await page.getByTestId("cam-reset").click();
+  const shroud = await getTileCenter(page, 10, 5);
+  await page.mouse.move(shroud.x, shroud.y);
+  await expect(page.getByTestId("hover-hex")).toHaveText("Hover: (10, 5) · Unexplored");
+  await expect(page.getByTestId("hover-card")).toHaveCount(0);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("M11 unit name tooltips show stats on hover and keyboard focus", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Hird");
+
+  await page.getByTestId("warband-name").hover();
+  await expect(page.getByRole("tooltip")).toContainText(/Strength \d+/);
+  await page.mouse.move(0, 400);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+  await page.getByTestId("warband-name").focus();
+  await expect(page.getByRole("tooltip")).toContainText(/Strength \d+/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("M11 settlement drawer building tooltip shows cost, build time, and effect", async ({
+  page
+}) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+
+  const buildCard = page.locator('[data-testid="settlement-drawer"] .building-card:not(.built) .building-name').first();
+  await buildCard.hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toContainText(/Cost .+ · Build time \d+ turns/);
+  await expect(tooltip).toContainText(/\+\d+ \S+/);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
