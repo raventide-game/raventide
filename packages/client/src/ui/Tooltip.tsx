@@ -59,7 +59,7 @@ export function Tooltip({ content, children }: TooltipProps) {
       onBlur={hide}
       onKeyDown={onKeyDown}
     >
-      {cloneElement(children, open ? { "aria-describedby": id } : {})}
+      {cloneElement(children, open && content !== null ? { "aria-describedby": id } : {})}
       {open && content !== null && (
         <span
           role="tooltip"
