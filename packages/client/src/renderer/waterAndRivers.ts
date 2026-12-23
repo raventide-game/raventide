@@ -97,9 +97,9 @@ void main() {
   // Consistent analytical hex grid across map water tiles
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis));
+    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)) * 0.45;
     waterCol = mix(waterCol, waterCol + vec3(0.012, 0.024, 0.036), hexGrid.y * 0.85 * gridVisScale);
-    waterCol = mix(waterCol, vec3(0.003, 0.005, 0.009), hexGrid.x * 0.9 * gridVisScale);
+    waterCol = mix(waterCol, vec3(0.01, 0.03, 0.05), hexGrid.x * 0.9 * gridVisScale);
   }
 
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
@@ -113,7 +113,7 @@ void main() {
     alpha = max(alpha, shroudAlpha);
   }
   if (hexGrid.w > 0.5) {
-    alpha = max(alpha, hexGrid.x * mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)));
+    alpha = max(alpha, hexGrid.x * 0.45 * mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)));
   }
 
   gl_FragColor = vec4(waterCol, alpha);

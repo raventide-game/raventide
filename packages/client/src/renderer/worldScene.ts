@@ -268,14 +268,14 @@ export function mountWorldScene(
     renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
     // Nordic warm-sun + cool-sky lighting for Toon/Stylized props
-    const hemi = new THREE.HemisphereLight(0xbcd6f2, 0x263442, 0.95);
+    const hemi = new THREE.HemisphereLight(0xc4d4e2, 0x3a3328, 0.95);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffebd0, 1.5);
+    const sun = new THREE.DirectionalLight(0xffdfb0, 1.6);
     sun.position.set(22, 34, 17);
     scene.add(sun);
 

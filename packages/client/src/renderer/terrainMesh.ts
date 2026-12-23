@@ -97,15 +97,15 @@ vec4 computeHexGridMask(vec2 worldXZ) {
   float isBold = step(1.5, uGridMode);
 
   // Bold mode gives a clear, thicker dark charcoal-black hex outline; subtle gives a light ink line
-  float lineWidth = mix(0.022, 0.044, isBold);
-  float pixelFloor = mix(1.25, 2.35, isBold) * fw;
+  float lineWidth = mix(0.012, 0.024, isBold);
+  float pixelFloor = mix(0.9, 1.4, isBold) * fw;
   float width = max(lineWidth, pixelFloor);
 
   float lineAlpha = 1.0 - smoothstep(width - fw * 1.15, width + fw * 1.15, distToEdge);
   float innerHighlight = (1.0 - smoothstep(width, width * 2.1 + fw, distToEdge)) * (1.0 - lineAlpha);
-  float opacity = mix(0.42, 0.84, isBold);
+  float opacity = mix(0.32, 0.62, isBold);
 
-  return vec4(lineAlpha * opacity, innerHighlight * mix(0.06, 0.14, isBold), edgeNorm, inMap);
+  return vec4(lineAlpha * opacity, innerHighlight * mix(0.02, 0.05, isBold), edgeNorm, inMap);
 }
 `;
 
@@ -272,6 +272,20 @@ void main() {
   vec3 colSettlement = mix(texEarth, texMeadow, 0.18) * vec3(1.06, 0.94, 0.80);
   vec3 colSeabed = mix(texEarth, texCliff, 0.45) * vec3(0.32, 0.50, 0.62);
 
+  vec2 parcelUv = mat2(0.80, -0.60, 0.60, 0.80) * wp * vec2(1.1, 2.3);
+  vec2 parcelId = floor(parcelUv);
+  float parcelHash = fract(sin(dot(parcelId, vec2(127.1, 311.7))) * 43758.5453);
+  vec3 parcelTint = parcelHash < 0.34 ? vec3(1.22, 1.04, 0.62) : (parcelHash < 0.67 ? vec3(0.86, 1.08, 0.74) : vec3(1.08, 0.92, 0.70));
+  vec2 parcelEdge = abs(fract(parcelUv) - 0.5);
+  float furrow = 0.92 + 0.08 * sin(parcelUv.y * 18.0 + parcelHash * 6.0);
+  float hedge = smoothstep(0.42, 0.49, max(parcelEdge.x, parcelEdge.y));
+  colFarm *= mix(parcelTint * furrow, vec3(0.62, 0.78, 0.52), hedge);
+  vec3 paint = texture2D(uMacroTex, wp * 0.021 + vec2(0.37, 0.61)).rgb;
+  colLightForest *= mix(vec3(0.86, 1.04, 0.76), vec3(1.14, 1.0, 0.82), paint.r);
+  colDenseForest *= mix(vec3(0.78, 0.96, 0.92), vec3(1.06, 1.04, 0.80), paint.g);
+  colHills *= mix(vec3(0.92, 1.04, 0.80), vec3(1.12, 0.98, 0.80), paint.b);
+  colTundra *= mix(vec3(0.90, 0.98, 1.06), vec3(1.08, 1.02, 0.92), paint.r);
+
   vec3 albedo =
     colFarm * vBiome0.x +
     colLightForest * vBiome0.y +
@@ -290,9 +304,10 @@ void main() {
 
   // Humankind-style terraced cliff faces: steep slopes automatically expose stratified basalt rock
   float slope = clamp(1.0 - N.y, 0.0, 1.0);
-  float cliffMask = smoothstep(0.14, 0.42, slope);
-  vec3 cliffRock = texCliff * vec3(0.76, 0.82, 0.90);
-  albedo = mix(albedo, cliffRock, cliffMask * 0.88);
+  float cliffMask = smoothstep(0.1, 0.34, slope);
+  float strata = 0.84 + 0.16 * smoothstep(-0.3, 0.3, sin(vWorldPos.y * 15.0 + texMacro.r * 4.0));
+  vec3 cliffRock = texCliff * vec3(0.82, 0.76, 0.68) * strata;
+  albedo = mix(albedo, cliffRock, cliffMask * 0.9);
 
   // Coastal shoreline sand/pebble & damp waterline band
   float aboveWater = vWorldPos.y - uWaterLevel;
@@ -344,7 +359,8 @@ void main() {
 
   // Restrained comic ink accent at cliff terrace edges / crevices (linear space)
   float creaseEdge = smoothstep(0.18, 0.32, slope) * (1.0 - smoothstep(0.36, 0.58, slope));
-  float inkCrease = clamp(creaseEdge * 0.22 + (1.0 - vShadowAO) * 0.14, 0.0, 0.32);
+  float cliffLip = smoothstep(0.08, 0.16, slope) * (1.0 - smoothstep(0.16, 0.26, slope));
+  float inkCrease = clamp(creaseEdge * 0.3 + cliffLip * 0.22 + (1.0 - vShadowAO) * 0.1, 0.0, 0.42);
   color = mix(color, vec3(0.006, 0.009, 0.014), inkCrease);
 
   // 3-Tier GPU Fog of War mask (VISIBLE -> dimmed FOG -> dark UNEXPLORED shroud)
@@ -354,9 +370,9 @@ void main() {
   // Always-available crisp analytical dark hex-grid border (softened inside shroud)
   vec4 hexGrid = computeHexGridMask(wp);
   if (hexGrid.w > 0.5) {
-    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis));
+    float gridVisScale = mix(0.22, 1.0, smoothstep(0.05, 0.45, fogVis)) * smoothstep(-0.04, 0.12, aboveWater);
     color = mix(color, color * 1.2 + vec3(0.012), hexGrid.y * gridVisScale);
-    color = mix(color, vec3(0.004, 0.006, 0.009), hexGrid.x * gridVisScale);
+    color = mix(color, color * vec3(0.22, 0.2, 0.16), hexGrid.x * gridVisScale);
   }
 
   // Atmospheric Nordic fjord fog
@@ -384,7 +400,7 @@ export function createTerrainMesh(
   const spanX = maxX - minX;
   const spanZ = maxZ - minZ;
   const diag = Math.hypot(spanX, spanZ);
-  const cellSize = Math.max(0.26, diag / 240);
+  const cellSize = Math.max(0.2, diag / 300);
   const segX = Math.max(32, Math.round(spanX / cellSize));
   const segZ = Math.max(24, Math.round(spanZ / cellSize));
 
@@ -446,11 +462,11 @@ export function createTerrainMesh(
       // Valley ambient occlusion from local 4-neighbor concavity
       const avgNeighbor = (hL + hR + hD + hU) * 0.25;
       const concavity = Math.max(0, avgNeighbor - hC);
-      const ao = Math.max(0.68, 1.0 - concavity * 1.65);
+      const ao = Math.max(0.7, 1.0 - concavity * 1.65);
 
       // Soft directional hill/mountain shadow (4 short steps along terrain grid toward sun)
       let occ = 0;
-      for (let s = 1; s <= 5; s++) {
+      for (let s = 1; s <= 6; s++) {
         const dist = s * 0.65;
         const sx = Math.round(ix + sunStepX * dist);
         const sz = Math.round(iz + sunStepZ * dist);
@@ -462,7 +478,7 @@ export function createTerrainMesh(
         }
       }
 
-      shadowAO[idx] = ao * (1.0 - occ * 0.38);
+      shadowAO[idx] = ao * (1.0 - occ * 0.5);
     }
   }
 
@@ -539,9 +555,9 @@ export function createTerrainMesh(
       uHexRadius: { value: field.hexRadius },
       uGridMode: { value: hexGridModeToUniform(initialGridMode) },
       uSunDir: { value: sunDir },
-      uSunColor: { value: new THREE.Color(0xfff0d2) },
-      uSkyColor: { value: new THREE.Color(0x9fc2e4) },
-      uGroundColor: { value: new THREE.Color(0x2a3542) },
+      uSunColor: { value: new THREE.Color(0xffe0b0) },
+      uSkyColor: { value: new THREE.Color(0xa9c3d8) },
+      uGroundColor: { value: new THREE.Color(0x3a3530) },
       uFogColor: { value: new THREE.Color(0x162738) },
       uFogDensity: {
         value:

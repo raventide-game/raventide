@@ -229,7 +229,7 @@ for (let d = 0; d < 6; d++) {
   EDGE_SIN1[d] = Math.sin(a1);
 }
 
-function hexEdgeEndpoints(
+export function hexEdgeEndpoints(
   cx: number,
   cz: number,
   dir: HexDirection,
@@ -361,7 +361,11 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
 
   for (let i = 0; i < hexMap.tiles.length; i++) {
     const t = hexMap.tiles[i]!;
-    tileBaseHeights[i] = getTileBaseHeight(t);
+    const macroLift =
+      t.terrain === "DEEP_SEA" || t.terrain === "COAST" || t.terrain === "MOUNTAINS"
+        ? 0
+        : fbm2D(tileCenters[i * 3]! * 0.17 + 5.7, tileCenters[i * 3 + 2]! * 0.17 - 9.2) * 0.3 + 0.12;
+    tileBaseHeights[i] = getTileBaseHeight(t) + macroLift;
     tileTerrainIds[i] = TERRAIN_TYPE_INDEX[t.terrain];
     tileIsPass[i] = t.isPass ? 1 : 0;
     tileRiverEdges[i] = t.riverEdges;
@@ -431,7 +435,7 @@ export function createTerrainField(hexMap: HexMap, hexRadius = HEX_RADIUS): Terr
           const saddleDip = (1 - radial) * -0.14 * edgeFade;
           h += saddleDip + detail * (amp - 0.05) * edgeFade;
         } else if (exactTile.terrain === "HILLS") {
-          const mound = (1 - radial * radial) * 0.16 * edgeFade;
+          const mound = (1 - radial * radial) * 0.26 * edgeFade;
           h += mound + detail * (amp - 0.05) * edgeFade;
         } else {
           h += detail * (amp - 0.05) * edgeFade;
