@@ -42,6 +42,7 @@ import {
   isWarbandVisibleToFaction,
   listRaidOptions,
   loadSimWasm,
+  parseMapJson,
   MAX_COMMANDS_PER_REVEAL,
   MAX_REGIMENT_XP,
   MOVE_COST_SCALE,
@@ -285,10 +286,8 @@ export function App() {
 
   const [activeMapDef, setActiveMapDef] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
   const [matchNonce, setMatchNonce] = useState<number>(0);
-  const activeMapFingerprint = useMemo(
-    () => sha256Hex(serializeMapJson(activeMapDef)),
-    [activeMapDef]
-  );
+  const activeMapJson = useMemo(() => serializeMapJson(activeMapDef), [activeMapDef]);
+  const activeMapFingerprint = useMemo(() => sha256Hex(activeMapJson), [activeMapJson]);
   const hexMap = useMemo(() => HexMap.fromDefinition(activeMapDef), [activeMapDef]);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, HexMap.fromDefinition(TWIN_FJORDS_MAP)), []);
@@ -824,10 +823,11 @@ export function App() {
       const builtin = getBuiltinMap(hexMap.id);
       const fingerprintMatches =
         stored !== null &&
-        stored.meta.mapId === hexMap.id &&
-        (stored.meta.mapFingerprint === undefined
-          ? builtin !== undefined && activeMapDef === builtin
-          : stored.meta.mapFingerprint === activeMapFingerprint);
+        (stored.mapJson !== undefined ||
+          (stored.meta.mapId === hexMap.id &&
+            (stored.meta.mapFingerprint === undefined
+              ? builtin !== undefined && activeMapDef === builtin
+              : stored.meta.mapFingerprint === activeMapFingerprint)));
       if (stored && fingerprintMatches) {
         setAutoSaveMeta(stored.meta);
       } else {
@@ -1201,7 +1201,7 @@ export function App() {
         const seq = ++autoSaveSeqRef.current;
         autoSaveChainRef.current = autoSaveChainRef.current
           .then(async () => {
-            const ok = await writeAutoSave(sealed, meta);
+            const ok = await writeAutoSave(sealed, meta, activeMapJson);
             if (ok && autoSaveSeqRef.current === seq) {
               setAutoSaveMeta(meta);
             }
@@ -1213,7 +1213,7 @@ export function App() {
         // Auto-save failure is non-fatal during turn progression
       }
     },
-    [activeMapFingerprint]
+    [activeMapFingerprint, activeMapJson]
   );
 
   useEffect(() => {
@@ -2317,7 +2317,12 @@ export function App() {
     }
   };
 
-  const applyLoadedState = (loaded: GameState, sourceLabel: string, headerMapId?: string): boolean => {
+  const applyLoadedState = (
+    loaded: GameState,
+    sourceLabel: string,
+    headerMapId?: string,
+    map: HexMap = hexMap
+  ): boolean => {
     if (isMpMatch) {
       setSaveStatus({
         kind: "err",
@@ -2325,10 +2330,10 @@ export function App() {
       });
       return false;
     }
-    if (loaded.mapId !== hexMap.id || (headerMapId !== undefined && headerMapId !== hexMap.id)) {
+    if (loaded.mapId !== map.id || (headerMapId !== undefined && headerMapId !== map.id)) {
       setSaveStatus({
         kind: "err",
-        message: `Incompatible save: map '${loaded.mapId}' does not match active map '${hexMap.id}'`
+        message: `Incompatible save: map '${loaded.mapId}' does not match active map '${map.id}'`
       });
       return false;
     }
@@ -2340,7 +2345,7 @@ export function App() {
       return false;
     }
     for (const settlement of loaded.settlements) {
-      const tile = hexMap.getTile(settlement.coord);
+      const tile = map.getTile(settlement.coord);
       if (!tile || tile.terrain !== "SETTLEMENT") {
         setSaveStatus({
           kind: "err",
@@ -2350,7 +2355,7 @@ export function App() {
       }
     }
     for (const warband of loaded.warbands) {
-      const tile = hexMap.getTile(warband.coord);
+      const tile = map.getTile(warband.coord);
       const tileValid =
         tile !== undefined &&
         (warband.embarked
@@ -2372,7 +2377,7 @@ export function App() {
     setMoveFeedback("");
     const firstUnit = loaded.warbands.find((w) => w.factionId === activeFactionId) ?? null;
     setSelectedWarbandId(firstUnit ? firstUnit.id : null);
-    setSelectedTile(firstUnit ? (hexMap.getTile(firstUnit.coord) ?? null) : null);
+    setSelectedTile(firstUnit ? (map.getTile(firstUnit.coord) ?? null) : null);
     setSaveStatus({
       kind: "ok",
       message: `Loaded ${sourceLabel} (Turn ${loaded.turn} · ${formatCalendarLabel(
@@ -2474,12 +2479,14 @@ export function App() {
         setSaveStatus({ kind: "err", message: "No IndexedDB auto-save found" });
         return;
       }
-      const builtin = getBuiltinMap(hexMap.id);
+      const targetMapDef = stored.mapJson !== undefined ? parseMapJson(stored.mapJson) : activeMapDef;
+      const targetHexMap = targetMapDef === activeMapDef ? hexMap : HexMap.fromDefinition(targetMapDef);
+      const builtin = getBuiltinMap(targetHexMap.id);
       const fingerprintMatches =
-        stored.meta.mapId === hexMap.id &&
+        stored.meta.mapId === targetHexMap.id &&
         (stored.meta.mapFingerprint === undefined
-          ? builtin !== undefined && activeMapDef === builtin
-          : stored.meta.mapFingerprint === activeMapFingerprint);
+          ? builtin !== undefined && targetMapDef === builtin
+          : stored.meta.mapFingerprint === sha256Hex(serializeMapJson(targetMapDef)));
       if (!fingerprintMatches) {
         setSaveStatus({
           kind: "err",
@@ -2488,7 +2495,12 @@ export function App() {
         return;
       }
       const decoded = decodeSaveFile(sim, stored.bytes, { expectedMode: "sp" });
-      applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId);
+      if (
+        applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId, targetHexMap) &&
+        targetMapDef !== activeMapDef
+      ) {
+        setActiveMapDef(targetMapDef);
+      }
     } catch (err) {
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       setSaveStatus({

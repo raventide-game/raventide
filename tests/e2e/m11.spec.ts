@@ -230,3 +230,31 @@ test("M11 settlement drawer building tooltip shows cost, build time, and effect"
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+test("M11 Continue restores an autosave from a non-default map after reload", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await page.getByTestId("main-menu-new-game-btn").click();
+  await page.getByTestId("map-card-north-sea-rim").click();
+  await page.getByTestId("setup-start-btn").click();
+  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+
+  const startLabel = (await page.getByTestId("turn-label").textContent())?.trim() ?? "";
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("turn-label")).not.toHaveText(startLabel);
+  const savedLabel = (await page.getByTestId("turn-label").textContent())?.trim() ?? "";
+  await returnToMainMenuFromBand(page);
+
+  await page.reload();
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await expect(page.getByTestId("main-menu-continue-btn")).toBeEnabled();
+  await page.getByTestId("main-menu-continue-btn").click();
+  await expect(page.getByTestId("top-band")).toBeVisible();
+  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+  await expect(page.getByTestId("turn-label")).toHaveText(savedLabel);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

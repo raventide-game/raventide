@@ -13,6 +13,7 @@ export interface AutoSaveMeta {
 export interface StoredAutoSave {
   readonly bytes: Uint8Array;
   readonly meta: AutoSaveMeta;
+  readonly mapJson?: string;
 }
 
 const DB_NAME = "raventide-saves";
@@ -64,7 +65,8 @@ function openSaveDb(): Promise<IDBDatabase | null> {
 
 export async function writeAutoSave(
   bytes: Uint8Array,
-  meta: AutoSaveMeta
+  meta: AutoSaveMeta,
+  mapJson: string
 ): Promise<boolean> {
   let db: IDBDatabase | null = null;
   try {
@@ -74,7 +76,7 @@ export async function writeAutoSave(
     copy.set(bytes);
     await new Promise<void>((resolve, reject) => {
       const tx = db!.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).put({ bytes: copy, meta }, LATEST_KEY);
+      tx.objectStore(STORE_NAME).put({ bytes: copy, meta, mapJson }, LATEST_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("IndexedDB auto-save write failed"));
       tx.onabort = () => reject(tx.error ?? new Error("IndexedDB auto-save transaction aborted"));
@@ -96,9 +98,14 @@ export async function readAutoSave(): Promise<StoredAutoSave | null> {
       const tx = db!.transaction(STORE_NAME, "readonly");
       const req = tx.objectStore(STORE_NAME).get(LATEST_KEY);
       req.onsuccess = () => {
-        const val = req.result as { bytes?: unknown; meta?: unknown } | undefined;
-        if (val && val.bytes instanceof Uint8Array && isValidAutoSaveMeta(val.meta)) {
-          resolve({ bytes: val.bytes, meta: val.meta });
+        const val = req.result as { bytes?: unknown; meta?: unknown; mapJson?: unknown } | undefined;
+        if (
+          val &&
+          val.bytes instanceof Uint8Array &&
+          isValidAutoSaveMeta(val.meta) &&
+          (val.mapJson === undefined || typeof val.mapJson === "string")
+        ) {
+          resolve({ bytes: val.bytes, meta: val.meta, mapJson: val.mapJson });
         } else {
           resolve(null);
         }
