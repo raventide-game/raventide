@@ -1,0 +1,209 @@
+import {
+  BUILDING_SPECS,
+  computeIntrinsicGarrisonBase,
+  computeRegimentCombatRating,
+  computeSeasonalWarbandMaxMp,
+  computeSettlementCapacity,
+  computeWarbandPower,
+  getRegimentRank,
+  isScoutWarband,
+  MOVE_COST_SCALE,
+  REGIMENT_RECRUIT_SPECS,
+  REGIMENT_SPECS,
+  type ActiveConstruction,
+  type BuildingTierSpec,
+  type ExpeditionKind,
+  type FactionId,
+  type RecruitableRegimentKind,
+  type ResourceBundle,
+  type Season,
+  type Settlement,
+  type Warband
+} from "@raventide/engine";
+
+export interface SummaryView {
+  readonly owner: string;
+  readonly viewerFactionId: FactionId;
+  readonly visible: boolean;
+}
+
+export interface RegimentStats {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number;
+  readonly maxCount: number;
+  readonly rank: number;
+  readonly xp: number;
+  readonly gearTier: number;
+  readonly combatRating: number;
+}
+
+export interface WarbandStats {
+  readonly id: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly regiments: readonly RegimentStats[];
+  readonly power: number;
+  readonly remainingMp: number;
+  readonly maxMp: number;
+  readonly status: string;
+  readonly expedition: string | null;
+}
+
+export interface SettlementStats {
+  readonly id: string;
+  readonly name: string;
+  readonly owner: string;
+  readonly hallTier: number;
+  readonly population: number;
+  readonly popCap: number;
+  readonly cohesion: number;
+  readonly garrison: number;
+  readonly religiousUnrestTurns: number;
+  readonly constructions: readonly QueueLine[];
+  readonly recruitments: readonly QueueLine[];
+}
+
+export interface QueueLine {
+  readonly label: string;
+  readonly turnsRemaining: number;
+}
+
+export interface RegimentTypeDetail {
+  readonly label: string;
+  readonly baseMp: number;
+  readonly maxCount: number;
+  readonly visionBonus: number;
+  readonly building: string;
+  readonly karls: number;
+  readonly food: number;
+  readonly iron: number;
+  readonly silver: number;
+  readonly turns: number;
+}
+
+const EXPEDITION_LABEL: Readonly<Record<ExpeditionKind, string>> = {
+  RAID: "Raid",
+  EXPLORE: "Explore"
+};
+
+export function describeWarbandStatus(warband: Warband, stealthed: boolean): string {
+  if (warband.fieldDrill) return "Field Drilling (Locked)";
+  if (warband.embarked) {
+    return warband.fleetMode === "naval_ocean" ? "Embarked (Ocean Ship)" : "Embarked (Fjord Boat)";
+  }
+  if (stealthed) return "Hidden in Dense Forest";
+  if (isScoutWarband(warband)) return "Scout · Detects Stealth";
+  return "March Ready";
+}
+
+export function buildWarbandSummary(
+  warband: Warband,
+  view: SummaryView & { readonly stealthed: boolean; readonly season: Season }
+): WarbandStats | null {
+  if (warband.factionId !== view.viewerFactionId && !view.visible) {
+    return null;
+  }
+  return {
+    id: warband.id,
+    name: warband.name,
+    owner: view.owner,
+    regiments: warband.regiments.map((reg) => ({
+      id: reg.id,
+      label: REGIMENT_SPECS[reg.kind].label,
+      count: reg.count,
+      maxCount: reg.maxCount,
+      rank: getRegimentRank(reg.xp),
+      xp: reg.xp,
+      gearTier: reg.gearTier,
+      combatRating: computeRegimentCombatRating(reg)
+    })),
+    power: computeWarbandPower(warband),
+    remainingMp: warband.remainingMp / MOVE_COST_SCALE,
+    maxMp: computeSeasonalWarbandMaxMp(warband, view.season) / MOVE_COST_SCALE,
+    status: describeWarbandStatus(warband, view.stealthed),
+    expedition: warband.expedition ? EXPEDITION_LABEL[warband.expedition.kind] : null
+  };
+}
+
+function describeConstruction(construction: ActiveConstruction): string {
+  if (!construction.buildingKind) return `Hall tier ${construction.targetTier}`;
+  const tier = BUILDING_SPECS[construction.buildingKind].tiers[construction.targetTier - 1];
+  return `${tier?.label ?? construction.buildingKind} (Tier ${construction.targetTier})`;
+}
+
+export function buildSettlementSummary(
+  settlement: Settlement,
+  view: SummaryView & { readonly religiousUnrestTurns: number }
+): SettlementStats | null {
+  if (settlement.factionId !== view.viewerFactionId && !view.visible) {
+    return null;
+  }
+  const capacity = computeSettlementCapacity(settlement);
+  return {
+    id: settlement.id,
+    name: settlement.name,
+    owner: view.owner,
+    hallTier: settlement.hallTier,
+    population: settlement.karls + settlement.thralls + settlement.refugees,
+    popCap: capacity.popCap,
+    cohesion: settlement.cohesion,
+    garrison: computeIntrinsicGarrisonBase(settlement),
+    religiousUnrestTurns: view.religiousUnrestTurns,
+    constructions: settlement.constructions.map((c) => ({
+      label: describeConstruction(c),
+      turnsRemaining: c.turnsRemaining
+    })),
+    recruitments: settlement.recruitments.map((order) => ({
+      label: REGIMENT_SPECS[order.regimentKind].label,
+      turnsRemaining: order.turnsRemaining
+    }))
+  };
+}
+
+export function describeBuildingTier(spec: BuildingTierSpec): string[] {
+  const lines: string[] = [];
+  const add = (value: number, unit: string): void => {
+    if (value !== 0) lines.push(`${value > 0 ? "+" : ""}${value}${unit}`);
+  };
+  add(spec.cropFood, " crop food");
+  add(spec.fishingFood, " fishing food");
+  add(spec.granaryCapBonus, " granary cap");
+  add(spec.timber, " timber");
+  add(spec.iron, " iron");
+  add(spec.stone, " stone");
+  add(spec.silver, " silver");
+  add(spec.renown, " renown");
+  add(spec.cohesionBonus, " cohesion");
+  add(spec.defenseBonusPct, "% defense");
+  add(spec.thrallOutputBonusPct, "% thrall output");
+  add(spec.revoltRiskDelta, " revolt risk");
+  return lines;
+}
+
+export function formatCost(cost: ResourceBundle): string {
+  const parts: string[] = [];
+  if (cost.timber > 0) parts.push(`${cost.timber}T`);
+  if (cost.iron > 0) parts.push(`${cost.iron}I`);
+  if (cost.stone > 0) parts.push(`${cost.stone}St`);
+  if (cost.silver > 0) parts.push(`${cost.silver}Ag`);
+  return parts.join(" · ");
+}
+
+export function buildRegimentTypeSummary(kind: RecruitableRegimentKind): RegimentTypeDetail {
+  const spec = REGIMENT_RECRUIT_SPECS[kind];
+  const regiment = REGIMENT_SPECS[kind];
+  const buildingTier = BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1];
+  return {
+    label: regiment.label,
+    baseMp: regiment.baseMp,
+    maxCount: regiment.maxCount,
+    visionBonus: regiment.visionBonus,
+    building: buildingTier?.label ?? spec.buildingKind,
+    karls: spec.karls,
+    food: spec.food,
+    iron: spec.iron,
+    silver: spec.silver,
+    turns: spec.turns
+  };
+}
