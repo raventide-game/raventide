@@ -1135,6 +1135,8 @@ export function App() {
     () => gameState.factions.find((f) => f.id === activeFactionId) ?? null,
     [gameState.factions, activeFactionId]
   );
+  const humanDefeated =
+    gameState.victory !== null && gameState.victory.factionId !== humanFaction?.id;
 
   const researchPerTurn = useMemo(
     () =>
@@ -1379,7 +1381,7 @@ export function App() {
           ...buildTurnReportLines(treasuryBefore, treasuryAfter, res.events),
           ...buildProvisionLines(res.state, activeFactionId),
           ...buildVoyageLines(res.state, activeFactionId),
-          buildNextHint(res.state, activeFactionId)
+          ...[buildNextHint(res.state, activeFactionId)].filter((hint) => hint !== "")
         ]);
       }
       setMoveFeedback("");
@@ -3153,20 +3155,24 @@ export function App() {
           </>
         )}
 
-        <div className="hud-section-label">Start Holds</div>
-        <div className="hud-chip-row">
-          {hexMap.starts.map((s) => (
-            <button
-              key={s.slot}
-              type="button"
-              className="hud-chip"
-              data-testid={`focus-start-${s.slot}`}
-              onClick={() => handleFocusStart(s.slot)}
-            >
-              {s.name}
-            </button>
-          ))}
-        </div>
+        {!humanDefeated && (
+          <>
+            <div className="hud-section-label">Start Holds</div>
+            <div className="hud-chip-row">
+              {hexMap.starts.map((s) => (
+                <button
+                  key={s.slot}
+                  type="button"
+                  className="hud-chip"
+                  data-testid={`focus-start-${s.slot}`}
+                  onClick={() => handleFocusStart(s.slot)}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {humanFaction &&
           (humanFaction.pendingDilemmas.length > 0 ||
@@ -4013,7 +4019,12 @@ export function App() {
         )}
 
         {moveFeedback && (
-          <div className="hud-feedback-line" data-testid="move-feedback">
+          <div
+            className="hud-feedback-line"
+            data-testid="move-feedback"
+            role="status"
+            aria-live="polite"
+          >
             {moveFeedback}
           </div>
         )}

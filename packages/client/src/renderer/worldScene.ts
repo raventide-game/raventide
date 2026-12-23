@@ -292,6 +292,8 @@ export function mountWorldScene(
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    renderer.domElement.setAttribute("role", "img");
+    renderer.domElement.setAttribute("aria-label", "Hex map of the realm");
     container.appendChild(renderer.domElement);
 
     // Nordic warm-sun + cool-sky lighting for Toon/Stylized props
