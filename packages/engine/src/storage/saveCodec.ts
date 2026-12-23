@@ -51,6 +51,7 @@ import {
   type TraditionId
 } from "../systems/progression.js";
 import { canBuildFaithBuilding, isValidReligionState } from "../systems/religion.js";
+import type { VictoryRules } from "../systems/victory.js";
 import {
   RATIONING_SPECS,
   SIEGE_EQUIPMENT_SPECS,
@@ -131,6 +132,8 @@ const MP_HEADER_KEYS = new Set<string>([
   "chainLength"
 ]);
 const MP_PAYLOAD_KEYS = new Set<string>(["state", "turnHashChain"]);
+const VICTORY_RULE_KEYS = new Set<string>(["highKing", "faithHegemony", "sagaOfRenown", "renownTarget"]);
+const VICTORY_RESULT_KEYS = new Set<string>(["factionId", "path", "turn"]);
 const MIN_COMMANDER_BONUS_MP = -100;
 const MAX_COMMANDER_BONUS_MP = 200;
 const MIN_COMMANDER_BONUS_VISION = 0;
@@ -522,6 +525,40 @@ function isValidSiege(value: unknown): boolean {
   return true;
 }
 
+function isValidVictoryRules(value: unknown): value is VictoryRules {
+  if (!isPlainObject(value) || !hasOnlyAllowedKeys(value, VICTORY_RULE_KEYS)) return false;
+  if (
+    typeof value.highKing !== "boolean" ||
+    typeof value.faithHegemony !== "boolean" ||
+    typeof value.sagaOfRenown !== "boolean"
+  ) {
+    return false;
+  }
+  if (!isSafeInt(value.renownTarget) || value.renownTarget < 1) return false;
+  return value.highKing || value.faithHegemony || value.sagaOfRenown;
+}
+
+function isValidVictoryResult(
+  value: unknown,
+  factionIds: ReadonlySet<string>,
+  rules: VictoryRules,
+  currentTurn: number
+): boolean {
+  if (!isPlainObject(value) || !hasOnlyAllowedKeys(value, VICTORY_RESULT_KEYS)) return false;
+  if (!isNonEmptyString(value.factionId) || !factionIds.has(value.factionId)) return false;
+  if (!isSafeInt(value.turn) || value.turn < 1 || value.turn > currentTurn) return false;
+  switch (value.path) {
+    case "HIGH_KING":
+      return rules.highKing;
+    case "FAITH_HEGEMONY":
+      return rules.faithHegemony;
+    case "SAGA_OF_RENOWN":
+      return rules.sagaOfRenown;
+    default:
+      return false;
+  }
+}
+
 export function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
   if (state.schemaVersion !== 1) return false;
@@ -898,6 +935,14 @@ export function isValidGameState(state: unknown): state is GameState {
     if (!Array.isArray(indices) || !indices.every((n) => isSafeInt(n) && n >= 0)) {
       return false;
     }
+  }
+
+  if (!isValidVictoryRules(state.victoryRules)) return false;
+  if (
+    state.victory !== null &&
+    !isValidVictoryResult(state.victory, factionIds, state.victoryRules, state.turn)
+  ) {
+    return false;
   }
 
   return true;
