@@ -1,10 +1,21 @@
 import { useEffect, useRef, type JSX, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { VICTORY_PATH_LABELS, type VictoryResult } from "@raventide/engine";
+import {
+  VICTORY_PATH_LABELS,
+  type VictoryPath,
+  type VictoryResult
+} from "@raventide/engine";
+
+const VICTORY_CAUSES: Readonly<Record<VictoryPath, string>> = {
+  HIGH_KING: "Cause: held more than half of all holds.",
+  FAITH_HEGEMONY: "Cause: led one faith bloc with a majority of holds.",
+  SAGA_OF_RENOWN: "Cause: most renown when the renown target or the turn limit was reached."
+};
 
 export interface VictoryOverlayProps {
   readonly victory: VictoryResult;
   readonly winnerName: string;
   readonly playerWon: boolean;
+  readonly capitalLost?: boolean;
   readonly onKeepPlaying: () => void;
   readonly onMainMenu: () => void;
 }
@@ -13,6 +24,7 @@ export function VictoryOverlay({
   victory,
   winnerName,
   playerWon,
+  capitalLost = false,
   onKeepPlaying,
   onMainMenu
 }: VictoryOverlayProps): JSX.Element {
@@ -67,6 +79,9 @@ export function VictoryOverlay({
         <p id="victory-body" data-testid="victory-body">
           {body}
         </p>
+        <p id="victory-cause" data-testid="victory-cause">
+          {`${VICTORY_CAUSES[victory.path]}${!playerWon && capitalLost ? " Your capital fell." : ""}`}
+        </p>
         <div className="victory-actions">
           <button
             ref={keepRef}
@@ -75,7 +90,7 @@ export function VictoryOverlay({
             data-testid="victory-keep-playing"
             onClick={onKeepPlaying}
           >
-            Keep playing
+            {playerWon ? "Keep playing" : "Spectate"}
           </button>
           <button
             ref={menuRef}

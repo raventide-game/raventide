@@ -122,3 +122,35 @@ describe("M11b victory overlay", () => {
     expect(markup).toContain("Clan Two wins the Saga of Renown at the end of turn 480.");
   });
 });
+
+describe("victory overlay cause and defeat actions", () => {
+  it("states the cause of a victory", () => {
+    const markup = renderToStaticMarkup(
+      createElement(VictoryOverlay, {
+        victory: { factionId: "p1", path: "HIGH_KING", turn: 96 },
+        winnerName: "Clan One",
+        playerWon: true,
+        onKeepPlaying: vi.fn(),
+        onMainMenu: vi.fn()
+      })
+    );
+    expect(markup).toContain("Cause: held more than half of all holds.");
+    expect(markup).toContain("Keep playing");
+  });
+
+  it("states how a defeat happened and labels the continue action as spectating", () => {
+    const markup = renderToStaticMarkup(
+      createElement(VictoryOverlay, {
+        victory: { factionId: "p2", path: "FAITH_HEGEMONY", turn: 120 },
+        winnerName: "Clan Two",
+        playerWon: false,
+        capitalLost: true,
+        onKeepPlaying: vi.fn(),
+        onMainMenu: vi.fn()
+      })
+    );
+    expect(markup).toContain("Your capital fell.");
+    expect(markup).toContain("Spectate");
+    expect(markup).not.toContain("Keep playing");
+  });
+});

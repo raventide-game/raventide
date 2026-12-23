@@ -2937,6 +2937,12 @@ export function App() {
             pendingVictory.factionId
           }
           playerWon={pendingVictory.factionId === humanFaction?.id}
+          capitalLost={
+            !!humanFaction &&
+            !gameState.settlements.some(
+              (s) => s.factionId === humanFaction.id && s.isCapital
+            )
+          }
           onKeepPlaying={dismissVictory}
           onMainMenu={handleReturnToMainMenu}
         />
