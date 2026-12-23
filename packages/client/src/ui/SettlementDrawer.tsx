@@ -21,6 +21,7 @@ import {
   computeSettlementYield,
   seasonalShare,
   computeSiegeFoodDrain,
+  computeSiegeStarvationTurns,
   computeSiegeSurvivalTurns,
   computeWorkshopMasteryBonusPct,
   computeWorkshopMasteryRank,
@@ -49,6 +50,7 @@ import {
   type Settlement,
   type SiegeState
 } from "@raventide/engine";
+import { formatStarvationCountdown } from "./turnReportLines";
 
 function regimentTypeTip(kind: RecruitableRegimentKind) {
   const detail = buildRegimentTypeSummary(kind);
@@ -270,16 +272,25 @@ export function SettlementDrawer({
             <div className="hud-section-label">
               Under Siege (Turn {activeSiege.turnsUnderSiege}) ·{" "}
               {activeSiege.coastalBlockaded ? "Coastal Blockaded" : "Harbor Smuggling Active"} ·{" "}
-              Est.{" "}
-              {computeSiegeSurvivalTurns(
-                settlement,
-                activeSiege.rationing,
-                activeSiege.coastalBlockaded,
-                season,
-                monthInSeason,
-                faction
+              {settlement.food <= 0 ? (
+                formatStarvationCountdown(
+                  computeSiegeStarvationTurns(settlement, activeSiege.rationing, season, monthInSeason)
+                )
+              ) : (
+                <>
+                  Est.{" "}
+                  {computeSiegeSurvivalTurns(
+                    settlement,
+                    activeSiege.rationing,
+                    activeSiege.coastalBlockaded,
+                    season,
+                    monthInSeason,
+                    faction
+                  )}{" "}
+                  turn(s) of provisions left
+                </>
               )}{" "}
-              turn(s) of provisions left (-
+              (-
               {seasonalShare(
                 computeSiegeFoodDrain(
                   settlement,

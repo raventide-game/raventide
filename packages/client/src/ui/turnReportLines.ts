@@ -1,5 +1,6 @@
 import {
   computeSettlementCapacity,
+  computeSiegeStarvationTurns,
   computeSiegeSurvivalTurns,
   countPendingBuilds,
   DILEMMA_BY_ID,
@@ -73,6 +74,10 @@ export function buildVoyageLines(state: GameState, factionId: string): string[] 
     });
 }
 
+export function formatStarvationCountdown(turns: number): string {
+  return `starving: falls when cohesion reaches 0 (${turns} ${turns === 1 ? "turn" : "turns"})`;
+}
+
 export function buildProvisionLines(state: GameState, factionId: string): string[] {
   const faction = state.factions.find((f) => f.id === factionId);
   if (!faction) return [];
@@ -80,6 +85,15 @@ export function buildProvisionLines(state: GameState, factionId: string): string
   return state.sieges.flatMap((siege) => {
     const hold = state.settlements.find((s) => s.id === siege.settlementId);
     if (!hold || hold.factionId !== factionId) return [];
+    if (hold.food <= 0) {
+      const starvationTurns = computeSiegeStarvationTurns(
+        hold,
+        siege.rationing,
+        state.season,
+        monthInSeason
+      );
+      return [`${hold.name} ${formatStarvationCountdown(starvationTurns)}.`];
+    }
     const turns = computeSiegeSurvivalTurns(
       hold,
       siege.rationing,

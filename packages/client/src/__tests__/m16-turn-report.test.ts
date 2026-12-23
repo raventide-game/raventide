@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeSiegeStarvationTurns,
   createInitialState,
   DILEMMA_DEADLINE_TURNS,
   HexMap,
+  monthInSeasonFor,
   TWIN_FJORDS_MAP,
   type GameState,
   type SiegeState
@@ -91,6 +93,16 @@ describe("turn report siege, deadline, and next-step lines", () => {
     expect(warning[0]).toContain("of provisions left");
     expect(buildProvisionLines(withSiege(500), "clan-astrid")).toEqual([]);
     expect(buildProvisionLines(withSiege(2), "clan-bjorn")).toEqual([]);
+  });
+
+  it("counts down to the surrender when the garrison has no food left", () => {
+    const state = withSiege(0);
+    const hold = state.settlements.find((s) => s.id === enemy.id)!;
+    const turns = computeSiegeStarvationTurns(hold, "FULL", state.season, monthInSeasonFor(state.monthIndex));
+    expect(turns).toBeGreaterThan(0);
+    expect(buildProvisionLines(state, "clan-astrid")).toEqual([
+      `${enemy.name} starving: falls when cohesion reaches 0 (${turns} ${turns === 1 ? "turn" : "turns"}).`
+    ]);
   });
 
   it("names the pending dilemma with its deadline as the next step", () => {
