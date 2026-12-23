@@ -2784,3 +2784,32 @@ body,
   gap: 10px;
   justify-content: flex-end;
 }
+
+.music-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 240px;
+  font-size: 0.73rem;
+  color: #d7e5f2;
+}
+
+.music-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.music-volume input {
+  flex: 1;
+  min-width: 0;
+}
+
+.music-credits {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.music-credits a {
+  color: #e3c48a;
+}
