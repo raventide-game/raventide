@@ -37,7 +37,6 @@ import {
   HexMap,
   isHostileActionBlockedByTreaty,
   isLandPassable,
-  isScoutWarband,
   isTileValidForMode,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
@@ -124,6 +123,14 @@ import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { TopBand } from "./ui/TopBand";
+import { HoverCard } from "./ui/HoverCard";
+import { Tooltip } from "./ui/Tooltip";
+import { RegimentSummary, WarbandSummary } from "./ui/UnitSummary";
+import {
+  buildSettlementSummary,
+  buildWarbandSummary,
+  describeWarbandStatus
+} from "./ui/summaries";
 import { MultiplayerController, type MpControllerSnapshot } from "./net/mpController";
 import { BotWorkerClient } from "./workers/botWorkerClient";
 import {
@@ -2549,6 +2556,55 @@ export function App() {
     return idx === -1 || (playerVisibility.tiers[idx] ?? 0) === 0;
   }, [fogEnabled, hoveredTile, hexMap, playerVisibility]);
 
+  const ownerNameOf = (factionId: FactionId): string =>
+    gameState.factions.find((f) => f.id === factionId)?.name ?? factionId;
+
+  const hoverCardData = useMemo(() => {
+    if (!hoveredTile) return null;
+    const tileIdx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
+    const tileVisible =
+      !fogEnabled || (tileIdx !== -1 && playerVisibility.tiers[tileIdx] === VISIBILITY_VISIBLE);
+    const sameHex = (c: AxialCoord): boolean => c.q === hoveredTile.q && c.r === hoveredTile.r;
+    const settlement = gameState.settlements.find((s) => sameHex(s.coord));
+    const settlementStats = settlement
+      ? buildSettlementSummary(settlement, {
+          owner: ownerNameOf(settlement.factionId),
+          viewerFactionId: activeFactionId,
+          visible: tileVisible,
+          religiousUnrestTurns:
+            gameState.factions.find((f) => f.id === settlement.factionId)?.religion
+              .religiousUnrestTurns ?? 0
+        })
+      : null;
+    const warbands = gameState.warbands.flatMap((wb) => {
+      if (!sameHex(wb.coord)) return [];
+      const stats = buildWarbandSummary(wb, {
+        owner: ownerNameOf(wb.factionId),
+        viewerFactionId: activeFactionId,
+        visible:
+          !fogEnabled || isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility),
+        stealthed: isWarbandStealthed(hexMap, wb),
+        season: gameState.season
+      });
+      return stats ? [stats] : [];
+    });
+    return { settlement: settlementStats, warbands };
+  }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId]);
+
+  const activeWarbandStats = useMemo(
+    () =>
+      activeWarband
+        ? buildWarbandSummary(activeWarband, {
+            owner: ownerNameOf(activeWarband.factionId),
+            viewerFactionId: activeFactionId,
+            visible: true,
+            stealthed: isWarbandStealthed(hexMap, activeWarband),
+            season: gameState.season
+          })
+        : null,
+    [activeWarband, activeFactionId, hexMap, gameState]
+  );
+
   const activeWarbandObserver = useMemo(() => {
     if (!activeWarband) return null;
     return computeWarbandObserver(hexMap, activeWarband);
@@ -2863,24 +2919,35 @@ export function App() {
           {friendlyWarbands.map((wb) => {
             const stealthed = isWarbandStealthed(hexMap, wb);
             const isActive = wb.id === selectedWarbandId;
+            const chipStats = buildWarbandSummary(wb, {
+              owner: ownerNameOf(wb.factionId),
+              viewerFactionId: activeFactionId,
+              visible: true,
+              stealthed,
+              season: gameState.season
+            });
             return (
-              <button
+              <Tooltip
                 key={wb.id}
-                type="button"
-                className={`hud-warband-btn ${isActive ? "active" : ""}`}
-                data-testid={`warband-btn-${wb.id}`}
-                onClick={() => handleSelectWarbandChip(wb)}
+                content={chipStats ? <WarbandSummary summary={chipStats} /> : null}
               >
-                <span className="hud-wb-name">
-                  {wb.name}
-                  {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
-                </span>
-                <span className="hud-wb-mp">
-                  {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
-                  {(computeSeasonalWarbandMaxMp(wb, gameState.season) / MOVE_COST_SCALE).toFixed(1)}{" "}
-                  MP
-                </span>
-              </button>
+                <button
+                  type="button"
+                  className={`hud-warband-btn ${isActive ? "active" : ""}`}
+                  data-testid={`warband-btn-${wb.id}`}
+                  onClick={() => handleSelectWarbandChip(wb)}
+                >
+                  <span className="hud-wb-name">
+                    {wb.name}
+                    {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
+                  </span>
+                  <span className="hud-wb-mp">
+                    {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
+                    {(computeSeasonalWarbandMaxMp(wb, gameState.season) / MOVE_COST_SCALE).toFixed(1)}{" "}
+                    MP
+                  </span>
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -3366,9 +3433,13 @@ export function App() {
             <div className="hud-section-label">Selected Warband</div>
             <div className="hud-row">
               <span>Unit</span>
-              <span className="hud-value" data-testid="warband-name">
-                {activeWarband.name}
-              </span>
+              <Tooltip
+                content={activeWarbandStats ? <WarbandSummary summary={activeWarbandStats} /> : null}
+              >
+                <span className="hud-value" data-testid="warband-name" tabIndex={0}>
+                  {activeWarband.name}
+                </span>
+              </Tooltip>
             </div>
             <div className="hud-row">
               <span>Movement</span>
@@ -3383,17 +3454,7 @@ export function App() {
             <div className="hud-row">
               <span>Status</span>
               <span className="hud-value" data-testid="warband-status">
-                {activeWarband.fieldDrill
-                  ? "Field Drilling (Locked)"
-                  : activeWarband.embarked
-                    ? activeWarband.fleetMode === "naval_ocean"
-                      ? "Embarked (Ocean Ship)"
-                      : "Embarked (Fjord Boat)"
-                    : isWarbandStealthed(hexMap, activeWarband)
-                      ? "Hidden in Dense Forest"
-                      : isScoutWarband(activeWarband)
-                        ? "Scout · Detects Stealth"
-                        : "March Ready"}
+                {describeWarbandStatus(activeWarband, isWarbandStealthed(hexMap, activeWarband))}
               </span>
             </div>
             {activeWarbandObserver && (
@@ -3419,6 +3480,7 @@ export function App() {
               {activeWarband.regiments.map((reg) => {
                 const rank = getRegimentRank(reg.xp);
                 const combatRating = computeRegimentCombatRating(reg);
+                const regStats = activeWarbandStats?.regiments.find((r) => r.id === reg.id) ?? null;
                 return (
                   <div
                     key={reg.id}
@@ -3426,7 +3488,9 @@ export function App() {
                     data-testid={`warband-regiment-${reg.id}`}
                   >
                     <div className="hud-regiment-top">
-                      <span>{REGIMENT_SPECS[reg.kind].label}</span>
+                      <Tooltip content={regStats ? <RegimentSummary summary={regStats} /> : null}>
+                        <span tabIndex={0}>{REGIMENT_SPECS[reg.kind].label}</span>
+                      </Tooltip>
                       <span>
                         {reg.count}/{reg.maxCount}
                       </span>
@@ -3717,6 +3781,10 @@ export function App() {
           </div>
         )}
       </aside>
+
+      {hoverCardData && (
+        <HoverCard settlement={hoverCardData.settlement} warbands={hoverCardData.warbands} />
+      )}
 
       <div className="hud-bottom-bar">
         <div className="camera-controls">

@@ -524,6 +524,28 @@ export function mountWorldScene(
     let lastPointerY = 0;
     let dragged = false;
     let lastHoveredKey = "";
+    let hoverFrameId: number | null = null;
+    let pendingHoverX = 0;
+    let pendingHoverY = 0;
+
+    const flushHoverPick = (): void => {
+      hoverFrameId = null;
+      const tile = pickTileAtClientPoint(pendingHoverX, pendingHoverY);
+      const key = tile ? `${tile.q},${tile.r}` : "";
+      if (key !== lastHoveredKey) {
+        lastHoveredKey = key;
+        currentHoveredCoord = tile ? { q: tile.q, r: tile.r } : null;
+        hoverRing.updateForCoord(currentHoveredCoord, field, isCoordUnexplored(currentHoveredCoord));
+        options.onHoverHex?.(tile);
+      }
+    };
+
+    const cancelHoverPick = (): void => {
+      if (hoverFrameId !== null) {
+        cancelAnimationFrame(hoverFrameId);
+        hoverFrameId = null;
+      }
+    };
 
     const keysHeld = new Set<string>();
 
@@ -560,6 +582,7 @@ export function mountWorldScene(
         dragged = false;
       }
       if (!pointerDown && ev.target !== dom) {
+        cancelHoverPick();
         if (lastHoveredKey !== "") {
           lastHoveredKey = "";
           currentHoveredCoord = null;
@@ -592,13 +615,10 @@ export function mountWorldScene(
         }
       }
 
-      const tile = pickTileAtClientPoint(ev.clientX, ev.clientY);
-      const key = tile ? `${tile.q},${tile.r}` : "";
-      if (key !== lastHoveredKey) {
-        lastHoveredKey = key;
-        currentHoveredCoord = tile ? { q: tile.q, r: tile.r } : null;
-        hoverRing.updateForCoord(currentHoveredCoord, field, isCoordUnexplored(currentHoveredCoord));
-        options.onHoverHex?.(tile);
+      pendingHoverX = ev.clientX;
+      pendingHoverY = ev.clientY;
+      if (hoverFrameId === null) {
+        hoverFrameId = requestAnimationFrame(flushHoverPick);
       }
     };
 
@@ -813,6 +833,7 @@ export function mountWorldScene(
     window.addEventListener("resize", onResize);
 
     removeListeners = (): void => {
+      cancelHoverPick();
       dom.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);

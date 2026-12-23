@@ -15,6 +15,7 @@ import {
   type ExpeditionKind,
   type FactionId,
   type RecruitableRegimentKind,
+  type Regiment,
   type ResourceBundle,
   type Season,
   type Settlement,
@@ -97,6 +98,19 @@ export function describeWarbandStatus(warband: Warband, stealthed: boolean): str
   return "March Ready";
 }
 
+export function buildRegimentStats(reg: Regiment): RegimentStats {
+  return {
+    id: reg.id,
+    label: REGIMENT_SPECS[reg.kind].label,
+    count: reg.count,
+    maxCount: reg.maxCount,
+    rank: getRegimentRank(reg.xp),
+    xp: reg.xp,
+    gearTier: reg.gearTier,
+    combatRating: computeRegimentCombatRating(reg)
+  };
+}
+
 export function buildWarbandSummary(
   warband: Warband,
   view: SummaryView & { readonly stealthed: boolean; readonly season: Season }
@@ -108,16 +122,7 @@ export function buildWarbandSummary(
     id: warband.id,
     name: warband.name,
     owner: view.owner,
-    regiments: warband.regiments.map((reg) => ({
-      id: reg.id,
-      label: REGIMENT_SPECS[reg.kind].label,
-      count: reg.count,
-      maxCount: reg.maxCount,
-      rank: getRegimentRank(reg.xp),
-      xp: reg.xp,
-      gearTier: reg.gearTier,
-      combatRating: computeRegimentCombatRating(reg)
-    })),
+    regiments: warband.regiments.map(buildRegimentStats),
     power: computeWarbandPower(warband),
     remainingMp: warband.remainingMp / MOVE_COST_SCALE,
     maxMp: computeSeasonalWarbandMaxMp(warband, view.season) / MOVE_COST_SCALE,

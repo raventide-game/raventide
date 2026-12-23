@@ -2661,6 +2661,27 @@ body,
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
 }
 
+.hover-card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(196, 158, 94, 0.45);
+  background: #0f1822;
+  color: #e6edf3;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
 .band-tip {
   display: flex;
   flex-direction: column;
