@@ -26,9 +26,13 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Summer**: +1 movement point and +30% silver trade.
   - **Autumn**: Harvest stockpiled into settlement Granaries.
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
+- **Controls and March Orders**:
+  - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan.
+  - **March planning**: a right-click or Enter on a hex plans a route first. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Orders are not saved in `.raventide` files.
+  - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
 - **Victory Paths** (set at match creation; all paths default on):
   - **High King**: a faction wins with a strict majority of all settlements on the map. Settlements of its vassals count for the overlord.
-  - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity, Resist & Fight Christianity, or Freedom of Faith) hold a strict majority of settlements. One faction in that group must hold more than half of the group's settlements and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
+  - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity or Resist & Fight Christianity) hold a strict majority of settlements. Freedom of Faith (Syncretic) does not qualify. One faction in that group must hold more than half of the group's settlements and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
   - **Saga of Renown**: a faction wins when it reaches the renown target (default 5000). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
   - The check runs at the end of each turn. The first win is kept, and the game can continue after a win.
