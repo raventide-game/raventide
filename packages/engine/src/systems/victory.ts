@@ -84,7 +84,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
 
   if (rules.faithHegemony && total > 0) {
     for (const faithPath of FAITH_PATHS) {
-      if (faithPath === "NORSE_TRADITIONAL") continue;
+      if (faithPath === "NORSE_TRADITIONAL" || faithPath === "SYNCRETIC") continue;
       const members = factions.filter((f) => f.religion.faithPath === faithPath);
       const held = members.reduce((sum, f) => sum + (owned.get(f.id) ?? 0), 0);
       if (2 * held <= total) continue;

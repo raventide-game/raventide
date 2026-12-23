@@ -183,6 +183,19 @@ describe("M11b victory: Faith Hegemony", () => {
     expect(result).toBeNull();
   });
 
+  it("does not let the Freedom of Faith bloc win by faith dominance", () => {
+    const result = evaluate(
+      factionsWith({
+        p1: { faith: "SYNCRETIC" },
+        p2: { faith: "SYNCRETIC" },
+        p3: { faith: "NORSE_TRADITIONAL" }
+      }),
+      settlementsOwned({ p1: 4, p2: 1, p3: 1 }),
+      { rules: { ...ALL_ON, highKing: false, sagaOfRenown: false } }
+    );
+    expect(result).toBeNull();
+  });
+
   it("ignores the traditional Norse path because it is not a chosen faith", () => {
     const result = evaluate(
       factionsWith({ p1: { faith: "NORSE_TRADITIONAL" } }),
