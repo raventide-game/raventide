@@ -11,8 +11,9 @@ You settle, raid, trade, and fight on a hex map while the seasons change.
 **Play:** <https://raventi.de>
 
 This is an early alpha.
-Multiplayer uses a room code. The game sets no default relay or STUN server.
-Players on different networks need a custom relay URL, and some networks block direct connections.
+Multiplayer uses a room code and the signaling relay at `wss://relay.raventi.de`.
+The game uses public STUN servers only. Some networks block direct connections, and the game provides no TURN server for them.
+To run your own relay, see `docs/relay-deploy.md`.
 
 ## Features
 
@@ -24,7 +25,7 @@ Players on different networks need a custom relay URL, and some networks block d
 - **Diplomacy and intrigue** with treaties, spies, sabotage, and bribes.
 - **AI opponents** with five different personalities.
 - **Maps**: three handcrafted maps, a procedural generator, and a map editor.
-- **Peer-to-peer multiplayer** with simultaneous turns and no game server.
+- **Peer-to-peer multiplayer** with simultaneous turns and no game state on a server.
 - **Encrypted save files** that you can download and load again.
 
 ## License
