@@ -146,6 +146,7 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
 const BOT_EXPLORE_PCT = 20;
+const BOT_WAR_GRACE_TURNS = 12;
 const BOT_VOYAGE_PCT = 20;
 const BOT_BOARD_PCT = 40;
 const BOT_VOYAGE_SILVER_RESERVE = 60;
@@ -1156,7 +1157,7 @@ export class TsBotPlanner implements IBotPlanner {
     let activeWarIds = getActiveWarIds();
 
     if (
-      state.turn >= 6 &&
+      state.turn >= BOT_WAR_GRACE_TURNS &&
       profile.maxSimultaneousWars > 0 &&
       activeWarIds.size < profile.maxSimultaneousWars &&
       otherFactions.length > 0 &&
