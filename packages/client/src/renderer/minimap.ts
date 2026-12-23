@@ -31,7 +31,7 @@ const TERRAIN_COLOURS: Readonly<Record<TerrainType, number>> = {
   TUNDRA: 0xa9b4b8,
   SETTLEMENT: 0xe0b865
 };
-const UNEXPLORED_COLOUR = 0x0b131b;
+const UNEXPLORED_COLOUR = 0x1f2d3a;
 
 export function minimapTerrainColor(terrain: TerrainType): number {
   return isWaterTerrain(terrain) ? TERRAIN_COLOURS.DEEP_SEA : TERRAIN_COLOURS[terrain];
