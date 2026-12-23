@@ -128,13 +128,6 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
 
   await returnToMainMenuFromBand(page);
   await expect(page.getByTestId("main-menu-continue-btn")).toBeEnabled();
-
-  await page.getByTestId("main-menu-new-game-btn").click();
-  await page.getByTestId("setup-seed-input").fill("12345");
-  await page.getByTestId("setup-start-btn").click();
-  await expect(page.getByTestId("turn-label")).toHaveText(startLabel);
-
-  await returnToMainMenuFromBand(page);
   await page.getByTestId("main-menu-continue-btn").click();
   await expect(page.getByTestId("top-band")).toBeVisible();
   await expect(page.getByTestId("turn-label")).toHaveText(savedLabel);

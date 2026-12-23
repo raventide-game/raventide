@@ -2603,7 +2603,8 @@ body,
   background: rgba(45, 62, 80, 0.95);
 }
 
-.band-btn:disabled {
+.band-btn:disabled,
+.band-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -2718,6 +2719,7 @@ body,
 }
 
 .top-band button:focus-visible,
+.band-res:focus-visible,
 .band-calendar:focus-visible {
   outline: 2px solid #e7c58a;
   outline-offset: 2px;

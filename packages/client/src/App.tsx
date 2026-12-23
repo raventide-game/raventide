@@ -2693,10 +2693,13 @@ export function App() {
     };
   }, [activeWarband, activeFactionId, humanFaction, gameState.settlements, gameState.sieges]);
 
-  const resourceDeltas = useMemo(
-    () => computeResourceDeltas(gameState, activeFactionId, hexMap),
-    [gameState, activeFactionId, hexMap]
-  );
+  const getResourceDeltas = useMemo(() => {
+    let cached: ReturnType<typeof computeResourceDeltas> | null = null;
+    return () => {
+      cached ??= computeResourceDeltas(gameState, activeFactionId, hexMap);
+      return cached;
+    };
+  }, [gameState, activeFactionId, hexMap]);
   const undoTooltip =
     undoTopCommand !== undefined && canUndo
       ? `Undo: ${undoLabel(undoTopCommand)}${undoPlan?.commands.some((c) => c.type === "MOVE_WARBAND") ? " (warband moves are kept)" : ""}`
@@ -2719,7 +2722,7 @@ export function App() {
         turnLabel={`Turn ${gameState.turn} · ${formatCalendarLabel(gameState.season, monthInSeasonFor(gameState.monthIndex), gameState.year)}`}
         seasonEffect={SEASON_MODIFIERS[gameState.season].label}
         resources={humanFaction?.treasury ?? { timber: 0, iron: 0, stone: 0, silver: 0 }}
-        deltas={resourceDeltas}
+        getDeltas={getResourceDeltas}
         renown={humanFaction?.renown ?? 0}
         research={humanFaction?.research ?? 0}
         researchPerTurn={researchPerTurn}

@@ -152,7 +152,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 
   const startTreasury = await page.getByTestId("treasury-bar").textContent();
 
@@ -161,14 +161,14 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("active-construction-banner")).toContainText("Farmstead");
   await page.getByTestId("close-settlement-btn").click();
 
-  await expect(page.getByTestId("undo-btn")).toBeEnabled();
+  await expect(page.getByTestId("undo-btn")).not.toHaveAttribute("aria-disabled", "true");
   await page.getByTestId("undo-btn").hover();
   await expect(page.getByRole("tooltip")).toHaveText("Undo: start Farmstead");
   await expect(page.getByTestId("treasury-bar")).not.toHaveText(startTreasury!);
 
   await page.getByTestId("undo-btn").click();
   await expect(page.getByTestId("treasury-bar")).toHaveText(startTreasury!);
-  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
   await expect(page.getByTestId("build-FARMSTEAD")).toBeEnabled();
@@ -178,7 +178,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   for (let turn = 0; turn < 3; turn++) {
     await page.getByTestId("advance-season-btn").click();
   }
-  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
@@ -197,7 +197,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await page.getByTestId("recruit-SPEARMEN").click();
   await page.getByTestId("close-settlement-btn").click();
   await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("undo-btn")).toBeDisabled();
+  await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

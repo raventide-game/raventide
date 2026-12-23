@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TopBand } from "../ui/TopBand.js";
+
+type TopBandProps = Parameters<typeof TopBand>[0];
+
+const ZERO = { timber: 0, iron: 0, stone: 0, silver: 0 };
+const ZERO_DELTAS = { net: ZERO, production: ZERO, other: ZERO };
+
+function render(overrides: Partial<TopBandProps> = {}) {
+  const getDeltas = vi.fn(() => ZERO_DELTAS);
+  const props: TopBandProps = {
+    turnLabel: "Turn 1 · Early Spring, Year 793",
+    seasonEffect: "Harvest",
+    resources: ZERO,
+    getDeltas,
+    renown: 0,
+    research: 0,
+    researchPerTurn: 0,
+    undo: { disabled: true, tooltip: "Nothing to undo this turn", onClick: () => undefined },
+    advance: null,
+    progression: { label: "Progression", disabled: false, onClick: () => undefined },
+    religion: { label: "Religion", disabled: false, onClick: () => undefined },
+    diplomacy: { label: "Diplomacy", disabled: false, onClick: () => undefined },
+    saveMenu: null,
+    settingsMenu: null,
+    ...overrides
+  };
+  const markup = renderToStaticMarkup(createElement(TopBand, props));
+  return { markup, getDeltas };
+}
+
+function openingTag(markup: string, testId: string): string {
+  const tag = markup.match(new RegExp(`<[^>]*data-testid="${testId}"[^>]*>`))?.[0];
+  if (tag === undefined) throw new Error(`no element with testid ${testId}`);
+  return tag;
+}
+
+describe("M11 top band", () => {
+  it("does not compute resource deltas until a resource tooltip opens", () => {
+    const { getDeltas } = render();
+    expect(getDeltas).not.toHaveBeenCalled();
+  });
+
+  it("shows the season effect beside the turn label", () => {
+    const { markup } = render();
+    expect(markup).toContain(">Harvest<");
+  });
+
+  it("keeps a disabled Undo button focusable with aria-disabled", () => {
+    const { markup } = render();
+    const tag = openingTag(markup, "undo-btn");
+    expect(tag).toContain('aria-disabled="true"');
+    expect(tag).not.toMatch(/\sdisabled=""/);
+  });
+
+  it("renders resource chips as focusable non-button elements", () => {
+    const { markup } = render();
+    for (const key of ["timber", "iron", "stone", "silver", "renown", "research"]) {
+      const tag = openingTag(markup, `band-res-${key}`);
+      expect(tag.startsWith("<span")).toBe(true);
+      expect(tag).toContain('tabindex="0"');
+    }
+  });
+});

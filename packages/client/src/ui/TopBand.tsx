@@ -31,7 +31,7 @@ interface TopBandProps {
   turnLabel: string;
   seasonEffect: string;
   resources: ResourceBundle;
-  deltas: ResourceDeltas;
+  getDeltas: () => ResourceDeltas;
   renown: number;
   research: number;
   researchPerTurn: number;
@@ -57,17 +57,14 @@ function DeltaLine({ label, value }: { label: string; value: number }) {
 
 function ResourceTip({
   resourceKey,
-  net,
-  production,
-  other
+  getDeltas
 }: {
   resourceKey: ResourceKey;
-  net: number;
-  production: number;
-  other: number;
+  getDeltas: () => ResourceDeltas;
 }) {
   const meta = RESOURCE_META[resourceKey];
-  const netDelta = formatSignedDelta(net);
+  const deltas = getDeltas();
+  const netDelta = formatSignedDelta(deltas.net[resourceKey]);
   return (
     <span className="band-tip">
       <span className="band-tip-title">{meta.label}</span>
@@ -75,8 +72,8 @@ function ResourceTip({
       <span className={`band-tip-net band-tone-${netDelta.tone}`} data-testid={`band-delta-${resourceKey}`}>
         Net per turn {netDelta.text}
       </span>
-      <DeltaLine label="Production" value={production} />
-      <DeltaLine label="Other (upkeep, tribute, raids)" value={other} />
+      <DeltaLine label="Production" value={deltas.production[resourceKey]} />
+      <DeltaLine label="Other (upkeep, tribute, raids)" value={deltas.other[resourceKey]} />
     </span>
   );
 }
@@ -85,7 +82,7 @@ export function TopBand({
   turnLabel,
   seasonEffect,
   resources,
-  deltas,
+  getDeltas,
   renown,
   research,
   researchPerTurn,
@@ -119,40 +116,34 @@ export function TopBand({
 
   return (
     <header className="top-band" data-testid="top-band">
-      <Tooltip content={seasonEffect}>
-        <span className="band-calendar" tabIndex={0} data-testid="band-calendar">
-          <span className="band-value" data-testid="turn-label">
-            {turnLabel}
-          </span>
+      <span className="band-calendar" tabIndex={0} data-testid="band-calendar">
+        <span className="band-value" data-testid="turn-label">
+          {turnLabel}
+        </span>{" "}
+        <span className="hud-muted" data-testid="season-effect">
+          {seasonEffect}
         </span>
-      </Tooltip>
+      </span>
 
       <div className="band-resources" data-testid="treasury-bar">
         {RESOURCE_KEYS.map((key) => (
           <Tooltip
             key={key}
-            content={
-              <ResourceTip
-                resourceKey={key}
-                net={deltas.net[key]}
-                production={deltas.production[key]}
-                other={deltas.other[key]}
-              />
-            }
+            content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
           >
-            <button type="button" className="band-res" data-testid={`band-res-${key}`}>
+            <span className="band-res" tabIndex={0} data-testid={`band-res-${key}`}>
               <span data-testid={`treasury-${key}`}>
                 {resources[key]} {RESOURCE_META[key].label}
               </span>
-            </button>
+            </span>
           </Tooltip>
         ))}
         <Tooltip
           content={<span className="band-tip-meaning">Renown is gained from events and battles and spent to unlock traditions.</span>}
         >
-          <button type="button" className="band-res" data-testid="band-res-renown">
+          <span className="band-res" tabIndex={0} data-testid="band-res-renown">
             <span data-testid="treasury-renown">{renown} Renown</span>
-          </button>
+          </span>
         </Tooltip>
         <Tooltip
           content={
@@ -161,11 +152,11 @@ export function TopBand({
             </span>
           }
         >
-          <button type="button" className="band-res" data-testid="band-res-research">
+          <span className="band-res" tabIndex={0} data-testid="band-res-research">
             <span data-testid="treasury-research">
               {research} Res (+{researchPerTurn}/t)
             </span>
-          </button>
+          </span>
         </Tooltip>
       </div>
 
@@ -175,8 +166,8 @@ export function TopBand({
             type="button"
             className="band-btn"
             data-testid="undo-btn"
-            disabled={undo.disabled}
-            onClick={undo.onClick}
+            aria-disabled={undo.disabled}
+            onClick={undo.disabled ? undefined : undo.onClick}
           >
             Undo
           </button>
