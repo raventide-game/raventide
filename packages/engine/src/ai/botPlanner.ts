@@ -330,35 +330,40 @@ function resolveBotPersonality(faction: FactionState): BotPersonality {
   return faction.botPersonality ?? "STEADFAST_BUILDER";
 }
 
-function getDesiredFaithPath(personality: BotPersonality, factionId: FactionId): ChosenFaithPath {
+function matchChoiceHash(seed: number, factionId: FactionId): number {
+  return hashString32(`${seed}:${factionId}`);
+}
+
+function getDesiredFaithPath(personality: BotPersonality, factionId: FactionId, seed: number): ChosenFaithPath {
   switch (personality) {
     case "BERSERKER_RAIDER":
       return "RESIST_NORSE";
     case "CUNNING_OPPORTUNIST":
-      return (hashString32(factionId) & 3) === 0 ? "CHRISTIAN" : "SYNCRETIC";
+      return (matchChoiceHash(seed, factionId) & 3) === 0 ? "CHRISTIAN" : "SYNCRETIC";
     case "MERCHANT_JARL":
       return "SYNCRETIC";
     case "STEADFAST_BUILDER":
-      return (hashString32(factionId) & 1) === 0 ? "CHRISTIAN" : "SYNCRETIC";
+      return (matchChoiceHash(seed, factionId) & 1) === 0 ? "CHRISTIAN" : "SYNCRETIC";
     case "FAITH_ZEALOT":
-      return (hashString32(factionId) & 1) === 0 ? "CHRISTIAN" : "RESIST_NORSE";
+      return (matchChoiceHash(seed, factionId) & 1) === 0 ? "CHRISTIAN" : "RESIST_NORSE";
   }
 }
 
 function getDesiredCultFocus(
   personality: BotPersonality,
   factionId: FactionId,
-  desiredFaith: ChosenFaithPath
+  desiredFaith: ChosenFaithPath,
+  seed: number
 ): Exclude<NorseCultFocus, "NONE"> {
   switch (personality) {
     case "BERSERKER_RAIDER":
-      return (hashString32(factionId) & 3) === 0 ? "ODIN" : "THOR";
+      return (matchChoiceHash(seed, factionId) & 3) === 0 ? "ODIN" : "THOR";
     case "CUNNING_OPPORTUNIST":
       return "ODIN";
     case "MERCHANT_JARL":
       return "FREYR";
     case "STEADFAST_BUILDER":
-      return (hashString32(factionId) & 1) === 0 ? "THOR" : "FREYR";
+      return (matchChoiceHash(seed, factionId) & 1) === 0 ? "THOR" : "FREYR";
     case "FAITH_ZEALOT":
       return desiredFaith === "RESIST_NORSE" ? "THOR" : "ODIN";
   }
@@ -1049,8 +1054,8 @@ export class TsBotPlanner implements IBotPlanner {
     const profile = PERSONALITY_PROFILES[personality];
     const rng = createBotTurnRng(state.seed, state.turn, factionId);
 
-    const desiredFaith = getDesiredFaithPath(personality, factionId);
-    const desiredCult = getDesiredCultFocus(personality, factionId, desiredFaith);
+    const desiredFaith = getDesiredFaithPath(personality, factionId, state.seed);
+    const desiredCult = getDesiredCultFocus(personality, factionId, desiredFaith, state.seed);
 
     const commands: GameCommand[] = [];
     if (monthInSeasonFor(state.monthIndex) === 0) {
