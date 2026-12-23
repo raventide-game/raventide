@@ -26,7 +26,7 @@ body,
   height: 100%;
 }
 
-@media (max-width: 1500px) {
+@media (max-width: 1279px) {
   .app-shell {
     --band-height: 80px;
   }
@@ -275,6 +275,9 @@ body,
 }
 
 .cam-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 28px;
   height: 28px;
   padding: 0 9px;
@@ -285,6 +288,11 @@ body,
   font-size: 0.78rem;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.cam-btn:focus-visible {
+  outline: 2px solid #e7c58a;
+  outline-offset: 2px;
 }
 
 .cam-btn:hover {
@@ -2562,7 +2570,16 @@ body,
   min-width: 0;
 }
 
+.ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
 .band-res {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid rgba(196, 158, 94, 0.25);
@@ -2607,6 +2624,13 @@ body,
 .band-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.band-btn-icon {
+  min-width: 34px;
+  min-height: 30px;
+  justify-content: center;
+  padding: 6px 8px;
 }
 
 .band-btn-primary {

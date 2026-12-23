@@ -36,7 +36,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+4/t)");
+  await expect(page.getByTestId("treasury-research")).toContainText("0 +4/t");
 
   // Record Turn 1 Hird regiment Combat Rating before Bog Iron T1 unlock
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
@@ -80,8 +80,8 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await page.getByTestId("advance-season-btn").click();
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 10 · Early Winter, Year 793");
-  await expect(page.getByTestId("treasury-renown")).toHaveText("15 Renown");
-  await expect(page.getByTestId("treasury-research")).toContainText("36 Res (+4/t)");
+  await expect(page.getByTestId("band-res-renown")).toHaveAccessibleName("Renown 15");
+  await expect(page.getByTestId("treasury-research")).toContainText("36 +4/t");
 
   // Drilling Scouts gained 60 XP (3 seasons x 20 XP) and remain locked at 0.0 MP
   await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("60/850 XP");
@@ -386,7 +386,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     const silverAfterText = (await page.getByTestId("treasury-silver").textContent()) ?? "";
     const silverAfter = Number(silverAfterText.match(/(\d+)/)?.[1] ?? "0");
     expect(silverAfter).toBeGreaterThan(silverBefore);
-    await expect(page.getByTestId("treasury-renown")).toHaveText("5 Renown");
+    await expect(page.getByTestId("band-res-renown")).toHaveAccessibleName("Renown 5");
     await expect(page.getByTestId("pillage-settlement-btn")).toBeVisible();
     await expect(page.getByTestId("pillage-settlement-btn")).toBeDisabled();
   } finally {

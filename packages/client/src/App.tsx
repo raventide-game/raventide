@@ -125,6 +125,7 @@ import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
+import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
 import { buildVictoryProgressRows } from "./ui/victoryProgress";
@@ -2764,12 +2765,14 @@ export function App() {
             ? null
             : {
                 label: advancingTurn ? "Resolving Bots..." : "Advance Month",
+                busy: advancingTurn,
                 disabled: advancingTurn || (battleModalOpen && battleModalLocked),
                 onClick: () => void handleAdvanceSeason()
               }
         }
         progression={{
           label: "Progression",
+          status: totalReadyProgressions > 0 ? `${totalReadyProgressions} ready` : undefined,
           disabled: navDisabled,
           badge:
             totalReadyProgressions > 0 ? (
@@ -2782,6 +2785,11 @@ export function App() {
         religion={{
           label: humanFaction ? `Faith: ${faithLabel}` : "Religion",
           disabled: navDisabled,
+          status:
+            humanFaction?.religion.christianArrivalTriggered &&
+            humanFaction.religion.faithPath === "NORSE_TRADITIONAL"
+              ? "faith crisis"
+              : undefined,
           badge:
             humanFaction?.religion.christianArrivalTriggered &&
             humanFaction.religion.faithPath === "NORSE_TRADITIONAL" ? (
@@ -2793,6 +2801,7 @@ export function App() {
         }}
         diplomacy={{
           label: "Diplomacy",
+          status: incomingProposalCount > 0 ? `${incomingProposalCount} proposals waiting` : undefined,
           disabled: navDisabled,
           badge:
             incomingProposalCount > 0 ? (
@@ -3883,8 +3892,9 @@ export function App() {
             data-testid="cam-pan-left"
             onClick={() => sceneRef.current?.panBy(-3, 0)}
             title="Pan West"
+            aria-label="Pan West"
           >
-            ◀
+            <Icon name="panLeft" />
           </button>
           <button
             type="button"
@@ -3892,8 +3902,9 @@ export function App() {
             data-testid="cam-pan-up"
             onClick={() => sceneRef.current?.panBy(0, 3)}
             title="Pan North"
+            aria-label="Pan North"
           >
-            ▲
+            <Icon name="panUp" />
           </button>
           <button
             type="button"
@@ -3901,8 +3912,9 @@ export function App() {
             data-testid="cam-pan-down"
             onClick={() => sceneRef.current?.panBy(0, -3)}
             title="Pan South"
+            aria-label="Pan South"
           >
-            ▼
+            <Icon name="panDown" />
           </button>
           <button
             type="button"
@@ -3910,8 +3922,9 @@ export function App() {
             data-testid="cam-pan-right"
             onClick={() => sceneRef.current?.panBy(3, 0)}
             title="Pan East"
+            aria-label="Pan East"
           >
-            ▶
+            <Icon name="panRight" />
           </button>
           <span className="cam-sep" />
           <button
@@ -3920,8 +3933,9 @@ export function App() {
             data-testid="cam-zoom-in"
             onClick={() => sceneRef.current?.zoomBy(-4)}
             title="Zoom In"
+            aria-label="Zoom In"
           >
-            +
+            <Icon name="zoomIn" />
           </button>
           <button
             type="button"
@@ -3929,8 +3943,9 @@ export function App() {
             data-testid="cam-zoom-out"
             onClick={() => sceneRef.current?.zoomBy(4)}
             title="Zoom Out"
+            aria-label="Zoom Out"
           >
-            −
+            <Icon name="zoomOut" />
           </button>
           <span className="cam-sep" />
           <button
@@ -3939,8 +3954,9 @@ export function App() {
             data-testid="cam-rotate-left"
             onClick={() => sceneRef.current?.rotateBy(-0.35)}
             title="Rotate Left (Q)"
+            aria-label="Rotate Left (Q)"
           >
-            ⟲
+            <Icon name="rotateLeft" />
           </button>
           <button
             type="button"
@@ -3948,8 +3964,9 @@ export function App() {
             data-testid="cam-rotate-right"
             onClick={() => sceneRef.current?.rotateBy(0.35)}
             title="Rotate Right (E)"
+            aria-label="Rotate Right (E)"
           >
-            ⟳
+            <Icon name="rotateRight" />
           </button>
           <button
             type="button"
@@ -3957,8 +3974,9 @@ export function App() {
             data-testid="cam-reset"
             onClick={() => sceneRef.current?.resetView()}
             title="Reset Camera"
+            aria-label="Reset Camera"
           >
-            Reset
+            <Icon name="resetView" />
           </button>
         </div>
         <div className="camera-readout" data-testid="camera-state">

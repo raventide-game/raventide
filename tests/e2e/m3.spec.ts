@@ -29,7 +29,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("treasury-timber")).toHaveText("140 Timber");
+  await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName("Timber 140");
 
   // Open Hrafnsvik Settlement Drawer, verify same-turn cancel-construction full refund flow, then queue Lumber Camp
   await page.getByTestId("open-settlement-btn").click();
@@ -37,15 +37,15 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("settlement-drawer-title")).toHaveText("Hrafnsvik");
   await page.getByTestId("build-TRAINING_YARD").click();
   await expect(page.getByTestId("active-military-banner")).toContainText("Training Yard");
-  await expect(page.getByTestId("treasury-timber")).toHaveText("85 Timber");
+  await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName("Timber 85");
   await page.getByTestId("cancel-military-btn").click();
   await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
   await expect(page.getByTestId("construction-status")).toContainText(/full refund/i);
-  await expect(page.getByTestId("treasury-timber")).toHaveText("140 Timber");
+  await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName("Timber 140");
 
   await page.getByTestId("build-LUMBER_CAMP").click();
   await expect(page.getByTestId("active-construction-banner")).toContainText("Lumber Camp");
-  await expect(page.getByTestId("treasury-timber")).toHaveText("105 Timber");
+  await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName("Timber 105");
   await page.screenshot({ path: "test-results/m3-settlement-drawer.png" });
   await page.getByTestId("close-settlement-btn").click();
 

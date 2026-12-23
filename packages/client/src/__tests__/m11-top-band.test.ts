@@ -73,10 +73,10 @@ describe("M11 top band", () => {
       research: 2,
       researchPerTurn: 1
     });
-    expect(openingTag(markup, "band-res-timber")).toContain('aria-label="12 Timber"');
-    expect(openingTag(markup, "band-res-iron")).toContain('aria-label="3 Iron"');
-    expect(openingTag(markup, "band-res-renown")).toContain('aria-label="5 Renown"');
-    expect(openingTag(markup, "band-res-research")).toContain('aria-label="2 Research, +1 per turn"');
+    expect(openingTag(markup, "band-res-timber")).toContain('aria-label="Timber 12"');
+    expect(openingTag(markup, "band-res-iron")).toContain('aria-label="Iron 3"');
+    expect(openingTag(markup, "band-res-renown")).toContain('aria-label="Renown 5"');
+    expect(openingTag(markup, "band-res-research")).toContain('aria-label="Research 2, +1 per turn"');
     expect(openingTag(markup, "band-calendar")).toContain(
       'aria-label="Turn 1 · Early Spring, Year 793, Harvest"'
     );

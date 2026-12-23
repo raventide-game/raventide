@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ResourceBundle, ResourceDeltas } from "@raventide/engine";
+import { BAND_COUNTERS, Icon, type IconName } from "./icons";
 import { Tooltip } from "./Tooltip";
 import { renownTooltipText, type VictoryProgressRow } from "./victoryProgress";
 
@@ -13,16 +14,17 @@ export function formatSignedDelta(value: number): { text: string; tone: DeltaTon
 
 type ResourceKey = keyof ResourceBundle;
 
-const RESOURCE_META: Record<ResourceKey, { label: string; meaning: string }> = {
-  timber: { label: "Timber", meaning: "Wood for buildings and ships." },
-  iron: { label: "Iron", meaning: "Metal for weapons, gear and recruitment." },
-  stone: { label: "Stone", meaning: "Masonry for walls, towers and hall upgrades." },
-  silver: { label: "Silver", meaning: "Coin for recruitment, training upkeep and diplomacy." }
+const RESOURCE_MEANING: Record<ResourceKey, string> = {
+  timber: "Wood for buildings and ships.",
+  iron: "Metal for weapons, gear and recruitment.",
+  stone: "Masonry for walls, towers and hall upgrades.",
+  silver: "Coin for recruitment, training upkeep and diplomacy."
 };
-const RESOURCE_KEYS = Object.keys(RESOURCE_META) as ResourceKey[];
+const RESOURCE_KEYS = Object.keys(RESOURCE_MEANING) as ResourceKey[];
 
 export interface BandButton {
-  label: ReactNode;
+  label: string;
+  status?: string | undefined;
   disabled: boolean;
   badge?: ReactNode;
   onClick: () => void;
@@ -39,7 +41,7 @@ interface TopBandProps {
   research: number;
   researchPerTurn: number;
   undo: { disabled: boolean; tooltip: string; onClick: () => void };
-  advance: { label: string; disabled: boolean; onClick: () => void } | null;
+  advance: { label: string; busy?: boolean; disabled: boolean; onClick: () => void } | null;
   progression: BandButton;
   religion: BandButton;
   diplomacy: BandButton;
@@ -65,13 +67,12 @@ function ResourceTip({
   resourceKey: ResourceKey;
   getDeltas: () => ResourceDeltas;
 }) {
-  const meta = RESOURCE_META[resourceKey];
   const deltas = getDeltas();
   const netDelta = formatSignedDelta(deltas.net[resourceKey]);
   return (
     <span className="band-tip">
-      <span className="band-tip-title">{meta.label}</span>
-      <span className="band-tip-meaning">{meta.meaning}</span>
+      <span className="band-tip-title">{BAND_COUNTERS[resourceKey].label}</span>
+      <span className="band-tip-meaning">{RESOURCE_MEANING[resourceKey]}</span>
       <span className={`band-tip-net band-tone-${netDelta.tone}`} data-testid={`band-delta-${resourceKey}`}>
         Net per turn {netDelta.text}
       </span>
@@ -143,31 +144,39 @@ export function TopBand({
           >
             <span
               className="band-res"
+              role="img"
               tabIndex={0}
-              aria-label={`${resources[key]} ${RESOURCE_META[key].label}`}
+              aria-label={`${BAND_COUNTERS[key].label} ${resources[key]}`}
               data-testid={`band-res-${key}`}
             >
-              <span data-testid={`treasury-${key}`}>
-                {resources[key]} {RESOURCE_META[key].label}
-              </span>
+              <Icon name={BAND_COUNTERS[key].icon} />
+              <span data-testid={`treasury-${key}`}>{resources[key]}</span>
             </span>
           </Tooltip>
         ))}
         <Tooltip
-          content={<span className="band-tip-meaning">{renownTooltipText(renownTarget)}</span>}
+          content={
+            <span className="band-tip">
+              <span className="band-tip-title">{BAND_COUNTERS.renown.label}</span>
+              <span className="band-tip-meaning">{renownTooltipText(renownTarget)}</span>
+            </span>
+          }
         >
           <span
             className="band-res"
+            role="img"
             tabIndex={0}
-            aria-label={`${renown} Renown`}
+            aria-label={`${BAND_COUNTERS.renown.label} ${renown}`}
             data-testid="band-res-renown"
           >
-            <span data-testid="treasury-renown">{renown} Renown</span>
+            <Icon name={BAND_COUNTERS.renown.icon} />
+            <span data-testid="treasury-renown">{renown}</span>
           </span>
         </Tooltip>
         <Tooltip
           content={
             <span className="band-tip">
+              <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
               {victoryRows.map((row) => (
                 <span key={row.path} className="band-tip-row" data-testid={`band-victory-${row.path}`}>
                   {row.label}: {row.detail}
@@ -178,28 +187,34 @@ export function TopBand({
         >
           <span
             className="band-res"
+            role="img"
             tabIndex={0}
-            aria-label="Victory progress"
+            aria-label={BAND_COUNTERS.victory.label}
             data-testid="band-victory"
           >
-            Victory
+            <Icon name={BAND_COUNTERS.victory.icon} />
           </span>
         </Tooltip>
         <Tooltip
           content={
-            <span className="band-tip-meaning">
-              Research points unlock science nodes. Scholars add more per turn.
+            <span className="band-tip">
+              <span className="band-tip-title">{BAND_COUNTERS.research.label}</span>
+              <span className="band-tip-meaning">
+                Research points unlock science nodes. Scholars add more per turn.
+              </span>
             </span>
           }
         >
           <span
             className="band-res"
+            role="img"
             tabIndex={0}
-            aria-label={`${research} Research, +${researchPerTurn} per turn`}
+            aria-label={`${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
             data-testid="band-res-research"
           >
+            <Icon name={BAND_COUNTERS.research.icon} />
             <span data-testid="treasury-research">
-              {research} Res (+{researchPerTurn}/t)
+              {research} +{researchPerTurn}/t
             </span>
           </span>
         </Tooltip>
@@ -209,56 +224,65 @@ export function TopBand({
         <Tooltip content={undo.tooltip}>
           <button
             type="button"
-            className="band-btn"
+            className="band-btn band-btn-icon"
             data-testid="undo-btn"
+            aria-label="Undo"
             aria-disabled={undo.disabled}
             onClick={undo.disabled ? undefined : undo.onClick}
           >
-            Undo
+            <Icon name="undo" />
           </button>
         </Tooltip>
         {advance && (
-          <Tooltip content="Ends the month. Bots take their turns, then the economy resolves.">
+          <Tooltip content={`${advance.label}. Ends the month. Bots take their turns, then the economy resolves.`}>
             <button
               type="button"
               className="band-btn band-btn-primary"
               data-testid="advance-season-btn"
+              aria-label={advance.label}
               disabled={advance.disabled}
               onClick={advance.onClick}
             >
-              {advance.label}
+              <Icon name="advance" />
+              {advance.busy ? "Resolving" : "Advance"}
             </button>
           </Tooltip>
         )}
         <div className="band-menu-anchor">
-          <button
-            type="button"
-            className="band-btn"
-            data-testid="band-btn-save"
-            aria-expanded={openMenu === "save"}
-            onClick={() => toggleMenu("save")}
-          >
-            Save / Load
-          </button>
+          <Tooltip content={openMenu === "save" ? null : "Save / Load"}>
+            <button
+              type="button"
+              className="band-btn band-btn-icon"
+              data-testid="band-btn-save"
+              aria-label="Save / Load"
+              aria-expanded={openMenu === "save"}
+              onClick={() => toggleMenu("save")}
+            >
+              <Icon name="save" />
+            </button>
+          </Tooltip>
           {openMenu === "save" && (
             <div className="band-menu" data-testid="band-menu-save">
               {saveMenu}
             </div>
           )}
         </div>
-        <BandNavButton testId="band-btn-progression" button={progression} />
-        <BandNavButton testId="band-btn-religion" button={religion} />
-        <BandNavButton testId="band-btn-diplomacy" button={diplomacy} />
+        <BandNavButton testId="band-btn-progression" icon="progression" button={progression} />
+        <BandNavButton testId="band-btn-religion" icon="faith" button={religion} />
+        <BandNavButton testId="band-btn-diplomacy" icon="diplomacy" button={diplomacy} />
         <div className="band-menu-anchor">
-          <button
-            type="button"
-            className="band-btn"
-            data-testid="band-btn-settings"
-            aria-expanded={openMenu === "settings"}
-            onClick={() => toggleMenu("settings")}
-          >
-            Settings
-          </button>
+          <Tooltip content={openMenu === "settings" ? null : "Settings"}>
+            <button
+              type="button"
+              className="band-btn band-btn-icon"
+              data-testid="band-btn-settings"
+              aria-label="Settings"
+              aria-expanded={openMenu === "settings"}
+              onClick={() => toggleMenu("settings")}
+            >
+              <Icon name="settings" />
+            </button>
+          </Tooltip>
           {openMenu === "settings" && (
             <div className="band-menu" data-testid="band-menu-settings">
               {settingsMenu}
@@ -270,17 +294,21 @@ export function TopBand({
   );
 }
 
-function BandNavButton({ testId, button }: { testId: string; button: BandButton }) {
+function BandNavButton({ testId, icon, button }: { testId: string; icon: IconName; button: BandButton }) {
+  const name = button.status ? `${button.label}, ${button.status}` : button.label;
   return (
-    <button
-      type="button"
-      className="band-btn"
-      data-testid={testId}
-      disabled={button.disabled}
-      onClick={button.onClick}
-    >
-      {button.label}
-      {button.badge}
-    </button>
+    <Tooltip content={name}>
+      <button
+        type="button"
+        className="band-btn band-btn-icon"
+        data-testid={testId}
+        aria-label={name}
+        disabled={button.disabled}
+        onClick={button.onClick}
+      >
+        <Icon name={icon} />
+        {button.badge}
+      </button>
+    </Tooltip>
   );
 }

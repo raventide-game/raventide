@@ -205,7 +205,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       prevHash = hashes[0]!;
 
       if (nextTurn === 2) {
-        await expect(survivorA.getByTestId("band-btn-religion")).toContainText("Cult of Odin");
+        await expect(survivorA.getByTestId("band-btn-religion")).toHaveAccessibleName(/Cult of Odin/);
         await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
         await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
       }
