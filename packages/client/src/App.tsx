@@ -3465,7 +3465,7 @@ export function App() {
               <div className="hud-row">
                 <span>Road</span>
                 <span className="hud-value" data-testid="selected-hex-road">
-                  Half cost along road
+                  Half cost between road hexes
                 </span>
               </div>
             )}
