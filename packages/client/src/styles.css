@@ -3164,6 +3164,20 @@ body,
   font-size: 0.8rem;
 }
 
+.settlement-nameplate__emblem {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--faction-accent);
+}
+
+.settlement-nameplate__emblem svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
 .settlement-nameplate__shield {
   display: grid;
   place-items: center;

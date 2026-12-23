@@ -7,9 +7,12 @@ import {
   isSettlementNameplateVisible,
   seatsVisibleTo
 } from "./territory";
-import { factionPalette } from "./warbandRenderer";
+import { factionPalette, factionEmblem } from "./warbandRenderer";
+import { EMBLEM_KINDS, emblemPathData, type FactionEmblem } from "./factionEmblems";
+import { createEmblemGeometry } from "./emblemGeometry";
 
 export interface SettlementOverlayBundle {
+  readonly group: THREE.Group;
   readonly borderMesh: THREE.Mesh;
   sync(
     settlements: readonly Settlement[],
@@ -27,6 +30,10 @@ const BORDER_LIFT = 0.05;
 const BORDER_SEGMENTS = 4;
 const NAMEPLATE_LIFT = 1.1;
 const OVERLAP_CHECK_MS = 250;
+const TERRITORY_TINT_ALPHA = 0.16;
+const TERRITORY_TINT_RADIUS = 0.9;
+const BANNER_OFFSET_X = -0.44;
+const BANNER_OFFSET_Z = 0.2;
 
 interface Nameplate {
   readonly settlement: Settlement;
@@ -44,7 +51,8 @@ function isUnobstructed(container: HTMLElement, x: number, y: number): boolean {
 
 export function createSettlementOverlay(
   field: TerrainField,
-  container: HTMLElement
+  container: HTMLElement,
+  toonGradient?: THREE.Texture | null
 ): SettlementOverlayBundle {
   const material = new THREE.MeshBasicMaterial({
     vertexColors: true,
@@ -58,6 +66,11 @@ export function createSettlementOverlay(
   const borderMesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   borderMesh.renderOrder = 2;
   borderMesh.frustumCulled = false;
+  const tintMesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  tintMesh.renderOrder = 1;
+  tintMesh.frustumCulled = false;
+  const group = new THREE.Group();
+  group.add(tintMesh, borderMesh);
 
   const layer = document.createElement("div");
   layer.className = "settlement-nameplates";
@@ -75,10 +88,48 @@ export function createSettlementOverlay(
   const heightAt = (x: number, z: number): number =>
     Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + BORDER_LIFT;
 
+  const rebuildTint = (owners: readonly (FactionId | null)[]): void => {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i < owners.length; i++) {
+      const factionId = owners[i];
+      if (!factionId) continue;
+      if (tiers !== null && (tiers[i] ?? 0) === 0) continue;
+      color.setHex(factionPalette(factionId).primary);
+      const cx = field.tileCenters[i * 3]!;
+      const cz = field.tileCenters[i * 3 + 2]!;
+      const base = positions.length / 3;
+      const pushVertex = (x: number, z: number): void => {
+        positions.push(x, Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + 0.03, z);
+        colors.push(color.r, color.g, color.b, TERRITORY_TINT_ALPHA);
+      };
+      pushVertex(cx, cz);
+      for (let side = 0; side < 6; side++) {
+        const angle = Math.PI / 6 + (side * Math.PI) / 3;
+        pushVertex(
+          cx + Math.cos(angle) * field.hexRadius * TERRITORY_TINT_RADIUS,
+          cz + Math.sin(angle) * field.hexRadius * TERRITORY_TINT_RADIUS
+        );
+      }
+      for (let side = 0; side < 6; side++) {
+        indices.push(base, base + 1 + ((side + 1) % 6), base + 1 + side);
+      }
+    }
+    tintMesh.geometry.dispose();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+    geometry.setIndex(indices);
+    tintMesh.geometry = geometry;
+    tintMesh.visible = indices.length > 0;
+  };
+
   const rebuildBorders = (): void => {
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
     const owners = computeTerritoryOwners(field.hexMap, seats);
     const edges = computeTerritoryBorderEdges(field.hexMap, owners, tiers);
+    rebuildTint(owners);
     const positions = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 3);
     const colors = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 4);
     let v = 0;
@@ -138,15 +189,110 @@ export function createSettlementOverlay(
       "--faction-accent",
       `#${factionPalette(s.factionId).accent.toString(16).padStart(6, "0")}`
     );
+    const emblem = document.createElement("span");
+    emblem.className = "settlement-nameplate__emblem";
+    emblem.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${emblemPathData(factionEmblem(s.factionId))}" fill="currentColor" /></svg>`;
+    el.dataset.emblem = factionEmblem(s.factionId);
     const shield = document.createElement("span");
     shield.className = "settlement-nameplate__shield";
     shield.textContent = String(s.hallTier);
     const name = document.createElement("span");
     name.className = "settlement-nameplate__name";
     name.textContent = s.name;
-    el.append(shield, name);
+    el.append(emblem, shield, name);
     layer.appendChild(el);
     return el;
+  };
+
+  const bannerPoleGeom = new THREE.CylinderGeometry(0.014, 0.018, 0.62, 5).translate(0, 0.31, 0);
+  const bannerClothGeom = new THREE.BoxGeometry(0.26, 0.18, 0.02).translate(0.13, 0.52, 0);
+  const bannerEmblemGeoms = new Map<FactionEmblem, THREE.BufferGeometry>(
+    EMBLEM_KINDS.map((emblem) => [emblem, createEmblemGeometry(emblem, 0.075, 0.13, 0.52, 0.012)])
+  );
+  const poleMat = new THREE.MeshToonMaterial({ color: 0x694225, gradientMap: toonGradient ?? null });
+  const clothMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient ?? null });
+  const bannerGroup = new THREE.Group();
+  group.add(bannerGroup);
+  const bannerMatrix = new THREE.Matrix4();
+  const bannerPosition = new THREE.Vector3();
+  const bannerScale = new THREE.Vector3(1, 1, 1);
+  const bannerRotation = new THREE.Quaternion();
+  let bannerCapacity = 0;
+  let bannerPole: THREE.InstancedMesh | null = null;
+  let bannerCloth: THREE.InstancedMesh | null = null;
+  let bannerEmblems = new Map<FactionEmblem, THREE.InstancedMesh>();
+
+  const disposeBannerMeshes = (): void => {
+    for (const mesh of [bannerPole, bannerCloth, ...bannerEmblems.values()]) {
+      if (!mesh) continue;
+      bannerGroup.remove(mesh);
+      mesh.dispose();
+    }
+    bannerPole = null;
+    bannerCloth = null;
+    bannerEmblems = new Map();
+  };
+
+  const allocateBanners = (needed: number): void => {
+    let capacity = Math.max(8, bannerCapacity);
+    while (capacity < needed) capacity *= 2;
+    if (capacity === bannerCapacity) return;
+    disposeBannerMeshes();
+    bannerCapacity = capacity;
+    bannerPole = new THREE.InstancedMesh(bannerPoleGeom, poleMat, capacity);
+    bannerCloth = new THREE.InstancedMesh(bannerClothGeom, clothMat, capacity);
+    bannerGroup.add(bannerPole, bannerCloth);
+    for (const emblem of EMBLEM_KINDS) {
+      const mesh = new THREE.InstancedMesh(bannerEmblemGeoms.get(emblem)!, clothMat, capacity);
+      mesh.count = 0;
+      mesh.visible = false;
+      bannerEmblems.set(emblem, mesh);
+      bannerGroup.add(mesh);
+    }
+  };
+
+  const rebuildBanners = (): void => {
+    const shown = plates.filter(
+      (plate) =>
+        plate.tileIndex >= 0 && isSettlementNameplateVisible(plate.tileIndex, tiers, plate.isOwn)
+    );
+    allocateBanners(shown.length);
+    const pole = bannerPole;
+    const cloth = bannerCloth;
+    if (!pole || !cloth) return;
+    const emblemCounts = new Map<FactionEmblem, number>(EMBLEM_KINDS.map((e) => [e, 0]));
+    shown.forEach((plate, index) => {
+      const x = field.tileCenters[plate.tileIndex * 3]! + BANNER_OFFSET_X;
+      const z = field.tileCenters[plate.tileIndex * 3 + 2]! + BANNER_OFFSET_Z;
+      bannerPosition.set(x, Math.max(WATER_LEVEL, field.sampleHeight(x, z)), z);
+      bannerMatrix.compose(bannerPosition, bannerRotation, bannerScale);
+      const palette = factionPalette(plate.settlement.factionId);
+      color.setHex(palette.primary);
+      pole.setMatrixAt(index, bannerMatrix);
+      cloth.setMatrixAt(index, bannerMatrix);
+      cloth.setColorAt(index, color);
+      const emblem = factionEmblem(plate.settlement.factionId);
+      const mesh = bannerEmblems.get(emblem)!;
+      const slot = emblemCounts.get(emblem)!;
+      mesh.setMatrixAt(slot, bannerMatrix);
+      mesh.setColorAt(slot, color.setHex(palette.accent));
+      emblemCounts.set(emblem, slot + 1);
+    });
+    pole.count = shown.length;
+    cloth.count = shown.length;
+    pole.visible = shown.length > 0;
+    cloth.visible = shown.length > 0;
+    pole.instanceMatrix.needsUpdate = true;
+    cloth.instanceMatrix.needsUpdate = true;
+    if (cloth.instanceColor) cloth.instanceColor.needsUpdate = true;
+    for (const emblem of EMBLEM_KINDS) {
+      const mesh = bannerEmblems.get(emblem)!;
+      const count = emblemCounts.get(emblem)!;
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   };
 
   const rebuildPlates = (): void => {
@@ -166,6 +312,7 @@ export function createSettlementOverlay(
   };
 
   return {
+    group,
     borderMesh,
     sync(
       next: readonly Settlement[],
@@ -191,10 +338,12 @@ export function createSettlementOverlay(
       tiers = visibilityTiers;
       if (platesChanged) rebuildPlates();
       rebuildBorders();
+      rebuildBanners();
     },
     setVisibility(visibilityTiers: Uint8Array | null): void {
       tiers = visibilityTiers;
       rebuildBorders();
+      rebuildBanners();
     },
     updateLabels(camera: THREE.Camera, width: number, height: number): void {
       const now = performance.now();
@@ -231,7 +380,14 @@ export function createSettlementOverlay(
     dispose(): void {
       layer.remove();
       borderMesh.geometry.dispose();
+      tintMesh.geometry.dispose();
       material.dispose();
+      disposeBannerMeshes();
+      bannerPoleGeom.dispose();
+      bannerClothGeom.dispose();
+      for (const geom of bannerEmblemGeoms.values()) geom.dispose();
+      poleMat.dispose();
+      clothMat.dispose();
     }
   };
 }

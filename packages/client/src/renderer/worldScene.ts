@@ -340,8 +340,8 @@ export function mountWorldScene(
     const warbandBundle = track(createWarbandRenderer(field, patterns));
     scene.add(warbandBundle.group);
 
-    const settlementOverlay = track(createSettlementOverlay(field, container));
-    scene.add(settlementOverlay.borderMesh);
+    const settlementOverlay = track(createSettlementOverlay(field, container, patterns.toonGradient));
+    scene.add(settlementOverlay.group);
 
     let currentVisibilityTiers: Uint8Array | null = options.initialVisibility
       ? options.initialVisibility.tiers
