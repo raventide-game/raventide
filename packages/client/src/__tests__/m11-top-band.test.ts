@@ -46,9 +46,9 @@ describe("M11 top band", () => {
     expect(getDeltas).not.toHaveBeenCalled();
   });
 
-  it("shows the season effect beside the turn label", () => {
+  it("names the season effect on the calendar", () => {
     const { markup } = render();
-    expect(markup).toContain(">Harvest<");
+    expect(openingTag(markup, "band-calendar")).toContain("Harvest");
   });
 
   it("keeps a disabled Undo button focusable with aria-disabled", () => {
@@ -93,7 +93,7 @@ describe("M14 thralls counter", () => {
 });
 
 describe("R3 top band layout", () => {
-  it("places Advance alone in the centre, with the turn label in the left group", () => {
+  it("places the turn label beside Advance in the centre group", () => {
     const { markup } = render({
       advance: { label: "End Turn", disabled: false, onClick: () => undefined }
     });
@@ -102,9 +102,9 @@ describe("R3 top band layout", () => {
     const center = markup.indexOf('class="band-center"');
     const advance = markup.indexOf('data-testid="advance-season-btn"');
     const actions = markup.indexOf('class="band-actions"');
-    expect(turn).toBeGreaterThan(left);
-    expect(turn).toBeLessThan(center);
-    expect(advance).toBeGreaterThan(center);
+    expect(left).toBeLessThan(center);
+    expect(turn).toBeGreaterThan(center);
+    expect(turn).toBeLessThan(advance);
     expect(advance).toBeLessThan(actions);
   });
 });

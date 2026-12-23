@@ -1,14 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { startDefaultGame } from "./helpers";
 
-const CHIPS: [string, string, string][] = [
+const CHIPS: [string, string | RegExp, string][] = [
   ["band-res-timber", "Timber 140", "Timber"],
   ["band-res-iron", "Iron 45", "Iron"],
   ["band-res-stone", "Stone 60", "Stone"],
   ["band-res-silver", "Silver 180", "Silver"],
   ["band-res-renown", "Renown 0", "Renown"],
-  ["band-victory", "Victory progress", "Victory progress"],
-  ["band-res-research", "Research 0, +4 per turn", "Research"]
+  ["band-progress", /^Victory progress \d+\/\d+, Research 0$/, "Victory progress"]
 ];
 
 const BUTTONS: [string, string][] = [

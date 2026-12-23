@@ -162,7 +162,7 @@ test("M11b setup toggles require a victory path and a valid renown target", asyn
 
   await page.getByTestId("band-res-renown").hover();
   await expect(page.getByRole("tooltip")).toContainText("Saga of Renown is won at 1500 renown");
-  await page.getByTestId("band-victory").hover();
+  await page.getByTestId("band-progress").hover();
   await expect(page.getByRole("tooltip")).toContainText("Saga of Renown: 0/1500 renown");
 
   expect(errors.pageErrors).toEqual([]);

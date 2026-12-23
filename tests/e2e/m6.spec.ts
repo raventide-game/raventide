@@ -149,14 +149,14 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.getByTestId("close-settlement-btn").click();
 
   // Verify treasury-research reflects the extra scholar (+10/t Late Spring share of 29 per season)
-  await expect(page.getByTestId("band-res-research")).toHaveAccessibleName(`Research ${researchTurn12 + 19}, +10 per turn`);
+  await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19} +10/t`);
 
   // Manuscript consequence fires 9 turns after the Turn 36 choice: advance 6 turns to Turn 45
   for (let i = 0; i < 6; i++) {
     await page.getByTestId("advance-season-btn").click();
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 45 · Late Autumn, Year 796");
-  await expect(page.getByTestId("band-res-research")).toHaveAccessibleName(`Research ${researchTurn12 + 19 + 58 + 15}, +10 per turn`);
+  await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19 + 58 + 15} +10/t`);
 
   // Verify the manuscript consequence cleared from delayed-consequences-list (or open-dilemma-btn no longer lists it)
   if ((await page.getByTestId("open-dilemma-btn").count()) > 0) {

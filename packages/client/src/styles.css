@@ -2618,12 +2618,11 @@ body,
   right: 0;
   z-index: 10;
   height: var(--band-height);
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "left center actions";
   align-items: center;
-  row-gap: 4px;
-  gap: 12px;
+  gap: 8px;
   padding: 0 12px;
   background: #0f1822;
   border-bottom: 1px solid rgba(196, 158, 94, 0.38);
@@ -2651,12 +2650,10 @@ body,
 }
 
 .band-left {
+  grid-area: left;
   display: flex;
-  flex-direction: row-reverse;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -2668,8 +2665,11 @@ body,
 }
 
 .band-center {
+  grid-area: center;
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 10px;
   flex: none;
 }
 
@@ -2677,6 +2677,17 @@ body,
   width: 16px;
   height: 16px;
   flex: none;
+}
+
+@media (max-width: 1279px) {
+  .top-band {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "left actions"
+      "center center";
+    align-content: center;
+    row-gap: 4px;
+  }
 }
 
 .band-res {
@@ -2694,8 +2705,12 @@ body,
   cursor: help;
 }
 
+.band-progress-compact {
+  display: none;
+}
+
 .band-actions {
-  flex: 1 1 0;
+  grid-area: actions;
   min-width: 0;
   display: flex;
   justify-content: flex-end;
@@ -3011,8 +3026,12 @@ body,
     gap: 6px;
   }
 
-  .band-season-effect {
+  .band-progress-full {
     display: none;
+  }
+
+  .band-progress-compact {
+    display: inline-flex;
   }
 
   .band-res {

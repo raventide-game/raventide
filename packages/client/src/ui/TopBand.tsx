@@ -125,19 +125,6 @@ export function TopBand({
   return (
     <header className="top-band" data-testid="top-band">
       <div className="band-left">
-        <span
-          className="band-calendar"
-          tabIndex={0}
-          aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
-          data-testid="band-calendar"
-        >
-          <span className="band-value" data-testid="turn-label">
-            {turnLabel}
-          </span>{" "}
-          <span className="hud-muted band-season-effect" data-testid="season-effect">
-            {seasonEffect}
-          </span>
-        </span>
         <div className="band-resources" data-testid="treasury-bar">
           {RESOURCE_KEYS.map((key) => (
             <Tooltip
@@ -210,7 +197,7 @@ export function TopBand({
             }
           >
             <span
-              className="band-res"
+              className="band-res band-progress-full"
               role="img"
               tabIndex={0}
               aria-label={BAND_COUNTERS.victory.label}
@@ -231,7 +218,7 @@ export function TopBand({
             }
           >
             <span
-              className="band-res"
+              className="band-res band-progress-full"
               role="img"
               tabIndex={0}
               aria-label={`${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
@@ -243,11 +230,60 @@ export function TopBand({
               </span>
             </span>
           </Tooltip>
+          <Tooltip
+            content={
+              <span className="band-tip">
+                <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
+                {victoryRows.map((row) => (
+                  <span key={row.path} className="band-tip-row">
+                    {row.label}: {row.detail}
+                  </span>
+                ))}
+                <span className="band-tip-title">{BAND_COUNTERS.research.label}</span>
+                <span className="band-tip-meaning">
+                  {research} +{researchPerTurn} per turn
+                </span>
+              </span>
+            }
+          >
+            <span
+              className="band-res band-progress-compact"
+              role="img"
+              tabIndex={0}
+              aria-label={`${BAND_COUNTERS.victory.label} ${renown}/${renownTarget}, ${BAND_COUNTERS.research.label} ${research}`}
+              data-testid="band-progress"
+            >
+              <Icon name={BAND_COUNTERS.victory.icon} />
+              <span data-testid="treasury-progress">{`${renown}/${renownTarget}`}</span>
+            </span>
+          </Tooltip>
         </div>
-
       </div>
 
       <div className="band-center">
+        <Tooltip
+          content={
+            seasonEffect ? (
+              <span className="band-tip">
+                <span className="band-tip-title">Season effect</span>
+                <span className="band-tip-meaning" data-testid="season-effect">
+                  {seasonEffect}
+                </span>
+              </span>
+            ) : null
+          }
+        >
+          <span
+            className="band-calendar"
+            tabIndex={0}
+            aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
+            data-testid="band-calendar"
+          >
+            <span className="band-value" data-testid="turn-label">
+              {turnLabel}
+            </span>
+          </span>
+        </Tooltip>
         {advance && (
           <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Ends the month. Bots take their turns, then the economy resolves.`}>
             <button
