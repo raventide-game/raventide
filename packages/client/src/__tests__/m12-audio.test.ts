@@ -110,6 +110,22 @@ describe("music player", () => {
     expect(audio.play).toHaveBeenCalledTimes(1 + PLAYLIST.length);
   });
 
+  it("skips a track that fails to load, for at most one pass without a successful play", async () => {
+    const { audios, input } = fakeSetup();
+    await input();
+    const audio = audios[0]!;
+    audio.dispatchEvent(new Event("error"));
+    expect(audio.src).toContain(PLAYLIST[1]!.file);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+
+    for (let i = 0; i < PLAYLIST.length * 2; i += 1) audio.dispatchEvent(new Event("error"));
+    expect(audio.play).toHaveBeenCalledTimes(PLAYLIST.length);
+
+    audio.dispatchEvent(new Event("playing"));
+    audio.dispatchEvent(new Event("error"));
+    expect(audio.play).toHaveBeenCalledTimes(PLAYLIST.length + 1);
+  });
+
   it("applies stored settings, and applies and persists changes at once", async () => {
     const { player, audios, data, input } = fakeSetup('{"volume":20,"muted":true}');
     await input();

@@ -41,10 +41,19 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
 
   function createElement(): AudioLike {
     const element = createAudio();
-    element.addEventListener("ended", () => {
+    let failures = 0;
+    const advance = (): void => {
       trackIndex = nextTrackIndex(trackIndex, PLAYLIST.length);
       loadTrack(element);
       element.play().catch(() => undefined);
+    };
+    element.addEventListener("ended", advance);
+    element.addEventListener("playing", () => {
+      failures = 0;
+    });
+    element.addEventListener("error", () => {
+      failures += 1;
+      if (failures < PLAYLIST.length) advance();
     });
     loadTrack(element);
     return element;
