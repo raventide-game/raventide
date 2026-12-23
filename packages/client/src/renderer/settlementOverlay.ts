@@ -66,11 +66,8 @@ export function createSettlementOverlay(
   const borderMesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   borderMesh.renderOrder = 2;
   borderMesh.frustumCulled = false;
-  const tintMesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
-  tintMesh.renderOrder = 1;
-  tintMesh.frustumCulled = false;
   const group = new THREE.Group();
-  group.add(tintMesh, borderMesh);
+  group.add(borderMesh);
 
   const layer = document.createElement("div");
   layer.className = "settlement-nameplates";
@@ -88,50 +85,17 @@ export function createSettlementOverlay(
   const heightAt = (x: number, z: number): number =>
     Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + BORDER_LIFT;
 
-  const rebuildTint = (owners: readonly (FactionId | null)[]): void => {
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i < owners.length; i++) {
-      const factionId = owners[i];
-      if (!factionId) continue;
-      if (tiers !== null && (tiers[i] ?? 0) === 0) continue;
-      color.setHex(factionPalette(factionId).primary);
-      const cx = field.tileCenters[i * 3]!;
-      const cz = field.tileCenters[i * 3 + 2]!;
-      const base = positions.length / 3;
-      const pushVertex = (x: number, z: number): void => {
-        positions.push(x, Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + 0.03, z);
-        colors.push(color.r, color.g, color.b, TERRITORY_TINT_ALPHA);
-      };
-      pushVertex(cx, cz);
-      for (let side = 0; side < 6; side++) {
-        const angle = Math.PI / 6 + (side * Math.PI) / 3;
-        pushVertex(
-          cx + Math.cos(angle) * field.hexRadius * TERRITORY_TINT_RADIUS,
-          cz + Math.sin(angle) * field.hexRadius * TERRITORY_TINT_RADIUS
-        );
-      }
-      for (let side = 0; side < 6; side++) {
-        indices.push(base, base + 1 + ((side + 1) % 6), base + 1 + side);
-      }
-    }
-    tintMesh.geometry.dispose();
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
-    geometry.setIndex(indices);
-    tintMesh.geometry = geometry;
-    tintMesh.visible = indices.length > 0;
-  };
-
   const rebuildBorders = (): void => {
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
     const owners = computeTerritoryOwners(field.hexMap, seats);
     const edges = computeTerritoryBorderEdges(field.hexMap, owners, tiers);
-    rebuildTint(owners);
-    const positions = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 3);
-    const colors = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 4);
+    let ownedTiles = 0;
+    for (let i = 0; i < owners.length; i++) {
+      if (owners[i] && (tiers === null || (tiers[i] ?? 0) > 0)) ownedTiles += 1;
+    }
+    const vertexCount = ownedTiles * 18 + edges.length * BORDER_SEGMENTS * 6;
+    const positions = new Float32Array(vertexCount * 3);
+    const colors = new Float32Array(vertexCount * 4);
     let v = 0;
     const push = (x: number, z: number, alpha: number): void => {
       positions[v * 3] = x;
@@ -143,6 +107,22 @@ export function createSettlementOverlay(
       colors[v * 4 + 3] = alpha;
       v += 1;
     };
+    for (let i = 0; i < owners.length; i++) {
+      const factionId = owners[i];
+      if (!factionId) continue;
+      if (tiers !== null && (tiers[i] ?? 0) === 0) continue;
+      color.setHex(factionPalette(factionId).primary);
+      const cx = field.tileCenters[i * 3]!;
+      const cz = field.tileCenters[i * 3 + 2]!;
+      for (let side = 0; side < 6; side++) {
+        const a0 = Math.PI / 6 + (side * Math.PI) / 3;
+        const a1 = Math.PI / 6 + ((side + 1) * Math.PI) / 3;
+        const r = field.hexRadius * TERRITORY_TINT_RADIUS;
+        push(cx, cz, TERRITORY_TINT_ALPHA);
+        push(cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, TERRITORY_TINT_ALPHA);
+        push(cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, TERRITORY_TINT_ALPHA);
+      }
+    }
     for (const edge of edges) {
       color.setHex(factionPalette(edge.factionId).primary).offsetHSL(0, 0.1, 0.08);
       const cx = field.tileCenters[edge.tileIndex * 3]!;
@@ -176,6 +156,7 @@ export function createSettlementOverlay(
     borderMesh.geometry = geometry;
     borderMesh.visible = v > 0;
   };
+
 
   const createPlateElement = (s: Settlement): HTMLDivElement => {
     const el = document.createElement("div");
@@ -380,7 +361,6 @@ export function createSettlementOverlay(
     dispose(): void {
       layer.remove();
       borderMesh.geometry.dispose();
-      tintMesh.geometry.dispose();
       material.dispose();
       disposeBannerMeshes();
       bannerPoleGeom.dispose();
