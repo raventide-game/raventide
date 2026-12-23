@@ -2701,3 +2701,36 @@ body,
   outline: 2px solid #e7c58a;
   outline-offset: 2px;
 }
+
+/* -------------------------------------------------------------------------- */
+/* M11: Main Menu                                                             */
+/* -------------------------------------------------------------------------- */
+.main-menu {
+  background: rgba(6, 11, 17, 0.94);
+}
+
+.main-menu-box {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(360px, 90vw);
+  padding: 28px;
+  border-radius: 10px;
+  background: rgba(10, 18, 28, 0.95);
+  border: 1px solid rgba(125, 168, 212, 0.25);
+}
+
+.main-menu-title {
+  font-size: 28px;
+  text-align: center;
+}
+
+.main-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.main-menu-actions button {
+  width: 100%;
+}

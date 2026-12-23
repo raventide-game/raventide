@@ -38,6 +38,7 @@ import {
 
 export interface GameSetupScreenProps {
   readonly open: boolean;
+  readonly sessionKey: number;
   readonly currentMapId: string;
   readonly onBack: () => void;
   readonly onStartGame: (config: NewGameConfig, definition: MapDefinition) => void;
@@ -152,6 +153,7 @@ interface StatusBanner {
 
 export function GameSetupScreen({
   open,
+  sessionKey,
   currentMapId,
   onBack,
   onStartGame,
@@ -206,12 +208,15 @@ export function GameSetupScreen({
   }, [seedValue, previewSeed]);
 
   useEffect(() => {
+    setSeedInput(String(rollRandomSeed()));
+  }, [sessionKey]);
+
+  useEffect(() => {
     if (!open) {
       importSeqRef.current += 1;
     } else if (!wasOpenRef.current) {
       importSeqRef.current += 1;
       setStatusMessage({ kind: "", message: "" });
-      setSeedInput(String(rollRandomSeed()));
       if (builtinMaps.some((m) => m.id === currentMapId)) {
         setSelectedMapId(currentMapId);
       }

@@ -118,6 +118,7 @@ import { DilemmaModal } from "./ui/DilemmaModal";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { MapEditorModal } from "./ui/MapEditorModal";
 import { GameSetupScreen } from "./ui/GameSetupScreen";
+import { MainMenu } from "./ui/MainMenu";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
@@ -284,7 +285,8 @@ export function App() {
   const hexMap = useMemo(() => HexMap.fromDefinition(activeMapDef), [activeMapDef]);
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, HexMap.fromDefinition(TWIN_FJORDS_MAP)), []);
-  const [mapSelectModalOpen, setMapSelectModalOpen] = useState<boolean>(false);
+  const [screen, setScreen] = useState<"menu" | "setup" | "game">("menu");
+  const [setupSession, setSetupSession] = useState<number>(0);
   const [mapEditorModalOpen, setMapEditorModalOpen] = useState<boolean>(false);
   const [editorInitialMap, setEditorInitialMap] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
   const [advancingTurn, setAdvancingTurn] = useState<boolean>(false);
@@ -539,7 +541,6 @@ export function App() {
     setDilemmaStatus({ kind: "", message: "" });
     setDiplomacyModalOpen(false);
     setDiplomacyStatus({ kind: "", message: "" });
-    setMapSelectModalOpen(false);
     setMapEditorModalOpen(false);
     setMultiplayerModalOpen(false);
     setBattleModalOpen(false);
@@ -1342,14 +1343,13 @@ export function App() {
     setMultiplayerModalOpen(false);
   }, []);
 
-  const openMapSelectModal = () => {
-    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    closeAllOverlays();
-    setMapSelectModalOpen(true);
+  const openGameSetup = () => {
+    setSetupSession((n) => n + 1);
+    setScreen("setup");
   };
 
-  const closeMapSelectModal = useCallback(() => {
-    setMapSelectModalOpen(false);
+  const closeGameSetup = useCallback(() => {
+    setScreen("menu");
   }, []);
 
   const openMapEditorModal = (baseMap?: MapDefinition) => {
@@ -1379,6 +1379,7 @@ export function App() {
     setMatchNonce((n) => n + 1);
     setHoveredTile(null);
     closeAllOverlays();
+    setScreen("game");
     setActiveMapDef(definition);
     setGameState(nextState);
     const start0 = nextHexMap.starts[0];
@@ -2364,6 +2365,7 @@ export function App() {
         loaded.year
       )})`
     });
+    setScreen("game");
     return true;
   };
 
@@ -2787,7 +2789,6 @@ export function App() {
               </div>
             </div>
           </div>
-          <span className="hud-badge">M9</span>
         </div>
 
         <div className="hud-row">
@@ -2961,17 +2962,6 @@ export function App() {
         </button>
 
         <div className="hud-chip-row">
-          <button
-            type="button"
-            className="hud-btn-secondary"
-            style={{ flex: 1 }}
-            data-testid="open-map-select-btn"
-            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-            title="Switch between handcrafted realms, procedural seeds, or imported map JSON"
-            onClick={openMapSelectModal}
-          >
-            Realms &amp; Maps
-          </button>
           <button
             type="button"
             className="hud-btn-secondary"
@@ -3897,10 +3887,25 @@ export function App() {
         />
       )}
 
+      <MainMenu
+        open={screen === "menu" && !mapEditorModalOpen}
+        continueLabel={autoSaveMeta ? `Turn ${autoSaveMeta.turn}` : null}
+        status={saveStatus.kind === "err" ? saveStatus.message : ""}
+        onNewGame={openGameSetup}
+        onContinue={() => void handleLoadAutoSave()}
+        onLoadGame={() => fileInputRef.current?.click()}
+        onMultiplayer={() => {
+          setScreen("game");
+          openMultiplayerModal();
+        }}
+        onMapEditor={() => openMapEditorModal(activeMapDef)}
+      />
+
       <GameSetupScreen
-        open={mapSelectModalOpen}
+        open={screen === "setup" && !mapEditorModalOpen}
+        sessionKey={setupSession}
         currentMapId={activeMapDef.id}
-        onBack={closeMapSelectModal}
+        onBack={closeGameSetup}
         onStartGame={(config, definition) => handleStartMatchOnMap(definition, config)}
         onOpenEditor={(initial) => openMapEditorModal(initial)}
       />
