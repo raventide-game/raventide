@@ -40,7 +40,7 @@ function joinedRoom(room: string, count: number): { state: FakeState; sockets: F
   const state = new FakeState();
   const sockets = Array.from({ length: count }, () => {
     const socket = new FakeSocket();
-    socket.serializeAttachment(room);
+    socket.serializeAttachment({ room });
     state.sockets.push(socket);
     return socket;
   });
@@ -92,6 +92,19 @@ describe("RoomRelay", () => {
     expect(sockets[0]!.closed).toBeNull();
 
     relay.webSocketMessage(sockets[0]!, text);
+    expect(sockets[0]!.closed?.code).toBe(1008);
+  });
+
+  it("keeps the message budget when the room object restarts and loses its memory", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 2);
+    const text = frame("ROOM-A", "jarl-pk-1");
+
+    for (let i = 0; i < RATE_MAX_MESSAGES; i += 1) {
+      new RoomRelay(state).webSocketMessage(sockets[0]!, text);
+    }
+    expect(sockets[0]!.closed).toBeNull();
+
+    new RoomRelay(state).webSocketMessage(sockets[0]!, text);
     expect(sockets[0]!.closed?.code).toBe(1008);
   });
 

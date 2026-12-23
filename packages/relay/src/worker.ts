@@ -1,9 +1,10 @@
 import {
   checkSignalFrame,
-  createRateLimiter,
+  consumeRateBudget,
   isAllowedOrigin,
   MAX_PEERS_PER_ROOM,
-  parseRoomPath
+  parseRoomPath,
+  type RateState
 } from "./protocol.js";
 
 declare const WebSocketPair: new () => Record<0 | 1, RelaySocket>;
@@ -27,9 +28,12 @@ export interface Env {
   };
 }
 
-export class RoomRelay {
-  private readonly limiters = new WeakMap<RelaySocket, () => boolean>();
+interface SocketAttachment {
+  readonly room: string;
+  readonly rate?: RateState;
+}
 
+export class RoomRelay {
   constructor(private readonly state: RelayState) {}
 
   async fetch(request: Request): Promise<Response> {
@@ -43,20 +47,24 @@ export class RoomRelay {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    server.serializeAttachment(room);
     this.state.acceptWebSocket(server);
+    server.serializeAttachment({ room } satisfies SocketAttachment);
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
   webSocketMessage(socket: RelaySocket, message: string | ArrayBuffer): void {
-    const room = socket.deserializeAttachment();
-    if (typeof room !== "string") {
+    const attachment = socket.deserializeAttachment() as SocketAttachment | null;
+    if (typeof attachment?.room !== "string") {
       socket.close(1011, "Socket has no room");
       return;
     }
-    let rejection = checkSignalFrame(message, room);
-    if (rejection === null && !this.allow(socket)) {
-      rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
+    let rejection = checkSignalFrame(message, attachment.room);
+    if (rejection === null) {
+      const budget = consumeRateBudget(attachment.rate, Date.now());
+      socket.serializeAttachment({ ...attachment, rate: budget.state } satisfies SocketAttachment);
+      if (!budget.allowed) {
+        rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
+      }
     }
     if (rejection !== null) {
       socket.close(rejection.closeCode, rejection.reason);
@@ -69,14 +77,6 @@ export class RoomRelay {
     }
   }
 
-  private allow(socket: RelaySocket): boolean {
-    let limiter = this.limiters.get(socket);
-    if (limiter === undefined) {
-      limiter = createRateLimiter();
-      this.limiters.set(socket, limiter);
-    }
-    return limiter();
-  }
 }
 
 export default {

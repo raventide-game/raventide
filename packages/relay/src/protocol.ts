@@ -79,21 +79,32 @@ export function checkSignalFrame(data: unknown, roomId: string): FrameRejection 
   return null;
 }
 
+export interface RateState {
+  readonly windowStart: number;
+  readonly count: number;
+}
+
+export function consumeRateBudget(
+  state: RateState | undefined,
+  now: number,
+  options: { readonly windowMs?: number; readonly maxMessages?: number } = {}
+): { readonly allowed: boolean; readonly state: RateState } {
+  const windowMs = options.windowMs ?? RATE_WINDOW_MS;
+  const maxMessages = options.maxMessages ?? RATE_MAX_MESSAGES;
+  const expired = state === undefined || now - state.windowStart >= windowMs;
+  const current = expired ? { windowStart: now, count: 0 } : state;
+  const count = current.count + 1;
+  return { allowed: count <= maxMessages, state: { windowStart: current.windowStart, count } };
+}
+
 export function createRateLimiter(
   options: { readonly windowMs?: number; readonly maxMessages?: number; readonly now?: () => number } = {}
 ): () => boolean {
-  const windowMs = options.windowMs ?? RATE_WINDOW_MS;
-  const maxMessages = options.maxMessages ?? RATE_MAX_MESSAGES;
   const now = options.now ?? Date.now;
-  let windowStart = now();
-  let count = 0;
+  let state: RateState | undefined;
   return () => {
-    const t = now();
-    if (t - windowStart >= windowMs) {
-      windowStart = t;
-      count = 0;
-    }
-    count += 1;
-    return count <= maxMessages;
+    const result = consumeRateBudget(state, now(), options);
+    state = result.state;
+    return result.allowed;
   };
 }
