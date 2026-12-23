@@ -33,6 +33,7 @@ describe("M11b renown tooltip", () => {
     const text = renownTooltipText(DEFAULT_RENOWN_TARGET);
     expect(text).toContain(`${DEFAULT_RENOWN_TARGET} renown`);
     expect(text).toContain("turn 480");
+    expect(text).toContain("must hold a settlement");
   });
 
   it("does not mention a target when the Saga of Renown path is disabled", () => {
