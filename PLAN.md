@@ -28,7 +28,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
 - **Controls and March Orders**:
   - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan.
-  - **March planning**: a right-click or Enter on a hex plans a route first. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Orders are not saved in `.raventide` files.
+  - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Orders are not saved in `.raventide` files.
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
 - **Victory Paths** (set at match creation; all paths default on):
   - **High King**: a faction wins with a strict majority of all settlements on the map. Settlements of its vassals count for the overlord.
