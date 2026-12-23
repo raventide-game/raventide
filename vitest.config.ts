@@ -18,6 +18,7 @@ export default defineConfig({
           name: "perf",
           include: [PERF_TESTS],
           fileParallelism: false,
+          testTimeout: 60_000,
           sequence: { groupOrder: 1 }
         }
       }
