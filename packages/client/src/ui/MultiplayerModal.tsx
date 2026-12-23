@@ -616,6 +616,9 @@ export function MultiplayerModal({
                       onChange={(ev) => setRelayUrlInput(ev.target.value)}
                       placeholder={`Blank = ${DEFAULT_RELAY_URL}`}
                     />
+                    <p className="hud-muted mp-helper-text">
+                      Google and Cloudflare STUN servers see your IP address. The relay operator sees your IP candidates.
+                    </p>
                   </div>
                 </div>
 
