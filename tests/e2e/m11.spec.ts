@@ -299,3 +299,19 @@ test("M11 main menu moves focus inside and keeps Tab inside", async ({ page }) =
   expect(pageErrors).toEqual([]);
 });
 
+test("M11 Multiplayer cancelled from the main menu returns to the menu", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await page.getByTestId("main-menu-multiplayer-btn").click();
+  await expect(page.getByTestId("mp-modal")).toBeVisible();
+  await page.getByTestId("mp-close-btn").click();
+
+  await expect(page.getByTestId("mp-modal")).toHaveCount(0);
+  await expect(page.getByTestId("main-menu")).toBeVisible();
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+

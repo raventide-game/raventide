@@ -264,6 +264,7 @@ export function App() {
 
   const [mpSnapshot, setMpSnapshot] = useState<MpControllerSnapshot>(EMPTY_MP_SNAPSHOT);
   const [multiplayerModalOpen, setMultiplayerModalOpen] = useState<boolean>(false);
+  const multiplayerOpenedFromMenuRef = useRef<boolean>(false);
   const [mpQueuedCommands, setMpQueuedCommands] = useState<readonly GameCommand[]>([]);
 
   const isMpMatch = mpSnapshot.mode === "in_match" && mpSnapshot.session !== null;
@@ -1341,15 +1342,19 @@ export function App() {
     }
   };
 
-  const openMultiplayerModal = () => {
+  const openMultiplayerModal = (fromMenu = false) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     closeAllOverlays();
+    multiplayerOpenedFromMenuRef.current = fromMenu;
     setMultiplayerModalOpen(true);
   };
 
   const closeMultiplayerModal = useCallback(() => {
     setMultiplayerModalOpen(false);
-  }, []);
+    if (multiplayerOpenedFromMenuRef.current && mpSnapshot.mode === "idle") {
+      setScreen("menu");
+    }
+  }, [mpSnapshot.mode]);
 
   const openGameSetup = () => {
     setSetupSession((n) => n + 1);
@@ -4001,7 +4006,7 @@ export function App() {
         onLoadGame={() => fileInputRef.current?.click()}
         onMultiplayer={() => {
           setScreen("game");
-          openMultiplayerModal();
+          openMultiplayerModal(true);
         }}
         onMapEditor={() => openMapEditorModal(activeMapDef)}
       />
