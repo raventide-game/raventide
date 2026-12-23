@@ -121,6 +121,7 @@ import { MapEditorModal } from "./ui/MapEditorModal";
 import { GameSetupScreen } from "./ui/GameSetupScreen";
 import { MainMenu } from "./ui/MainMenu";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
+import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
@@ -2883,6 +2884,7 @@ export function App() {
             >
               Main Menu
             </button>
+            <MusicSettingsPanel />
           </>
         }
       />
