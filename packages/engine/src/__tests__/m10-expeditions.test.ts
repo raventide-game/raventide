@@ -431,11 +431,28 @@ describe("M10 naval expeditions: bots", () => {
     for (let seed = 1; seed <= 30; seed++) {
       const base = stateFor(seed, "CUNNING_OPPORTUNIST");
       const { landing } = coastalSettlementOf(base, ASTRID);
-      const state = patchWarband(base, ASTRID_HIRD, { coord: landing, embarked: true, fleetMode: "naval_shallow" });
+      const state = {
+        ...patchWarband(base, ASTRID_HIRD, { coord: landing, embarked: true, fleetMode: "naval_shallow" }),
+        exploredByFaction: { ...base.exploredByFaction, [ASTRID]: [] }
+      };
       const commands = new TsBotPlanner().planFactionTurn(state, twinFjords, ASTRID);
       if (commands.some((c) => c.type === "START_EXPEDITION" && c.kind === "EXPLORE")) explores++;
     }
     expect(explores).toBeGreaterThan(0);
+  });
+
+  it("stops a bot from exploring waters it has already charted", () => {
+    const everyTile = TWIN_FJORDS_MAP.tiles.map((_, index) => index);
+    for (let seed = 1; seed <= 30; seed++) {
+      const base = stateFor(seed, "CUNNING_OPPORTUNIST");
+      const { landing } = coastalSettlementOf(base, ASTRID);
+      const state = {
+        ...patchWarband(base, ASTRID_HIRD, { coord: landing, embarked: true, fleetMode: "naval_shallow" }),
+        exploredByFaction: { ...base.exploredByFaction, [ASTRID]: everyTile }
+      };
+      const commands = new TsBotPlanner().planFactionTurn(state, twinFjords, ASTRID);
+      expect(commands.some((c) => c.type === "START_EXPEDITION" && c.kind === "EXPLORE")).toBe(false);
+    }
   });
 });
 

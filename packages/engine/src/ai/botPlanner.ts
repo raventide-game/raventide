@@ -11,7 +11,7 @@ import { TsPathfinder } from "../hex/pathfinder.js";
 import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
-import { canExplore, listRaidOptions } from "../systems/expeditions.js";
+import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
 import { VOYAGE_PROVISIONS, VOYAGE_DESTINATIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
 import { turnFactionRank } from "../state/turnOrder.js";
@@ -960,6 +960,15 @@ function findNeighborDirection(from: AxialCoord, to: AxialCoord): HexDirection |
     }
   }
   return null;
+}
+
+function hasUnchartedSea(state: GameState, map: HexMap, wb: Warband): boolean {
+  const faction = state.factions.find((f) => f.id === wb.factionId);
+  if (!faction || !canExplore(state, map, wb)) return false;
+  const explored = new Set(state.exploredByFaction[wb.factionId] ?? []);
+  return computeSeaReach(map, wb.coord, getExpeditionRange(faction, state.season)).some(
+    (node) => !explored.has(map.getTileIndex(node.coord.q, node.coord.r))
+  );
 }
 
 export class TsBotPlanner implements IBotPlanner {
@@ -2548,7 +2557,7 @@ export class TsBotPlanner implements IBotPlanner {
       shadow.targetedEnemySettlementIds.add(pick.settlementId);
       return { ...base, kind: "RAID", targetSettlementId: pick.settlementId };
     }
-    if (rng.nextInt(100) < BOT_EXPLORE_PCT && canExplore(state, map, wb)) {
+    if (rng.nextInt(100) < BOT_EXPLORE_PCT && hasUnchartedSea(state, map, wb)) {
       return { ...base, kind: "EXPLORE" };
     }
     return undefined;

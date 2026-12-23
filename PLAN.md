@@ -154,7 +154,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Naval Expeditions**: An embarked warband can start an expedition from the warband panel.
   - *Raid* targets a settlement with a harbor (`hasHarbor`) that is in range over water. It yields loot and `1–3` thralls. A repelled raid costs `30%` regiment strength.
     - Sea range in hexes by ship: Coastal Boat `2`, Karve `3` (research *Karve Longboats*), Knarr `4`, Drakkar `5`. Winter cuts range by `2`, with a minimum of `1`.
-  - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (log event only, no dilemma), nothing, or a storm (`20%` regiment loss).
+  - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (log event only, no dilemma), nothing, or a storm (`20%` regiment loss). A bot explores only while unexplored sea is in expedition range.
   - Storms and winter months add risk.
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)
@@ -174,7 +174,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 - **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
-- **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only at peace. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it.
+- **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it.
 
 ---
 
