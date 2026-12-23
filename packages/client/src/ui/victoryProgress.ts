@@ -14,7 +14,7 @@ const RENOWN_TOOLTIP_BASE = "Renown is gained from events and battles and spent 
 
 export function renownTooltipText(renownTarget: number | null): string {
   if (renownTarget === null) return RENOWN_TOOLTIP_BASE;
-  return `${RENOWN_TOOLTIP_BASE} Saga of Renown is won at ${renownTarget} renown, or by the most renown at turn 480.`;
+  return `${RENOWN_TOOLTIP_BASE} Saga of Renown is won at ${renownTarget} renown, or by the most renown at turn 480. The winner must hold a settlement.`;
 }
 
 export function buildVictoryProgressRows(state: GameState, factionId: string): VictoryProgressRow[] {

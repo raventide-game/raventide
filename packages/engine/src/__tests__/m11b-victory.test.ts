@@ -219,6 +219,17 @@ describe("M11b victory: Saga of Renown", () => {
       turn: VICTORY_TURN_LIMIT
     });
   });
+
+  it("excludes factions without settlements from the target and the turn 480 win", () => {
+    const settlements = settlementsOwned({ p1: 1, p3: 1 });
+    const atTarget = factionsWith({ p2: { renown: DEFAULT_RENOWN_TARGET }, p3: { renown: 40 } });
+    expect(evaluate(atTarget, settlements, { turn: 100 })).toBeNull();
+    expect(evaluate(atTarget, settlements, { turn: VICTORY_TURN_LIMIT })).toEqual({
+      factionId: "p3",
+      path: "SAGA_OF_RENOWN",
+      turn: VICTORY_TURN_LIMIT
+    });
+  });
 });
 
 describe("M11b victory: priority and disabled paths", () => {

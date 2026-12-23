@@ -110,6 +110,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
   if (rules.sagaOfRenown) {
     let leader: FactionState | null = null;
     for (const f of factions) {
+      if ((owned.get(f.id) ?? 0) === 0) continue;
       if (leader === null || f.renown > leader.renown) leader = f;
     }
     if (leader !== null && (leader.renown >= rules.renownTarget || turn >= VICTORY_TURN_LIMIT)) {
