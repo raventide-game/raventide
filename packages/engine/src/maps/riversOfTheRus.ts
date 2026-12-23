@@ -58,10 +58,10 @@ export const RIVERS_OF_THE_RUS_MAP: MapDefinition = buildScaledMap({
     [[22, 46], [20, 40], [12, 40]]
   ],
   starts: [
-    { name: "Birka", at: [3, 1], harbor: true },
-    { name: "Gotland", at: [17, 23], harbor: true },
-    { name: "Truso", at: [10, 40], harbor: true },
-    { name: "Aldeigjuborg", at: [23, 5], harbor: true },
+    { name: "Birka", at: [9, 8], harbor: true },
+    { name: "Gotland", at: [15, 25], harbor: true },
+    { name: "Truso", at: [12, 37], harbor: true },
+    { name: "Aldeigjuborg", at: [19, 3], harbor: true },
     { name: "Holmgard", at: [44, 16] },
     { name: "Smolensk", at: [33, 28] },
     { name: "Koenugard", at: [28, 42] },

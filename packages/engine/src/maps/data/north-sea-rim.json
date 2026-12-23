@@ -8,26 +8,26 @@
   "starts": [
     {
       "name": "Hordaland",
-      "q": 25,
-      "r": 10,
+      "q": 30,
+      "r": 9,
       "slot": 0
     },
     {
       "name": "Kaupang",
-      "q": 42,
-      "r": 15,
+      "q": 35,
+      "r": 20,
       "slot": 1
     },
     {
       "name": "Ribe",
-      "q": 16,
-      "r": 39,
+      "q": 18,
+      "r": 38,
       "slot": 2
     },
     {
       "name": "Dorestad",
-      "q": -7,
-      "r": 38,
+      "q": 4,
+      "r": 37,
       "slot": 3
     },
     {
@@ -3223,11 +3223,13 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
+      "hasHarbor": true,
       "q": 28,
       "r": 7,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "settlementName": "Sogn",
+      "terrain": "SETTLEMENT"
     },
     {
       "elevation": 0,
@@ -3251,11 +3253,11 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 32,
       "r": 7,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "HILLS"
     },
     {
       "elevation": 2,
@@ -3630,18 +3632,18 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 25,
       "r": 8,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 1,
       "q": 26,
       "r": 8,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 0,
@@ -3679,11 +3681,11 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 32,
       "r": 8,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 3,
@@ -4047,14 +4049,14 @@
       "q": 24,
       "r": 9,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 1,
       "q": 25,
       "r": 9,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 1,
@@ -4090,22 +4092,22 @@
       "q": 30,
       "r": 9,
       "riverEdges": 0,
-      "settlementName": "Sogn",
+      "settlementName": "Hordaland",
       "terrain": "SETTLEMENT"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 31,
       "r": 9,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 32,
       "r": 9,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 3,
@@ -4470,23 +4472,21 @@
       "q": 23,
       "r": 10,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
       "q": 24,
       "r": 10,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": 25,
       "r": 10,
       "riverEdges": 0,
-      "settlementName": "Hordaland",
-      "terrain": "SETTLEMENT"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 0,
@@ -4524,11 +4524,11 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 31,
       "r": 10,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 2,
@@ -4945,7 +4945,7 @@
       "q": 30,
       "r": 11,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 2,
@@ -5881,21 +5881,21 @@
       "q": 42,
       "r": 13,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 43,
       "r": 13,
       "riverEdges": 1,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
       "q": 44,
       "r": 13,
       "riverEdges": 28,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 2,
@@ -6301,11 +6301,11 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 41,
       "r": 14,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -6315,18 +6315,18 @@
       "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 43,
       "r": 14,
       "riverEdges": 33,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 44,
       "r": 14,
       "riverEdges": 8,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "HILLS"
     },
     {
       "elevation": 2,
@@ -6729,19 +6729,17 @@
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": 42,
       "r": 15,
       "riverEdges": 0,
-      "settlementName": "Kaupang",
-      "terrain": "SETTLEMENT"
+      "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 43,
       "r": 15,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 2,
@@ -7154,21 +7152,21 @@
       "q": 41,
       "r": 16,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
       "q": 42,
       "r": 16,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
       "q": 43,
       "r": 16,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -7570,11 +7568,11 @@
       "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 41,
       "r": 17,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
@@ -7956,25 +7954,25 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 35,
       "r": 18,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 36,
       "r": 18,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
       "q": 37,
       "r": 18,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -8392,11 +8390,11 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 37,
       "r": 19,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
@@ -8811,22 +8809,22 @@
       "q": 35,
       "r": 20,
       "riverEdges": 0,
-      "settlementName": "Lindholm",
+      "settlementName": "Kaupang",
       "terrain": "SETTLEMENT"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 36,
       "r": 20,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
       "q": 37,
       "r": 20,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
@@ -9232,7 +9230,7 @@
       "q": 35,
       "r": 21,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -9655,11 +9653,11 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 35,
       "r": 22,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
@@ -10097,10 +10095,12 @@
     },
     {
       "elevation": 1,
+      "hasHarbor": true,
       "q": 38,
       "r": 23,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "settlementName": "Lindholm",
+      "terrain": "SETTLEMENT"
     },
     {
       "elevation": 1,
@@ -12347,8 +12347,7 @@
       "q": -5,
       "r": 29,
       "riverEdges": 0,
-      "settlementName": "Thetford",
-      "terrain": "SETTLEMENT"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 0,
@@ -13195,7 +13194,8 @@
       "q": -5,
       "r": 31,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "settlementName": "Thetford",
+      "terrain": "SETTLEMENT"
     },
     {
       "elevation": 0,
@@ -14033,12 +14033,10 @@
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": -6,
       "r": 33,
       "riverEdges": 0,
-      "settlementName": "Lundenwic",
-      "terrain": "SETTLEMENT"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 0,
@@ -15304,10 +15302,12 @@
     },
     {
       "elevation": 1,
+      "hasHarbor": true,
       "q": -7,
       "r": 36,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "settlementName": "Lundenwic",
+      "terrain": "SETTLEMENT"
     },
     {
       "elevation": 0,
@@ -15493,12 +15493,10 @@
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": 20,
       "r": 36,
       "riverEdges": 0,
-      "settlementName": "Jever",
-      "terrain": "SETTLEMENT"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -15718,11 +15716,11 @@
       "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -8,
       "r": 37,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "terrain": "HILLS"
     },
     {
       "elevation": 0,
@@ -15802,18 +15800,20 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
+      "hasHarbor": true,
       "q": 4,
       "r": 37,
       "riverEdges": 1,
-      "terrain": "HILLS"
+      "settlementName": "Dorestad",
+      "terrain": "SETTLEMENT"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 5,
       "r": 37,
       "riverEdges": 12,
-      "terrain": "HILLS"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 0,
@@ -15824,19 +15824,19 @@
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": 7,
+      "r": 37,
+      "riverEdges": 0,
+      "terrain": "FARMLAND"
+    },
+    {
+      "elevation": 1,
+      "hasHarbor": true,
+      "q": 8,
       "r": 37,
       "riverEdges": 0,
       "settlementName": "Stavoren",
       "terrain": "SETTLEMENT"
-    },
-    {
-      "elevation": 1,
-      "q": 8,
-      "r": 37,
-      "riverEdges": 0,
-      "terrain": "FARMLAND"
     },
     {
       "elevation": 0,
@@ -15916,11 +15916,11 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 20,
       "r": 37,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
@@ -16140,27 +16140,25 @@
       "terrain": "DENSE_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -9,
       "r": 38,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -8,
       "r": 38,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
-      "elevation": 1,
-      "hasHarbor": true,
+      "elevation": 2,
       "q": -7,
       "r": 38,
       "riverEdges": 0,
-      "settlementName": "Dorestad",
-      "terrain": "SETTLEMENT"
+      "terrain": "HILLS"
     },
     {
       "elevation": 0,
@@ -16233,18 +16231,18 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 4,
       "r": 38,
       "riverEdges": 33,
-      "terrain": "HILLS"
+      "terrain": "FARMLAND"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 5,
       "r": 38,
       "riverEdges": 12,
-      "terrain": "HILLS"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
@@ -16331,25 +16329,27 @@
       "terrain": "COAST"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
+      "hasHarbor": true,
       "q": 18,
+      "r": 38,
+      "riverEdges": 0,
+      "settlementName": "Ribe",
+      "terrain": "SETTLEMENT"
+    },
+    {
+      "elevation": 2,
+      "q": 19,
       "r": 38,
       "riverEdges": 0,
       "terrain": "HILLS"
     },
     {
       "elevation": 1,
-      "q": 19,
-      "r": 38,
-      "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
-    },
-    {
-      "elevation": 1,
       "q": 20,
       "r": 38,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
@@ -16564,25 +16564,25 @@
       "terrain": "DENSE_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -9,
       "r": 39,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "HILLS"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -8,
       "r": 39,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "HILLS"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -7,
       "r": 39,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 0,
@@ -16645,21 +16645,21 @@
       "q": 2,
       "r": 39,
       "riverEdges": 0,
+      "terrain": "FARMLAND"
+    },
+    {
+      "elevation": 1,
+      "q": 3,
+      "r": 39,
+      "riverEdges": 0,
       "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 2,
-      "q": 3,
-      "r": 39,
-      "riverEdges": 0,
-      "terrain": "HILLS"
-    },
-    {
-      "elevation": 1,
       "q": 4,
       "r": 39,
       "riverEdges": 35,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
@@ -16726,10 +16726,12 @@
     },
     {
       "elevation": 1,
+      "hasHarbor": true,
       "q": 14,
       "r": 39,
       "riverEdges": 8,
-      "terrain": "FARMLAND"
+      "settlementName": "Jever",
+      "terrain": "SETTLEMENT"
     },
     {
       "elevation": 0,
@@ -16740,12 +16742,10 @@
     },
     {
       "elevation": 1,
-      "hasHarbor": true,
       "q": 16,
       "r": 39,
       "riverEdges": 0,
-      "settlementName": "Ribe",
-      "terrain": "SETTLEMENT"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 1,
@@ -16759,7 +16759,7 @@
       "q": 18,
       "r": 39,
       "riverEdges": 0,
-      "terrain": "DENSE_FOREST"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -17000,11 +17000,11 @@
       "terrain": "HILLS"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": -8,
       "r": 40,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "HILLS"
     },
     {
       "elevation": 2,
@@ -17159,14 +17159,14 @@
       "q": 14,
       "r": 40,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "FARMLAND"
     },
     {
       "elevation": 1,
       "q": 15,
       "r": 40,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "LIGHT_FOREST"
     },
     {
       "elevation": 1,
@@ -17176,18 +17176,18 @@
       "terrain": "LIGHT_FOREST"
     },
     {
-      "elevation": 1,
+      "elevation": 2,
       "q": 17,
       "r": 40,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "HILLS"
     },
     {
       "elevation": 1,
       "q": 18,
       "r": 40,
       "riverEdges": 0,
-      "terrain": "LIGHT_FOREST"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
@@ -17577,11 +17577,11 @@
       "terrain": "FARMLAND"
     },
     {
-      "elevation": 2,
+      "elevation": 1,
       "q": 14,
       "r": 41,
       "riverEdges": 0,
-      "terrain": "HILLS"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,
@@ -17595,7 +17595,7 @@
       "q": 16,
       "r": 41,
       "riverEdges": 0,
-      "terrain": "FARMLAND"
+      "terrain": "DENSE_FOREST"
     },
     {
       "elevation": 1,

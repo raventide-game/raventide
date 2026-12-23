@@ -48,8 +48,8 @@ export const TWIN_FJORDS_MAP: MapDefinition = buildScaledMap({
     [[22, 14], [21, 18], [22, 22], [21, 28]]
   ],
   starts: [
-    { name: "Hrafnsvik", at: [13, 3], harbor: true },
-    { name: "Skagahold", at: [10, 24], harbor: true }
+    { name: "Hrafnsvik", at: [21, 17], harbor: true },
+    { name: "Skagahold", at: [10, 20], harbor: true }
   ],
   holds: [
     { name: "Midgard Crossing", at: [23, 20] },

@@ -59,10 +59,10 @@ export const NORTH_SEA_RIM_MAP: MapDefinition = buildScaledMap({
     [[30, 43], [32, 39], [29, 36]]
   ],
   starts: [
-    { name: "Hordaland", at: [31, 12], harbor: true },
-    { name: "Kaupang", at: [49, 15], harbor: true },
-    { name: "Ribe", at: [37, 42], harbor: true },
-    { name: "Dorestad", at: [15, 38], harbor: true },
+    { name: "Hordaland", at: [34, 8], harbor: true },
+    { name: "Kaupang", at: [45, 20], harbor: true },
+    { name: "Ribe", at: [38, 40], harbor: true },
+    { name: "Dorestad", at: [22, 38], harbor: true },
     { name: "Eoforwic", at: [10, 26], harbor: true },
     { name: "Lindisness", at: [10, 8], harbor: true }
   ],
