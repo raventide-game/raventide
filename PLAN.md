@@ -79,7 +79,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 
 - **Gear by Building Tier (M14)**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
 - **Thralls (M14)**: A hold stores thralls. Voyages and raids add thralls. Thralls add output and revolt risk as before. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
-- **Feasts (M14)**: A hold holds a feast once every 3 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
+- **Feasts (M14)**: A hold holds a feast once every 5 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
   - **Goods** (Timber, Iron/Ore, Stone).

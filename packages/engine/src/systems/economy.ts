@@ -1448,7 +1448,7 @@ export const FEAST_CONSTANTS = {
   silverPer10Karls: 6,
   renown: 3,
   cohesionGain: 10,
-  cooldownTurns: 3
+  cooldownTurns: 5
 } as const;
 
 export function computeFeastCost(karls: number): { food: number; silver: number } {

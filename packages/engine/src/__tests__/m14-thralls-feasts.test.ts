@@ -141,6 +141,16 @@ describe("M14 feasts", () => {
     expect(() => apply(later, { type: "HOLD_FEAST", factionId: BJORN, settlementId })).not.toThrow();
   });
 
+  it("keeps a hold from feasting again for five turns", () => {
+    const state = patchCapital(newState(), { food: 400 });
+    const settlementId = capitalOf(state).id;
+    const feasted = apply(state, { type: "HOLD_FEAST", factionId: BJORN, settlementId });
+    expect(() => apply(advance(feasted, 4), { type: "HOLD_FEAST", factionId: BJORN, settlementId })).toThrow(
+      /feasted recently/
+    );
+    expect(() => apply(advance(feasted, 5), { type: "HOLD_FEAST", factionId: BJORN, settlementId })).not.toThrow();
+  });
+
   it("rejects a feast when the hold lacks food", () => {
     const state = patchCapital(newState(), { food: 0 });
     expect(() =>
