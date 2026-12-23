@@ -139,7 +139,7 @@ test("M11b setup toggles require a victory path and a valid renown target", asyn
   await page.getByTestId("main-menu-new-game-btn").click();
   await expect(page.getByTestId("game-setup")).toBeVisible();
 
-  await expect(page.getByTestId("setup-renown-target-input")).toHaveValue("3000");
+  await expect(page.getByTestId("setup-renown-target-input")).toHaveValue("5000");
   await page.getByTestId("setup-victory-high-king").uncheck();
   await page.getByTestId("setup-victory-faith-hegemony").uncheck();
   await page.getByTestId("setup-victory-saga-of-renown").uncheck();

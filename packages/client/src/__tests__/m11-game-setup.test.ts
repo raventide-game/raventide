@@ -18,13 +18,13 @@ const ALL_VICTORY_PATHS = {
   highKing: true,
   faithHegemony: true,
   sagaOfRenown: true,
-  renownTargetText: "3000"
+  renownTargetText: "5000"
 };
 
 const OLD_DEFAULT_CONFIG: NewGameConfig = {
   seed: 79301,
   mapId: "twin-fjords",
-  victory: { highKing: true, faithHegemony: true, sagaOfRenown: true, renownTarget: 3000 },
+  victory: { highKing: true, faithHegemony: true, sagaOfRenown: true, renownTarget: 5000 },
   factions: [
     { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
     {
@@ -102,7 +102,7 @@ describe("M11 game setup config", () => {
   it("rejects a setup with no victory path enabled", () => {
     const result = buildGameConfigFromSetup(
       input({
-        victory: { highKing: false, faithHegemony: false, sagaOfRenown: false, renownTargetText: "3000" }
+        victory: { highKing: false, faithHegemony: false, sagaOfRenown: false, renownTargetText: "5000" }
       })
     );
     expect(result).toEqual({ ok: false, error: "Enable at least one victory path." });

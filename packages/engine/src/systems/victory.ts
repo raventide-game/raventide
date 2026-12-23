@@ -12,7 +12,7 @@ export const VICTORY_PATH_LABELS: Readonly<Record<VictoryPath, string>> = {
   SAGA_OF_RENOWN: "Saga of Renown"
 };
 
-export const DEFAULT_RENOWN_TARGET = 3000;
+export const DEFAULT_RENOWN_TARGET = 5000;
 export const VICTORY_TURN_LIMIT = 480;
 
 export interface VictoryRules {
