@@ -22,6 +22,7 @@ import {
 } from "./terrainMath";
 import { createTerrainMesh } from "./terrainMesh";
 import { createTerrainPatternSet } from "./terrainPatterns";
+import { createRoads } from "./roads";
 import { createSettlementOverlay } from "./settlementOverlay";
 import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
@@ -79,6 +80,7 @@ export interface WorldSceneHandle {
   focusHex(coord: AxialCoord): void;
   getCameraState(): CameraViewState;
   getRenderStats(): RenderStats;
+  getRoadSegmentCount(): number;
   getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
   dispose(): void;
 }
@@ -304,6 +306,9 @@ export function mountWorldScene(
     );
     scene.add(waterBundle.group);
 
+    const roadsBundle = track(createRoads(field));
+    scene.add(roadsBundle.mesh);
+
     // 3. Modular stylized Nordic props with subtle comic silhouette outlines
     const propsBundle = track(createWorldProps(field, patterns));
     scene.add(propsBundle.group);
@@ -322,6 +327,7 @@ export function mountWorldScene(
       terrainBundle.updateVisibility(currentVisibilityTiers);
       waterBundle.setFogEnabled(true);
       propsBundle.updateVisibility(currentVisibilityTiers);
+      roadsBundle.updateVisibility(currentVisibilityTiers);
     }
 
     let currentSelectedCoord: AxialCoord | null = null;
@@ -929,6 +935,7 @@ export function mountWorldScene(
         terrainBundle.updateVisibility(tiers);
         waterBundle.setFogEnabled(tiers !== null);
         propsBundle.updateVisibility(tiers);
+        roadsBundle.updateVisibility(tiers);
         settlementOverlay.setVisibility(tiers);
         selectedRing.updateForCoord(
           currentSelectedCoord,
@@ -1019,6 +1026,9 @@ export function mountWorldScene(
           distance: Math.round(distance * 100) / 100,
           yaw: Math.round(yaw * 1000) / 1000
         };
+      },
+      getRoadSegmentCount(): number {
+        return roadsBundle.getDrawnSegmentCount();
       },
       getRenderStats(): RenderStats {
         return {
