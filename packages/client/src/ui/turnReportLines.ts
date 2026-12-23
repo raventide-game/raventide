@@ -42,7 +42,11 @@ const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
   "VOYAGE_LOST",
   "FEAST_HELD",
   "THRALLS_SOLD",
-  "THRALLS_EMANCIPATED"
+  "THRALLS_EMANCIPATED",
+  "VILLAGE_RAIDED",
+  "VILLAGE_CAPTURED",
+  "VILLAGE_RAZED",
+  "SETTLEMENT_FOUNDED"
 ]);
 
 const RESOURCE_KEYS = ["timber", "iron", "stone", "silver"] as const;

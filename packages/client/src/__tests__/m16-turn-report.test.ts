@@ -24,6 +24,22 @@ describe("turn report lines", () => {
     expect(lines).toEqual(["Resources: +12 timber, +0 iron, -5 stone, -4 silver"]);
   });
 
+  it("reports village raids, captures, razes and founded settlements", () => {
+    const lines = buildTurnReportLines(before, after, [
+      { kind: "VILLAGE_RAIDED", message: "Ulf raided Askby for 25 Silver" },
+      { kind: "VILLAGE_CAPTURED", message: "Ulf captured Askby" },
+      { kind: "VILLAGE_RAZED", message: "Ulf razed Askby" },
+      { kind: "SETTLEMENT_FOUNDED", message: "Nyby founded at (3, 4)" }
+    ]);
+    expect(lines).toEqual([
+      "Resources: +12 timber, +0 iron, -5 stone, -4 silver",
+      "Ulf raided Askby for 25 Silver",
+      "Ulf captured Askby",
+      "Ulf razed Askby",
+      "Nyby founded at (3, 4)"
+    ]);
+  });
+
   it("adds only the events that change the player's situation", () => {
     const lines = buildTurnReportLines(before, after, [
       { kind: "MONTH_ADVANCED", message: "Mid Summer" },
