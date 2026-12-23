@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { MAX_PEERS_PER_ROOM, RATE_MAX_MESSAGES } from "../protocol.js";
+import { RoomRelay, type RelaySocket, type RelayState } from "../worker.js";
+
+class FakeSocket implements RelaySocket {
+  readonly sent: (string | ArrayBuffer)[] = [];
+  closed: { readonly code: number | undefined; readonly reason: string | undefined } | null = null;
+  private attachment: unknown = null;
+
+  send(message: string | ArrayBuffer): void {
+    this.sent.push(message);
+  }
+
+  close(code?: number, reason?: string): void {
+    this.closed = { code, reason };
+  }
+
+  serializeAttachment(value: unknown): void {
+    this.attachment = value;
+  }
+
+  deserializeAttachment(): unknown {
+    return this.attachment;
+  }
+}
+
+class FakeState implements RelayState {
+  readonly sockets: FakeSocket[] = [];
+
+  acceptWebSocket(socket: RelaySocket): void {
+    this.sockets.push(socket as FakeSocket);
+  }
+
+  getWebSockets(): RelaySocket[] {
+    return [...this.sockets];
+  }
+}
+
+function joinedRoom(room: string, count: number): { state: FakeState; sockets: FakeSocket[] } {
+  const state = new FakeState();
+  const sockets = Array.from({ length: count }, () => {
+    const socket = new FakeSocket();
+    socket.serializeAttachment(room);
+    state.sockets.push(socket);
+    return socket;
+  });
+  return { state, sockets };
+}
+
+function frame(room: string, from: string): string {
+  return JSON.stringify({ roomId: room, kind: "PRESENCE", from });
+}
+
+describe("RoomRelay", () => {
+  it("broadcasts a valid frame to every other socket in the room", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 3);
+    const relay = new RoomRelay(state);
+    const text = frame("ROOM-A", "jarl-pk-1");
+
+    relay.webSocketMessage(sockets[0]!, text);
+
+    expect(sockets[0]!.sent).toEqual([]);
+    expect(sockets[1]!.sent).toEqual([text]);
+    expect(sockets[2]!.sent).toEqual([text]);
+    expect(sockets[0]!.closed).toBeNull();
+  });
+
+  it("closes the sender with 1008 on a malformed envelope and forwards nothing", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 2);
+    new RoomRelay(state).webSocketMessage(sockets[0]!, "{not json");
+
+    expect(sockets[0]!.closed?.code).toBe(1008);
+    expect(sockets[1]!.sent).toEqual([]);
+  });
+
+  it("closes the sender with 1003 on a binary frame", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 2);
+    new RoomRelay(state).webSocketMessage(sockets[0]!, new ArrayBuffer(8));
+
+    expect(sockets[0]!.closed?.code).toBe(1003);
+    expect(sockets[1]!.sent).toEqual([]);
+  });
+
+  it("closes the sender with 1008 once it exceeds the per-socket message rate", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 2);
+    const relay = new RoomRelay(state);
+    const text = frame("ROOM-A", "jarl-pk-1");
+
+    for (let i = 0; i < RATE_MAX_MESSAGES; i += 1) {
+      relay.webSocketMessage(sockets[0]!, text);
+    }
+    expect(sockets[0]!.closed).toBeNull();
+
+    relay.webSocketMessage(sockets[0]!, text);
+    expect(sockets[0]!.closed?.code).toBe(1008);
+  });
+
+  it("answers 409 to a join when the room already holds MAX_PEERS_PER_ROOM sockets", async () => {
+    const { state } = joinedRoom("ROOM-A", MAX_PEERS_PER_ROOM);
+    const response = await new RoomRelay(state).fetch(
+      new Request("http://relay.test/ROOM-A", { headers: { Upgrade: "websocket" } })
+    );
+
+    expect(response.status).toBe(409);
+  });
+
+  it("answers 400 to a join with an invalid room code", async () => {
+    const response = await new RoomRelay(new FakeState()).fetch(
+      new Request("http://relay.test/room-a", { headers: { Upgrade: "websocket" } })
+    );
+
+    expect(response.status).toBe(400);
+  });
+});

@@ -1,0 +1,13 @@
+name = "raventide-relay"
+main = "src/worker.ts"
+compatibility_date = "2025-10-01"
+workers_dev = false
+routes = [{ pattern = "relay.raventi.de", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomRelay"]
