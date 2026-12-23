@@ -50,7 +50,17 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   expect(box).not.toBeNull();
   const centerX = box!.x + box!.width / 2;
   const centerY = box!.y + box!.height / 2;
-  await page.mouse.click(centerX, centerY);
+  const tilePos = (coord: { q: number; r: number }) =>
+    page.evaluate(
+      (c) =>
+        (window as unknown as {
+          __RAVENTIDE_DEBUG__?: { getTileScreenPosition: (t: { q: number; r: number }) => { x: number; y: number } | null };
+        }).__RAVENTIDE_DEBUG__!.getTileScreenPosition(c),
+      coord
+    );
+  const eastOfHold = await tilePos({ q: 4, r: 4 });
+  expect(eastOfHold).not.toBeNull();
+  await page.mouse.click(eastOfHold!.x, eastOfHold!.y);
 
   // Selected hex must change away from Hrafnsvik (2, 4) to a central tile
   await expect(page.getByTestId("selected-hex-coords")).toHaveText(/^\(-?\d+, -?\d+\)$/);
@@ -58,7 +68,9 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
 
   // Direct Shift+Click on another hex on the canvas previews a path
   await page.keyboard.down("Shift");
-  await page.mouse.click(centerX + 70, centerY - 30);
+  const holdTile = await tilePos({ q: 2, r: 4 });
+  expect(holdTile).not.toBeNull();
+  await page.mouse.click(holdTile!.x, holdTile!.y);
   await page.keyboard.up("Shift");
   await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · /);
 
@@ -70,13 +82,13 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.getByTestId("cam-rotate-right").click();
 
   await expect(page.getByTestId("camera-state")).not.toHaveText(initialCam);
-  await expect(page.getByTestId("camera-state")).toContainText("Zoom 20.0");
+  await expect(page.getByTestId("camera-state")).toContainText("Zoom 9.0");
   await expect(page.getByTestId("camera-state")).toContainText("Yaw 0.35");
   const movedCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
 
   // Test mouse wheel zoom on the canvas
   await page.mouse.move(centerX, centerY);
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, 120);
   await expect(page.getByTestId("camera-state")).not.toHaveText(movedCam);
   const wheelCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
 
@@ -103,7 +115,8 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
 
   // Verify camera reset restores initial state
   await page.getByTestId("cam-reset").click();
-  await expect(page.getByTestId("camera-state")).toHaveText(initialCam);
+  await expect(page.getByTestId("camera-state")).toContainText("Zoom 28.0");
+  await expect(page.getByTestId("camera-state")).toContainText("Yaw 0.00");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

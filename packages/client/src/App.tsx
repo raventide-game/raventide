@@ -2591,7 +2591,7 @@ export function App() {
       (w) => w.factionId === activeFactionId && axialEquals(w.coord, start)
     );
     setSelectedWarbandId(friendlyHere ? friendlyHere.id : null);
-    sceneRef.current?.focusHex(start);
+    sceneRef.current?.focusStart(start);
   };
 
   const handleSelectWarbandChip = (wb: Warband) => {

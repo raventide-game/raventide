@@ -51,7 +51,7 @@ export interface WorldSceneCallbacks {
   onGridModeChange?: (mode: HexGridMode) => void;
 }
 
-const START_VIEW_DISTANCE = 13;
+const START_VIEW_DISTANCE = 16;
 const CURSOR_KEY_DIRECTIONS: Readonly<Record<string, "up" | "down" | "left" | "right">> = {
   arrowup: "up",
   arrowdown: "down",
@@ -510,6 +510,16 @@ export function mountWorldScene(
       targetX = Math.max(field.bounds.minX - 2, Math.min(field.bounds.maxX + 2, targetX));
       targetZ = Math.max(field.bounds.minZ - 2, Math.min(field.bounds.maxZ + 2, targetZ));
       distance = Math.max(minDistance, Math.min(maxDistance, distance));
+    };
+
+    const focusTile = (coord: AxialCoord): void => {
+      const idx = hexMap.getTileIndex(coord.q, coord.r);
+      if (idx === -1) return;
+      const panelShift = ((LEFT_PANEL_INSET_PX - RIGHT_PANEL_INSET_PX) / 2) * worldPerPixelAt(distance);
+      targetX = field.tileCenters[idx * 3]! - Math.cos(yaw) * panelShift;
+      targetZ = field.tileCenters[idx * 3 + 2]! + Math.sin(yaw) * panelShift;
+      applyCamera();
+      emitCameraChange();
     };
 
     const applyCamera = (): void => {
@@ -1093,22 +1103,11 @@ export function mountWorldScene(
         emitCameraChange();
       },
       focusHex(coord: AxialCoord): void {
-        const idx = hexMap.getTileIndex(coord.q, coord.r);
-        if (idx === -1) return;
-        targetX = field.tileCenters[idx * 3]!;
-        targetZ = field.tileCenters[idx * 3 + 2]!;
-        applyCamera();
-        emitCameraChange();
+        focusTile(coord);
       },
       focusStart(coord: AxialCoord): void {
-        const idx = hexMap.getTileIndex(coord.q, coord.r);
-        if (idx === -1) return;
         distance = START_VIEW_DISTANCE;
-        const startShift = ((LEFT_PANEL_INSET_PX - RIGHT_PANEL_INSET_PX) / 2) * worldPerPixelAt(distance);
-        targetX = field.tileCenters[idx * 3]! - Math.cos(yaw) * startShift;
-        targetZ = field.tileCenters[idx * 3 + 2]! + Math.sin(yaw) * startShift;
-        applyCamera();
-        emitCameraChange();
+        focusTile(coord);
       },
       getCameraState(): CameraViewState {
         return {
