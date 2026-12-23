@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
 import {
+  BOT_PERSONALITIES,
   MAP_CLIMATES,
   MAP_SIZE_PRESETS,
   evaluateStartBalance,
@@ -15,28 +16,40 @@ import {
   listBuiltinMaps,
   parseMapJson,
   validateMap,
+  type BotPersonality,
   type MapClimate,
   type MapDefinition,
   type MapSizePreset,
   type MapValidationResult,
+  type NewGameConfig,
   type StartBalanceReport
 } from "@raventide/engine";
+import {
+  DEFAULT_PLAYER_NAME,
+  MAX_PLAYER_NAME_LENGTH,
+  SEED_ERROR_MESSAGE,
+  botCountRange,
+  buildGameConfigFromSetup,
+  defaultBotPersonality,
+  parseSeedInput,
+  type BotPersonalityChoice,
+  type GameSetupResult
+} from "../setup/gameSetup";
 
-export interface MapSelectModalProps {
+export interface GameSetupScreenProps {
   readonly open: boolean;
   readonly currentMapId: string;
-  readonly onClose: () => void;
-  readonly onStartMatch: (definition: MapDefinition, seed: number, factionCount: number) => void;
+  readonly onBack: () => void;
+  readonly onStartGame: (config: NewGameConfig, definition: MapDefinition) => void;
   readonly onOpenEditor: (initialMap: MapDefinition) => void;
 }
 
-type MapSelectTab = "handcrafted" | "procedural";
+type SetupTab = "handcrafted" | "procedural";
 
-const MAP_SELECT_TABS: readonly MapSelectTab[] = ["handcrafted", "procedural"];
+const SETUP_TABS: readonly SetupTab[] = ["handcrafted", "procedural"];
 const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
+const MAX_BOT_SLOTS = 7;
 
-const DEFAULT_MATCH_SEED = 79301;
-const DEFAULT_PROC_SEED = 42793;
 const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 const PROC_SEED_DEBOUNCE_MS = 160;
 
@@ -56,6 +69,14 @@ const CLIMATE_DESCRIPTIONS: Readonly<Record<MapClimate, string>> = {
   fjord: "Highland cliffs and incised southern fjords",
   north_sea: "Central sea basin with rim coasts and islands",
   riverlands: "Western coast opening onto rivers and forests"
+};
+
+const PERSONALITY_LABELS: Readonly<Record<BotPersonality, string>> = {
+  BERSERKER_RAIDER: "Berserker Raider",
+  CUNNING_OPPORTUNIST: "Cunning Opportunist",
+  MERCHANT_JARL: "Merchant Jarl",
+  STEADFAST_BUILDER: "Steadfast Builder",
+  FAITH_ZEALOT: "Faith Zealot"
 };
 
 const FOCUSABLE_SELECTOR = [
@@ -91,22 +112,14 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
-function defaultFactionCount(map: MapDefinition): number {
-  return Math.min(map.maxPlayers, Math.max(2, map.minPlayers));
+function defaultBotCount(map: MapDefinition): number {
+  return Math.min(map.maxPlayers, Math.max(2, map.minPlayers)) - 1;
 }
 
 function clampInt(value: number, min: number, max: number): number {
   if (value < min) return min;
   if (value > max) return max;
   return value;
-}
-
-function parseSeed(raw: string, fallback: number): number {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return fallback;
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.trunc(parsed) >>> 0;
 }
 
 function rollRandomSeed(): number {
@@ -137,31 +150,32 @@ interface StatusBanner {
   readonly message: string;
 }
 
-export function MapSelectModal({
+export function GameSetupScreen({
   open,
   currentMapId,
-  onClose,
-  onStartMatch,
+  onBack,
+  onStartGame,
   onOpenEditor
-}: MapSelectModalProps): JSX.Element | null {
+}: GameSetupScreenProps): JSX.Element | null {
   const builtinMaps = useMemo(() => listBuiltinMaps(), []);
 
   const initialSelectedMap = useMemo(() => {
     return builtinMaps.find((m) => m.id === currentMapId) ?? builtinMaps[0];
   }, [builtinMaps, currentMapId]);
 
-  const [activeTab, setActiveTab] = useState<MapSelectTab>("handcrafted");
+  const [activeTab, setActiveTab] = useState<SetupTab>("handcrafted");
   const [selectedMapId, setSelectedMapId] = useState<string>(initialSelectedMap?.id ?? "");
-  const [factionCount, setFactionCount] = useState<number>(() =>
-    initialSelectedMap ? defaultFactionCount(initialSelectedMap) : 2
+  const [playerName, setPlayerName] = useState<string>(DEFAULT_PLAYER_NAME);
+  const [botCount, setBotCount] = useState<number>(() =>
+    initialSelectedMap ? defaultBotCount(initialSelectedMap) : 1
   );
-  const [matchSeedInput, setMatchSeedInput] = useState<string>(String(DEFAULT_MATCH_SEED));
+  const [botPersonalities, setBotPersonalities] = useState<BotPersonalityChoice[]>(() =>
+    Array.from({ length: MAX_BOT_SLOTS }, (_, i) => defaultBotPersonality(i + 1))
+  );
+  const [seedInput, setSeedInput] = useState<string>(() => String(rollRandomSeed()));
 
   const [procSize, setProcSize] = useState<MapSizePreset>("small");
   const [procClimate, setProcClimate] = useState<MapClimate>("fjord");
-  const [procPlayerCount, setProcPlayerCount] = useState<number>(2);
-  const [procSeedInput, setProcSeedInput] = useState<string>(String(DEFAULT_PROC_SEED));
-  const [debouncedProcSeed, setDebouncedProcSeed] = useState<number>(DEFAULT_PROC_SEED);
 
   const [statusMessage, setStatusMessage] = useState<StatusBanner>({ kind: "", message: "" });
 
@@ -171,12 +185,25 @@ export function MapSelectModal({
   openRef.current = open;
   const wasOpenRef = useRef<boolean>(open);
   const importSeqRef = useRef<number>(0);
-  const selectedMapIdRef = useRef<string>(selectedMapId);
-  selectedMapIdRef.current = selectedMapId;
-  const tabRefs = useRef<Record<MapSelectTab, HTMLButtonElement | null>>({
+  const tabRefs = useRef<Record<SetupTab, HTMLButtonElement | null>>({
     handcrafted: null,
     procedural: null
   });
+
+  const selectedMap = useMemo(() => {
+    return builtinMaps.find((m) => m.id === selectedMapId) ?? initialSelectedMap ?? builtinMaps[0];
+  }, [builtinMaps, selectedMapId, initialSelectedMap]);
+
+  const seedValue = parseSeedInput(seedInput);
+  const [previewSeed, setPreviewSeed] = useState<number | null>(seedValue);
+
+  useEffect(() => {
+    if (seedValue === previewSeed) return;
+    const timer = window.setTimeout(() => {
+      setPreviewSeed(seedValue);
+    }, PROC_SEED_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [seedValue, previewSeed]);
 
   useEffect(() => {
     if (!open) {
@@ -184,16 +211,9 @@ export function MapSelectModal({
     } else if (!wasOpenRef.current) {
       importSeqRef.current += 1;
       setStatusMessage({ kind: "", message: "" });
-      const matchingBuiltin = builtinMaps.find((m) => m.id === currentMapId);
-      const targetMap =
-        matchingBuiltin ??
-        builtinMaps.find((m) => m.id === selectedMapIdRef.current) ??
-        builtinMaps[0];
-      if (matchingBuiltin) {
-        setSelectedMapId(matchingBuiltin.id);
-      }
-      if (targetMap) {
-        setFactionCount((prev) => clampInt(prev, targetMap.minPlayers, targetMap.maxPlayers));
+      setSeedInput(String(rollRandomSeed()));
+      if (builtinMaps.some((m) => m.id === currentMapId)) {
+        setSelectedMapId(currentMapId);
       }
     }
     wasOpenRef.current = open;
@@ -217,7 +237,7 @@ export function MapSelectModal({
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
-        onClose();
+        onBack();
         return;
       }
       if (ev.key === "Tab") {
@@ -248,7 +268,7 @@ export function MapSelectModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, onBack]);
 
   useEffect(() => {
     if (!open) return;
@@ -266,45 +286,26 @@ export function MapSelectModal({
     return () => document.removeEventListener("keydown", onDocumentKeyDown);
   }, [open]);
 
-  const selectedMap = useMemo(() => {
-    return (
-      builtinMaps.find((m) => m.id === selectedMapId) ??
-      initialSelectedMap ??
-      builtinMaps[0]
-    );
-  }, [builtinMaps, selectedMapId, initialSelectedMap]);
-
-  const effectiveFactionCount = selectedMap
-    ? clampInt(factionCount, selectedMap.minPlayers, selectedMap.maxPlayers)
-    : 2;
-
-  const matchSeed = parseSeed(matchSeedInput, DEFAULT_MATCH_SEED);
-  const procPreset = MAP_SIZE_PRESETS[procSize];
-  const effectiveProcPlayerCount = clampInt(procPlayerCount, 2, procPreset.maxPlayers);
-  const procSeed = parseSeed(procSeedInput, DEFAULT_PROC_SEED);
-
-  useEffect(() => {
-    if (!open || activeTab !== "procedural") return;
-    if (procSeed === debouncedProcSeed) return;
-    const timer = window.setTimeout(() => {
-      setDebouncedProcSeed(procSeed);
-    }, PROC_SEED_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [open, activeTab, procSeed, debouncedProcSeed]);
+  const botRange =
+    activeTab === "handcrafted" && selectedMap
+      ? botCountRange(selectedMap)
+      : { min: 1, max: MAP_SIZE_PRESETS[procSize].maxPlayers - 1 };
+  const bots = clampInt(botCount, botRange.min, Math.max(botRange.min, botRange.max));
+  const botOptions = buildRangeOptions(botRange.min, Math.max(botRange.min, botRange.max));
 
   const proceduralResult = useMemo((): {
     readonly preview: ProceduralPreview | null;
     readonly error: string | null;
   } => {
-    if (!open || activeTab !== "procedural") {
+    if (!open || activeTab !== "procedural" || previewSeed === null) {
       return { preview: null, error: null };
     }
     try {
       const map = generateProceduralMap({
-        seed: debouncedProcSeed,
+        seed: previewSeed,
         size: procSize,
         climate: procClimate,
-        playerCount: effectiveProcPlayerCount
+        playerCount: bots + 1
       });
       const balance = evaluateStartBalance(map);
       const validation = validateMap(map);
@@ -315,13 +316,21 @@ export function MapSelectModal({
         error: err instanceof Error ? err.message : String(err)
       };
     }
-  }, [open, activeTab, debouncedProcSeed, procSize, procClimate, effectiveProcPlayerCount]);
+  }, [open, activeTab, previewSeed, procSize, procClimate, bots]);
 
   if (!open) {
     return null;
   }
 
-  const handleSelectTab = (nextTab: MapSelectTab): void => {
+  const setupFor = (map: MapDefinition, botTotal: number): GameSetupResult =>
+    buildGameConfigFromSetup({
+      map,
+      playerName,
+      seedText: seedInput,
+      botPersonalities: botPersonalities.slice(0, botTotal)
+    });
+
+  const handleSelectTab = (nextTab: SetupTab): void => {
     if (nextTab !== activeTab) {
       setActiveTab(nextTab);
       setStatusMessage({ kind: "", message: "" });
@@ -330,22 +339,22 @@ export function MapSelectModal({
 
   const handleTabKeyDown = (ev: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    const currentIdx = MAP_SELECT_TABS.indexOf(activeTab);
+    const currentIdx = SETUP_TABS.indexOf(activeTab);
     let nextIdx: number | null = null;
     if (ev.key === "ArrowRight") {
-      nextIdx = (currentIdx + 1) % MAP_SELECT_TABS.length;
+      nextIdx = (currentIdx + 1) % SETUP_TABS.length;
     } else if (ev.key === "ArrowLeft") {
-      nextIdx = (currentIdx - 1 + MAP_SELECT_TABS.length) % MAP_SELECT_TABS.length;
+      nextIdx = (currentIdx - 1 + SETUP_TABS.length) % SETUP_TABS.length;
     } else if (ev.key === "Home") {
       nextIdx = 0;
     } else if (ev.key === "End") {
-      nextIdx = MAP_SELECT_TABS.length - 1;
+      nextIdx = SETUP_TABS.length - 1;
     }
     if (nextIdx !== null) {
       ev.preventDefault();
       ev.stopPropagation();
       ev.nativeEvent.stopPropagation();
-      const nextTab = MAP_SELECT_TABS[nextIdx]!;
+      const nextTab = SETUP_TABS[nextIdx]!;
       handleSelectTab(nextTab);
       tabRefs.current[nextTab]?.focus();
     }
@@ -353,14 +362,12 @@ export function MapSelectModal({
 
   const handleSelectBuiltinMap = (map: MapDefinition): void => {
     setSelectedMapId(map.id);
-    setFactionCount(defaultFactionCount(map));
+    setBotCount(defaultBotCount(map));
     setStatusMessage({ kind: "", message: "" });
   };
 
   const handleSelectProcSize = (size: MapSizePreset): void => {
-    const nextPreset = MAP_SIZE_PRESETS[size];
     setProcSize(size);
-    setProcPlayerCount((prev) => clampInt(prev, 2, nextPreset.maxPlayers));
   };
 
   const handleImportButtonClick = (): void => {
@@ -383,19 +390,20 @@ export function MapSelectModal({
     }
 
     const seq = ++importSeqRef.current;
-    const launchSeed = matchSeed;
     void file
       .text()
       .then((text) => {
         if (!openRef.current || importSeqRef.current !== seq) return;
         const importedMap = parseMapJson(text);
-        const importedFactionCount = clampInt(
-          Math.min(4, importedMap.maxPlayers),
-          importedMap.minPlayers,
-          importedMap.maxPlayers
-        );
+        const importRange = botCountRange(importedMap);
+        const importBots = clampInt(bots, importRange.min, Math.max(importRange.min, importRange.max));
+        const result = setupFor(importedMap, importBots);
+        if (!result.ok) {
+          setStatusMessage({ kind: "err", message: result.error });
+          return;
+        }
         setStatusMessage({ kind: "", message: "" });
-        onStartMatch(importedMap, launchSeed, importedFactionCount);
+        onStartGame(result.config, importedMap);
       })
       .catch((err: unknown) => {
         if (!openRef.current || importSeqRef.current !== seq) return;
@@ -405,20 +413,21 @@ export function MapSelectModal({
   };
 
   const resolveLatestProceduralMap = (requireValid: boolean): MapDefinition | null => {
-    if (procSeed === debouncedProcSeed && preview) {
-      if (requireValid && !preview.validation.valid) {
+    if (seedValue === null) return null;
+    if (seedValue === previewSeed && proceduralResult.preview) {
+      if (requireValid && !proceduralResult.preview.validation.valid) {
         return null;
       }
-      return preview.map;
+      return proceduralResult.preview.map;
     }
     try {
       const latestMap = generateProceduralMap({
-        seed: procSeed,
+        seed: seedValue,
         size: procSize,
         climate: procClimate,
-        playerCount: effectiveProcPlayerCount
+        playerCount: bots + 1
       });
-      setDebouncedProcSeed(procSeed);
+      setPreviewSeed(seedValue);
       if (requireValid) {
         const check = validateMap(latestMap);
         if (!check.valid) {
@@ -437,46 +446,70 @@ export function MapSelectModal({
     }
   };
 
-  const handcraftedFactionOptions = selectedMap
-    ? buildRangeOptions(selectedMap.minPlayers, selectedMap.maxPlayers)
-    : [2];
-  const procPlayerOptions = buildRangeOptions(2, procPreset.maxPlayers);
-
   const preview = proceduralResult.preview;
+  const sourceMap = activeTab === "handcrafted" ? selectedMap ?? null : preview?.map ?? null;
+
+  let startError: string | null = null;
+  if (seedValue === null) {
+    startError = SEED_ERROR_MESSAGE;
+  } else if (activeTab === "procedural" && proceduralResult.error) {
+    startError = proceduralResult.error;
+  } else if (activeTab === "procedural" && preview && !preview.validation.valid) {
+    startError = "Generated map failed validation.";
+  } else if (sourceMap) {
+    const check = setupFor(sourceMap, bots);
+    if (!check.ok) startError = check.error;
+  }
+
+  const handleStart = (): void => {
+    const map = activeTab === "handcrafted" ? selectedMap : resolveLatestProceduralMap(true);
+    if (!map) return;
+    const result = setupFor(map, bots);
+    if (!result.ok) {
+      setStatusMessage({ kind: "err", message: result.error });
+      return;
+    }
+    onStartGame(result.config, map);
+  };
+
+  const handleEditInEditor = (): void => {
+    const map = activeTab === "handcrafted" ? selectedMap : resolveLatestProceduralMap(false);
+    if (map) {
+      onOpenEditor(map);
+    }
+  };
+
   const scoreRatioText =
     preview === null
       ? "—"
       : Number.isFinite(preview.balance.scoreRatio)
         ? preview.balance.scoreRatio.toFixed(2)
         : "∞";
+  const procPreset = MAP_SIZE_PRESETS[procSize];
 
   return (
-    <div className="settlement-overlay" data-testid="map-select-modal">
+    <div className="settlement-overlay" data-testid="game-setup">
       <div
         ref={dialogRef}
         tabIndex={-1}
         className="settlement-modal map-select-modal-box"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="map-select-modal-title"
+        aria-labelledby="game-setup-title"
       >
         <div className="settlement-header">
           <div>
-            <div
-              id="map-select-modal-title"
-              className="hud-title"
-              data-testid="map-select-modal-title"
-            >
-              New Match Setup
+            <div id="game-setup-title" className="hud-title" data-testid="game-setup-title">
+              New Game
             </div>
-            <div className="hud-subtitle" data-testid="map-select-subtitle">
-              Choose a handcrafted realm, generate a procedural map, or import custom JSON
+            <div className="hud-subtitle" data-testid="game-setup-subtitle">
+              Choose a map, factions, and seed, then start the game
             </div>
           </div>
           <div className="battle-header-actions">
             <div
               role="tablist"
-              aria-label="Realm Source"
+              aria-label="Map Source"
               className="hud-chip-row"
               onKeyDown={handleTabKeyDown}
             >
@@ -484,16 +517,16 @@ export function MapSelectModal({
                 ref={(el) => {
                   tabRefs.current.handcrafted = el;
                 }}
-                id="map-select-tab-handcrafted"
+                id="setup-tab-handcrafted"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "handcrafted"}
                 aria-controls={
-                  activeTab === "handcrafted" ? "map-select-panel-handcrafted" : undefined
+                  activeTab === "handcrafted" ? "setup-panel-handcrafted" : undefined
                 }
                 tabIndex={activeTab === "handcrafted" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "handcrafted" ? "active" : ""}`}
-                data-testid="map-select-tab-handcrafted"
+                data-testid="setup-tab-handcrafted"
                 onClick={() => handleSelectTab("handcrafted")}
               >
                 Handcrafted Realms
@@ -502,16 +535,16 @@ export function MapSelectModal({
                 ref={(el) => {
                   tabRefs.current.procedural = el;
                 }}
-                id="map-select-tab-procedural"
+                id="setup-tab-procedural"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "procedural"}
                 aria-controls={
-                  activeTab === "procedural" ? "map-select-panel-procedural" : undefined
+                  activeTab === "procedural" ? "setup-panel-procedural" : undefined
                 }
                 tabIndex={activeTab === "procedural" ? 0 : -1}
                 className={`hud-chip prog-category-tab ${activeTab === "procedural" ? "active" : ""}`}
-                data-testid="map-select-tab-procedural"
+                data-testid="setup-tab-procedural"
                 onClick={() => handleSelectTab("procedural")}
               >
                 Procedural Realm
@@ -520,10 +553,10 @@ export function MapSelectModal({
             <button
               type="button"
               className="cam-btn"
-              data-testid="map-select-close-btn"
-              onClick={onClose}
+              data-testid="setup-back-btn"
+              onClick={onBack}
             >
-              Close
+              Back to Menu
             </button>
           </div>
         </div>
@@ -532,7 +565,7 @@ export function MapSelectModal({
           <div
             className={`hud-save-status ${statusMessage.kind}`}
             role={statusMessage.kind === "err" ? "alert" : "status"}
-            data-testid="map-select-status"
+            data-testid="setup-status"
           >
             {statusMessage.message}
           </div>
@@ -541,13 +574,13 @@ export function MapSelectModal({
         {activeTab === "handcrafted" ? (
           <div
             role="tabpanel"
-            id="map-select-panel-handcrafted"
-            aria-labelledby="map-select-tab-handcrafted"
-            data-testid="map-select-panel-handcrafted"
+            id="setup-panel-handcrafted"
+            aria-labelledby="setup-tab-handcrafted"
+            data-testid="setup-panel-handcrafted"
             className="dip-panel map-select-panel"
           >
             <section className="settlement-section">
-              <div className="hud-section-title">Select Realm</div>
+              <div className="hud-section-title">Map</div>
               <div className="map-select-card-grid">
                 {builtinMaps.map((m) => {
                   const isSelected = selectedMap?.id === m.id;
@@ -581,89 +614,13 @@ export function MapSelectModal({
                 })}
               </div>
             </section>
-
-            {selectedMap && (
-              <section className="settlement-section">
-                <div className="hud-section-title">Match Options — {selectedMap.name}</div>
-                <div className="religion-status-bar map-select-controls">
-                  <label className="dip-select-group">
-                    <span className="metric-label">Factions</span>
-                    <select
-                      className="dip-select"
-                      data-testid="map-select-factions"
-                      value={effectiveFactionCount}
-                      onChange={(ev) => {
-                        const parsed = Number.parseInt(ev.target.value, 10);
-                        if (Number.isFinite(parsed)) {
-                          setFactionCount(
-                            clampInt(parsed, selectedMap.minPlayers, selectedMap.maxPlayers)
-                          );
-                        }
-                      }}
-                    >
-                      {handcraftedFactionOptions.map((count) => (
-                        <option key={count} value={count}>
-                          {count} Factions
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div className="dip-select-group">
-                    <label htmlFor="map-select-match-seed" className="metric-label">
-                      Match Seed
-                    </label>
-                    <div className="map-select-seed-row">
-                      <input
-                        id="map-select-match-seed"
-                        type="number"
-                        className="dip-select map-select-input"
-                        data-testid="map-select-match-seed"
-                        value={matchSeedInput}
-                        min={0}
-                        max={4294967295}
-                        step={1}
-                        onChange={(ev) => setMatchSeedInput(ev.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="cam-btn"
-                        data-testid="map-select-match-seed-random"
-                        onClick={() => setMatchSeedInput(String(rollRandomSeed()))}
-                      >
-                        Randomize
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="hud-chip-row map-select-actions">
-                  <button
-                    type="button"
-                    className="hud-btn"
-                    data-testid="map-select-launch-btn"
-                    onClick={() => onStartMatch(selectedMap, matchSeed, effectiveFactionCount)}
-                  >
-                    Launch Match
-                  </button>
-                  <button
-                    type="button"
-                    className="hud-btn-secondary"
-                    data-testid="map-select-edit-btn"
-                    onClick={() => onOpenEditor(selectedMap)}
-                  >
-                    Edit in Map Editor
-                  </button>
-                </div>
-              </section>
-            )}
           </div>
         ) : (
           <div
             role="tabpanel"
-            id="map-select-panel-procedural"
-            aria-labelledby="map-select-tab-procedural"
-            data-testid="map-select-panel-procedural"
+            id="setup-panel-procedural"
+            aria-labelledby="setup-tab-procedural"
+            data-testid="setup-panel-procedural"
             className="dip-panel map-select-panel"
           >
             <section className="settlement-section">
@@ -710,58 +667,6 @@ export function MapSelectModal({
                         </button>
                       );
                     })}
-                  </div>
-                </div>
-
-                <label className="dip-select-group">
-                  <span className="metric-label">Players</span>
-                  <select
-                    className="dip-select"
-                    data-testid="proc-player-count"
-                    value={effectiveProcPlayerCount}
-                    onChange={(ev) => {
-                      const parsed = Number.parseInt(ev.target.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        setProcPlayerCount(clampInt(parsed, 2, procPreset.maxPlayers));
-                      }
-                    }}
-                  >
-                    {procPlayerOptions.map((count) => (
-                      <option key={count} value={count}>
-                        {count} Players
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="dip-select-group">
-                  <label htmlFor="proc-seed-input" className="metric-label">
-                    Generator Seed
-                  </label>
-                  <div className="map-select-seed-row">
-                    <input
-                      id="proc-seed-input"
-                      type="number"
-                      className="dip-select map-select-input"
-                      data-testid="proc-seed-input"
-                      value={procSeedInput}
-                      min={0}
-                      max={4294967295}
-                      step={1}
-                      onChange={(ev) => setProcSeedInput(ev.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="cam-btn"
-                      data-testid="proc-seed-random"
-                      onClick={() => {
-                        const nextSeed = rollRandomSeed();
-                        setProcSeedInput(String(nextSeed));
-                        setDebouncedProcSeed(nextSeed);
-                      }}
-                    >
-                      Randomize
-                    </button>
                   </div>
                 </div>
               </div>
@@ -843,40 +748,137 @@ export function MapSelectModal({
                   )}
                 </div>
               )}
-
-              <div className="hud-chip-row map-select-actions">
-                <button
-                  type="button"
-                  className="hud-btn"
-                  data-testid="proc-launch-btn"
-                  disabled={procSeed === debouncedProcSeed && (!preview || !preview.validation.valid)}
-                  onClick={() => {
-                    const latestMap = resolveLatestProceduralMap(true);
-                    if (latestMap) {
-                      onStartMatch(latestMap, procSeed, effectiveProcPlayerCount);
-                    }
-                  }}
-                >
-                  Launch Procedural Match
-                </button>
-                <button
-                  type="button"
-                  className="hud-btn-secondary"
-                  data-testid="proc-edit-btn"
-                  disabled={procSeed === debouncedProcSeed && !preview}
-                  onClick={() => {
-                    const latestMap = resolveLatestProceduralMap(false);
-                    if (latestMap) {
-                      onOpenEditor(latestMap);
-                    }
-                  }}
-                >
-                  Customize in Editor
-                </button>
-              </div>
             </section>
           </div>
         )}
+
+        <section className="settlement-section">
+          <div className="hud-section-title">Factions</div>
+          <div className="religion-status-bar map-select-controls">
+            <div className="dip-select-group">
+              <label htmlFor="setup-player-name" className="metric-label">
+                Your Clan
+              </label>
+              <input
+                id="setup-player-name"
+                type="text"
+                className="dip-select map-select-input"
+                data-testid="setup-player-name"
+                value={playerName}
+                maxLength={MAX_PLAYER_NAME_LENGTH}
+                onChange={(ev) => setPlayerName(ev.target.value)}
+              />
+            </div>
+            <label className="dip-select-group">
+              <span className="metric-label">Bots</span>
+              <select
+                className="dip-select"
+                data-testid="setup-bot-count"
+                value={bots}
+                onChange={(ev) => {
+                  const parsed = Number.parseInt(ev.target.value, 10);
+                  if (Number.isFinite(parsed)) {
+                    setBotCount(parsed);
+                  }
+                }}
+              >
+                {botOptions.map((count) => (
+                  <option key={count} value={count}>
+                    {count} {count === 1 ? "Bot" : "Bots"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {Array.from({ length: bots }, (_, index) => (
+              <label key={index} className="dip-select-group">
+                <span className="metric-label">Bot {index + 1} Personality</span>
+                <select
+                  className="dip-select"
+                  data-testid={`setup-bot-personality-${index}`}
+                  value={botPersonalities[index]}
+                  onChange={(ev) => {
+                    const choice = ev.target.value as BotPersonalityChoice;
+                    setBotPersonalities((prev) =>
+                      prev.map((existing, slot) => (slot === index ? choice : existing))
+                    );
+                  }}
+                >
+                  <option value="RANDOM">Random</option>
+                  {BOT_PERSONALITIES.map((personality) => (
+                    <option key={personality} value={personality}>
+                      {PERSONALITY_LABELS[personality]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="settlement-section">
+          <div className="hud-section-title">Victory Paths</div>
+          <div className="hud-muted" data-testid="setup-victory-info">
+            No victory path is implemented in the engine yet, so no path ends a match. Planned:
+            High King, Saga of Renown, and Faith Hegemony.
+          </div>
+        </section>
+
+        <section className="settlement-section">
+          <div className="religion-status-bar map-select-controls">
+            <div className="dip-select-group">
+              <label htmlFor="setup-seed-input" className="metric-label">
+                Seed
+              </label>
+              <div className="map-select-seed-row">
+                <input
+                  id="setup-seed-input"
+                  type="number"
+                  className="dip-select map-select-input"
+                  data-testid="setup-seed-input"
+                  value={seedInput}
+                  min={0}
+                  max={4294967295}
+                  step={1}
+                  onChange={(ev) => setSeedInput(ev.target.value)}
+                />
+                <button
+                  type="button"
+                  className="cam-btn"
+                  data-testid="setup-seed-random"
+                  onClick={() => setSeedInput(String(rollRandomSeed()))}
+                >
+                  Randomize
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {startError && (
+            <div className="hud-save-status err" role="alert" data-testid="setup-error">
+              {startError}
+            </div>
+          )}
+
+          <div className="hud-chip-row map-select-actions">
+            <button
+              type="button"
+              className="hud-btn-secondary"
+              data-testid="setup-edit-map-btn"
+              onClick={handleEditInEditor}
+            >
+              Edit in Map Editor
+            </button>
+            <button
+              type="button"
+              className="hud-btn"
+              data-testid="setup-start-btn"
+              disabled={startError !== null}
+              onClick={handleStart}
+            >
+              Start Game
+            </button>
+          </div>
+        </section>
 
         <div className="map-select-footer">
           <span className="hud-muted">Have a custom Raventide map file?</span>
@@ -885,13 +887,13 @@ export function MapSelectModal({
             type="file"
             accept=".json,application/json"
             style={{ display: "none" }}
-            data-testid="map-select-import-input"
+            data-testid="setup-import-input"
             onChange={handleImportFileChange}
           />
           <button
             type="button"
             className="hud-btn-secondary"
-            data-testid="map-select-import-btn"
+            data-testid="setup-import-btn"
             onClick={handleImportButtonClick}
           >
             Import Custom Map JSON

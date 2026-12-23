@@ -2,7 +2,6 @@ import {
   applyCommand,
   applyTurnBatch,
   axialEquals,
-  BOT_PERSONALITIES,
   BUILDING_SPECS,
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
@@ -118,7 +117,7 @@ import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { MapEditorModal } from "./ui/MapEditorModal";
-import { MapSelectModal } from "./ui/MapSelectModal";
+import { GameSetupScreen } from "./ui/GameSetupScreen";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
@@ -126,6 +125,11 @@ import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { TopBand } from "./ui/TopBand";
 import { MultiplayerController, type MpControllerSnapshot } from "./net/mpController";
 import { BotWorkerClient } from "./workers/botWorkerClient";
+import {
+  buildMatchConfig,
+  defaultBotPersonality,
+  HUMAN_FACTION_ID
+} from "./setup/gameSetup";
 
 const EMPTY_MP_SNAPSHOT: MpControllerSnapshot = {
   mode: "idle",
@@ -143,8 +147,6 @@ const EMPTY_MP_SNAPSHOT: MpControllerSnapshot = {
   errorMessage: "",
   lastTurnResolved: null
 };
-
-const HUMAN_FACTION_ID = "clan-bjorn";
 
 const CHRISTIAN_ARRIVAL_OPTION_BY_FAITH: Readonly<Record<ChosenFaithPath, string>> = {
   CHRISTIAN: "CONVERT",
@@ -165,55 +167,6 @@ const INITIAL_CONFIG = {
     }
   ]
 } as const;
-
-const EXTRA_BOT_CLANS: ReadonlyArray<{
-  readonly id: string;
-  readonly name: string;
-  readonly personalityIndex: number;
-}> = [
-  { id: "clan-astrid", name: "Clan Astrid", personalityIndex: 2 },
-  { id: "clan-sigurd", name: "Clan Sigurd", personalityIndex: 0 },
-  { id: "clan-freya", name: "Clan Freya", personalityIndex: 3 },
-  { id: "clan-harald", name: "Clan Harald", personalityIndex: 1 },
-  { id: "clan-lagertha", name: "Clan Lagertha", personalityIndex: 4 },
-  { id: "clan-ivar", name: "Clan Ivar", personalityIndex: 0 },
-  { id: "clan-ragnhild", name: "Clan Ragnhild", personalityIndex: 2 }
-];
-
-function buildMatchConfig(
-  definition: MapDefinition,
-  seed: number,
-  requestedFactions: number
-): NewGameConfig {
-  const maxAllowed = Math.min(definition.maxPlayers, definition.starts.length);
-  const minAllowed = Math.min(maxAllowed, Math.max(2, definition.minPlayers));
-  const count = Math.max(minAllowed, Math.min(maxAllowed, Math.trunc(requestedFactions)));
-  const factions: Array<{
-    readonly id: FactionId;
-    readonly name: string;
-    readonly isHuman: boolean;
-    readonly botPersonality?: (typeof BOT_PERSONALITIES)[number];
-  }> = [{ id: HUMAN_FACTION_ID, name: "Clan Bjorn", isHuman: true }];
-
-  for (let i = 1; i < count; i++) {
-    const preset = EXTRA_BOT_CLANS[i - 1];
-    const startName = definition.starts[i]?.name ?? `Hold ${i + 1}`;
-    const personality =
-      BOT_PERSONALITIES[(preset?.personalityIndex ?? i) % BOT_PERSONALITIES.length]!;
-    factions.push({
-      id: preset ? preset.id : `clan-bot-${i}`,
-      name: preset ? preset.name : `Clan ${startName}`,
-      isHuman: false,
-      botPersonality: personality
-    });
-  }
-
-  return {
-    seed: Math.trunc(seed) >>> 0,
-    mapId: definition.id,
-    factions
-  };
-}
 
 const MOVEMENT_MODES: ReadonlyArray<{ readonly id: MovementMode; readonly label: string }> = [
   { id: "land", label: "Land" },
@@ -1410,11 +1363,7 @@ export function App() {
     setMapEditorModalOpen(false);
   }, []);
 
-  const handleStartMatchOnMap = (
-    definition: MapDefinition,
-    seed: number,
-    factionCount: number
-  ) => {
+  const handleStartMatchOnMap = (definition: MapDefinition, config: NewGameConfig) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     if (mpSnapshot.mode !== "idle") {
       wasInMpMatchRef.current = false;
@@ -1423,7 +1372,6 @@ export function App() {
       mpControllerRef.current?.leaveRoom();
     }
     const nextHexMap = HexMap.fromDefinition(definition);
-    const config = buildMatchConfig(definition, seed, factionCount);
     const nextState = createInitialState(config, nextHexMap);
     stateGenRef.current += 1;
     autoSaveSeqRef.current += 1;
@@ -3949,11 +3897,11 @@ export function App() {
         />
       )}
 
-      <MapSelectModal
+      <GameSetupScreen
         open={mapSelectModalOpen}
         currentMapId={activeMapDef.id}
-        onClose={closeMapSelectModal}
-        onStartMatch={handleStartMatchOnMap}
+        onBack={closeMapSelectModal}
+        onStartGame={(config, definition) => handleStartMatchOnMap(definition, config)}
         onOpenEditor={(initial) => openMapEditorModal(initial)}
       />
 
@@ -3961,7 +3909,16 @@ export function App() {
         open={mapEditorModalOpen}
         initialMap={editorInitialMap}
         onClose={closeMapEditorModal}
-        onPlayMap={(def, factionCount) => handleStartMatchOnMap(def, gameState.seed, factionCount)}
+        onPlayMap={(def, factionCount) =>
+          handleStartMatchOnMap(
+            def,
+            buildMatchConfig(
+              def,
+              gameState.seed,
+              Array.from({ length: factionCount - 1 }, (_, i) => defaultBotPersonality(i + 1))
+            )
+          )
+        }
       />
 
       <MultiplayerModal

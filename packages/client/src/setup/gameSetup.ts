@@ -10,6 +10,7 @@ export const HUMAN_FACTION_ID = "clan-bjorn";
 export const DEFAULT_PLAYER_NAME = "Clan Bjorn";
 export const MAX_PLAYER_NAME_LENGTH = 40;
 export const MAX_SETUP_SEED = 4294967295;
+export const SEED_ERROR_MESSAGE = `Seed must be a whole number from 0 to ${MAX_SETUP_SEED}.`;
 
 export type BotPersonalityChoice = BotPersonality | "RANDOM";
 
@@ -95,10 +96,7 @@ export function buildGameConfigFromSetup(input: GameSetupInput): GameSetupResult
 
   const seed = parseSeedInput(input.seedText);
   if (seed === null) {
-    return {
-      ok: false,
-      error: `Seed must be a whole number from 0 to ${MAX_SETUP_SEED}.`
-    };
+    return { ok: false, error: SEED_ERROR_MESSAGE };
   }
 
   const range = botCountRange(input.map);
