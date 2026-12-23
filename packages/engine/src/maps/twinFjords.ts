@@ -52,7 +52,7 @@ const SETTLEMENT_METADATA: Readonly<
   "4,4": { name: "Hrafnsvik", hasHarbor: true },
   "18,4": { name: "Ulfheim", hasHarbor: true },
   "3,11": { name: "Skagahold", hasHarbor: true },
-  "19,11": { name: "Kaldurstrand", hasHarbor: true },
+  "18,11": { name: "Kaldurstrand", hasHarbor: true },
   "11,10": { name: "Midgard Crossing", hasHarbor: false }
 };
 
@@ -162,6 +162,37 @@ const RIVER_OFFSET_PAIRS: ReadonlyArray<
   ]
 ];
 
+function mirrorOffsetColumn(col: number, row: number): number {
+  return row % 2 === 0 ? 22 - col : 21 - col;
+}
+
+const MIRROR_SPLIT_COLUMN = 10;
+
+const SYMMETRIC_ROWS: readonly string[] = TWIN_FJORDS_ROWS.map((line, row) => {
+  const cells = line.split("");
+  for (let col = 0; col <= MIRROR_SPLIT_COLUMN; col++) {
+    cells[mirrorOffsetColumn(col, row)] = cells[col]!;
+  }
+  return cells.join("");
+});
+
+const LEFT_RIVER_OFFSET_PAIRS = RIVER_OFFSET_PAIRS.filter(
+  ([a, b]) => a[0] <= MIRROR_SPLIT_COLUMN + 1 && b[0] <= MIRROR_SPLIT_COLUMN + 1
+);
+
+const SYMMETRIC_RIVER_OFFSET_PAIRS: ReadonlyArray<
+  readonly [readonly [number, number], readonly [number, number]]
+> = [
+  ...LEFT_RIVER_OFFSET_PAIRS,
+  ...LEFT_RIVER_OFFSET_PAIRS.map(
+    ([a, b]) =>
+      [
+        [mirrorOffsetColumn(a[0], a[1]), a[1]],
+        [mirrorOffsetColumn(b[0], b[1]), b[1]]
+      ] as const
+  )
+];
+
 function offsetToAxial(col: number, row: number): AxialCoord {
   return {
     q: col - Math.floor(row / 2),
@@ -215,8 +246,8 @@ function buildTwinFjordsMap(): MapDefinition {
     }
   >();
 
-  for (let row = 0; row < TWIN_FJORDS_ROWS.length; row++) {
-    const line = TWIN_FJORDS_ROWS[row]!;
+  for (let row = 0; row < SYMMETRIC_ROWS.length; row++) {
+    const line = SYMMETRIC_ROWS[row]!;
     for (let col = 0; col < line.length; col++) {
       const ch = line[col]!;
       const coord = offsetToAxial(col, row);
@@ -252,7 +283,7 @@ function buildTwinFjordsMap(): MapDefinition {
     }
   }
 
-  for (const [fromOff, toOff] of RIVER_OFFSET_PAIRS) {
+  for (const [fromOff, toOff] of SYMMETRIC_RIVER_OFFSET_PAIRS) {
     const a = offsetToAxial(fromOff[0], fromOff[1]);
     const b = offsetToAxial(toOff[0], toOff[1]);
     const tileA = mutableTiles.get(axialKey(a));
@@ -282,7 +313,7 @@ function buildTwinFjordsMap(): MapDefinition {
     Object.freeze({ slot: 0, ...offsetToAxial(4, 4), name: "Hrafnsvik" }),
     Object.freeze({ slot: 1, ...offsetToAxial(18, 4), name: "Ulfheim" }),
     Object.freeze({ slot: 2, ...offsetToAxial(3, 11), name: "Skagahold" }),
-    Object.freeze({ slot: 3, ...offsetToAxial(19, 11), name: "Kaldurstrand" })
+    Object.freeze({ slot: 3, ...offsetToAxial(18, 11), name: "Kaldurstrand" })
   ]);
 
   const tiles: readonly MapTile[] = Object.freeze(

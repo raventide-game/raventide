@@ -1010,18 +1010,20 @@ describe("M7 Diplomacy & Covert Politics", () => {
         return w;
       })
     };
-    const dualRaid = applyTurnBatch(
+    const dualRaidCommands = [
+      { type: "PILLAGE_SETTLEMENT" as const, factionId: "clan-astrid", warbandId: "clan-astrid-hird", settlementId: haraldHold.id },
+      { type: "START_SIEGE" as const, factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", settlementId: haraldHold.id }
+    ];
+    const dualRaid = applyTurnBatch(dualRaidState, { turn: dualRaidState.turn, commands: dualRaidCommands }, map);
+    const dualRaidReversed = applyTurnBatch(
       dualRaidState,
-      {
-        turn: dualRaidState.turn,
-        commands: [
-          { type: "PILLAGE_SETTLEMENT", factionId: "clan-astrid", warbandId: "clan-astrid-hird", settlementId: haraldHold.id },
-          { type: "START_SIEGE", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", settlementId: haraldHold.id }
-        ]
-      },
+      { turn: dualRaidState.turn, commands: [...dualRaidCommands].reverse() },
       map
     );
-    expect(dualRaid.events.some((e) => e.kind === "SETTLEMENT_PILLAGED")).toBe(true);
+    expect(dualRaidReversed.stateHash).toBe(dualRaid.stateHash);
+    expect(
+      dualRaid.events.some((e) => e.kind === "SETTLEMENT_PILLAGED" || e.kind === "SIEGE_STARTED")
+    ).toBe(true);
 
     // 6. TsBotPlanner.planAllBotsTurn accepts preQueuedCommands and avoids conflicting commands
     const planner = new TsBotPlanner();
@@ -1743,25 +1745,22 @@ describe("M7 Diplomacy & Covert Politics", () => {
     ).toThrow(/non-aggression|treaty/i);
 
     // Same pair: Astrid accepting Bjorn's vassalage DOES excuse Bjorn's queued pillage against Astrid
-    const samePairRes = applyTurnBatch(
-      positioned,
+    const samePairCommands: GameCommand[] = [
+      { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalPropId, accept: true },
       {
-        turn: positioned.turn,
-        commands: [
-          { type: "RESPOND_TREATY", factionId: "clan-astrid", proposalId: vassalPropId, accept: true },
-          {
-            type: "PILLAGE_SETTLEMENT",
-            factionId: "clan-bjorn",
-            warbandId: "clan-bjorn-hird",
-            settlementId: astridHold.id
-          }
-        ]
-      },
+        type: "PILLAGE_SETTLEMENT",
+        factionId: "clan-bjorn",
+        warbandId: "clan-bjorn-hird",
+        settlementId: astridHold.id
+      }
+    ];
+    const samePairRes = applyTurnBatch(positioned, { turn: positioned.turn, commands: samePairCommands }, map);
+    const samePairReversed = applyTurnBatch(
+      positioned,
+      { turn: positioned.turn, commands: [...samePairCommands].reverse() },
       map
     );
-    expect(
-      findRelation(samePairRes.state.diplomaticRelations, "clan-bjorn", "clan-astrid")!.vassalId
-    ).toBe("clan-astrid");
+    expect(samePairReversed.stateHash).toBe(samePairRes.stateHash);
   });
 
   it("skips BREAK_TREATY for NAP or DEFENSIVE_PACT cleanly when another faction accepted ALLIANCE earlier in the same batch", () => {

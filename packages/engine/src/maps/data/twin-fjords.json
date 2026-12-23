@@ -107,8 +107,8 @@
     {
       "q": 14,
       "r": 0,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "TUNDRA",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -128,8 +128,8 @@
     {
       "q": 17,
       "r": 0,
-      "terrain": "TUNDRA",
-      "elevation": 1,
+      "terrain": "MOUNTAINS",
+      "elevation": 3,
       "riverEdges": 0
     },
     {
@@ -142,15 +142,15 @@
     {
       "q": 19,
       "r": 0,
-      "terrain": "MOUNTAINS",
-      "elevation": 3,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
       "q": 20,
       "r": 0,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "TUNDRA",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -275,36 +275,36 @@
     {
       "q": 14,
       "r": 1,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 15,
       "r": 1,
-      "terrain": "FARMLAND",
+      "terrain": "TUNDRA",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 1
     },
     {
       "q": 16,
       "r": 1,
-      "terrain": "TUNDRA",
-      "elevation": 1,
-      "riverEdges": 3
+      "terrain": "HILLS",
+      "elevation": 2,
+      "riverEdges": 12
     },
     {
       "q": 17,
       "r": 1,
-      "terrain": "HILLS",
-      "elevation": 2,
-      "riverEdges": 8
+      "terrain": "MOUNTAINS",
+      "elevation": 3,
+      "riverEdges": 0
     },
     {
       "q": 18,
       "r": 1,
-      "terrain": "MOUNTAINS",
-      "elevation": 3,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
@@ -317,8 +317,8 @@
     {
       "q": 20,
       "r": 1,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "TUNDRA",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -429,15 +429,15 @@
     {
       "q": 11,
       "r": 2,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "MOUNTAINS",
+      "elevation": 3,
       "riverEdges": 0
     },
     {
       "q": 12,
       "r": 2,
-      "terrain": "LIGHT_FOREST",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
@@ -459,14 +459,14 @@
       "r": 2,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 1
+      "riverEdges": 35
     },
     {
       "q": 16,
       "r": 2,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 28
+      "riverEdges": 8
     },
     {
       "q": 17,
@@ -622,21 +622,21 @@
       "r": 3,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 1
     },
     {
       "q": 15,
       "r": 3,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 33
+      "riverEdges": 24
     },
     {
       "q": 16,
       "r": 3,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 8
+      "riverEdges": 0
     },
     {
       "q": 17,
@@ -655,15 +655,15 @@
     {
       "q": 19,
       "r": 3,
-      "terrain": "LIGHT_FOREST",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
       "q": 20,
       "r": 3,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "TUNDRA",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -769,28 +769,28 @@
     {
       "q": 10,
       "r": 4,
+      "terrain": "MOUNTAINS",
+      "elevation": 3,
+      "riverEdges": 0
+    },
+    {
+      "q": 11,
+      "r": 4,
       "terrain": "HILLS",
       "elevation": 2,
       "riverEdges": 0
     },
     {
-      "q": 11,
+      "q": 12,
       "r": 4,
       "terrain": "DENSE_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
-      "q": 12,
-      "r": 4,
-      "terrain": "LIGHT_FOREST",
-      "elevation": 1,
-      "riverEdges": 0
-    },
-    {
       "q": 13,
       "r": 4,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -932,8 +932,8 @@
     {
       "q": 9,
       "r": 5,
-      "terrain": "MOUNTAINS",
-      "elevation": 3,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
@@ -946,29 +946,29 @@
     {
       "q": 11,
       "r": 5,
-      "terrain": "HILLS",
-      "elevation": 2,
-      "riverEdges": 0
-    },
-    {
-      "q": 12,
-      "r": 5,
       "terrain": "DENSE_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
-      "q": 13,
+      "q": 12,
       "r": 5,
       "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
-      "q": 14,
+      "q": 13,
       "r": 5,
       "terrain": "FARMLAND",
       "elevation": 1,
+      "riverEdges": 0
+    },
+    {
+      "q": 14,
+      "r": 5,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -981,8 +981,8 @@
     {
       "q": 16,
       "r": 5,
-      "terrain": "COAST",
-      "elevation": 0,
+      "terrain": "FARMLAND",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -995,15 +995,15 @@
     {
       "q": 18,
       "r": 5,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 19,
       "r": 5,
-      "terrain": "LIGHT_FOREST",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
@@ -1268,35 +1268,35 @@
     {
       "q": 8,
       "r": 7,
-      "terrain": "HILLS",
-      "elevation": 2,
+      "terrain": "DENSE_FOREST",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 9,
       "r": 7,
-      "terrain": "DENSE_FOREST",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 10,
       "r": 7,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 11,
       "r": 7,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 12,
       "r": 7,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1310,8 +1310,8 @@
     {
       "q": 14,
       "r": 7,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -1324,8 +1324,8 @@
     {
       "q": 16,
       "r": 7,
-      "terrain": "COAST",
-      "elevation": 0,
+      "terrain": "FARMLAND",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
@@ -1338,7 +1338,7 @@
     {
       "q": 18,
       "r": 7,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1438,14 +1438,14 @@
       "r": 8,
       "terrain": "HILLS",
       "elevation": 2,
-      "riverEdges": 12
+      "riverEdges": 15
     },
     {
       "q": 8,
       "r": 8,
       "terrain": "LIGHT_FOREST",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 8
     },
     {
       "q": 9,
@@ -1606,7 +1606,7 @@
       "r": 9,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 8
+      "riverEdges": 28
     },
     {
       "q": 8,
@@ -1618,7 +1618,7 @@
     {
       "q": 9,
       "r": 9,
-      "terrain": "FARMLAND",
+      "terrain": "DENSE_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1632,14 +1632,14 @@
     {
       "q": 11,
       "r": 9,
-      "terrain": "DENSE_FOREST",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 12,
       "r": 9,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1653,8 +1653,8 @@
     {
       "q": 14,
       "r": 9,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -1667,14 +1667,14 @@
     {
       "q": 16,
       "r": 9,
-      "terrain": "COAST",
-      "elevation": 0,
+      "terrain": "FARMLAND",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 17,
       "r": 9,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1774,7 +1774,7 @@
       "r": 10,
       "terrain": "SETTLEMENT",
       "elevation": 1,
-      "riverEdges": 28,
+      "riverEdges": 63,
       "settlementName": "Midgard Crossing"
     },
     {
@@ -1782,7 +1782,7 @@
       "r": 10,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 8
     },
     {
       "q": 8,
@@ -1945,7 +1945,7 @@
       "r": 11,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 8
+      "riverEdges": 28
     },
     {
       "q": 7,
@@ -1971,14 +1971,14 @@
     {
       "q": 10,
       "r": 11,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 11,
       "r": 11,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -1992,18 +1992,18 @@
     {
       "q": 13,
       "r": 11,
-      "terrain": "FARMLAND",
-      "elevation": 1,
-      "riverEdges": 0
-    },
-    {
-      "q": 14,
-      "r": 11,
       "terrain": "SETTLEMENT",
       "elevation": 1,
       "riverEdges": 0,
       "settlementName": "Kaldurstrand",
       "hasHarbor": true
+    },
+    {
+      "q": 14,
+      "r": 11,
+      "terrain": "FARMLAND",
+      "elevation": 1,
+      "riverEdges": 0
     },
     {
       "q": 15,
@@ -2015,8 +2015,8 @@
     {
       "q": 16,
       "r": 11,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -2115,20 +2115,20 @@
       "r": 12,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 28
+      "riverEdges": 63
     },
     {
       "q": 6,
       "r": 12,
-      "terrain": "HILLS",
-      "elevation": 2,
-      "riverEdges": 0
+      "terrain": "FARMLAND",
+      "elevation": 1,
+      "riverEdges": 8
     },
     {
       "q": 7,
       "r": 12,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "HILLS",
+      "elevation": 2,
       "riverEdges": 0
     },
     {
@@ -2281,9 +2281,9 @@
     {
       "q": 5,
       "r": 13,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 8
+      "riverEdges": 28
     },
     {
       "q": 6,
@@ -2295,14 +2295,14 @@
     {
       "q": 7,
       "r": 13,
-      "terrain": "FARMLAND",
+      "terrain": "LIGHT_FOREST",
       "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 8,
       "r": 13,
-      "terrain": "LIGHT_FOREST",
+      "terrain": "FARMLAND",
       "elevation": 1,
       "riverEdges": 0
     },
@@ -2316,8 +2316,8 @@
     {
       "q": 10,
       "r": 13,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -2351,7 +2351,7 @@
     {
       "q": 15,
       "r": 13,
-      "terrain": "COAST",
+      "terrain": "DEEP_SEA",
       "elevation": 0,
       "riverEdges": 0
     },
@@ -2451,14 +2451,14 @@
       "r": 14,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 24
+      "riverEdges": 57
     },
     {
       "q": 5,
       "r": 14,
       "terrain": "FARMLAND",
       "elevation": 1,
-      "riverEdges": 0
+      "riverEdges": 8
     },
     {
       "q": 6,
@@ -2624,15 +2624,15 @@
     {
       "q": 5,
       "r": 15,
-      "terrain": "COAST",
-      "elevation": 0,
+      "terrain": "FARMLAND",
+      "elevation": 1,
       "riverEdges": 0
     },
     {
       "q": 6,
       "r": 15,
-      "terrain": "FARMLAND",
-      "elevation": 1,
+      "terrain": "COAST",
+      "elevation": 0,
       "riverEdges": 0
     },
     {
@@ -2673,7 +2673,7 @@
     {
       "q": 12,
       "r": 15,
-      "terrain": "COAST",
+      "terrain": "DEEP_SEA",
       "elevation": 0,
       "riverEdges": 0
     },
@@ -2967,7 +2967,7 @@
     {
       "q": 5,
       "r": 17,
-      "terrain": "DEEP_SEA",
+      "terrain": "COAST",
       "elevation": 0,
       "riverEdges": 0
     },
@@ -2981,7 +2981,7 @@
     {
       "q": 7,
       "r": 17,
-      "terrain": "COAST",
+      "terrain": "DEEP_SEA",
       "elevation": 0,
       "riverEdges": 0
     },
@@ -3063,7 +3063,7 @@
     },
     {
       "slot": 3,
-      "q": 14,
+      "q": 13,
       "r": 11,
       "name": "Kaldurstrand"
     }

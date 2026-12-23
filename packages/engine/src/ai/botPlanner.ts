@@ -12,6 +12,7 @@ import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import { canExplore, listRaidOptions } from "../systems/expeditions.js";
 import { monthInSeasonFor } from "../state/calendar.js";
+import { turnFactionRank } from "../state/turnOrder.js";
 import type {
   BotPersonality,
   FactionId,
@@ -983,9 +984,13 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     const botById = new Map<FactionId, FactionState>(botFactions.map((f) => [f.id, f]));
+    const factionRank = turnFactionRank(
+      state.factions.map((f) => f.id),
+      state.turn
+    );
     const orderedIds = Array.from(
       new Set<FactionId>([...botById.keys(), ...preQueuedByFaction.keys()])
-    ).sort(compareCodeUnits);
+    ).sort((a, b) => (factionRank.get(a) ?? 0) - (factionRank.get(b) ?? 0));
 
     for (const fId of orderedIds) {
       const preList = preQueuedByFaction.get(fId);

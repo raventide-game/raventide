@@ -5,6 +5,7 @@ import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.j
 import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
+import { turnFactionRank } from "./turnOrder.js";
 import {
   appendCovertReport,
   computeCovertSuccessPct,
@@ -395,8 +396,8 @@ function commandUnlockTier(cmd: GameCommand): number {
   return 0;
 }
 
-function compareCommands(a: GameCommand, b: GameCommand): number {
-  const byFaction = compareCodeUnits(a.factionId, b.factionId);
+function compareCommands(a: GameCommand, b: GameCommand, factionRank: ReadonlyMap<string, number>): number {
+  const byFaction = (factionRank.get(a.factionId) ?? 0) - (factionRank.get(b.factionId) ?? 0);
   if (byFaction !== 0) {
     return byFaction;
   }
@@ -2264,7 +2265,11 @@ export function applyTurnBatch(
   };
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
 
-  const sortedCommands = [...batch.commands].sort(compareCommands);
+  const factionRank = turnFactionRank(
+    state.factions.map((f) => f.id),
+    state.turn
+  );
+  const sortedCommands = [...batch.commands].sort((a, b) => compareCommands(a, b, factionRank));
   let batchTracker = createBatchConflictTracker();
   const skipInvalidCommands = options?.skipInvalidCommands === true;
   let ownershipChanged = false;
