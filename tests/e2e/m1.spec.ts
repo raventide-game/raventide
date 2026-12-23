@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -21,7 +22,7 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");

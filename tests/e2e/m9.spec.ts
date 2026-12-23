@@ -82,7 +82,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         await page.goto("/");
         await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 20_000 });
         await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 20_000 });
-        await expect(page.locator(".hud-badge")).toHaveText("M9");
+        await expect(page.getByTestId("main-menu")).toBeVisible();
       })
     );
 
@@ -92,7 +92,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
 
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i]!;
-      await page.getByTestId("open-multiplayer-btn").click();
+      await page.getByTestId("main-menu-multiplayer-btn").click();
       await expect(page.getByTestId("mp-modal")).toBeVisible();
       await page.getByTestId("mp-room-code").fill(roomCode);
       await page.getByTestId("mp-player-name").fill(playerNames[i]!);

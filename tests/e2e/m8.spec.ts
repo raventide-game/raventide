@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { openNewGameFromBand, startDefaultGame } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -23,46 +24,43 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.locator(".hud-badge")).toHaveText(/^M\d+$/);
   await expect(page.getByTestId("map-label")).toContainText("Twin Fjords · 432 Hexes");
 
-  // 1. Open Realms & Maps modal, verify all 3 handcrafted maps, launch North Sea Rim (660 hexes)
-  await page.getByTestId("open-map-select-btn").click();
-  await expect(page.getByTestId("map-select-modal")).toBeVisible();
+  // 1. Open New Game from the band, verify all 3 handcrafted maps, launch North Sea Rim (660 hexes)
+  await openNewGameFromBand(page);
   await expect(page.getByTestId("map-card-twin-fjords")).toBeVisible();
   await expect(page.getByTestId("map-card-north-sea-rim")).toBeVisible();
   await expect(page.getByTestId("map-card-rivers-of-the-rus")).toBeVisible();
 
   await page.getByTestId("map-card-north-sea-rim").click();
-  await page.getByTestId("map-select-factions").selectOption("4");
-  await page.getByTestId("map-select-launch-btn").click();
-  await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await page.getByTestId("setup-bot-count").selectOption("3");
+  await page.getByTestId("setup-start-btn").click();
+  await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.screenshot({ path: "test-results/m8-north-sea-rim.png" });
 
   // 1b. Launch Rivers of the Rus & Baltic (34x24 = 816 hexes Large map) and verify WebGL ready
-  await page.getByTestId("open-map-select-btn").click();
-  await expect(page.getByTestId("map-select-modal")).toBeVisible();
+  await openNewGameFromBand(page);
   await page.getByTestId("map-card-rivers-of-the-rus").click();
-  await page.getByTestId("map-select-launch-btn").click();
-  await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await page.getByTestId("setup-start-btn").click();
+  await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await expect(page.getByTestId("map-label")).toContainText("Rivers of the Rus & Baltic · 816 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("preview-rival-route-btn")).toContainText("Plot Route to Gotland");
 
-  // 2. Open Realms & Maps modal -> Procedural Realm tab, generate & launch a seeded realm
-  await page.getByTestId("open-map-select-btn").click();
-  await page.getByTestId("map-select-tab-procedural").click();
+  // 2. Open New Game -> Procedural Realm tab, generate & launch a seeded realm
+  await openNewGameFromBand(page);
+  await page.getByTestId("setup-tab-procedural").click();
   await page.getByTestId("proc-size-small").click();
   await page.getByTestId("proc-climate-fjord").click();
-  await page.getByTestId("proc-seed-input").fill("88123");
+  await page.getByTestId("setup-seed-input").fill("88123");
   await expect(page.getByTestId("proc-preview-status")).toContainText(/Valid/i);
-  await page.getByTestId("proc-launch-btn").click();
-  await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await page.getByTestId("setup-start-btn").click();
+  await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await openBandMenu(page, "save");
   await expect(page.getByTestId("save-status")).toContainText("Seed 88123");
   await expect(page.getByTestId("map-label")).toContainText("352 Hexes");

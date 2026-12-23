@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -35,10 +36,9 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     workerUrls.push(worker.url());
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.locator(".hud-badge")).toHaveText(/^M\d+$/);
 
   // Verify real Bot AI Web Worker was spawned
   await expect

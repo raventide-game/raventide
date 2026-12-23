@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { returnToMainMenuFromBand, startDefaultGame } from "./helpers";
 
 function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
   const consoleErrors: string[] = [];
@@ -9,14 +9,6 @@ function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: strin
   });
   page.on("pageerror", (err) => pageErrors.push(err.message));
   return { consoleErrors, pageErrors };
-}
-
-async function mainMenuFromBand(page: Page): Promise<void> {
-  await page.getByTestId("band-btn-settings").click();
-  await expect(page.getByTestId("band-menu-settings")).toBeVisible();
-  page.once("dialog", (dialog) => void dialog.accept());
-  await page.getByTestId("band-main-menu-btn").click();
-  await expect(page.getByTestId("main-menu")).toBeVisible();
 }
 
 test("M11 main menu opens on load and New Game opens the setup screen", async ({ page }) => {
@@ -118,7 +110,7 @@ test("M11 Main Menu from the band returns to the menu after confirm", async ({ p
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
-  await mainMenuFromBand(page);
+  await returnToMainMenuFromBand(page);
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
@@ -134,7 +126,7 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
   await expect(page.getByTestId("turn-label")).not.toHaveText(startLabel);
   const savedLabel = (await page.getByTestId("turn-label").textContent())?.trim() ?? "";
 
-  await mainMenuFromBand(page);
+  await returnToMainMenuFromBand(page);
   await expect(page.getByTestId("main-menu-continue-btn")).toBeEnabled();
 
   await page.getByTestId("main-menu-new-game-btn").click();
@@ -142,7 +134,7 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
   await page.getByTestId("setup-start-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText(startLabel);
 
-  await mainMenuFromBand(page);
+  await returnToMainMenuFromBand(page);
   await page.getByTestId("main-menu-continue-btn").click();
   await expect(page.getByTestId("top-band")).toBeVisible();
   await expect(page.getByTestId("turn-label")).toHaveText(savedLabel);

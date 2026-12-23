@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -31,7 +32,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("treasury-research")).toContainText("0 Res (+4/t)");

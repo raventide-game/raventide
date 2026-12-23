@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
@@ -24,7 +25,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");

@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 import {
   applyCommand,
   createInitialState,
@@ -26,7 +27,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 
 test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn hashes", async ({
   page
@@ -15,7 +16,7 @@ test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("wasm-details")).toContainText("Rust/TS PRNG Parity OK");

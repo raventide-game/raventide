@@ -1,6 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -25,7 +26,7 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
@@ -93,7 +94,7 @@ test("M10 embarked warband starts and cancels an explore expedition that resolve
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("expedition-section")).toHaveCount(0);
@@ -148,7 +149,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("undo-btn")).toBeDisabled();

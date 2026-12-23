@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startDefaultGame } from "./helpers";
 
 async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
   const pos = await page.evaluate(
@@ -37,7 +38,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
     pageErrors.push(err.message);
   });
 
-  await page.goto("/");
+  await startDefaultGame(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
