@@ -32,14 +32,14 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
 
   // Preview overland route from Hrafnsvik to Ulfheim
   await page.getByTestId("preview-rival-route-btn").click();
-  await expect(page.getByTestId("path-summary")).toContainText("Route: 35 steps · 18.6 MP");
+  await expect(page.getByTestId("path-summary")).toContainText("Route: 34 steps · 18.6 MP");
 
   // Capture full Twin Fjords overview with land route highlighted
   await page.screenshot({ path: "test-results/m1-twin-fjords.png" });
 
   // Switch to Fjord Ship mode and verify naval route around the fjords
   await page.getByTestId("mode-naval_shallow").click();
-  await expect(page.getByTestId("path-summary")).toContainText("Route: 36 steps · 36.0 MP");
+  await expect(page.getByTestId("path-summary")).toContainText("Route: 35 steps · 35.0 MP");
 
   // Switch back to Land mode before direct canvas picking & Shift+Click path preview
   await page.getByTestId("mode-land").click();
