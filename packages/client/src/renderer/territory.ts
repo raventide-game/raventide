@@ -10,7 +10,7 @@ import {
 
 export interface TerritorySeat {
   readonly id: string;
-  readonly factionId: FactionId;
+  readonly factionId: FactionId | null;
   readonly coord: AxialCoord;
   readonly isCapital: boolean;
 }
@@ -32,6 +32,7 @@ export function computeTerritoryOwners(
   const bestDistance = new Array<number>(hexMap.tiles.length).fill(Infinity);
   const bestSeatId = new Array<string>(hexMap.tiles.length).fill("");
   for (const seat of seats) {
+    if (seat.factionId === null) continue;
     const radius = seat.isCapital ? CAPITAL_TERRITORY_RADIUS : TERRITORY_RADIUS;
     for (const coord of hexSpiral(seat.coord, radius)) {
       const idx = hexMap.getTileIndex(coord.q, coord.r);

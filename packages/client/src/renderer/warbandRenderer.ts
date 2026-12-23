@@ -14,6 +14,7 @@ import { WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
 import { samplePath, trimPathToDestination, type PathPoint } from "./pathAnimation";
 import { layoutWarband, type WarbandLayout } from "./warbandLayout";
+import { emblemUnitOutline, type FactionEmblem } from "./factionEmblems";
 
 const FIGURE_SCALE = 1.3;
 const SETTLEMENT_STANDOFF = 0.48;
@@ -46,8 +47,9 @@ const FACTION_PALETTES: ReadonlyArray<FactionPalette> = [
   { primary: 0x824ea8, accent: 0xe8b86d }  // Amethyst & amber
 ];
 
-export type FactionEmblem = "raven" | "wolf" | "serpent" | "axe";
+export type { FactionEmblem } from "./factionEmblems";
 const FACTION_EMBLEMS: ReadonlyArray<FactionEmblem> = ["raven", "wolf", "serpent", "axe"];
+export const NEUTRAL_PALETTE: FactionPalette = { primary: 0x8a929c, accent: 0xd5dae0 };
 
 function factionSlot(factionId: FactionId): number {
   if (factionId === "clan-bjorn") return 0;
@@ -59,11 +61,13 @@ function factionSlot(factionId: FactionId): number {
   return Math.abs(hash) % FACTION_PALETTES.length;
 }
 
-export function factionPalette(factionId: FactionId): FactionPalette {
+export function factionPalette(factionId: FactionId | null | undefined): FactionPalette {
+  if (factionId == null) return NEUTRAL_PALETTE;
   return FACTION_PALETTES[factionSlot(factionId)]!;
 }
 
-export function factionEmblem(factionId: FactionId): FactionEmblem {
+export function factionEmblem(factionId: FactionId | null | undefined): FactionEmblem {
+  if (factionId == null) return "neutral";
   return FACTION_EMBLEMS[factionSlot(factionId)]!;
 }
 
@@ -106,6 +110,7 @@ interface WarbandVisual {
   readonly stealthRing: THREE.Mesh;
   readonly primary: THREE.Color;
   readonly accent: THREE.Color;
+  readonly emblem: FactionEmblem;
   layout: WarbandLayout;
   heading: number;
   baseY: number;
@@ -153,6 +158,20 @@ export function createWarbandRenderer(
   bannerPoleGeom.translate(0, 0.36, 0);
   const bannerClothGeom = track(new THREE.BoxGeometry(0.24, 0.17, 0.018));
   bannerClothGeom.translate(0.12, -0.085, 0);
+  const emblemGeoms = new Map<FactionEmblem, THREE.BufferGeometry>();
+  for (const emblem of ["raven", "wolf", "serpent", "axe", "neutral"] as const) {
+    const shape = new THREE.Shape(
+      emblemUnitOutline(emblem).map(([x, y]) => new THREE.Vector2(x, y))
+    );
+    const flat = new THREE.ShapeGeometry(shape);
+    flat.scale(0.065, 0.065, 1);
+    const front = flat.clone().translate(0.12, -0.085, 0.011);
+    const back = flat.clone().rotateY(Math.PI).translate(0.12, -0.085, -0.011);
+    flat.dispose();
+    emblemGeoms.set(emblem, track(mergeWarbandGeometries([front, back])));
+    front.dispose();
+    back.dispose();
+  }
 
   const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
   shipHull.translate(0, 0.07, 0);
@@ -238,6 +257,10 @@ export function createWarbandRenderer(
   const bowPart = makePart(bowGeom, woodMat);
   const polePart = makePart(bannerPoleGeom, woodMat);
   const clothPart = makePart(bannerClothGeom, tintMat);
+  const emblemParts = new Map<FactionEmblem, InstancedPart>();
+  for (const [emblem, geom] of emblemGeoms) {
+    emblemParts.set(emblem, makePart(geom, tintMat));
+  }
   const shipWoodPart = makePart(shipWoodGeom, woodMat);
   const shipSailPart = makePart(shipSailGeom, tintMat);
   const shipAccentPart = makePart(shipAccentsGeom, tintMat);
@@ -405,9 +428,9 @@ export function createWarbandRenderer(
   const buildVisualForWarband = (wb: Warband): WarbandVisual => {
     const palette = factionPalette(wb.factionId);
     const baseRingMat = new THREE.MeshBasicMaterial({
-      color: palette.accent,
+      color: palette.primary,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.95,
       side: THREE.DoubleSide,
       depthWrite: false
     });
@@ -432,6 +455,7 @@ export function createWarbandRenderer(
       layout: layoutWarband(wb.regiments, wb.embarked),
       primary: new THREE.Color(palette.primary),
       accent: new THREE.Color(palette.accent),
+      emblem: factionEmblem(wb.factionId),
       heading: wb.embarked ? Math.PI / 2 : 0,
       baseY: 0,
       embarked: wb.embarked,
@@ -501,8 +525,8 @@ export function createWarbandRenderer(
         vis.baseRingMat.color.setHex(0x708090);
         vis.baseRingMat.opacity = 0.55;
       } else {
-        vis.baseRingMat.color.setHex(palette.accent);
-        vis.baseRingMat.opacity = 0.85;
+        vis.baseRingMat.color.setHex(palette.primary);
+        vis.baseRingMat.opacity = 0.95;
       }
     }
 
@@ -523,7 +547,7 @@ export function createWarbandRenderer(
     for (const part of [bodyPart, bodyOutlinePart, headPart, shieldPart, spearPart, bowPart]) {
       ensureCapacity(part, figures);
     }
-    for (const part of [polePart, clothPart]) ensureCapacity(part, visuals.size);
+    for (const part of [polePart, clothPart, ...emblemParts.values()]) ensureCapacity(part, visuals.size);
     for (const part of [shipWoodPart, shipSailPart, shipAccentPart]) ensureCapacity(part, ships);
   };
 
@@ -620,11 +644,9 @@ export function createWarbandRenderer(
 
       const b = vis.layout.banner;
       writeInstance(polePart, placeLocal(b.x, 0, b.z, 0, 1));
-      writeInstance(
-        clothPart,
-        placeLocal(b.x, 0.7, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1),
-        vis.primary
-      );
+      const clothMatrix = placeLocal(b.x, 0.7, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1);
+      writeInstance(clothPart, clothMatrix, vis.primary);
+      writeInstance(emblemParts.get(vis.emblem)!, clothMatrix, vis.accent);
     }
 
     for (const part of parts) {
