@@ -35,7 +35,7 @@ interface SeedMatrixCase {
 }
 
 const SEED_MATRIX: readonly SeedMatrixCase[] = [
-  // Small (22x16, 2-4 players) - 9 distinct seeds
+  // Small (44x32, 2-4 players) - 9 distinct seeds
   { seed: 1001, size: "small", climate: "fjord", playerCount: 2 },
   { seed: 1002, size: "small", climate: "fjord", playerCount: 4 },
   { seed: 1003, size: "small", climate: "fjord", playerCount: 3 },
@@ -45,7 +45,7 @@ const SEED_MATRIX: readonly SeedMatrixCase[] = [
   { seed: 3001, size: "small", climate: "riverlands", playerCount: 2 },
   { seed: 3002, size: "small", climate: "riverlands", playerCount: 4 },
   { seed: 3003, size: "small", climate: "riverlands", playerCount: 3 },
-  // Medium (28x20, 2-6 players) - 9 distinct seeds
+  // Medium (56x40, 2-6 players) - 9 distinct seeds
   { seed: 4001, size: "medium", climate: "fjord", playerCount: 4 },
   { seed: 4002, size: "medium", climate: "fjord", playerCount: 6 },
   { seed: 4003, size: "medium", climate: "fjord", playerCount: 5 },
@@ -55,7 +55,7 @@ const SEED_MATRIX: readonly SeedMatrixCase[] = [
   { seed: 6001, size: "medium", climate: "riverlands", playerCount: 4 },
   { seed: 6002, size: "medium", climate: "riverlands", playerCount: 6 },
   { seed: 6003, size: "medium", climate: "riverlands", playerCount: 5 },
-  // Large (34x24, 2-8 players) - 9 distinct seeds
+  // Large (68x48, 2-8 players) - 9 distinct seeds
   { seed: 7001, size: "large", climate: "fjord", playerCount: 6 },
   { seed: 7002, size: "large", climate: "fjord", playerCount: 8 },
   { seed: 7003, size: "large", climate: "fjord", playerCount: 8 },
@@ -70,20 +70,20 @@ const SEED_MATRIX: readonly SeedMatrixCase[] = [
 describe("M8 Seeded Procedural Map Generator", () => {
   it("exposes expected size presets, climates, and IMapGenerator implementation", () => {
     expect(MAP_SIZE_PRESETS.small).toEqual({
-      width: 22,
-      height: 16,
+      width: 44,
+      height: 32,
       minPlayers: 2,
       maxPlayers: 4
     });
     expect(MAP_SIZE_PRESETS.medium).toEqual({
-      width: 28,
-      height: 20,
+      width: 56,
+      height: 40,
       minPlayers: 2,
       maxPlayers: 6
     });
     expect(MAP_SIZE_PRESETS.large).toEqual({
-      width: 34,
-      height: 24,
+      width: 68,
+      height: 48,
       minPlayers: 2,
       maxPlayers: 8
     });
@@ -212,11 +212,10 @@ describe("M8 Seeded Procedural Map Generator", () => {
       const startNames = new Set(mapDef.starts.map((s) => s.name));
       expect(startNames.size).toBe(tc.playerCount);
 
-      // 3. Neutral settlements (2-4 beyond player starts)
+      // 3. Neutral settlements beyond player starts
       const settlementTiles = mapDef.tiles.filter((t) => t.terrain === "SETTLEMENT");
       const neutralCount = settlementTiles.length - tc.playerCount;
-      expect(neutralCount).toBeGreaterThanOrEqual(2);
-      expect(neutralCount).toBeLessThanOrEqual(4);
+      expect(neutralCount).toBe({ small: 8, medium: 12, large: 16 }[tc.size]);
 
       // 4. Amphibious reachability from start 0 to all other starts
       const hexMap = HexMap.fromDefinition(mapDef);

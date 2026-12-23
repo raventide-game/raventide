@@ -39,6 +39,7 @@ import {
   type MapDefinition,
   type MapTile
 } from "../index.js";
+import { CLASSIC_TWIN_FJORDS_MAP } from "./fixtures/classicTwinFjords.js";
 
 const engineSrcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -364,9 +365,9 @@ describe("M1 Deterministic Pathfinding (Rivers, Elevation, Passes, Naval)", () =
   });
 
   it("computes deterministic identical paths and reachable sets on Twin Fjords", () => {
-    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-    const start0 = TWIN_FJORDS_MAP.starts[0]!;
-    const start1 = TWIN_FJORDS_MAP.starts[1]!;
+    const map = HexMap.fromDefinition(CLASSIC_TWIN_FJORDS_MAP);
+    const start0 = CLASSIC_TWIN_FJORDS_MAP.starts[0]!;
+    const start1 = CLASSIC_TWIN_FJORDS_MAP.starts[1]!;
 
     const p1 = pathfinder.findPath(map, start0, start1, "land");
     const p2 = pathfinder.findPath(map, start0, start1, "land");
@@ -638,7 +639,7 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
   });
 
   it("guards HexMap.getTileIndex and getNeighborIndex against NaN, floats, and out-of-bounds indices", () => {
-    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const map = HexMap.fromDefinition(CLASSIC_TWIN_FJORDS_MAP);
     expect(map.getTileIndex(Number.NaN, 0)).toBe(-1);
     expect(map.getTileIndex(0, Number.NaN)).toBe(-1);
     expect(map.getTileIndex(1, 0.5)).toBe(-1);
@@ -683,15 +684,15 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
     expect(val.errors.some((e) => /MAX_ABS_COORD/i.test(e))).toBe(true);
     expect(() => HexMap.fromDefinition(overflowDef)).toThrow(RangeError);
 
-    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const map = HexMap.fromDefinition(CLASSIC_TWIN_FJORDS_MAP);
     expect(() =>
-      pathfinder.findReachable(map, TWIN_FJORDS_MAP.starts[0]!, MAX_PATH_COST + 1, "land")
+      pathfinder.findReachable(map, CLASSIC_TWIN_FJORDS_MAP.starts[0]!, MAX_PATH_COST + 1, "land")
     ).toThrow(RangeError);
   });
 
   it("produces bit-identical paths regardless of input tile array permutation", () => {
     const rng = Xoshiro128StarStar.fromSeed(987654);
-    const shuffledTiles = [...TWIN_FJORDS_MAP.tiles];
+    const shuffledTiles = [...CLASSIC_TWIN_FJORDS_MAP.tiles];
     for (let i = shuffledTiles.length - 1; i > 0; i--) {
       const j = rng.nextInt(i + 1);
       const tmp = shuffledTiles[i]!;
@@ -699,9 +700,9 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
       shuffledTiles[j] = tmp;
     }
 
-    const baseMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const baseMap = HexMap.fromDefinition(CLASSIC_TWIN_FJORDS_MAP);
     const shuffledMap = HexMap.fromDefinition({
-      ...TWIN_FJORDS_MAP,
+      ...CLASSIC_TWIN_FJORDS_MAP,
       tiles: shuffledTiles
     });
 
@@ -720,7 +721,7 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
   });
 
   it("routes Twin Fjords central river continuously through elevation-1 valley tiles to the row 15 bay", () => {
-    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const map = HexMap.fromDefinition(CLASSIC_TWIN_FJORDS_MAP);
 
     // No water tile may carry river edges
     for (const tile of map.tiles) {
@@ -744,11 +745,11 @@ describe("M1 Audit Regression Tests (Trust Boundaries, Bounds, Amphibious, Deter
     const mouthCoast = map.getTileAt(10 - Math.floor(15 / 2), 15);
     expect(mouthCoast?.terrain).toBe("COAST");
 
-    // TWIN_FJORDS_MAP and HexMap collections must be frozen
-    expect(Object.isFrozen(TWIN_FJORDS_MAP)).toBe(true);
-    expect(Object.isFrozen(TWIN_FJORDS_MAP.tiles)).toBe(true);
-    expect(Object.isFrozen(TWIN_FJORDS_MAP.tiles[0])).toBe(true);
-    expect(Object.isFrozen(TWIN_FJORDS_MAP.starts)).toBe(true);
+    // CLASSIC_TWIN_FJORDS_MAP and HexMap collections must be frozen
+    expect(Object.isFrozen(CLASSIC_TWIN_FJORDS_MAP)).toBe(true);
+    expect(Object.isFrozen(CLASSIC_TWIN_FJORDS_MAP.tiles)).toBe(true);
+    expect(Object.isFrozen(CLASSIC_TWIN_FJORDS_MAP.tiles[0])).toBe(true);
+    expect(Object.isFrozen(CLASSIC_TWIN_FJORDS_MAP.starts)).toBe(true);
     expect(Object.isFrozen(map.tiles)).toBe(true);
     expect(Object.isFrozen(map.starts)).toBe(true);
   });

@@ -28,7 +28,6 @@ import {
   sha256Hex,
   canonicalStringify,
   TsPathfinder,
-  TWIN_FJORDS_MAP,
   Xoshiro128StarStar,
   type BattleDoctrine,
   type GameState,
@@ -36,6 +35,7 @@ import {
   type NavalBattleInput,
   type RationingPolicy
 } from "../index.js";
+import { CLASSIC_TWIN_FJORDS_MAP as TWIN_FJORDS_MAP } from "./fixtures/classicTwinFjords.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const wasmPath = path.join(engineRoot, "wasm", "raventide_sim_wasm.wasm");

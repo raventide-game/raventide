@@ -52,9 +52,9 @@ describe("M8 Full Handcrafted Map Suite & Validator", () => {
 
   it("validates all 3 handcrafted maps and verifies disk JSON parity", () => {
     const expectedFiles: ReadonlyArray<readonly [MapDefinition, string, number, number]> = [
-      [TWIN_FJORDS_MAP, "twin-fjords.json", 4, 432],
-      [NORTH_SEA_RIM_MAP, "north-sea-rim.json", 6, 660],
-      [RIVERS_OF_THE_RUS_MAP, "rivers-of-the-rus.json", 8, 816]
+      [TWIN_FJORDS_MAP, "twin-fjords.json", 4, 1728],
+      [NORTH_SEA_RIM_MAP, "north-sea-rim.json", 6, 2640],
+      [RIVERS_OF_THE_RUS_MAP, "rivers-of-the-rus.json", 8, 3264]
     ];
 
     const pathfinder = new TsPathfinder();

@@ -1,22 +1,8 @@
-import {
-  axialKey,
-  hexNeighbor,
-  oppositeDirection,
-  setRiverOnEdge,
-  type AxialCoord,
-  type HexDirection
-} from "../hex/coords.js";
-import type { TerrainType } from "../hex/terrain.js";
-import {
-  MAP_SCHEMA_VERSION,
-  type ElevationTier,
-  type MapDefinition,
-  type MapTile,
-  type StartPosition
-} from "./schema.js";
+import { buildScaledMap } from "./scaledMap.js";
+import type { MapDefinition } from "./schema.js";
 
 /**
- * Handcrafted Map #2: The North Sea Rim (30 x 22, 660 hexes, 2-6 factions).
+ * Handcrafted Map #2: The North Sea Rim (2-6 factions; 30x22 source layout, upscaled).
  * Odd-r offset layout converted to pointy-top axial coordinates (q = col - floor(row / 2), r = row).
  *
  * Legend:
@@ -51,286 +37,64 @@ const NORTH_SEA_RIM_ROWS: readonly string[] = [
   "~~cc...fff..h..fFFff..hh..fhhh"  // row 21
 ];
 
-const SETTLEMENT_METADATA: Readonly<
-  Record<string, { readonly name: string; readonly hasHarbor: boolean }>
-> = {
-  "15,3": { name: "Hordaland", hasHarbor: true },
-  "25,8": { name: "Kaupang", hasHarbor: true },
-  "21,18": { name: "Ribe", hasHarbor: true },
-  "11,19": { name: "Dorestad", hasHarbor: true },
-  "5,13": { name: "Eoforwic", hasHarbor: true },
-  "5,4": { name: "Lindisness", hasHarbor: true },
-  "11,7": { name: "Orkneyjar", hasHarbor: true },
-  "2,9": { name: "Jorvik", hasHarbor: false },
-  "26,17": { name: "Hedeby", hasHarbor: true }
-};
-
-/**
- * Hex-edge rivers specified as pairs of adjacent offset (col, row) coordinates.
- * Alternating vertical + diagonal shared hex edges form continuous vertex-to-vertex
- * rivers flowing from highlands into coastal fjords and estuaries.
- * Both sides of each edge receive the symmetric river bit.
- */
-const RIVER_OFFSET_PAIRS: ReadonlyArray<
-  readonly [readonly [number, number], readonly [number, number]]
-> = [
-  // Norwegian highland river flowing south into Skagerrak between Hordaland and Kaupang
-  [
-    [22, 3],
-    [23, 3]
+export const NORTH_SEA_RIM_MAP: MapDefinition = buildScaledMap({
+  id: "north-sea-rim",
+  name: "The North Sea Rim",
+  description:
+    "Storm-lashed fjords of Scandinavia, the open North Sea bridged by Shetland and Orkney stepping stones, and the fertile British and Frisian coasts ringed by longship lanes.",
+  minPlayers: 2,
+  maxPlayers: 6,
+  rows: NORTH_SEA_RIM_ROWS,
+  width: 60,
+  height: 44,
+  seed: 5133138,
+  rivers: [
+    [[44, 6], [45, 10], [46, 14]],
+    [[4, 20], [7, 22], [8, 24]],
+    [[23, 42], [24, 40], [22, 37]],
+    [[45, 42], [44, 38], [42, 36]],
+    [[8, 2], [5, 7], [8, 12]],
+    [[3, 32], [7, 34], [12, 33]],
+    [[54, 3], [52, 10], [50, 15]],
+    [[30, 43], [32, 39], [29, 36]]
   ],
-  [
-    [22, 3],
-    [23, 4]
+  starts: [
+    { name: "Hordaland", at: [31, 12], harbor: true },
+    { name: "Kaupang", at: [49, 15], harbor: true },
+    { name: "Ribe", at: [37, 42], harbor: true },
+    { name: "Dorestad", at: [15, 38], harbor: true },
+    { name: "Eoforwic", at: [10, 26], harbor: true },
+    { name: "Lindisness", at: [10, 8], harbor: true }
   ],
-  [
-    [22, 4],
-    [23, 4]
-  ],
-  [
-    [23, 4],
-    [22, 5]
-  ],
-  [
-    [22, 5],
-    [23, 5]
-  ],
-  [
-    [22, 5],
-    [23, 6]
-  ],
-  [
-    [22, 6],
-    [23, 6]
-  ],
-  [
-    [23, 6],
-    [22, 7]
-  ],
-  [
-    [22, 7],
-    [23, 7]
-  ],
-  // Northumbrian / Yorkshire river winding past Jorvik to the Humber/North Sea coast north of Eoforwic
-  [
-    [2, 10],
-    [3, 10]
-  ],
-  [
-    [3, 10],
-    [2, 11]
-  ],
-  [
-    [3, 10],
-    [3, 11]
-  ],
-  [
-    [3, 11],
-    [4, 10]
-  ],
-  [
-    [3, 11],
-    [4, 11]
-  ],
-  [
-    [4, 11],
-    [4, 12]
-  ],
-  // Frisian / Rhine river flowing north from southern hills past Dorestad to the coast
-  [
-    [11, 21],
-    [12, 21]
-  ],
-  [
-    [11, 21],
-    [12, 20]
-  ],
-  [
-    [11, 20],
-    [12, 20]
-  ],
-  [
-    [12, 20],
-    [11, 19]
-  ],
-  [
-    [11, 19],
-    [12, 19]
-  ],
-  // Jutland river flowing north-northwest from southern hills past Ribe to the Wadden coast
-  [
-    [22, 21],
-    [23, 21]
-  ],
-  [
-    [22, 21],
-    [23, 20]
-  ],
-  [
-    [22, 20],
-    [23, 20]
-  ],
-  [
-    [22, 20],
-    [22, 19]
-  ],
-  [
-    [21, 19],
-    [22, 19]
-  ],
-  [
-    [21, 19],
-    [22, 18]
-  ],
-  [
-    [21, 18],
-    [22, 18]
+  holds: [
+    { name: "Orkneyjar", at: [22, 14], harbor: true },
+    { name: "Jorvik", at: [4, 18] },
+    { name: "Hedeby", at: [52, 34], harbor: true },
+    { name: "Hjaltland", at: [26, 11], harbor: true },
+    { name: "Katanes", at: [10, 4], harbor: true },
+    { name: "Dunholm", at: [9, 20] },
+    { name: "Snotingaham", at: [4, 28] },
+    { name: "Lundenwic", at: [9, 36], harbor: true },
+    { name: "Thetford", at: [10, 31] },
+    { name: "Hamwic", at: [4, 39], harbor: true },
+    { name: "Quentovic", at: [16, 40], harbor: true },
+    { name: "Aachen", at: [30, 40] },
+    { name: "Stavoren", at: [26, 35], harbor: true },
+    { name: "Jever", at: [36, 39], harbor: true },
+    { name: "Aros", at: [49, 29], harbor: true },
+    { name: "Viborg", at: [45, 27] },
+    { name: "Lindholm", at: [46, 22], harbor: true },
+    { name: "Skiringssal", at: [45, 15], harbor: true },
+    { name: "Vestfold", at: [47, 9] },
+    { name: "Hamar", at: [49, 3] },
+    { name: "Nidaros", at: [32, 2], harbor: true },
+    { name: "Sogn", at: [33, 10], harbor: true },
+    { name: "Agder", at: [40, 19], harbor: true },
+    { name: "Uppsala", at: [56, 11] },
+    { name: "Skara", at: [56, 24] },
+    { name: "Lund", at: [55, 31] },
+    { name: "Bremen", at: [40, 42] },
+    { name: "Dumbarton", at: [3, 8] },
+    { name: "Iona", at: [3, 13], harbor: true }
   ]
-];
-
-function offsetToAxial(col: number, row: number): AxialCoord {
-  return {
-    q: col - Math.floor(row / 2),
-    r: row
-  };
-}
-
-function charToTerrain(ch: string): {
-  terrain: TerrainType;
-  elevation: ElevationTier;
-  isPass?: boolean;
-} {
-  switch (ch) {
-    case "~":
-      return { terrain: "DEEP_SEA", elevation: 0 };
-    case "c":
-      return { terrain: "COAST", elevation: 0 };
-    case ".":
-      return { terrain: "FARMLAND", elevation: 1 };
-    case "f":
-      return { terrain: "LIGHT_FOREST", elevation: 1 };
-    case "F":
-      return { terrain: "DENSE_FOREST", elevation: 1 };
-    case "h":
-      return { terrain: "HILLS", elevation: 2 };
-    case "M":
-      return { terrain: "MOUNTAINS", elevation: 3 };
-    case "P":
-      return { terrain: "MOUNTAINS", elevation: 3, isPass: true };
-    case "t":
-      return { terrain: "TUNDRA", elevation: 1 };
-    case "S":
-      return { terrain: "SETTLEMENT", elevation: 1 };
-    default:
-      throw new Error(`Unknown North Sea Rim terrain char "${ch}"`);
-  }
-}
-
-function buildNorthSeaRimMap(): MapDefinition {
-  const mutableTiles = new Map<
-    string,
-    {
-      q: number;
-      r: number;
-      terrain: TerrainType;
-      elevation: ElevationTier;
-      riverEdges: number;
-      isPass?: boolean;
-      settlementName?: string;
-      hasHarbor?: boolean;
-    }
-  >();
-
-  for (let row = 0; row < NORTH_SEA_RIM_ROWS.length; row++) {
-    const line = NORTH_SEA_RIM_ROWS[row]!;
-    if (line.length !== 30) {
-      throw new Error(`Row ${row} must have length 30, got ${line.length}`);
-    }
-    for (let col = 0; col < line.length; col++) {
-      const ch = line[col]!;
-      const coord = offsetToAxial(col, row);
-      const spec = charToTerrain(ch);
-      const offsetKey = `${col},${row}`;
-      const settlement = SETTLEMENT_METADATA[offsetKey];
-      const tile: {
-        q: number;
-        r: number;
-        terrain: TerrainType;
-        elevation: ElevationTier;
-        riverEdges: number;
-        isPass?: boolean;
-        settlementName?: string;
-        hasHarbor?: boolean;
-      } = {
-        q: coord.q,
-        r: coord.r,
-        terrain: spec.terrain,
-        elevation: spec.elevation,
-        riverEdges: 0
-      };
-      if (spec.isPass) {
-        tile.isPass = true;
-      }
-      if (settlement) {
-        tile.settlementName = settlement.name;
-        if (settlement.hasHarbor) {
-          tile.hasHarbor = true;
-        }
-      }
-      mutableTiles.set(axialKey(coord), tile);
-    }
-  }
-
-  for (const [fromOff, toOff] of RIVER_OFFSET_PAIRS) {
-    const a = offsetToAxial(fromOff[0], fromOff[1]);
-    const b = offsetToAxial(toOff[0], toOff[1]);
-    const tileA = mutableTiles.get(axialKey(a));
-    const tileB = mutableTiles.get(axialKey(b));
-    if (!tileA || !tileB) {
-      throw new Error(`Invalid river pair (${fromOff.join(",")})-(${toOff.join(",")})`);
-    }
-    let matchedDir: HexDirection | null = null;
-    for (let d = 0; d < 6; d++) {
-      const dir = d as HexDirection;
-      const n = hexNeighbor(a, dir);
-      if (n.q === b.q && n.r === b.r) {
-        matchedDir = dir;
-        break;
-      }
-    }
-    if (matchedDir === null) {
-      throw new Error(
-        `River pair (${fromOff.join(",")}) and (${toOff.join(",")}) are not adjacent hexes`
-      );
-    }
-    tileA.riverEdges = setRiverOnEdge(tileA.riverEdges, matchedDir);
-    tileB.riverEdges = setRiverOnEdge(tileB.riverEdges, oppositeDirection(matchedDir));
-  }
-
-  const starts: readonly StartPosition[] = Object.freeze([
-    Object.freeze({ slot: 0, ...offsetToAxial(15, 3), name: "Hordaland" }),
-    Object.freeze({ slot: 1, ...offsetToAxial(25, 8), name: "Kaupang" }),
-    Object.freeze({ slot: 2, ...offsetToAxial(21, 18), name: "Ribe" }),
-    Object.freeze({ slot: 3, ...offsetToAxial(11, 19), name: "Dorestad" }),
-    Object.freeze({ slot: 4, ...offsetToAxial(5, 13), name: "Eoforwic" }),
-    Object.freeze({ slot: 5, ...offsetToAxial(5, 4), name: "Lindisness" })
-  ]);
-
-  const tiles: readonly MapTile[] = Object.freeze(
-    [...mutableTiles.values()].map((t) => Object.freeze(t))
-  );
-
-  return Object.freeze({
-    schemaVersion: MAP_SCHEMA_VERSION,
-    id: "north-sea-rim",
-    name: "The North Sea Rim",
-    description:
-      "Storm-lashed fjords of Scandinavia, the open North Sea bridged by Shetland and Orkney stepping stones, and the fertile British and Frisian coasts ringed by longship lanes.",
-    minPlayers: 2,
-    maxPlayers: 6,
-    tiles,
-    starts
-  });
-}
-
-export const NORTH_SEA_RIM_MAP: MapDefinition = buildNorthSeaRimMap();
+});

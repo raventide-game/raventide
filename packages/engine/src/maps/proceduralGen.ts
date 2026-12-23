@@ -20,9 +20,9 @@ import {
 } from "./schema.js";
 
 export const MAP_SIZE_PRESETS = {
-  small: { width: 22, height: 16, minPlayers: 2, maxPlayers: 4 },
-  medium: { width: 28, height: 20, minPlayers: 2, maxPlayers: 6 },
-  large: { width: 34, height: 24, minPlayers: 2, maxPlayers: 8 }
+  small: { width: 44, height: 32, minPlayers: 2, maxPlayers: 4 },
+  medium: { width: 56, height: 40, minPlayers: 2, maxPlayers: 6 },
+  large: { width: 68, height: 48, minPlayers: 2, maxPlayers: 8 }
 } as const;
 
 export type MapSizePreset = keyof typeof MAP_SIZE_PRESETS;
@@ -271,7 +271,7 @@ export function evaluateStartBalance(map: MapDefinition): StartBalanceReport {
 // Deterministic 2D Multi-Octave Value Noise
 // ---------------------------------------------------------------------------
 
-class ValueNoise2D {
+export class ValueNoise2D {
   private readonly perm: Uint8Array;
   private readonly values: Float64Array;
 
@@ -340,7 +340,7 @@ class ValueNoise2D {
 // Internal Flat Grid Representation
 // ---------------------------------------------------------------------------
 
-interface MutableGrid {
+export interface MutableGrid {
   readonly width: number;
   readonly height: number;
   readonly count: number;
@@ -360,7 +360,7 @@ interface MutableGrid {
   readonly settlementName: (string | undefined)[];
 }
 
-function createGrid(width: number, height: number): MutableGrid {
+export function createGrid(width: number, height: number): MutableGrid {
   const count = width * height;
   const q = new Int32Array(count);
   const r = new Int32Array(count);
@@ -433,7 +433,7 @@ function clearRiverEdgesOnTile(grid: MutableGrid, idx: number): void {
   }
 }
 
-function setTileTerrain(grid: MutableGrid, idx: number, terrain: TerrainType, isPass = false): void {
+export function setTileTerrain(grid: MutableGrid, idx: number, terrain: TerrainType, isPass = false): void {
   grid.terrain[idx] = terrain;
   grid.elevation[idx] = defaultElevationFor(terrain);
   grid.isPass[idx] = terrain === "MOUNTAINS" && isPass ? 1 : 0;
@@ -460,7 +460,7 @@ function isLandPassableIdx(grid: MutableGrid, idx: number): boolean {
   return true;
 }
 
-function findDirBetween(grid: MutableGrid, aIdx: number, bIdx: number): HexDirection | -1 {
+export function findDirBetween(grid: MutableGrid, aIdx: number, bIdx: number): HexDirection | -1 {
   const base = aIdx * 6;
   for (let d = 0; d < 6; d++) {
     if (grid.neighbors[base + d] === bIdx) {
@@ -470,7 +470,7 @@ function findDirBetween(grid: MutableGrid, aIdx: number, bIdx: number): HexDirec
   return -1;
 }
 
-function addSymmetricRiverEdge(grid: MutableGrid, aIdx: number, bIdx: number): boolean {
+export function addSymmetricRiverEdge(grid: MutableGrid, aIdx: number, bIdx: number): boolean {
   if (isWaterTerrain(grid.terrain[aIdx]!) || isWaterTerrain(grid.terrain[bIdx]!)) {
     return false;
   }
@@ -487,7 +487,7 @@ function hasRiverBetween(grid: MutableGrid, aIdx: number, bIdx: number): boolean
   return (grid.riverEdges[aIdx]! & (1 << dir)) !== 0;
 }
 
-function classifyWater(grid: MutableGrid, climate: MapClimate): void {
+export function classifyWater(grid: MutableGrid, climate: MapClimate): void {
   const { count, neighbors, terrain, elevation, carvedCoast } = grid;
   for (let i = 0; i < count; i++) {
     if (!isWaterTerrain(terrain[i]!)) continue;
@@ -529,7 +529,7 @@ function classifyWater(grid: MutableGrid, climate: MapClimate): void {
   }
 }
 
-function refreshHarbors(grid: MutableGrid): void {
+export function refreshHarbors(grid: MutableGrid): void {
   const { count, neighbors, terrain, hasHarbor } = grid;
   for (let i = 0; i < count; i++) {
     if (terrain[i] !== "SETTLEMENT") {
@@ -568,7 +568,7 @@ function generateHeightAndTerrain(
   const offMy = rng.nextU32() / 0x100000000 * 32;
 
   // Climate-specific deterministic macro features (pure IEEE-754 algebraic math)
-  const fjordCount = size === "small" ? 2 : size === "medium" ? 3 : 4;
+  const fjordCount = size === "small" ? 3 : size === "medium" ? 4 : 5;
   const fjords: { uCenter: number; topV: number; width: number; amp: number; phase: number }[] = [];
   for (let f = 0; f < fjordCount; f++) {
     const slotCenter = (f + 0.5) / fjordCount;
@@ -610,8 +610,8 @@ function generateHeightAndTerrain(
       const nx = (x + (y & 1) * 0.5) / width;
       const ny = y / height;
 
-      const hBase = heightNoise.fbm(nx + offHx, ny + offHy, 3.4);
-      const mBase = moistureNoise.fbm(nx + offMx, ny + offMy, 3.8);
+      const hBase = heightNoise.fbm(nx + offHx, ny + offHy, 6.4);
+      const mBase = moistureNoise.fbm(nx + offMx, ny + offMy, 7.2);
       grid.moisture[idx] = mBase;
 
       let h = hBase;
@@ -821,23 +821,8 @@ function generateRivers(
   const { count, neighbors, terrain, rawHeight } = grid;
 
   const targetRivers =
-    climate === "riverlands"
-      ? size === "small"
-        ? 4
-        : size === "medium"
-          ? 5
-          : 6
-      : climate === "fjord"
-        ? size === "small"
-          ? 3
-          : size === "medium"
-            ? 4
-            : 5
-        : size === "small"
-          ? 2
-          : size === "medium"
-            ? 3
-            : 4;
+    (climate === "riverlands" ? 10 : climate === "fjord" ? 8 : 6) +
+    (size === "small" ? 0 : size === "medium" ? 3 : 6);
 
   // Collect high-elevation inland source edges (pair of adjacent land tiles)
   interface SourceCandidate {
@@ -873,7 +858,7 @@ function generateRivers(
 
   const usedSourceTiles: number[] = [];
   let riversPlaced = 0;
-  const maxSteps = size === "small" ? 20 : size === "medium" ? 28 : 36;
+  const maxSteps = size === "small" ? 40 : size === "medium" ? 56 : 72;
 
   const tryTraceRiver = (
     startA: number,
@@ -1021,7 +1006,7 @@ function generateRivers(
 // Stage 4: Start Positions, Balancing, Neutral Settlements
 // ---------------------------------------------------------------------------
 
-function getIndicesWithinRadius(grid: MutableGrid, centerIdx: number, maxRadius: number): { idx: number; dist: number }[] {
+export function getIndicesWithinRadius(grid: MutableGrid, centerIdx: number, maxRadius: number): { idx: number; dist: number }[] {
   const results: { idx: number; dist: number }[] = [];
   const cq = grid.q[centerIdx]!;
   const cr = grid.r[centerIdx]!;
@@ -1419,7 +1404,7 @@ function placeNeutralSettlements(
   namePool: readonly string[],
   rng: Xoshiro128StarStar
 ): number[] {
-  const targetNeutrals = size === "small" ? 2 : size === "medium" ? 3 : 4;
+  const targetNeutrals = size === "small" ? 8 : size === "medium" ? 12 : 16;
   const placed: number[] = [];
   const allHolds = [...startIndices];
 
@@ -1443,7 +1428,7 @@ function placeNeutralSettlements(
         const d = hexDistanceCoords(grid.q[i]!, grid.r[i]!, grid.q[h]!, grid.r[h]!);
         if (d < minD) minD = d;
       }
-      if (minD < 3) continue;
+      if (minD < 4) continue;
 
       // Prefer well-spaced central/strategic tiles
       const dx = (c - cx) / Math.max(1, cx);
@@ -1627,7 +1612,7 @@ function carveCorridorToComponent(
   }
 }
 
-function ensureConnectivity(grid: MutableGrid, importantIndices: readonly number[]): void {
+export function ensureConnectivity(grid: MutableGrid, importantIndices: readonly number[]): void {
   if (importantIndices.length < 2) return;
   const anchor = importantIndices[0]!;
   const visited = new Uint8Array(grid.count);
@@ -1764,7 +1749,7 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
     );
   }
 
-  // 4. Place 2-4 neutral settlements spaced away from starts
+  // 4. Place neutral settlements spaced away from starts
   const neutralIndices = placeNeutralSettlements(
     grid,
     startIndices,

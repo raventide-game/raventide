@@ -17,7 +17,7 @@ function axialOf(col: number, row: number): [number, number] {
 
 function mirrorAxial(q: number, r: number): [number, number] {
   const [col, row] = offsetOf(q, r);
-  const mirrorCol = row % 2 === 0 ? 22 - col : 21 - col;
+  const mirrorCol = row % 2 === 0 ? 46 - col : 45 - col;
   return axialOf(mirrorCol, row);
 }
 

@@ -310,7 +310,7 @@ interface BatchShadow {
   futureLiftedSiegeIds: Set<string>;
 }
 
-const MAX_PATH_SEARCH_DISTANCE = 26;
+const MAX_PATH_SEARCH_DISTANCE = 128;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
 const BOT_MINOR_TARGET_PENALTY = 12;

@@ -41,7 +41,6 @@ import {
   TRAINING_CAP_MEAD_HALL,
   TRAINING_CAP_MEAD_HALL_DOCTRINE,
   TRAINING_CAP_YARD,
-  TWIN_FJORDS_MAP,
   WORKSHOP_BASE_MASTERY_GAIN,
   WORKSHOP_BUILDING_KINDS,
   WORKSHOP_IDLE_DECAY,
@@ -52,6 +51,7 @@ import {
   type ISimEngine,
   type LandBattleInput
 } from "../index.js";
+import { CLASSIC_TWIN_FJORDS_MAP as TWIN_FJORDS_MAP } from "./fixtures/classicTwinFjords.js";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const wasmPath = path.join(engineRoot, "wasm", "raventide_sim_wasm.wasm");
