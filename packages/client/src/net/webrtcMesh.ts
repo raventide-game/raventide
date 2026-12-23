@@ -34,6 +34,10 @@ export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: "stun:stun.cloudflare.com:3478" }
 ];
 const LOOPBACK_RELAY_HOSTS = new Set<string>(["localhost", "127.0.0.1", "[::1]"]);
+const RELAY_UNAVAILABLE_MESSAGE =
+  "Signaling relay is unavailable. Manual offer and answer (copy and paste) still work.";
+const RELAY_CLOSED_BEFORE_OPEN_MESSAGE =
+  "Signaling relay closed before it opened and is unavailable. Manual offer and answer (copy and paste) still work.";
 const CHUNK_PAYLOAD_CHARS = 16_384;
 const MAX_CHUNKS_PER_MESSAGE = 512;
 const MAX_INFLIGHT_CHUNKS_PER_PEER = 32;
@@ -1688,7 +1692,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
   private openRelaySocket(url: string): void {
     try {
       const ws = this.createWebSocketFn(url);
+      let opened = false;
       ws.onopen = () => {
+        opened = true;
         if (!this.disposed) {
           this.sendPresence();
         }
@@ -1714,12 +1720,13 @@ export class WebRtcMeshTransport implements IPeerTransport {
         }
       };
       ws.onerror = () => {
-        this.emitError("Relay WebSocket encountered an error");
+        this.emitError(RELAY_UNAVAILABLE_MESSAGE);
       };
       ws.onclose = () => {
         if (this.relaySocket === ws) {
           this.relaySocket = null;
         }
+        this.emitError(opened ? RELAY_UNAVAILABLE_MESSAGE : RELAY_CLOSED_BEFORE_OPEN_MESSAGE);
       };
       this.relaySocket = ws;
     } catch (err) {

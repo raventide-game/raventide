@@ -336,6 +336,23 @@ class FakeRTCPeerConnection implements RTCPeerConnectionLike {
   }
 }
 
+class UnopenedWebSocket implements WebSocketLike {
+  readyState = 0;
+  onopen: ((ev: Event) => unknown) | null = null;
+  onmessage: ((ev: MessageEvent) => unknown) | null = null;
+  onerror: ((ev: Event) => unknown) | null = null;
+  onclose: ((ev: Event) => unknown) | null = null;
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.(new Event("open"));
+  }
+
+  send(): void {}
+
+  close(): void {}
+}
+
 class FakeWebSocketHub {
   private readonly sockets = new Set<FakeWebSocket>();
   readonly urlsOpened: string[] = [];
@@ -1031,6 +1048,53 @@ describe("M9 WebRtcMeshTransport", () => {
       "ws://127.0.0.1:8787/LOOP-ROOM",
       "ws://localhost:8787/LOOP-ROOM"
     ]);
+  });
+
+  it("tells the user that manual SDP still works when the relay is unavailable", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const sockets: UnopenedWebSocket[] = [];
+    const errors: string[] = [];
+    const peer = new WebRtcMeshTransport({
+      roomId: "RELAY-DOWN",
+      localPeerId: "peer-down",
+      relayUrl: "wss://relay.example.test",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null,
+      createWebSocket: () => {
+        const ws = new UnopenedWebSocket();
+        sockets.push(ws);
+        return ws;
+      }
+    });
+    await peer.connect({ onError: (detail) => errors.push(detail) });
+
+    sockets[0]!.onclose?.(new Event("close"));
+    expect(errors.at(-1)).toBe(
+      "Signaling relay closed before it opened and is unavailable. Manual offer and answer (copy and paste) still work."
+    );
+
+    const dropped = new WebRtcMeshTransport({
+      roomId: "RELAY-DROP",
+      localPeerId: "peer-drop",
+      relayUrl: "wss://relay.example.test",
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null,
+      createWebSocket: () => {
+        const ws = new UnopenedWebSocket();
+        sockets.push(ws);
+        return ws;
+      }
+    });
+    const droppedErrors: string[] = [];
+    await dropped.connect({ onError: (detail) => droppedErrors.push(detail) });
+    sockets[1]!.open();
+    sockets[1]!.onerror?.(new Event("error"));
+    expect(droppedErrors.at(-1)).toBe(
+      "Signaling relay is unavailable. Manual offer and answer (copy and paste) still work."
+    );
+
+    peer.disconnect();
+    dropped.disconnect();
   });
 
   it("rejects relay URLs that embed a username or password", async () => {
