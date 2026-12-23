@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Tooltip } from "./Tooltip";
+import { RegimentSummary } from "./UnitSummary";
+import { buildRegimentStats } from "./summaries";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -438,6 +441,11 @@ export function BattleModal({
     setErrorMsg("");
   };
 
+  const attackerRegimentTip = (regId: string) => {
+    const regiment = playerWarband?.regiments.find((r) => r.id === regId);
+    return regiment ? <RegimentSummary summary={buildRegimentStats(regiment)} /> : null;
+  };
+
   const updateRegimentOrder = (regId: string, order: GroupOrder): void => {
     setAttackers((prev) => prev.map((r) => (r.id === regId ? { ...r, order } : r)));
   };
@@ -643,9 +651,11 @@ export function BattleModal({
                     {attackers.map((reg) => (
                       <div key={reg.id} className="regiment-order-row" data-testid={`atk-reg-${reg.id}`}>
                         <div>
-                          <div className="building-name">
-                            {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
-                          </div>
+                          <Tooltip content={attackerRegimentTip(reg.id)}>
+                            <div className="building-name" tabIndex={0}>
+                              {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
+                            </div>
+                          </Tooltip>
                           <div className="building-meta">
                             XP {reg.xp} · Gear T{reg.gearTier}
                           </div>

@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { Tooltip } from "./Tooltip";
+import { buildRegimentTypeSummary, describeBuildingTier, formatCost } from "./summaries";
 import {
   BUILDING_KINDS,
   BUILDING_SPECS,
@@ -24,6 +26,7 @@ import {
   HALL_TIER_SPECS,
   isWorkshopBuilding,
   MAX_WORKSHOP_MASTERY_XP,
+  MOVE_COST_SCALE,
   RATIONING_POLICIES,
   RATIONING_SPECS,
   WORKSHOP_IDLE_GRACE_TURNS,
@@ -42,6 +45,31 @@ import {
   type Settlement,
   type SiegeState
 } from "@raventide/engine";
+
+function regimentTypeTip(kind: RecruitableRegimentKind) {
+  const detail = buildRegimentTypeSummary(kind);
+  const cost = formatCost({
+    timber: 0,
+    iron: detail.iron,
+    stone: 0,
+    silver: detail.silver
+  });
+  return (
+    <>
+      <span className="band-tip-meaning">{detail.label}</span>
+      <span>
+        Base MP {(detail.baseMp / MOVE_COST_SCALE).toFixed(1)} · Max {detail.maxCount} · Vision{" "}
+        {detail.visionBonus >= 0 ? `+${detail.visionBonus}` : detail.visionBonus}
+      </span>
+      <span>
+        Cost {detail.karls} Karls · {detail.food} Food · {cost}
+      </span>
+      <span>
+        Build time {detail.turns} turns at {detail.building}
+      </span>
+    </>
+  );
+}
 
 export interface SettlementDrawerProps {
   readonly settlement: Settlement;
@@ -63,15 +91,6 @@ export interface SettlementDrawerProps {
   readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
   readonly onSallyOut?: (() => void) | undefined;
   readonly onClose: () => void;
-}
-
-function formatCost(cost: ResourceBundle): string {
-  const parts: string[] = [];
-  if (cost.timber > 0) parts.push(`${cost.timber}T`);
-  if (cost.iron > 0) parts.push(`${cost.iron}I`);
-  if (cost.stone > 0) parts.push(`${cost.stone}St`);
-  if (cost.silver > 0) parts.push(`${cost.silver}Ag`);
-  return parts.join(" · ");
 }
 
 function formatSigned(val: number): string {
@@ -493,7 +512,23 @@ export function SettlementDrawer({
                     }
                     return (
                       <div key={kind} className="building-card">
-                        <div className="building-name">{spec.label}</div>
+                        <Tooltip
+                          content={
+                            <>
+                              <span className="band-tip-meaning">
+                                {spec.label} · {TRACK_LABEL[track]} track
+                              </span>
+                              {describeBuildingTier(spec).map((line) => (
+                                <span key={line}>{line}</span>
+                              ))}
+                              <span>
+                                Cost {formatCost(spec.cost)} · Build time {spec.buildTurns} turns
+                              </span>
+                            </>
+                          }
+                        >
+                          <div className="building-name">{spec.label}</div>
+                        </Tooltip>
                         <div className="building-meta">
                           {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
                         </div>
@@ -558,7 +593,9 @@ export function SettlementDrawer({
               }
               return (
                 <div key={kind} className="building-card" data-testid={`recruit-card-${kind}`}>
-                  <div className="building-name">{REGIMENT_SPECS[kind].label}</div>
+                  <Tooltip content={regimentTypeTip(kind)}>
+                    <div className="building-name">{REGIMENT_SPECS[kind].label}</div>
+                  </Tooltip>
                   <div className="building-meta">
                     {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
                     {spec.turns}t
