@@ -25,7 +25,9 @@ const FIGURE_KIND: Readonly<Record<RegimentKind, FigureKind>> = {
   HIRD_WARRIORS: "warrior",
   SPEARMEN: "spearman",
   ARCHERS: "archer",
-  SCOUTS: "scout"
+  SCOUTS: "scout",
+  AXEMEN: "warrior",
+  SHIP_CREW: "spearman"
 };
 
 const RANK_ORDER: readonly FigureKind[] = ["huskarl", "warrior", "spearman", "archer", "scout"];

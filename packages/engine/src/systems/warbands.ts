@@ -17,6 +17,7 @@ import type { HexMap } from "../maps/grid.js";
 import type { MapTile } from "../maps/schema.js";
 import type { ObserverSpec } from "../hex/visibility.js";
 import type { FactionId, GameState } from "../state/types.js";
+import type { BuildingKind } from "./economy.js";
 
 export const MAX_REGIMENTS_PER_WARBAND = 8;
 export const MAX_REGIMENT_XP = 850;
@@ -26,7 +27,9 @@ export type RegimentKind =
   | "SPEARMEN"
   | "ARCHERS"
   | "SCOUTS"
-  | "HUSKARLS";
+  | "HUSKARLS"
+  | "AXEMEN"
+  | "SHIP_CREW";
 
 export interface RegimentSpec {
   readonly kind: RegimentKind;
@@ -77,16 +80,40 @@ export const REGIMENT_SPECS: Readonly<Record<RegimentKind, RegimentSpec>> = {
     maxCount: 60,
     visionBonus: 0,
     detectsStealth: false
+  },
+  AXEMEN: {
+    kind: "AXEMEN",
+    label: "Axemen",
+    baseMp: 35,
+    maxCount: 70,
+    visionBonus: 0,
+    detectsStealth: false
+  },
+  SHIP_CREW: {
+    kind: "SHIP_CREW",
+    label: "Ship Crews",
+    baseMp: 40,
+    maxCount: 40,
+    visionBonus: 0,
+    detectsStealth: false
   }
 };
 
-export const RECRUITABLE_REGIMENT_KINDS = ["SPEARMEN", "ARCHERS", "HUSKARLS"] as const;
+export const RECRUITABLE_REGIMENT_KINDS = [
+  "SPEARMEN",
+  "ARCHERS",
+  "HUSKARLS",
+  "AXEMEN",
+  "SHIP_CREW"
+] as const;
 
 export type RecruitableRegimentKind = (typeof RECRUITABLE_REGIMENT_KINDS)[number];
 
+export const RECRUIT_GEAR_PER_BUILDING_TIER = 1;
+
 export interface RegimentRecruitSpec {
   readonly regiment: RecruitableRegimentKind;
-  readonly buildingKind: "TRAINING_YARD" | "ARCHERY_RANGE";
+  readonly buildingKind: BuildingKind;
   readonly buildingMinTier: number;
   readonly karls: number;
   readonly food: number;
@@ -125,6 +152,26 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     silver: 120,
     iron: 30,
     turns: 9
+  },
+  AXEMEN: {
+    regiment: "AXEMEN",
+    buildingKind: "IRON_MINE",
+    buildingMinTier: 1,
+    karls: 15,
+    food: 25,
+    silver: 50,
+    iron: 20,
+    turns: 6
+  },
+  SHIP_CREW: {
+    regiment: "SHIP_CREW",
+    buildingKind: "SHIPYARD",
+    buildingMinTier: 1,
+    karls: 20,
+    food: 30,
+    silver: 60,
+    iron: 5,
+    turns: 6
   }
 };
 

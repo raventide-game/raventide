@@ -42,6 +42,7 @@ import { canBuildFaithBuilding, computeReligionThrallOutputBonusPct } from "./re
 import {
   computeWarbandMaxMp,
   MAX_REGIMENTS_PER_WARBAND,
+  RECRUIT_GEAR_PER_BUILDING_TIER,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
   type RecruitableRegimentKind,
@@ -1331,6 +1332,18 @@ export function cancelSettlementConstruction(
   };
 }
 
+export function getRecruitmentLock(
+  settlement: Settlement,
+  regimentKind: RecruitableRegimentKind
+): string | null {
+  const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
+  if (building && building.tier >= spec.buildingMinTier) {
+    return null;
+  }
+  return BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
+}
+
 export function startRecruitment(
   faction: FactionState,
   settlement: Settlement,
@@ -1345,9 +1358,8 @@ export function startRecruitment(
   }
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
   const label = REGIMENT_SPECS[regimentKind].label;
-  const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
-  const requiredBuilding = BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
-  if (!building || building.tier < spec.buildingMinTier) {
+  const requiredBuilding = getRecruitmentLock(settlement, regimentKind);
+  if (requiredBuilding !== null) {
     throw new Error(`${settlement.name} needs a ${requiredBuilding} to recruit ${label}`);
   }
   if (settlement.recruitments.some((r) => r.buildingKind === spec.buildingKind)) {
@@ -1686,13 +1698,18 @@ export function resolveRecruitmentForTurn(
         continue;
       }
       const label = REGIMENT_SPECS[order.regimentKind].label;
+      const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
+      const trainedAt = s.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
       const regiment: Regiment = {
         id: `rec-${s.id}-${order.regimentKind}-t${order.startedTurn}`,
         kind: order.regimentKind,
         count: order.costPaid.karls,
         maxCount: REGIMENT_SPECS[order.regimentKind].maxCount,
         xp: 0,
-        gearTier: 0,
+        gearTier: Math.min(
+          faction.unlockedGearTier,
+          (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER
+        ),
         turnsSinceCombat: 0,
         peakRank: 1
       };

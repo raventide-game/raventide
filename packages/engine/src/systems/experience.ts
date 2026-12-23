@@ -112,7 +112,9 @@ export function computeRegimentCombatRating(regiment: Regiment): number {
     SPEARMEN: 95,
     ARCHERS: 90,
     SCOUTS: 80,
-    HUSKARLS: 135
+    HUSKARLS: 135,
+    AXEMEN: 110,
+    SHIP_CREW: 85
   };
   const base = baseByKind[regiment.kind];
   const gearMultPct = 100 + regiment.gearTier * 15;
