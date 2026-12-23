@@ -2955,7 +2955,15 @@ export function App() {
       />
       <div className="canvas-host" ref={canvasHostRef} data-testid="canvas-host" />
 
-      <FirstTurnGuide />
+      <FirstTurnGuide
+        turn={gameState.turn}
+        holdName={
+          humanFaction
+            ? (gameState.settlements.find((s) => s.factionId === humanFaction.id && s.isCapital)
+                ?.name ?? humanFaction.name)
+            : ""
+        }
+      />
       {turnReportLines.length > 0 && (
         <TurnReport lines={turnReportLines} onDismiss={() => setTurnReportLines([])} />
       )}

@@ -10,9 +10,14 @@ function readDismissed(): boolean {
   }
 }
 
-export function FirstTurnGuide() {
+export interface FirstTurnGuideProps {
+  readonly turn: number;
+  readonly holdName: string;
+}
+
+export function FirstTurnGuide({ turn, holdName }: FirstTurnGuideProps) {
   const [dismissed, setDismissed] = useState<boolean>(readDismissed);
-  if (dismissed) return null;
+  if (dismissed || turn > 1) return null;
 
   const dismiss = () => {
     try {
@@ -27,8 +32,8 @@ export function FirstTurnGuide() {
     <section className="first-turn-guide" data-testid="first-turn-guide" aria-label="First turn guide">
       <h2 className="hud-title">Your first turn</h2>
       <ol className="first-turn-steps">
-        <li>Select one of your holds or warbands on the map.</li>
-        <li>Build or recruit at the selected hold.</li>
+        <li>Recruit a warband or pick a building at {holdName}.</li>
+        <li>Move a warband with a right-click on a highlighted hex.</li>
         <li>Press Advance to end the turn.</li>
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">

@@ -210,8 +210,8 @@ body,
   top: calc(var(--band-height) + 12px);
   left: 50%;
   transform: translateX(-50%);
-  width: 420px;
-  z-index: 20;
+  width: clamp(240px, calc(100vw - 720px), 420px);
+  z-index: 15;
   pointer-events: none;
   padding: 14px 16px;
   background: rgba(11, 18, 26, 0.92);
