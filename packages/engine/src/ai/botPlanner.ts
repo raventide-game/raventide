@@ -2761,11 +2761,15 @@ export class TsBotPlanner implements IBotPlanner {
     shadow: BatchShadow,
     rng: Xoshiro128StarStar
   ): GameCommand | null {
+    const moved = {
+      ...state,
+      warbands: state.warbands.map((w) => ({ ...w, coord: shadow.warbandCoords.get(w.id) ?? w.coord }))
+    };
     for (const village of state.villages) {
       if (shadow.targetedVillageIds.has(village.id)) continue;
       if (hexDistance(wb.coord, village.coord) > 1) continue;
       const action = chooseVillageAction(personality, village, owned, rng);
-      if (getVillageActionBlock(state, wb, village, action) !== null) continue;
+      if (getVillageActionBlock(moved, wb, village, action) !== null) continue;
       shadow.targetedVillageIds.add(village.id);
       return {
         type: `${action}_VILLAGE`,
@@ -2863,6 +2867,10 @@ export class TsBotPlanner implements IBotPlanner {
     return blocked;
   }
 
+  private isTargetedVillage(state: GameState, coord: AxialCoord, shadow: BatchShadow): boolean {
+    return state.villages.some((v) => shadow.targetedVillageIds.has(v.id) && axialEquals(v.coord, coord));
+  }
+
   private isOccupiedByAnyOtherWarband(
     state: GameState,
     warbandId: string,
@@ -2947,7 +2955,7 @@ export class TsBotPlanner implements IBotPlanner {
       landStepsCost = nextLandCost;
       currentTile = nextTile;
 
-      if (!occupiedByAnyWarband) {
+      if (!occupiedByAnyWarband && !this.isTargetedVillage(state, nextCoord, shadow)) {
         bestValidEnd = i;
       }
     }
@@ -3084,6 +3092,7 @@ export class TsBotPlanner implements IBotPlanner {
 
         if (this.isOccupiedByEnemySettlement(state, wb.factionId, nextCoord)) continue;
         if (this.isOccupiedByAnyOtherWarband(state, wb.id, nextCoord, shadow)) continue;
+        if (this.isTargetedVillage(state, nextCoord, shadow)) continue;
 
         const distFromHome = hexDistance(nextCoord, homeCoord);
         let score = rng.nextInt(15);
