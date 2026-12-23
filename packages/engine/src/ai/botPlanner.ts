@@ -1129,6 +1129,7 @@ export class TsBotPlanner implements IBotPlanner {
     };
     let remainingRenown = faction.renown;
     let remainingResearch = faction.research;
+    const thrallLossByHold = new Map<string, number>();
     let shadowReligion: FactionReligionState = { ...faction.religion };
     const unlockedTraditions = new Set<TraditionId>(faction.unlockedTraditions);
     const unlockedSciences = new Set<ScienceId>(faction.unlockedSciences);
@@ -1430,6 +1431,12 @@ export class TsBotPlanner implements IBotPlanner {
       if (opt.immediate.renown !== undefined && opt.immediate.renown < 0) {
         remainingRenown += opt.immediate.renown;
       }
+      if (opt.immediate.thralls !== undefined && opt.immediate.thralls < 0) {
+        thrallLossByHold.set(
+          pending.settlementId,
+          (thrallLossByHold.get(pending.settlementId) ?? 0) - opt.immediate.thralls
+        );
+      }
       if (opt.immediate.research !== undefined && opt.immediate.research < 0) {
         remainingResearch = Math.max(0, remainingResearch + opt.immediate.research);
       }
@@ -1681,7 +1688,17 @@ export class TsBotPlanner implements IBotPlanner {
           ...this.planSettlementRecruitment(s, faction.id, profile, remainingTreasury)
         );
       }
-      commands.push(...this.planSettlementHold(s, faction.id, personality, remainingTreasury, state.turn));
+      const availableThralls = Math.max(0, s.thralls - (thrallLossByHold.get(s.id) ?? 0));
+      commands.push(
+        ...this.planSettlementHold(
+          s,
+          faction.id,
+          personality,
+          remainingTreasury,
+          state.turn,
+          availableThralls
+        )
+      );
     }
 
     shadow.silverByFaction.set(factionId, remainingTreasury.silver);
@@ -2704,15 +2721,16 @@ export class TsBotPlanner implements IBotPlanner {
     factionId: FactionId,
     personality: BotPersonality,
     treasury: MutableTreasury,
-    turn: number
+    turn: number,
+    availableThralls: number
   ): GameCommand[] {
     const commands: GameCommand[] = [];
-    if (personality === "MERCHANT_JARL" && settlement.thralls > BOT_THRALL_SELL_KEEP) {
+    if (personality === "MERCHANT_JARL" && availableThralls > BOT_THRALL_SELL_KEEP) {
       commands.push({
         type: "SELL_THRALLS",
         factionId,
         settlementId: settlement.id,
-        count: Math.min(BOT_THRALL_SELL_MAX, settlement.thralls - BOT_THRALL_SELL_KEEP)
+        count: Math.min(BOT_THRALL_SELL_MAX, availableThralls - BOT_THRALL_SELL_KEEP)
       });
     }
     const cooldownOver =
