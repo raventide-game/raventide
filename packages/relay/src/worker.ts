@@ -78,7 +78,6 @@ export class RoomRelay {
       }
     }
   }
-
 }
 
 export default {

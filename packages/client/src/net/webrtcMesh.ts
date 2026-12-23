@@ -37,7 +37,8 @@ const LOOPBACK_RELAY_HOSTS = new Set<string>(["localhost", "127.0.0.1", "[::1]"]
 const RELAY_UNAVAILABLE_MESSAGE =
   "Signaling relay is unavailable. Manual offer and answer (copy and paste) still work.";
 const RELAY_CLOSED_BEFORE_OPEN_MESSAGE =
-  "Signaling relay closed before it opened and is unavailable. Manual offer and answer (copy and paste) still work.";
+  "Signaling relay closed before it opened and is unavailable. " +
+  "Manual offer and answer (copy and paste) still work.";
 const CHUNK_PAYLOAD_CHARS = 16_384;
 const MAX_CHUNKS_PER_MESSAGE = 512;
 const MAX_INFLIGHT_CHUNKS_PER_PEER = 32;
@@ -911,7 +912,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     if (this.relayUrl) {
       if (!isValidRelayUrl(this.relayUrl)) {
-        this.emitError(`Invalid relayUrl (must be wss://, or ws:// on localhost, without credentials): ${this.relayUrl}`);
+        this.emitError(
+          `Invalid relayUrl (must be wss://, or ws:// on localhost, without credentials): ${this.relayUrl}`
+        );
       } else {
         this.openRelaySocket(relayRoomUrl(this.relayUrl, this.roomId));
       }
