@@ -47,7 +47,7 @@ const PEACE_PROPOSAL_BUTTONS: ReadonlyArray<{
   readonly treaty: Exclude<ProposalTreatyKind, "PEACE_TREATY">;
   readonly label: string;
 }> = [
-  { treaty: "NAP", label: "Propose NAP" },
+  { treaty: "NAP", label: "Propose non-aggression pact" },
   { treaty: "TRADE_PACT", label: "Trade Pact" },
   { treaty: "DEFENSIVE_PACT", label: "Defensive Pact" },
   { treaty: "ALLIANCE", label: "Alliance" },

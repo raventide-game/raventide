@@ -2901,7 +2901,7 @@ export function App() {
               disabled={advancingTurn || wasmStatus !== "ready"}
               onClick={handleDownloadSave}
             >
-              Save .raventide
+              Save game file
             </button>
             <button
               type="button"
@@ -2967,7 +2967,7 @@ export function App() {
               onClick={() => setFogEnabled((prev) => !prev)}
               title="Toggle 3-Tier Fog of War Shader"
             >
-              FoW: {fogEnabled ? "On" : "Off"}
+              Fog of war: {fogEnabled ? "On" : "Off"}
             </button>
             <button
               type="button"
@@ -3045,26 +3045,6 @@ export function App() {
           </div>
         </div>
 
-        <div className="hud-row">
-          <span>Rust/WASM Sim</span>
-          <span
-            className={`hud-value ${wasmStatus === "ready" ? "ok" : wasmStatus === "error" ? "err" : ""}`}
-            data-testid="wasm-status"
-          >
-            {wasmStatus}
-          </span>
-        </div>
-
-        <div className="hud-row">
-          <span>WebGL 2.5D</span>
-          <span
-            className={`hud-value ${webglStatus === "ready" ? "ok" : webglStatus === "error" ? "err" : ""}`}
-            data-testid="webgl-status"
-            title={webglDetails || undefined}
-          >
-            {webglStatus}
-          </span>
-        </div>
         {webglStatus === "error" && webglDetails && (
           <div className="hud-muted" data-testid="webgl-error">
             {webglDetails}
@@ -3073,6 +3053,27 @@ export function App() {
 
         <details className="hud-debug" data-testid="debug-section">
           <summary>Debug</summary>
+          <div className="hud-row">
+            <span>Rust/WASM Sim</span>
+            <span
+              className={`hud-value ${wasmStatus === "ready" ? "ok" : wasmStatus === "error" ? "err" : ""}`}
+              data-testid="wasm-status"
+            >
+              {wasmStatus}
+            </span>
+          </div>
+
+          <div className="hud-row">
+            <span>WebGL 2.5D</span>
+            <span
+              className={`hud-value ${webglStatus === "ready" ? "ok" : webglStatus === "error" ? "err" : ""}`}
+              data-testid="webgl-status"
+              title={webglDetails || undefined}
+            >
+              {webglStatus}
+            </span>
+          </div>
+
           <div className="hud-row">
             <span>WASM Parity</span>
             <span className="hud-value" data-testid="wasm-details">
@@ -3212,7 +3213,7 @@ export function App() {
           title="Host or join a peer-to-peer WebRTC simultaneous multiplayer match"
           onClick={() => openMultiplayerModal()}
         >
-          <span>Multiplayer (P2P)</span>
+          <span>Multiplayer</span>
           {mpSnapshot.mode === "lobby" && (
             <span className="hud-ready-badge" data-testid="mp-nav-badge">
               Lobby ({mpSnapshot.lobbyPeers.filter((p) => p.connected).length})
@@ -3527,7 +3528,7 @@ export function App() {
               </span>
             </div>
             <div className="hud-row">
-              <span>Axial (q, r)</span>
+              <span>Hex (q, r)</span>
               <span className="hud-value" data-testid="selected-hex-coords">
                 ({selectedTile.q}, {selectedTile.r})
               </span>
@@ -3551,7 +3552,7 @@ export function App() {
               </span>
             </div>
             <div className="hud-row">
-              <span>Axial (q, r)</span>
+              <span>Hex (q, r)</span>
               <span className="hud-value" data-testid="selected-hex-coords">
                 ({selectedTile.q}, {selectedTile.r})
               </span>

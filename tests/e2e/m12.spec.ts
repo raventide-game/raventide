@@ -88,7 +88,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
 
   await openBandMenu(page, "settings");
   await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: Off");
+  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: Off");
   await closeBandMenu(page, "settings");
   await page.getByTestId("cam-reset").click();
   await page.waitForTimeout(800);

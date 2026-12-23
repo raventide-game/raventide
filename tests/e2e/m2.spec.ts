@@ -43,7 +43,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await openBandMenu(page, "settings");
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: On");
+  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: On");
 
   // Initial load automatically selects the human faction's starting Hird at Hrafnsvik (2, 4)
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
@@ -112,9 +112,9 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   // Verify FoW toggle works cleanly
   await openBandMenu(page, "settings");
   await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: Off");
+  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: Off");
   await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: On");
+  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: On");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
