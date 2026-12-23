@@ -3,14 +3,16 @@ import {
   HEX_DIRECTIONS,
   hexDistance,
   hexNeighbor,
+  hexNeighbors,
   type AxialCoord,
   type HexDirection
 } from "../hex/coords.js";
 import { TsPathfinder } from "../hex/pathfinder.js";
-import { computeStepCost, isLandPassable } from "../hex/terrain.js";
+import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import { canExplore, listRaidOptions } from "../systems/expeditions.js";
+import { VOYAGE_PROVISIONS, VOYAGE_DESTINATIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
 import { turnFactionRank } from "../state/turnOrder.js";
 import type {
@@ -50,11 +52,14 @@ import {
 import {
   BUILDING_SPECS,
   canAfford,
+  computeFeastCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
+  FEAST_CONSTANTS,
   getBuildingTrack,
   HALL_TIER_SPECS,
+  THRALL_CONSTANTS,
   type BuildingKind,
   type ConstructionTrack,
   type FactionTreasury,
@@ -95,7 +100,8 @@ import {
   isScoutWarband,
   REGIMENT_RECRUIT_SPECS,
   type RecruitableRegimentKind,
-  type Warband
+  type Warband,
+  validateWarbandMove
 } from "../systems/warbands.js";
 
 export interface BotPersonalitySpec {
@@ -140,6 +146,21 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
 const BOT_EXPLORE_PCT = 20;
+const BOT_VOYAGE_PCT = 20;
+const BOT_BOARD_PCT = 40;
+const BOT_VOYAGE_SILVER_RESERVE = 60;
+const BOT_VOYAGE_FOOD_RESERVE = 120;
+const BOT_FEAST_FOOD_RESERVE = 150;
+const BOT_FEAST_SILVER_RESERVE = 150;
+const BOT_THRALL_SELL_KEEP = 10;
+const BOT_THRALL_SELL_MAX = 4;
+const BOT_VOYAGE_DESTINATION: Readonly<Record<BotPersonality, VoyageDestination>> = {
+  BERSERKER_RAIDER: "FRANKISH_COAST",
+  CUNNING_OPPORTUNIST: "UNKNOWN_WEST",
+  MERCHANT_JARL: "EASTERN_RIVERS",
+  STEADFAST_BUILDER: "IRISH_MONASTERIES",
+  FAITH_ZEALOT: "IRISH_MONASTERIES"
+};
 
 interface PersonalityProfile {
   readonly traditionPriority: readonly TraditionBranch[];
@@ -168,7 +189,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "RUNESTONE"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["HUSKARLS", "ARCHERS", "SPEARMEN"],
+    recruitOrder: ["HUSKARLS", "AXEMEN", "ARCHERS", "SPEARMEN"],
     recruitSilverReserve: 0,
     covertMinSilver: 120,
     maxSimultaneousWars: 2
@@ -188,7 +209,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "ARCHERY_RANGE"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS"],
+    recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS", "SHIP_CREW"],
     recruitSilverReserve: 60,
     covertMinSilver: 65,
     maxSimultaneousWars: 1
@@ -208,7 +229,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "SHIPYARD"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS"],
+    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN", "SHIP_CREW"],
     recruitSilverReserve: 240,
     covertMinSilver: 220,
     maxSimultaneousWars: 0
@@ -228,7 +249,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "TRADING_POST"
     ],
     hallUpgradePriority: true,
-    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS"],
+    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN"],
     recruitSilverReserve: 120,
     covertMinSilver: 220,
     maxSimultaneousWars: 1
@@ -269,6 +290,7 @@ interface BatchShadow {
   readonly pillagedSettlementIds: Set<string>;
   readonly targetedEnemySettlementIds: Set<string>;
   readonly silverByFaction: Map<FactionId, number>;
+  readonly voyagedHoldIds: Set<string>;
   readonly warbandCoords: Map<string, AxialCoord>;
   readonly faithByFaction: Map<FactionId, FaithPath>;
   futureWarPairs: Set<string>;
@@ -361,6 +383,7 @@ function createBatchShadow(state: GameState): BatchShadow {
     pillagedSettlementIds: new Set<string>(),
     targetedEnemySettlementIds: new Set<string>(),
     silverByFaction,
+    voyagedHoldIds: new Set<string>(),
     warbandCoords,
     faithByFaction,
     futureWarPairs: new Set<string>(),
@@ -1595,10 +1618,15 @@ export class TsBotPlanner implements IBotPlanner {
           }
         }
       }
-      commands.push(
-        ...this.planSettlementRecruitment(s, faction.id, profile, remainingTreasury)
-      );
+      if (faction.pendingDilemmas.length === 0) {
+        commands.push(
+          ...this.planSettlementRecruitment(s, faction.id, profile, remainingTreasury)
+        );
+      }
+      commands.push(...this.planSettlementHold(s, faction.id, personality, remainingTreasury, state.turn));
     }
+
+    shadow.silverByFaction.set(factionId, remainingTreasury.silver);
 
     // -----------------------------------------------------------------------
     // PHASE 0 / 2D / 3: WARBANDS (mutually exclusive: wake drill OR raid/siege OR move OR start drill)
@@ -1748,6 +1776,14 @@ export class TsBotPlanner implements IBotPlanner {
         const expedition = this.planBotExpedition(state, map, wb, personality, rng, shadow);
         if (expedition) {
           commands.push(expedition);
+          continue;
+        }
+      }
+
+      if (!wb.embarked && !scout) {
+        const boarding = this.planBotBoarding(state, map, wb, rng);
+        if (boarding) {
+          commands.push(boarding);
           continue;
         }
       }
@@ -2479,6 +2515,11 @@ export class TsBotPlanner implements IBotPlanner {
     shadow: BatchShadow
   ): GameCommand | undefined {
     const base = { type: "START_EXPEDITION" as const, factionId: wb.factionId, warbandId: wb.id };
+    const voyage = (): GameCommand | undefined => this.planBotVoyage(state, wb, personality, rng, shadow);
+    if (personality !== "BERSERKER_RAIDER") {
+      const sail = voyage();
+      if (sail) return sail;
+    }
     if (personality === "BERSERKER_RAIDER") {
       const pick = listRaidOptions(state, map, wb)
         .filter(
@@ -2498,7 +2539,7 @@ export class TsBotPlanner implements IBotPlanner {
             b.lootEstimate - a.lootEstimate ||
             (a.settlementId < b.settlementId ? -1 : a.settlementId > b.settlementId ? 1 : 0)
         )[0];
-      if (!pick) return undefined;
+      if (!pick) return voyage();
       shadow.targetedEnemySettlementIds.add(pick.settlementId);
       return { ...base, kind: "RAID", targetSettlementId: pick.settlementId };
     }
@@ -2506,6 +2547,95 @@ export class TsBotPlanner implements IBotPlanner {
       return { ...base, kind: "EXPLORE" };
     }
     return undefined;
+  }
+
+  private planBotBoarding(
+    state: GameState,
+    map: HexMap,
+    wb: Warband,
+    rng: Xoshiro128StarStar
+  ): GameCommand | undefined {
+    if (wb.fieldDrill || wb.expedition) return undefined;
+    const atHarbour = state.settlements.some(
+      (s) => s.factionId === wb.factionId && s.hasHarbor && axialEquals(s.coord, wb.coord)
+    );
+    if (!atHarbour || rng.nextInt(100) >= BOT_BOARD_PCT) return undefined;
+    for (const coast of hexNeighbors(wb.coord)) {
+      const tile = map.getTile(coast);
+      if (!tile || !isWaterTerrain(tile.terrain)) continue;
+      const path = [wb.coord, coast];
+      try {
+        validateWarbandMove(state.warbands, map, wb, path);
+      } catch {
+        continue;
+      }
+      return { type: "MOVE_WARBAND", factionId: wb.factionId, warbandId: wb.id, path };
+    }
+    return undefined;
+  }
+
+  private planBotVoyage(
+    state: GameState,
+    wb: Warband,
+    personality: BotPersonality,
+    rng: Xoshiro128StarStar,
+    shadow: BatchShadow
+  ): GameCommand | undefined {
+    if (wb.expedition || wb.fieldDrill) return undefined;
+    const atWar = shadow.relations.some(
+      (r) => r.status === "WAR" && (r.factionA === wb.factionId || r.factionB === wb.factionId)
+    );
+    if (atWar) return undefined;
+    const hold = state.settlements.find(
+      (s) =>
+        s.factionId === wb.factionId &&
+        s.hasHarbor &&
+        hexDistance(s.coord, wb.coord) === 1 &&
+        !shadow.voyagedHoldIds.has(s.id)
+    );
+    if (!hold) return undefined;
+    const silver = shadow.silverByFaction.get(wb.factionId) ?? 0;
+    if (silver < VOYAGE_PROVISIONS.silver + BOT_VOYAGE_SILVER_RESERVE) return undefined;
+    if (hold.food < VOYAGE_PROVISIONS.food + BOT_VOYAGE_FOOD_RESERVE) return undefined;
+    if (rng.nextInt(100) >= BOT_VOYAGE_PCT) return undefined;
+    shadow.voyagedHoldIds.add(hold.id);
+    shadow.silverByFaction.set(wb.factionId, silver - VOYAGE_PROVISIONS.silver);
+    return {
+      type: "START_VOYAGE",
+      factionId: wb.factionId,
+      warbandId: wb.id,
+      destination: BOT_VOYAGE_DESTINATION[personality]
+    };
+  }
+
+  private planSettlementHold(
+    settlement: Settlement,
+    factionId: FactionId,
+    personality: BotPersonality,
+    treasury: MutableTreasury,
+    turn: number
+  ): GameCommand[] {
+    const commands: GameCommand[] = [];
+    if (personality === "MERCHANT_JARL" && settlement.thralls > BOT_THRALL_SELL_KEEP) {
+      commands.push({
+        type: "SELL_THRALLS",
+        factionId,
+        settlementId: settlement.id,
+        count: Math.min(BOT_THRALL_SELL_MAX, settlement.thralls - BOT_THRALL_SELL_KEEP)
+      });
+    }
+    const cooldownOver =
+      settlement.lastFeastTurn === 0 || settlement.lastFeastTurn + FEAST_CONSTANTS.cooldownTurns <= turn;
+    const feast = computeFeastCost(settlement.karls);
+    if (
+      cooldownOver &&
+      settlement.food >= feast.food + BOT_FEAST_FOOD_RESERVE &&
+      treasury.silver - feast.silver >= BOT_FEAST_SILVER_RESERVE
+    ) {
+      subtractCost(treasury, { timber: 0, iron: 0, stone: 0, silver: feast.silver });
+      commands.push({ type: "HOLD_FEAST", factionId, settlementId: settlement.id });
+    }
+    return commands;
   }
 
   private findAdjacentAttackableSettlement(
