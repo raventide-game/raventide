@@ -2480,7 +2480,13 @@ export class TsBotPlanner implements IBotPlanner {
           (o) =>
             !shadow.pillagedSettlementIds.has(o.settlementId) &&
             !shadow.targetedEnemySettlementIds.has(o.settlementId) &&
-            !shadow.sieges.some((sg) => sg.settlementId === o.settlementId)
+            !shadow.sieges.some((sg) => sg.settlementId === o.settlementId) &&
+            !isHostileActionBlockedByTreaty(
+              shadow.relations,
+              wb.factionId,
+              state.settlements.find((s) => s.id === o.settlementId)?.factionId ?? wb.factionId,
+              state.turn
+            ).blocked
         )
         .sort(
           (a, b) =>
