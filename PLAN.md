@@ -62,7 +62,27 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 | **Settlement / Village** | 1 (friendly) | Harbor access | +20% | Clear + Watchtower (+1 vision) | Hub |
 
 - **Data-Driven Schema (`raventide.map.v1`)**:
-  - **3 Handcrafted Launch Maps**: *Twin Fjords* (2–4 factions), *The North Sea Rim* (4–6 factions), *Rivers of the Rus & Baltic* (6–8 factions).
+  - **3 Handcrafted Launch Maps**:
+
+| Map | Size (hexes) | Named holds | Factions |
+| :--- | :---: | :---: | :---: |
+| *Twin Fjords* | 48 x 36 | 17 | 2–4 |
+| *The North Sea Rim* | 60 x 44 | 35 | 2–6 |
+| *Rivers of the Rus & Baltic* | 68 x 48 | 40 | 2–8 |
+
+  - **Map build**: Each launch map keeps a small source layout. The engine upscales the layout with a fixed seed. The upscaler adds ragged coasts, terrain detail, small islands, rivers and holds.
+  - **Mirror**: The eastern half of *Twin Fjords* mirrors the western half. The easternmost water strip has no mirror partner.
+  - **Start fairness**: All starts on a launch map have the same ring terrain. Start positions come from seat win rate measurements. Target for seat 0: 40–60% with 2 seats, 15–35% with 4 seats.
+  - **Neutral holds**: A hold without an owner is a named settlement tile.
+  - **Procedural presets**:
+
+| Preset | Size (hexes) | Factions | Neutral holds |
+| :--- | :---: | :---: | :---: |
+| Small | 44 x 32 | 2–4 | 8 |
+| Medium | 56 x 40 | 2–6 | 12 |
+| Large | 68 x 48 | 2–8 | 16 |
+
+  - **Size limit**: The validator accepts at most 4096 tiles.
   - **Extensibility**: Procedural seeded map generator + in-browser Map Editor + JSON import/export using the identical schema.
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
