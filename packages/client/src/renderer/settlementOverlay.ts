@@ -1,0 +1,191 @@
+import * as THREE from "three";
+import type { Settlement } from "@raventide/engine";
+import { hexEdgeEndpoints, WATER_LEVEL, type TerrainField } from "./terrainMath";
+import {
+  computeTerritoryBorderEdges,
+  computeTerritoryOwners,
+  isSettlementNameplateVisible
+} from "./territory";
+import { factionPalette } from "./warbandRenderer";
+
+export interface SettlementOverlayBundle {
+  readonly borderMesh: THREE.Mesh;
+  sync(settlements: readonly Settlement[], visibilityTiers: Uint8Array | null): void;
+  setVisibility(visibilityTiers: Uint8Array | null): void;
+  updateLabels(camera: THREE.Camera, width: number, height: number): void;
+  dispose(): void;
+}
+
+const BORDER_OUTER = 0.95;
+const BORDER_INNER = 0.8;
+const BORDER_LIFT = 0.05;
+const BORDER_SEGMENTS = 4;
+const NAMEPLATE_LIFT = 1.1;
+
+interface Nameplate {
+  readonly el: HTMLDivElement;
+  readonly tileIndex: number;
+  readonly anchor: THREE.Vector3;
+}
+
+export function createSettlementOverlay(
+  field: TerrainField,
+  container: HTMLElement
+): SettlementOverlayBundle {
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  const geometry = new THREE.BufferGeometry();
+  const borderMesh = new THREE.Mesh(geometry, material);
+  borderMesh.renderOrder = 2;
+  borderMesh.frustumCulled = false;
+
+  const layer = document.createElement("div");
+  layer.className = "settlement-nameplates";
+  layer.setAttribute("aria-hidden", "true");
+  container.appendChild(layer);
+
+  let settlements: readonly Settlement[] = [];
+  let tiers: Uint8Array | null = null;
+  let plates: Nameplate[] = [];
+  const projected = new THREE.Vector3();
+  const color = new THREE.Color();
+
+  const heightAt = (x: number, z: number): number =>
+    Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + BORDER_LIFT;
+
+  const rebuildBorders = (): void => {
+    const owners = computeTerritoryOwners(field.hexMap, settlements);
+    const edges = computeTerritoryBorderEdges(field.hexMap, owners, tiers);
+    const positions = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 3);
+    const colors = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 4);
+    let v = 0;
+    const push = (x: number, z: number, alpha: number): void => {
+      positions[v * 3] = x;
+      positions[v * 3 + 1] = heightAt(x, z);
+      positions[v * 3 + 2] = z;
+      colors[v * 4] = color.r;
+      colors[v * 4 + 1] = color.g;
+      colors[v * 4 + 2] = color.b;
+      colors[v * 4 + 3] = alpha;
+      v += 1;
+    };
+    for (const edge of edges) {
+      color.setHex(factionPalette(edge.factionId).primary).offsetHSL(0, 0.1, 0.08);
+      const cx = field.tileCenters[edge.tileIndex * 3]!;
+      const cz = field.tileCenters[edge.tileIndex * 3 + 2]!;
+      const [ox0, oz0, ox1, oz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * BORDER_OUTER);
+      const [ix0, iz0, ix1, iz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * BORDER_INNER);
+      for (let s = 0; s < BORDER_SEGMENTS; s++) {
+        const a = s / BORDER_SEGMENTS;
+        const b = (s + 1) / BORDER_SEGMENTS;
+        const oax = ox0 + (ox1 - ox0) * a;
+        const oaz = oz0 + (oz1 - oz0) * a;
+        const obx = ox0 + (ox1 - ox0) * b;
+        const obz = oz0 + (oz1 - oz0) * b;
+        const iax = ix0 + (ix1 - ix0) * a;
+        const iaz = iz0 + (iz1 - iz0) * a;
+        const ibx = ix0 + (ix1 - ix0) * b;
+        const ibz = iz0 + (iz1 - iz0) * b;
+        push(oax, oaz, 0.95);
+        push(obx, obz, 0.95);
+        push(iax, iaz, 0.1);
+        push(obx, obz, 0.95);
+        push(ibx, ibz, 0.1);
+        push(iax, iaz, 0.1);
+      }
+    }
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+    geometry.setDrawRange(0, v);
+    borderMesh.visible = v > 0;
+  };
+
+  const rebuildPlates = (): void => {
+    layer.replaceChildren();
+    plates = settlements.map((s) => {
+      const tileIndex = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
+      const el = document.createElement("div");
+      el.className = s.isCapital ? "settlement-nameplate is-capital" : "settlement-nameplate";
+      el.dataset.settlementId = s.id;
+      el.style.setProperty(
+        "--faction-color",
+        `#${factionPalette(s.factionId).primary.toString(16).padStart(6, "0")}`
+      );
+      el.style.setProperty(
+        "--faction-accent",
+        `#${factionPalette(s.factionId).accent.toString(16).padStart(6, "0")}`
+      );
+      const shield = document.createElement("span");
+      shield.className = "settlement-nameplate__shield";
+      shield.textContent = String(s.hallTier);
+      const name = document.createElement("span");
+      name.className = "settlement-nameplate__name";
+      name.textContent = s.name;
+      el.append(shield, name);
+      layer.appendChild(el);
+      const anchor =
+        tileIndex === -1
+          ? new THREE.Vector3()
+          : new THREE.Vector3(
+              field.tileCenters[tileIndex * 3]!,
+              Math.max(WATER_LEVEL, field.tileCenters[tileIndex * 3 + 1]!) + NAMEPLATE_LIFT,
+              field.tileCenters[tileIndex * 3 + 2]!
+            );
+      return { el, tileIndex, anchor };
+    });
+  };
+
+  return {
+    borderMesh,
+    sync(next: readonly Settlement[], visibilityTiers: Uint8Array | null): void {
+      const platesChanged =
+        next.length !== settlements.length ||
+        next.some((s, i) => {
+          const prev = settlements[i];
+          return (
+            !prev ||
+            prev.id !== s.id ||
+            prev.name !== s.name ||
+            prev.factionId !== s.factionId ||
+            prev.hallTier !== s.hallTier ||
+            prev.isCapital !== s.isCapital
+          );
+        });
+      settlements = next;
+      tiers = visibilityTiers;
+      if (platesChanged) rebuildPlates();
+      rebuildBorders();
+    },
+    setVisibility(visibilityTiers: Uint8Array | null): void {
+      tiers = visibilityTiers;
+      rebuildBorders();
+    },
+    updateLabels(camera: THREE.Camera, width: number, height: number): void {
+      for (const plate of plates) {
+        let visible = isSettlementNameplateVisible(plate.tileIndex, tiers);
+        if (visible) {
+          projected.copy(plate.anchor).project(camera);
+          visible = projected.z > -1 && projected.z < 1;
+          if (visible) {
+            const x = ((projected.x + 1) / 2) * width;
+            const y = ((1 - projected.y) / 2) * height;
+            plate.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          }
+        }
+        plate.el.hidden = !visible;
+      }
+    },
+    dispose(): void {
+      layer.remove();
+      geometry.dispose();
+      material.dispose();
+    }
+  };
+}

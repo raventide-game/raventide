@@ -26,7 +26,7 @@ export interface WarbandRendererBundle {
   dispose(): void;
 }
 
-interface FactionPalette {
+export interface FactionPalette {
   readonly primary: number;
   readonly accent: number;
 }
@@ -38,7 +38,7 @@ const FACTION_PALETTES: ReadonlyArray<FactionPalette> = [
   { primary: 0x824ea8, accent: 0xe8b86d }  // Amethyst & amber
 ];
 
-function factionPalette(factionId: FactionId): FactionPalette {
+export function factionPalette(factionId: FactionId): FactionPalette {
   if (factionId === "clan-bjorn") return FACTION_PALETTES[0]!;
   if (factionId === "clan-astrid") return FACTION_PALETTES[1]!;
   let hash = 0;

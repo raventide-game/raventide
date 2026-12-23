@@ -946,6 +946,10 @@ export function App() {
   }, [gameState.warbands, activeFactionId, playerVisibility, fogEnabled, selectedWarbandId]);
 
   useEffect(() => {
+    sceneRef.current?.syncSettlements(gameState.settlements);
+  }, [gameState.settlements]);
+
+  useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;
     sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : [], activeVis);
   }, [selectedWarbandId, reachableTiles, playerVisibility, fogEnabled]);

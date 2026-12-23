@@ -7,6 +7,7 @@ import {
   type HexMap,
   type MapTile,
   type ReachableTile,
+  type Settlement,
   type Warband
 } from "@raventide/engine";
 import {
@@ -20,6 +21,7 @@ import {
 } from "./terrainMath";
 import { createTerrainMesh } from "./terrainMesh";
 import { createTerrainPatternSet } from "./terrainPatterns";
+import { createSettlementOverlay } from "./settlementOverlay";
 import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
@@ -63,6 +65,7 @@ export interface WorldSceneHandle {
     selectedWarbandId: string | null
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
+  syncSettlements(settlements: readonly Settlement[]): void;
   setHexGridMode(mode: HexGridMode): void;
   setSeason(seasonIndex: number): void;
   getHexGridMode(): HexGridMode;
@@ -305,6 +308,9 @@ export function mountWorldScene(
     // 3b. Stylized 3D warbands, scouts, embarked longships & reachable hex overlay
     const warbandBundle = track(createWarbandRenderer(field, patterns));
     scene.add(warbandBundle.group);
+
+    const settlementOverlay = track(createSettlementOverlay(field, container));
+    scene.add(settlementOverlay.borderMesh);
 
     let currentVisibilityTiers: Uint8Array | null = options.initialVisibility
       ? options.initialVisibility.tiers
@@ -766,6 +772,7 @@ export function mountWorldScene(
       waterBundle.update(elapsed);
       warbandBundle.update(elapsed);
       renderer.render(scene, camera);
+      settlementOverlay.updateLabels(camera, dom.clientWidth, dom.clientHeight);
       frameId = 0;
       if (disposed || contextLost || document.hidden) {
         return;
@@ -919,6 +926,7 @@ export function mountWorldScene(
         terrainBundle.updateVisibility(tiers);
         waterBundle.setFogEnabled(tiers !== null);
         propsBundle.updateVisibility(tiers);
+        settlementOverlay.setVisibility(tiers);
         selectedRing.updateForCoord(
           currentSelectedCoord,
           field,
@@ -942,6 +950,11 @@ export function mountWorldScene(
       setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void {
         if (disposed) return;
         warbandBundle.setReachableTiles(tiles, visibility);
+      },
+      syncSettlements(settlements: readonly Settlement[]): void {
+        if (disposed) return;
+        settlementOverlay.sync(settlements, currentVisibilityTiers);
+        wakeRenderLoop();
       },
       setHexGridMode(mode: HexGridMode): void {
         applyGridMode(mode);
