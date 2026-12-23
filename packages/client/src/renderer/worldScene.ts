@@ -289,7 +289,7 @@ export function mountWorldScene(
     rim.position.set(-22, 16, -20);
     scene.add(rim);
 
-    let gridMode: HexGridMode = options.initialGridMode ?? "bold";
+    let gridMode: HexGridMode = options.initialGridMode ?? "subtle";
 
     // 1. Build repeatable painterly patterns & stylized terrain mesh
     const patterns = track(createTerrainPatternSet());

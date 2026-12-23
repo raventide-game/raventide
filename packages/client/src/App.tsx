@@ -384,7 +384,7 @@ export function App() {
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
-  const [hexGridMode, setHexGridMode] = useState<HexGridMode>("bold");
+  const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
   const [fogEnabled, setFogEnabled] = useState<boolean>(true);
   const [moveFeedback, setMoveFeedback] = useState<string>("");
   const [cameraState, setCameraState] = useState<CameraViewState>({

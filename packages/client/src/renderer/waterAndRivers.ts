@@ -415,7 +415,7 @@ export function createWaterAndRivers(
   field: TerrainField,
   tileDataTex: THREE.DataTexture,
   fogTex: THREE.DataTexture,
-  initialGridMode: HexGridMode = "bold"
+  initialGridMode: HexGridMode = "subtle"
 ): WaterAndRiversBundle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];

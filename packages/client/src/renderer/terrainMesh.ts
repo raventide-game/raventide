@@ -97,15 +97,15 @@ vec4 computeHexGridMask(vec2 worldXZ) {
   float isBold = step(1.5, uGridMode);
 
   // Bold mode gives a clear, thicker dark charcoal-black hex outline; subtle gives a light ink line
-  float lineWidth = mix(0.012, 0.024, isBold);
-  float pixelFloor = mix(0.9, 1.4, isBold) * fw;
+  float lineWidth = mix(0.007, 0.024, isBold);
+  float pixelFloor = mix(0.6, 1.4, isBold) * fw;
   float width = max(lineWidth, pixelFloor);
 
   float lineAlpha = 1.0 - smoothstep(width - fw * 1.15, width + fw * 1.15, distToEdge);
   float innerHighlight = (1.0 - smoothstep(width, width * 2.1 + fw, distToEdge)) * (1.0 - lineAlpha);
-  float opacity = mix(0.32, 0.62, isBold);
+  float opacity = mix(0.2, 0.62, isBold);
 
-  return vec4(lineAlpha * opacity, innerHighlight * mix(0.02, 0.05, isBold), edgeNorm, inMap);
+  return vec4(lineAlpha * opacity, innerHighlight * mix(0.0, 0.05, isBold), edgeNorm, inMap);
 }
 `;
 
@@ -388,7 +388,7 @@ void main() {
 export function createTerrainMesh(
   field: TerrainField,
   patterns: TerrainPatternSet,
-  initialGridMode: HexGridMode = "bold",
+  initialGridMode: HexGridMode = "subtle",
   initialSeasonIndex = 0
 ): TerrainMeshBundle {
   const pad = 3.2;
