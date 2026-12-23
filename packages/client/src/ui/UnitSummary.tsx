@@ -3,8 +3,12 @@ import type { RegimentStats, SettlementStats, WarbandStats } from "./summaries";
 export function RegimentSummary({ summary }: { summary: RegimentStats }) {
   return (
     <span>
-      {summary.label} {summary.count}/{summary.maxCount} · R{summary.rank} · {summary.xp} XP · T
-      {summary.gearTier} · CR {summary.combatRating}
+      {summary.label} {summary.count}/{summary.maxCount}
+      {summary.rank !== null && summary.xp !== null && summary.gearTier !== null && summary.combatRating !== null && (
+        <>
+          {" "}· R{summary.rank} · {summary.xp} XP · T{summary.gearTier} · CR {summary.combatRating}
+        </>
+      )}
     </span>
   );
 }
@@ -15,14 +19,18 @@ export function WarbandSummary({ summary }: { summary: WarbandStats }) {
       <span className="band-tip-meaning">
         {summary.name} · {summary.owner}
       </span>
-      <span>
-        Strength {summary.power} · MP {summary.remainingMp.toFixed(1)}/{summary.maxMp.toFixed(1)}
-      </span>
-      <span>
-        {summary.status}
-        {summary.expedition ? ` · ${summary.expedition} expedition` : ""}
-      </span>
-      {summary.regiments.map((reg) => (
+      <span>Soldiers {summary.soldiers}</span>
+      {summary.power !== null && summary.remainingMp !== null && summary.maxMp !== null && (
+        <span>
+          Strength {summary.power} · MP {summary.remainingMp.toFixed(1)}/{summary.maxMp.toFixed(1)}
+        </span>
+      )}
+      {summary.status !== null && (
+        <span>
+          {summary.status}
+          {summary.expedition ? ` · ${summary.expedition} expedition` : ""}
+        </span>
+      )}      {summary.regiments.map((reg) => (
         <RegimentSummary key={reg.id} summary={reg} />
       ))}
     </>

@@ -40,10 +40,10 @@ export interface RegimentStats {
   readonly label: string;
   readonly count: number;
   readonly maxCount: number;
-  readonly rank: number;
-  readonly xp: number;
-  readonly gearTier: number;
-  readonly combatRating: number;
+  readonly rank: number | null;
+  readonly xp: number | null;
+  readonly gearTier: number | null;
+  readonly combatRating: number | null;
   readonly trait: RegimentTrait | null;
 }
 
@@ -52,10 +52,11 @@ export interface WarbandStats {
   readonly name: string;
   readonly owner: string;
   readonly regiments: readonly RegimentStats[];
-  readonly power: number;
-  readonly remainingMp: number;
-  readonly maxMp: number;
-  readonly status: string;
+  readonly soldiers: number;
+  readonly power: number | null;
+  readonly remainingMp: number | null;
+  readonly maxMp: number | null;
+  readonly status: string | null;
   readonly expedition: string | null;
 }
 
@@ -130,6 +131,20 @@ export function buildRegimentStats(reg: Regiment): RegimentStats {
   };
 }
 
+function buildHiddenRegimentStats(reg: Regiment): RegimentStats {
+  return {
+    id: reg.id,
+    label: REGIMENT_SPECS[reg.kind].label,
+    count: reg.count,
+    maxCount: reg.maxCount,
+    rank: null,
+    xp: null,
+    gearTier: null,
+    combatRating: null,
+    trait: null
+  };
+}
+
 export function buildWarbandSummary(
   warband: Warband,
   view: SummaryView & { readonly stealthed: boolean; readonly season: Season }
@@ -137,16 +152,18 @@ export function buildWarbandSummary(
   if (warband.factionId !== view.viewerFactionId && !view.visible) {
     return null;
   }
+  const isOwn = warband.factionId === view.viewerFactionId;
   return {
     id: warband.id,
     name: warband.name,
     owner: view.owner,
-    regiments: warband.regiments.map(buildRegimentStats),
-    power: computeWarbandPower(warband),
-    remainingMp: warband.remainingMp / MOVE_COST_SCALE,
-    maxMp: computeSeasonalWarbandMaxMp(warband, view.season) / MOVE_COST_SCALE,
-    status: describeWarbandStatus(warband, view.stealthed),
-    expedition: warband.expedition ? EXPEDITION_LABEL[warband.expedition.kind] : null
+    regiments: warband.regiments.map(isOwn ? buildRegimentStats : buildHiddenRegimentStats),
+    soldiers: warband.regiments.reduce((sum, reg) => sum + reg.count, 0),
+    power: isOwn ? computeWarbandPower(warband) : null,
+    remainingMp: isOwn ? warband.remainingMp / MOVE_COST_SCALE : null,
+    maxMp: isOwn ? computeSeasonalWarbandMaxMp(warband, view.season) / MOVE_COST_SCALE : null,
+    status: isOwn ? describeWarbandStatus(warband, view.stealthed) : null,
+    expedition: isOwn && warband.expedition ? EXPEDITION_LABEL[warband.expedition.kind] : null
   };
 }
 

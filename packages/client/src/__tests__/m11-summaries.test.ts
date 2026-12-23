@@ -109,12 +109,36 @@ describe("M11 warband summary", () => {
     expect(buildWarbandSummary(warband(), OWN_VIEW)).not.toBeNull();
   });
 
+  it("shows only owner, name, regiment types and soldier counts of a visible enemy warband", () => {
+    const wb = warband({
+      factionId: ENEMY,
+      regiments: [regiment({ count: 30 }), regiment({ id: "reg-2", kind: "HUSKARLS", count: 10, maxCount: 20, xp: 700 })],
+      expedition: { kind: "RAID", startedTurn: 3 }
+    });
+    expect(buildWarbandSummary(wb, { ...ENEMY_VIEW, stealthed: true })).toEqual({
+      id: "wb-1",
+      name: "Clan Bjorn Hird",
+      owner: "Clan Harald",
+      soldiers: 40,
+      regiments: [
+        { id: "reg-1", label: REGIMENT_SPECS.ARCHERS.label, count: 30, maxCount: 60, rank: null, xp: null, gearTier: null, combatRating: null, trait: null },
+        { id: "reg-2", label: REGIMENT_SPECS.HUSKARLS.label, count: 10, maxCount: 20, rank: null, xp: null, gearTier: null, combatRating: null, trait: null }
+      ],
+      power: null,
+      remainingMp: null,
+      maxMp: null,
+      status: null,
+      expedition: null
+    });
+  });
+
   it("reports total strength and per-regiment rating with the engine formulas", () => {
     const wb = warband({
       regiments: [regiment({ count: 30 }), regiment({ id: "reg-2", kind: "HUSKARLS", count: 10, maxCount: 20, xp: 300, gearTier: 2 })]
     });
-    const summary = buildWarbandSummary(wb, ENEMY_VIEW);
+    const summary = buildWarbandSummary(wb, OWN_VIEW);
     expect(summary).not.toBeNull();
+    expect(summary!.soldiers).toBe(40);
     expect(summary!.power).toBe(computeWarbandPower(wb));
     expect(summary!.regiments[0]).toMatchObject({
       label: REGIMENT_SPECS.ARCHERS.label,
