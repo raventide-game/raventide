@@ -3983,7 +3983,7 @@ export function App() {
           </div>
         )}
 
-        <div className="hud-section-label">Pathfinding Preview (Shift+Click / Right-Click)</div>
+        <div className="hud-section-label">Route Preview (Shift+Click)</div>
         <div className="hud-chip-row">
           {MOVEMENT_MODES.map((m) => (
             <button
@@ -4044,7 +4044,7 @@ export function App() {
               </>
             )
           ) : (
-            <>Select a warband or Shift+Click a destination</>
+            <>Select a warband, or Shift+Click a destination to preview the route</>
           )}
         </div>
 

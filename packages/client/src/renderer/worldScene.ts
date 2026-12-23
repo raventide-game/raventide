@@ -104,7 +104,12 @@ export interface WorldSceneHandle {
  * Creates a reusable terrain-conforming hex highlight ring (12 segments per hex,
  * 24 triangles) whose vertices conform dynamically to the sculpted terrain heightfield.
  */
-function createConformingHexRing(color: number, opacity: number, renderOrder: number): {
+function createConformingHexRing(
+  color: number,
+  opacity: number,
+  renderOrder: number,
+  radiusScale = 1
+): {
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   material: THREE.MeshBasicMaterial;
@@ -112,8 +117,8 @@ function createConformingHexRing(color: number, opacity: number, renderOrder: nu
 } {
   const segsPerSide = 2;
   const ringPoints = 6 * segsPerSide;
-  const innerR = HEX_RADIUS * 0.8;
-  const outerR = HEX_RADIUS * 0.985;
+  const innerR = HEX_RADIUS * 0.8 * radiusScale;
+  const outerR = HEX_RADIUS * 0.985 * radiusScale;
 
   const positions = new Float32Array(ringPoints * 2 * 3);
   const indices: number[] = [];
@@ -367,6 +372,10 @@ export function mountWorldScene(
     track(hoverRing.material);
     scene.add(hoverRing.mesh);
 
+    const cursorOutline = createConformingHexRing(0x05090f, 0.9, 4, 1.14);
+    track(cursorOutline.geometry);
+    track(cursorOutline.material);
+    scene.add(cursorOutline.mesh);
     const cursorRing = createConformingHexRing(0x7fd3ff, 0.95, 5);
     track(cursorRing.geometry);
     track(cursorRing.material);
@@ -374,6 +383,7 @@ export function mountWorldScene(
     let keyboardCursor: AxialCoord | null = null;
     const setKeyboardCursorState = (coord: AxialCoord | null): void => {
       keyboardCursor = coord ? { q: coord.q, r: coord.r } : null;
+      cursorOutline.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
       cursorRing.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
       wakeRenderLoop();
     };

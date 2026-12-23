@@ -242,7 +242,7 @@ body,
 
 .hud-debug > summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   color: #b7cde0;
   margin-bottom: 4px;
 }
@@ -1904,12 +1904,12 @@ body,
 .map-select-card-meta {
   display: flex;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: #9bb8d4;
 }
 
 .map-select-active-badge {
-  font-size: 12px;
+  font-size: 13px;
   padding: 2px 6px;
 }
 
@@ -1993,7 +1993,7 @@ body,
 }
 
 .proc-hold-item {
-  font-size: 12px;
+  font-size: 13px;
   padding: 3px 8px;
   border-radius: 999px;
   background: rgba(34, 54, 78, 0.65);
@@ -2005,7 +2005,7 @@ body,
   margin: 0;
   padding-left: 18px;
   color: #f89898;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2037,7 +2037,7 @@ body,
 }
 
 .map-editor-validation-pill {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
@@ -2068,7 +2068,7 @@ body,
 
 .map-editor-select-compact {
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .map-editor-play-btn {
@@ -2131,7 +2131,7 @@ body,
   gap: 6px;
   justify-content: flex-start;
   padding: 5px 7px;
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -2155,7 +2155,7 @@ body,
 .map-editor-template-btn {
   width: 100%;
   text-align: left;
-  font-size: 12px;
+  font-size: 13px;
   padding: 6px 8px;
 }
 
@@ -2176,7 +2176,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 12px;
+  font-size: 13px;
   color: #9bb8d4;
 }
 
@@ -2187,7 +2187,7 @@ body,
   border-radius: 5px;
   color: #e6eef7;
   padding: 5px 8px;
-  font-size: 12px;
+  font-size: 13px;
   font-family: inherit;
 }
 
@@ -2271,7 +2271,7 @@ body,
 }
 
 .map-editor-river-btn {
-  font-size: 12px;
+  font-size: 13px;
   padding: 4px 5px;
   justify-content: center;
 }
@@ -2300,31 +2300,31 @@ body,
 .map-editor-start-badge-btn {
   padding: 3px 0;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .map-editor-start-name-input {
   padding: 3px 6px;
-  font-size: 12px;
+  font-size: 13px;
   min-width: 0;
 }
 
 .map-editor-start-coord {
-  font-size: 12px;
+  font-size: 13px;
   color: #8ba8c4;
 }
 
 .map-editor-start-remove-btn {
   padding: 2px 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .map-editor-error-list {
   margin: 0;
   padding-left: 16px;
   color: #fca5a5;
-  font-size: 12px;
+  font-size: 13px;
   display: flex;
   flex-direction: column;
   gap: 3px;

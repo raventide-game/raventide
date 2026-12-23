@@ -33,7 +33,7 @@ export function FirstTurnGuide({ turn, holdName }: FirstTurnGuideProps) {
       <h2 className="hud-title">Your first turn</h2>
       <ol className="first-turn-steps">
         <li>Recruit a warband or pick a building at {holdName}.</li>
-        <li>Move a warband with a right-click on a highlighted hex.</li>
+        <li>Select a warband, then right-click a highlighted hex to march.</li>
         <li>Press Advance to end the turn.</li>
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">
