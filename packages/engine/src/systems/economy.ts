@@ -82,6 +82,8 @@ export interface HallTierSpec {
   readonly buildTurns: number;
 }
 
+export const GRANARY_OVERFLOW_FOOD_PER_SILVER = 2;
+
 export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   1: {
     tier: 1,
@@ -1795,6 +1797,7 @@ export function resolveEconomyAndSeasonTurn(
 
     // Besieged settlements have food & cohesion handled authoritatively by resolveSiegesForTurn
     let nextFood = s.food;
+    let granaryOverflowSilver = 0;
     let nextCohesion = s.cohesion;
     let nextKarls = s.karls;
     let nextThralls = s.thralls;
@@ -1805,6 +1808,9 @@ export function resolveEconomyAndSeasonTurn(
       const rawFood = s.food + yieldInfo.netFood;
       const famine = rawFood < 0;
       nextFood = Math.max(0, Math.min(effectiveGranaryCap, rawFood));
+      granaryOverflowSilver = Math.floor(
+        Math.max(0, rawFood - effectiveGranaryCap) / GRANARY_OVERFLOW_FOOD_PER_SILVER
+      );
 
       if (famine) {
         nextCohesion = Math.max(0, nextCohesion - seasonalShare(10, resolvingMonthInSeason));
@@ -1880,7 +1886,7 @@ export function resolveEconomyAndSeasonTurn(
         timber: yieldInfo.timber,
         iron: yieldInfo.iron,
         stone: yieldInfo.stone,
-        silver: yieldInfo.silver
+        silver: yieldInfo.silver + granaryOverflowSilver
       })
     });
 

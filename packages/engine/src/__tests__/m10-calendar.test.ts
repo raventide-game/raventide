@@ -106,7 +106,7 @@ describe("M10 monthly calendar", () => {
   it("keeps the per-year economy within tolerance of the 4-turn baseline", () => {
     const start = newState();
     const end = advance(start, MONTHS_PER_YEAR);
-    const expectedPerYear = { silver: 147, timber: 92, iron: 16, stone: 24, research: 48 };
+    const expectedPerYear = { silver: 176, timber: 92, iron: 16, stone: 24, research: 48 };
     const bjornStart = start.factions.find((f) => f.id === "clan-bjorn")!;
     const bjornEnd = end.factions.find((f) => f.id === "clan-bjorn")!;
     const delta = {
