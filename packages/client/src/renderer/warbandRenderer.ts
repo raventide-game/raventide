@@ -160,7 +160,7 @@ export function createWarbandRenderer(
   const bannerClothGeom = track(new THREE.BoxGeometry(0.24, 0.17, 0.018));
   bannerClothGeom.translate(0.12, -0.085, 0);
   const emblemGeoms = EMBLEM_KINDS.map((emblem) =>
-    track(createEmblemGeometry(emblem, 0.065, 0.12, -0.085, 0.011))
+    track(createEmblemGeometry(emblem, 0.075, 0.12, -0.085, 0.011))
   );
 
   const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
