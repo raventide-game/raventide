@@ -142,16 +142,28 @@ export function TopBand({
             </span>
           </Tooltip>
         ))}
-        <span
-          className="band-res"
-          role="img"
-          tabIndex={0}
-          aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
-          data-testid="band-thralls"
+        <Tooltip
+          content={
+            <span className="band-tip">
+              <span className="band-tip-title">{BAND_COUNTERS.thralls.label}</span>
+              <span className="band-tip-meaning">
+                Unfree workers add output and revolt risk. A hold sells one for 20 Silver or frees
+                one for 1 Renown.
+              </span>
+            </span>
+          }
         >
-          <Icon name={BAND_COUNTERS.thralls.icon} />
-          <span data-testid="thralls-count">{thralls}</span>
-        </span>
+          <span
+            className="band-res"
+            role="img"
+            tabIndex={0}
+            aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
+            data-testid="band-thralls"
+          >
+            <Icon name={BAND_COUNTERS.thralls.icon} />
+            <span data-testid="thralls-count">{thralls}</span>
+          </span>
+        </Tooltip>
         <Tooltip
           content={
             <span className="band-tip">

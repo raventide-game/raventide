@@ -107,3 +107,10 @@ describe("R3 top band layout", () => {
     expect(markup.indexOf('data-testid="advance-season-btn"')).toBeLessThan(actions);
   });
 });
+
+describe("R3 thralls tooltip", () => {
+  it("wraps the thrall counter in a tooltip like the other band counters", () => {
+    const { markup } = render({ thralls: 3 });
+    expect(markup).toMatch(/class="ui-tooltip-wrap"><span[^>]*data-testid="band-thralls"/);
+  });
+});
