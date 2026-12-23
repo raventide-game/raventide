@@ -194,37 +194,64 @@ function buildMultiTierPineFoliage(): THREE.BufferGeometry {
   return merged;
 }
 
-function buildCraggyPeakRock(): THREE.BufferGeometry {
-  const main = new THREE.ConeGeometry(0.68, 1.18, 7);
-  main.translate(0, 0.52, 0);
+const MASSIF_LUMPS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0, 0, 0.78, 1.05],
+  [0.52, 0.2, 0.5, 0.66],
+  [-0.46, -0.28, 0.5, 0.58],
+  [0.1, -0.56, 0.4, 0.42],
+  [-0.2, 0.5, 0.38, 0.4]
+];
 
-  const buttressA = new THREE.ConeGeometry(0.38, 0.72, 6);
-  buttressA.rotateZ(0.14);
-  buttressA.translate(0.36, 0.28, 0.14);
-
-  const buttressB = new THREE.ConeGeometry(0.34, 0.64, 5);
-  buttressB.rotateZ(-0.16);
-  buttressB.translate(-0.34, 0.24, -0.18);
-
-  const merged = mergeSimpleGeometries([main, buttressA, buttressB]);
-  main.dispose();
-  buttressA.dispose();
-  buttressB.dispose();
-  return merged;
-}
-
-function buildCraggyPeakSnow(): THREE.BufferGeometry {
-  const mainCap = new THREE.ConeGeometry(0.31, 0.48, 7);
-  mainCap.translate(0, 0.88, 0);
-
-  const sideCap = new THREE.ConeGeometry(0.16, 0.26, 6);
-  sideCap.rotateZ(0.14);
-  sideCap.translate(0.33, 0.54, 0.13);
-
-  const merged = mergeSimpleGeometries([mainCap, sideCap]);
-  mainCap.dispose();
-  sideCap.dispose();
-  return merged;
+function buildMassifRock(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const rock = new THREE.Color();
+  for (let l = 0; l < MASSIF_LUMPS.length; l++) {
+    const [lx, lz, radius, height] = MASSIF_LUMPS[l]!;
+    const ico = new THREE.IcosahedronGeometry(1, 1);
+    const pos = ico.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const ux = pos.getX(i);
+      const uy = pos.getY(i);
+      const uz = pos.getZ(i);
+      const jitter =
+        0.7 +
+        hashCoords(Math.round(ux * 997) + l * 131, Math.round(uz * 991) + Math.round(uy * 983) * 7) * 0.6;
+      const up = Math.max(0, uy);
+      const taper = 1 - up * 0.62;
+      const y = uy > 0 ? up * height * (0.75 + jitter * 0.35) : uy * 0.25;
+      positions.push(
+        lx + ux * radius * jitter * taper + up * 0.14 * radius,
+        y,
+        lz + uz * radius * jitter * taper
+      );
+    }
+    ico.dispose();
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  const pos = geom.getAttribute("position") as THREE.BufferAttribute;
+  const norm = geom.getAttribute("normal") as THREE.BufferAttribute;
+  for (let t = 0; t < pos.count; t += 3) {
+    const cy = (pos.getY(t) + pos.getY(t + 1) + pos.getY(t + 2)) / 3;
+    const ny = norm.getY(t);
+    if (cy > 0.78 && ny > 0.25) {
+      rock.setRGB(0.92, 0.95, 1.0);
+    } else {
+      const band = Math.sin(cy * 16 + pos.getX(t) * 2.3) > 0.1 ? 1 : 0.78;
+      const moss = cy < 0.22 && ny > 0.5 ? 1 : 0;
+      rock.setRGB(
+        (0.58 - moss * 0.12) * band,
+        (0.53 + moss * 0.03) * band,
+        (0.48 - moss * 0.14) * band
+      );
+    }
+    for (let k = 0; k < 3; k++) colors.push(rock.r, rock.g, rock.b);
+  }
+  geom.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geom.computeBoundingSphere();
+  return geom;
 }
 
 function buildLonghouseWalls(): THREE.BufferGeometry {
@@ -513,30 +540,23 @@ export function createWorldProps(
     }
   }
 
-  // 2. Sculpted Craggy Alpine Mountain Peaks & Buttresses
+  // 2. Craggy Mountain Massifs
   let pickablePeakMesh: THREE.InstancedMesh | null = null;
   let peakTileIndices = new Int32Array(0);
   if (peakCount > 0) {
-    const rockGeom = track(buildCraggyPeakRock());
+    const rockGeom = track(buildMassifRock());
     const rockOutlineGeom = track(createSubtleOutlineGeometry(rockGeom, 0.03));
-    const snowGeom = track(buildCraggyPeakSnow());
 
     const rockMat = track(
       new THREE.MeshToonMaterial({
-        color: 0x626c77,
-        gradientMap: patterns.toonGradient
-      })
-    );
-    const snowMat = track(
-      new THREE.MeshToonMaterial({
-        color: 0xebf2f9,
+        color: 0xffffff,
+        vertexColors: true,
         gradientMap: patterns.toonGradient
       })
     );
 
     const rockMesh = track(new THREE.InstancedMesh(rockGeom, rockMat, peakCount));
     const rockOutline = track(new THREE.InstancedMesh(rockOutlineGeom, outlineMat, peakCount));
-    const snowMesh = track(new THREE.InstancedMesh(snowGeom, snowMat, peakCount));
     peakTileIndices = new Int32Array(peakCount);
 
     let pIdx = 0;
@@ -547,19 +567,16 @@ export function createWorldProps(
       const cx = field.tileCenters[i * 3]!;
       const cy = field.tileCenters[i * 3 + 1]!;
       const cz = field.tileCenters[i * 3 + 2]!;
-      const hVar = 0.82 + hashCoords(tile.q, tile.r) * 0.42;
+      const hVar = 0.85 + hashCoords(tile.q, tile.r) * 0.45;
+      const wVar = 0.95 + hashCoords(tile.q * 3, tile.r * 11) * 0.3;
       const rot = hashCoords(tile.r * 5, tile.q * 7) * Math.PI * 2;
 
-      dummy.position.set(cx, cy - 0.42, cz);
+      dummy.position.set(cx, cy - 0.3, cz);
       dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(1.05, hVar, 1.05);
+      dummy.scale.set(wVar, hVar, wVar);
       dummy.updateMatrix();
       rockMesh.setMatrixAt(pIdx, dummy.matrix);
       rockOutline.setMatrixAt(pIdx, dummy.matrix);
-
-      dummy.scale.set(1.06, hVar, 1.06);
-      dummy.updateMatrix();
-      snowMesh.setMatrixAt(pIdx, dummy.matrix);
       peakTileIndices[pIdx] = i;
       pIdx += 1;
     }
@@ -567,15 +584,9 @@ export function createWorldProps(
     rockMesh.instanceMatrix.needsUpdate = true;
     rockMesh.computeBoundingSphere();
     rockOutline.instanceMatrix.needsUpdate = true;
-    snowMesh.instanceMatrix.needsUpdate = true;
     pickablePeakMesh = rockMesh;
-    registerTrackedSet(
-      peakTileIndices,
-      pIdx,
-      [rockMesh, rockOutline, snowMesh],
-      [rockMesh, snowMesh]
-    );
-    group.add(rockMesh, rockOutline, snowMesh);
+    registerTrackedSet(peakTileIndices, pIdx, [rockMesh, rockOutline], [rockMesh]);
+    group.add(rockMesh, rockOutline);
   }
 
   // 3. Mountain Pass Flanking Gorge Crags
