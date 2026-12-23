@@ -8,7 +8,8 @@ import {
   type MapTile,
   type ReachableTile,
   type Settlement,
-  type Warband
+  type Warband,
+  worldToAxial
 } from "@raventide/engine";
 import {
   createTerrainField,
@@ -66,6 +67,8 @@ export interface WorldSceneHandle {
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
   syncSettlements(settlements: readonly Settlement[]): void;
+  animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void;
+  getWarbandRenderState(warbandId: string): { coord: AxialCoord; animating: boolean } | null;
   setHexGridMode(mode: HexGridMode): void;
   setSeason(seasonIndex: number): void;
   getHexGridMode(): HexGridMode;
@@ -777,7 +780,7 @@ export function mountWorldScene(
       if (disposed || contextLost || document.hidden) {
         return;
       }
-      if (isSoftwareWebGL && keysHeld.size === 0) {
+      if (isSoftwareWebGL && keysHeld.size === 0 && !warbandBundle.isAnimating()) {
         // Yield main-thread headroom on CPU software WebGL (e.g. headless CI SwiftShader)
         throttleTimerId = window.setTimeout(() => {
           throttleTimerId = 0;
@@ -955,6 +958,20 @@ export function mountWorldScene(
         if (disposed) return;
         settlementOverlay.sync(settlements, currentVisibilityTiers);
         wakeRenderLoop();
+      },
+      animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {
+        if (disposed) return;
+        if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+        warbandBundle.animateMove(warbandId, path);
+        wakeRenderLoop();
+      },
+      getWarbandRenderState(warbandId: string): { coord: AxialCoord; animating: boolean } | null {
+        const pos = warbandBundle.getRenderedPosition(warbandId);
+        if (!pos) return null;
+        return {
+          coord: worldToAxial(pos.x, pos.z, field.hexRadius),
+          animating: warbandBundle.isAnimating()
+        };
       },
       setHexGridMode(mode: HexGridMode): void {
         applyGridMode(mode);

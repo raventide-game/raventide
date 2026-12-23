@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import {
   axialToWorld,
-  isScoutWarband,
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   isWaterTerrain,
+  type AxialCoord,
   type FactionId,
   type FactionVisibility,
   type ReachableTile,
@@ -12,6 +12,11 @@ import {
 } from "@raventide/engine";
 import { WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
+import { samplePath, trimPathToDestination, type PathPoint } from "./pathAnimation";
+import { layoutWarband, type WarbandLayout } from "./warbandLayout";
+
+const FIGURE_SCALE = 1.3;
+const SETTLEMENT_STANDOFF = 0.48;
 
 export interface WarbandRendererBundle {
   readonly group: THREE.Group;
@@ -22,6 +27,9 @@ export interface WarbandRendererBundle {
     selectedWarbandId: string | null
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
+  animateMove(warbandId: string, path: readonly AxialCoord[]): void;
+  isAnimating(): boolean;
+  getRenderedPosition(warbandId: string): { x: number; z: number } | null;
   update(elapsedSeconds: number): void;
   dispose(): void;
 }
@@ -83,14 +91,20 @@ function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.B
 
 interface WarbandVisual {
   readonly root: THREE.Group;
-  readonly landGroup: THREE.Group;
-  readonly shipGroup: THREE.Group;
-  readonly bannerPivot: THREE.Object3D;
   readonly baseRingMat: THREE.MeshBasicMaterial;
   readonly stealthRing: THREE.Mesh;
+  readonly primary: THREE.Color;
+  readonly accent: THREE.Color;
+  layout: WarbandLayout;
+  heading: number;
   baseY: number;
   embarked: boolean;
   isSelected: boolean;
+  anim: {
+    readonly coords: readonly AxialCoord[];
+    readonly points: readonly PathPoint[];
+    readonly startMs: number;
+  } | null;
 }
 
 export function createWarbandRenderer(
@@ -104,75 +118,31 @@ export function createWarbandRenderer(
     return obj;
   };
 
-  // Pre-merged static per-material geometries for standard & scout warbands (~4-5 draw calls each)
-  const buildMergedLandGeoms = (
-    offsets: ReadonlyArray<[number, number]>,
-    polePos: [number, number, number],
-    includeShields: boolean
-  ) => {
-    const plinth = new THREE.CylinderGeometry(0.32, 0.36, 0.08, 8);
-    plinth.translate(0, 0.04, 0);
-    const pole = new THREE.CylinderGeometry(0.015, 0.018, 0.88, 5);
-    pole.translate(polePos[0], polePos[1] + 0.44, polePos[2]);
-    const timberGeom = track(mergeWarbandGeometries([plinth, pole]));
-    plinth.dispose();
-    pole.dispose();
+  const bodyGeom = track(new THREE.CylinderGeometry(0.05, 0.072, 0.2, 6));
+  bodyGeom.translate(0, 0.1, 0);
+  const bodyOutlineGeom = track(new THREE.CylinderGeometry(0.066, 0.09, 0.24, 6));
+  bodyOutlineGeom.translate(0, 0.1, 0);
+  const headGeom = track(new THREE.SphereGeometry(0.048, 6, 5));
+  headGeom.translate(0, 0.245, 0);
+  const shieldGeom = track(new THREE.CylinderGeometry(0.078, 0.078, 0.022, 8));
+  shieldGeom.rotateX(Math.PI / 2);
+  shieldGeom.translate(0, 0.12, 0.075);
+  const spearShaft = new THREE.CylinderGeometry(0.009, 0.009, 0.46, 4);
+  spearShaft.translate(0.065, 0.2, 0.02);
+  const spearTip = new THREE.ConeGeometry(0.022, 0.07, 4);
+  spearTip.translate(0.065, 0.46, 0.02);
+  const spearGeom = track(mergeWarbandGeometries([spearShaft, spearTip]));
+  spearShaft.dispose();
+  spearTip.dispose();
+  const bowGeom = track(new THREE.TorusGeometry(0.11, 0.009, 3, 8, Math.PI));
+  bowGeom.rotateZ(-Math.PI / 2);
+  bowGeom.rotateY(Math.PI / 2);
+  bowGeom.translate(0.07, 0.16, 0.035);
+  const bannerPoleGeom = track(new THREE.CylinderGeometry(0.012, 0.016, 0.72, 5));
+  bannerPoleGeom.translate(0, 0.36, 0);
+  const bannerClothGeom = track(new THREE.BoxGeometry(0.24, 0.17, 0.018));
+  bannerClothGeom.translate(0.12, -0.085, 0);
 
-    const bodyParts: THREE.BufferGeometry[] = [];
-    const headParts: THREE.BufferGeometry[] = [];
-    const shieldParts: THREE.BufferGeometry[] = [];
-    for (const [ox, oz] of offsets) {
-      const body = new THREE.CylinderGeometry(0.065, 0.085, 0.24, 6);
-      body.translate(ox, 0.19, oz);
-      bodyParts.push(body);
-
-      const head = new THREE.SphereGeometry(0.058, 6, 6);
-      head.translate(ox, 0.34, oz);
-      headParts.push(head);
-
-      if (includeShields) {
-        const shield = new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8);
-        shield.rotateX(Math.PI / 2);
-        shield.translate(ox, 0.2, oz + 0.09);
-        shieldParts.push(shield);
-      }
-    }
-
-    const bodiesGeom = track(mergeWarbandGeometries(bodyParts));
-    const headsGeom = track(mergeWarbandGeometries(headParts));
-    const shieldsGeom = includeShields ? track(mergeWarbandGeometries(shieldParts)) : null;
-    for (const g of bodyParts) g.dispose();
-    for (const g of headParts) g.dispose();
-    for (const g of shieldParts) g.dispose();
-
-    return { timberGeom, bodiesGeom, headsGeom, shieldsGeom };
-  };
-
-  const standardGeoms = buildMergedLandGeoms(
-    [
-      [0, 0.08],
-      [-0.14, -0.08],
-      [0.14, -0.08]
-    ],
-    [-0.18, 0.04, 0.14],
-    true
-  );
-  const scoutGeoms = buildMergedLandGeoms(
-    [
-      [-0.09, 0.04],
-      [0.09, -0.05]
-    ],
-    [0.02, 0.04, -0.02],
-    false
-  );
-
-  const bannerGeom = track(new THREE.BoxGeometry(0.32, 0.22, 0.022));
-  bannerGeom.translate(0.16, 0, 0);
-  const scoutPennantGeom = track(new THREE.ConeGeometry(0.12, 0.34, 4));
-  scoutPennantGeom.rotateZ(-Math.PI / 2);
-  scoutPennantGeom.translate(0.17, 0, 0);
-
-  // Pre-merged embarked longship geometries (wood hull+prow+stern+mast, sail, merged shields)
   const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
   shipHull.translate(0, 0.07, 0);
   const shipProw = new THREE.ConeGeometry(0.08, 0.26, 4);
@@ -207,7 +177,6 @@ export function createWarbandRenderer(
   const stealthRingGeom = track(new THREE.RingGeometry(0.49, 0.61, 18));
   stealthRingGeom.rotateX(-Math.PI / 2);
 
-  // Shared materials + per-faction material cache (disposed on dispose())
   const outlineMat = track(
     new THREE.MeshBasicMaterial({ color: 0x141920, side: THREE.BackSide })
   );
@@ -216,6 +185,9 @@ export function createWarbandRenderer(
   );
   const woodMat = track(
     new THREE.MeshToonMaterial({ color: 0x694225, gradientMap: patterns.toonGradient })
+  );
+  const tintMat = track(
+    new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: patterns.toonGradient })
   );
   const stealthMat = track(
     new THREE.MeshBasicMaterial({
@@ -227,31 +199,47 @@ export function createWarbandRenderer(
     })
   );
 
-  const factionMaterialCache = new Map<
-    FactionId,
-    { readonly primaryMat: THREE.MeshToonMaterial; readonly accentMat: THREE.MeshToonMaterial }
-  >();
-  const getFactionMaterials = (factionId: FactionId) => {
-    let cached = factionMaterialCache.get(factionId);
-    if (!cached) {
-      const palette = factionPalette(factionId);
-      cached = {
-        primaryMat: track(
-          new THREE.MeshToonMaterial({
-            color: palette.primary,
-            gradientMap: patterns.toonGradient
-          })
-        ),
-        accentMat: track(
-          new THREE.MeshToonMaterial({
-            color: palette.accent,
-            gradientMap: patterns.toonGradient
-          })
-        )
-      };
-      factionMaterialCache.set(factionId, cached);
-    }
-    return cached;
+  interface InstancedPart {
+    mesh: THREE.InstancedMesh;
+    readonly geom: THREE.BufferGeometry;
+    readonly mat: THREE.Material;
+    count: number;
+  }
+  const parts: InstancedPart[] = [];
+  const makePart = (geom: THREE.BufferGeometry, mat: THREE.Material): InstancedPart => {
+    const part: InstancedPart = {
+      mesh: new THREE.InstancedMesh(geom, mat, 16),
+      geom,
+      mat,
+      count: 0
+    };
+    part.mesh.frustumCulled = false;
+    part.mesh.visible = false;
+    group.add(part.mesh);
+    parts.push(part);
+    return part;
+  };
+  const bodyPart = makePart(bodyGeom, tintMat);
+  const bodyOutlinePart = makePart(bodyOutlineGeom, outlineMat);
+  const headPart = makePart(headGeom, ironMat);
+  const shieldPart = makePart(shieldGeom, tintMat);
+  const spearPart = makePart(spearGeom, woodMat);
+  const bowPart = makePart(bowGeom, woodMat);
+  const polePart = makePart(bannerPoleGeom, woodMat);
+  const clothPart = makePart(bannerClothGeom, tintMat);
+  const shipWoodPart = makePart(shipWoodGeom, woodMat);
+  const shipSailPart = makePart(shipSailGeom, tintMat);
+  const shipAccentPart = makePart(shipAccentsGeom, tintMat);
+
+  const ensureCapacity = (part: InstancedPart, needed: number): void => {
+    if (needed <= part.mesh.instanceMatrix.count) return;
+    group.remove(part.mesh);
+    part.mesh.dispose();
+    let capacity = part.mesh.instanceMatrix.count;
+    while (capacity < needed) capacity *= 2;
+    part.mesh = new THREE.InstancedMesh(part.geom, part.mat, capacity);
+    part.mesh.frustumCulled = false;
+    group.add(part.mesh);
   };
 
   // Reachable tiles overlay (explored terrain-conforming mesh + flat unexplored shroud overlay)
@@ -401,14 +389,10 @@ export function createWarbandRenderer(
     }
   };
 
-  // Warband instances map
   const visuals = new Map<string, WarbandVisual>();
 
   const buildVisualForWarband = (wb: Warband): WarbandVisual => {
     const palette = factionPalette(wb.factionId);
-    const scout = isScoutWarband(wb);
-    const { primaryMat, accentMat } = getFactionMaterials(wb.factionId);
-
     const baseRingMat = new THREE.MeshBasicMaterial({
       color: palette.accent,
       transparent: true,
@@ -418,7 +402,6 @@ export function createWarbandRenderer(
     });
 
     const root = new THREE.Group();
-
     const baseRing = new THREE.Mesh(baseRingGeom, baseRingMat);
     baseRing.position.y = 0.03;
     baseRing.renderOrder = 4;
@@ -429,52 +412,32 @@ export function createWarbandRenderer(
     stealthRing.visible = false;
     stealthRing.renderOrder = 4;
     root.add(stealthRing);
-
-    // Merged static land figure cluster (4-5 draw calls total)
-    const landGroup = new THREE.Group();
-    const geoms = scout ? scoutGeoms : standardGeoms;
-    const timberMesh = new THREE.Mesh(geoms.timberGeom, woodMat);
-    const bodiesMesh = new THREE.Mesh(geoms.bodiesGeom, scout ? accentMat : primaryMat);
-    const headsMesh = new THREE.Mesh(geoms.headsGeom, ironMat);
-    landGroup.add(timberMesh, bodiesMesh, headsMesh);
-    if (geoms.shieldsGeom) {
-      const shieldsMesh = new THREE.Mesh(geoms.shieldsGeom, accentMat);
-      landGroup.add(shieldsMesh);
-    }
-
-    const bannerPivot = new THREE.Group();
-    bannerPivot.position.set(scout ? 0.02 : -0.18, 0.78, scout ? -0.02 : 0.14);
-    const banner = new THREE.Mesh(scout ? scoutPennantGeom : bannerGeom, primaryMat);
-    bannerPivot.add(banner);
-    landGroup.add(bannerPivot);
-
-    root.add(landGroup);
-
-    // Merged embarked Viking Longship visual (4 draw calls total)
-    const shipGroup = new THREE.Group();
-    const shipWood = new THREE.Mesh(shipWoodGeom, woodMat);
-    const sail = new THREE.Mesh(shipSailGeom, primaryMat);
-    const sailOutline = new THREE.Mesh(shipSailGeom, outlineMat);
-    sailOutline.scale.set(1.5, 1.07, 1.07);
-    const shipAccents = new THREE.Mesh(shipAccentsGeom, accentMat);
-    shipGroup.add(shipWood, sail, sailOutline, shipAccents);
-    shipGroup.visible = false;
-    root.add(shipGroup);
-
     group.add(root);
 
     return {
       root,
-      landGroup,
-      shipGroup,
-      bannerPivot,
       baseRingMat,
       stealthRing,
+      layout: layoutWarband(wb.regiments, wb.embarked),
+      primary: new THREE.Color(palette.primary),
+      accent: new THREE.Color(palette.accent),
+      heading: wb.embarked ? Math.PI / 2 : 0,
       baseY: 0,
       embarked: wb.embarked,
-      isSelected: false
+      isSelected: false,
+      anim: null
     };
   };
+
+  const anchorOf = (coord: AxialCoord): PathPoint => {
+    const pos = axialToWorld(coord, field.hexRadius);
+    const idx = field.hexMap.getTileIndex(coord.q, coord.r);
+    const onSettlement = idx !== -1 && field.hexMap.tiles[idx]!.terrain === "SETTLEMENT";
+    return onSettlement ? { x: pos.x, z: pos.z + field.hexRadius * SETTLEMENT_STANDOFF } : pos;
+  };
+
+  const groundYAt = (x: number, z: number, embarked: boolean): number =>
+    embarked ? WATER_LEVEL + 0.01 : Math.max(WATER_LEVEL + 0.04, field.sampleHeight(x, z));
 
   const syncWarbands = (
     warbands: readonly Warband[],
@@ -499,19 +462,25 @@ export function createWarbandRenderer(
         visuals.set(wb.id, vis);
       }
 
-      const pos = axialToWorld(wb.coord, field.hexRadius);
-      const groundY = field.sampleHeight(pos.x, pos.z);
-      const y = wb.embarked ? WATER_LEVEL + 0.01 : Math.max(WATER_LEVEL + 0.04, groundY);
-
-      vis.baseY = y;
+      const pos = anchorOf(wb.coord);
+      vis.baseY = groundYAt(pos.x, pos.z, wb.embarked);
       vis.embarked = wb.embarked;
+      vis.layout = layoutWarband(wb.regiments, wb.embarked);
       vis.isSelected = wb.id === selectedWarbandId;
-      vis.root.position.set(pos.x, y, pos.z);
-      vis.landGroup.visible = !wb.embarked;
-      vis.shipGroup.visible = wb.embarked;
+      vis.root.position.set(pos.x, vis.baseY, pos.z);
+      if (vis.anim) {
+        const trimmed = trimPathToDestination(vis.anim.coords, wb.coord);
+        vis.anim =
+          trimmed.length < 2
+            ? null
+            : {
+                coords: trimmed,
+                points: trimmed.map(anchorOf),
+                startMs: vis.anim.startMs
+              };
+      }
 
-      const stealthed = isWarbandStealthed(field.hexMap, wb);
-      vis.stealthRing.visible = stealthed;
+      vis.stealthRing.visible = isWarbandStealthed(field.hexMap, wb);
 
       const palette = factionPalette(wb.factionId);
       if (vis.isSelected) {
@@ -533,20 +502,126 @@ export function createWarbandRenderer(
         visuals.delete(id);
       }
     }
+
+    let figures = 0;
+    let ships = 0;
+    for (const vis of visuals.values()) {
+      if (vis.embarked) ships += vis.layout.ships.length;
+      else figures += vis.layout.figures.length;
+    }
+    for (const part of [bodyPart, bodyOutlinePart, headPart, shieldPart, spearPart, bowPart]) {
+      ensureCapacity(part, figures);
+    }
+    for (const part of [polePart, clothPart]) ensureCapacity(part, visuals.size);
+    for (const part of [shipWoodPart, shipSailPart, shipAccentPart]) ensureCapacity(part, ships);
+  };
+
+  const animateMove = (warbandId: string, path: readonly AxialCoord[]): void => {
+    const vis = visuals.get(warbandId);
+    if (!vis || path.length < 2) return;
+    vis.anim = {
+      coords: path,
+      points: path.map(anchorOf),
+      startMs: performance.now()
+    };
+  };
+
+  const rootMatrix = new THREE.Matrix4();
+  const localMatrix = new THREE.Matrix4();
+  const outMatrix = new THREE.Matrix4();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const archerTint = new THREE.Color(0x6b5a3a);
+  const tmpColor = new THREE.Color();
+
+  const writeInstance = (part: InstancedPart, matrix: THREE.Matrix4, color?: THREE.Color): void => {
+    part.mesh.setMatrixAt(part.count, matrix);
+    if (color) part.mesh.setColorAt(part.count, color);
+    part.count += 1;
+  };
+
+  const placeLocal = (x: number, y: number, z: number, rotY: number, scale: number): THREE.Matrix4 => {
+    tmpQuat.setFromAxisAngle(yAxis, rotY);
+    localMatrix.compose(tmpPos.set(x, y, z), tmpQuat, tmpScale.setScalar(scale));
+    return outMatrix.multiplyMatrices(rootMatrix, localMatrix);
   };
 
   const update = (elapsedSeconds: number): void => {
+    for (const part of parts) part.count = 0;
+    const nowMs = performance.now();
     let idx = 0;
     for (const vis of visuals.values()) {
       const phase = elapsedSeconds * 2.2 + idx * 1.1;
-      vis.bannerPivot.rotation.y = Math.sin(phase) * 0.22;
-      if (vis.embarked) {
-        vis.root.position.y = vis.baseY + Math.sin(phase * 1.1) * 0.025;
-        vis.shipGroup.rotation.z = Math.sin(phase * 0.9) * 0.045;
-      } else {
-        vis.root.position.y = vis.baseY + (vis.isSelected ? Math.sin(phase * 1.6) * 0.025 + 0.025 : 0);
-      }
       idx += 1;
+
+      if (vis.anim) {
+        const s = samplePath(vis.anim.points, nowMs - vis.anim.startMs);
+        vis.heading = vis.embarked ? s.heading + Math.PI / 2 : s.heading;
+        vis.root.position.set(s.x, groundYAt(s.x, s.z, vis.embarked), s.z);
+        if (s.done) vis.anim = null;
+      } else {
+        vis.root.position.y = vis.baseY;
+      }
+      const marching = vis.anim !== null;
+      if (vis.embarked) {
+        vis.root.position.y += Math.sin(phase * 1.1) * 0.025;
+      } else if (vis.isSelected && !marching) {
+        vis.root.position.y += Math.sin(phase * 1.6) * 0.025 + 0.025;
+      }
+
+      tmpQuat.setFromAxisAngle(yAxis, 0);
+      rootMatrix.compose(vis.root.position, tmpQuat, tmpScale.setScalar(FIGURE_SCALE));
+
+      if (vis.embarked) {
+        const shipScale = vis.layout.ships.length > 1 ? 0.62 : 0.85;
+        for (const slot of vis.layout.ships) {
+          const m = placeLocal(slot.x, 0, slot.z, vis.heading - Math.PI / 2, shipScale);
+          writeInstance(shipWoodPart, m);
+          writeInstance(shipSailPart, m, vis.primary);
+          writeInstance(shipAccentPart, m, vis.accent);
+        }
+        continue;
+      }
+
+      const stride = marching ? Math.abs(Math.sin(phase * 5)) * 0.03 : 0;
+      for (let i = 0; i < vis.layout.figures.length; i++) {
+        const f = vis.layout.figures[i]!;
+        const scale = f.kind === "huskarl" ? 1.15 : f.kind === "scout" ? 0.85 : 1;
+        const hop = i % 2 === 0 ? stride : 0.03 - stride;
+        const m = placeLocal(f.x, marching ? hop : 0, f.z, vis.heading, scale);
+        const bodyColor =
+          f.kind === "scout"
+            ? vis.accent
+            : f.kind === "archer"
+              ? tmpColor.copy(vis.primary).lerp(archerTint, 0.45)
+              : vis.primary;
+        writeInstance(bodyPart, m, bodyColor);
+        writeInstance(bodyOutlinePart, m);
+        writeInstance(headPart, m);
+        if (f.kind === "warrior" || f.kind === "huskarl" || f.kind === "spearman") {
+          writeInstance(shieldPart, m, vis.accent);
+        }
+        if (f.kind === "spearman") writeInstance(spearPart, m);
+        if (f.kind === "archer") writeInstance(bowPart, m);
+      }
+
+      const b = vis.layout.banner;
+      writeInstance(polePart, placeLocal(b.x, 0, b.z, 0, 1));
+      writeInstance(
+        clothPart,
+        placeLocal(b.x, 0.7, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1),
+        vis.primary
+      );
+    }
+
+    for (const part of parts) {
+      part.mesh.count = part.count;
+      part.mesh.visible = part.count > 0;
+      if (part.count === 0) continue;
+      part.mesh.instanceMatrix.needsUpdate = true;
+      if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
   };
 
@@ -554,6 +629,15 @@ export function createWarbandRenderer(
     group,
     syncWarbands,
     setReachableTiles,
+    animateMove,
+    isAnimating(): boolean {
+      for (const vis of visuals.values()) if (vis.anim) return true;
+      return false;
+    },
+    getRenderedPosition(warbandId: string): { x: number; z: number } | null {
+      const vis = visuals.get(warbandId);
+      return vis ? { x: vis.root.position.x, z: vis.root.position.z } : null;
+    },
     update,
     dispose(): void {
       clearReachable();
@@ -562,7 +646,7 @@ export function createWarbandRenderer(
         vis.baseRingMat.dispose();
       }
       visuals.clear();
-      factionMaterialCache.clear();
+      for (const part of parts) part.mesh.dispose();
       for (const d of disposables) {
         d.dispose();
       }

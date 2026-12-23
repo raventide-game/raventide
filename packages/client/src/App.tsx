@@ -238,6 +238,7 @@ declare global {
     __RAVENTIDE_DEBUG__?: {
       getTileScreenPosition: (coord: AxialCoord) => { x: number; y: number } | null;
       getRenderStats: () => { initMs: number; drawCalls: number; triangles: number };
+      getWarbandRenderState: (id: string) => { coord: AxialCoord; animating: boolean } | null;
     };
   }
 }
@@ -720,6 +721,7 @@ export function App() {
       }
       try {
         const res = applyLocalCommand(moveCmd);
+        sceneRef.current?.animateWarbandMove(warband.id, route.path);
         stateGenRef.current += 1;
         setGameState(res.state);
         setSelectedTile(destTile);
@@ -889,7 +891,8 @@ export function App() {
       sceneRef.current = handle;
       window.__RAVENTIDE_DEBUG__ = {
         getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord),
-        getRenderStats: () => handle.getRenderStats()
+        getRenderStats: () => handle.getRenderStats(),
+        getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id)
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {
