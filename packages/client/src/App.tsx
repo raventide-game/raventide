@@ -23,6 +23,7 @@ import {
   CULT_SPECS,
   decodeSaveFile,
   DILEMMA_BY_ID,
+  dilemmaTurnsRemaining,
   encodeSaveFile,
   FAITH_PATH_SPECS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
@@ -115,7 +116,7 @@ import {
   type AutoSaveMeta
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
-import { DilemmaModal } from "./ui/DilemmaModal";
+import { DilemmaModal, formatTurnsLeft } from "./ui/DilemmaModal";
 import { FirstTurnGuide } from "./ui/FirstTurnGuide";
 import { TurnReport } from "./ui/TurnReport";
 import { buildTurnReportLines } from "./ui/turnReportLines";
@@ -3103,6 +3104,13 @@ export function App() {
               {humanFaction.pendingDilemmas.length > 0 && (
                 <span className="hud-ready-badge" data-testid="dilemma-pending-count">
                   {humanFaction.pendingDilemmas.length}
+                </span>
+              )}
+              {humanFaction.pendingDilemmas.length > 0 && (
+                <span data-testid="dilemma-deadline">
+                  {formatTurnsLeft(
+                    dilemmaTurnsRemaining(humanFaction.pendingDilemmas[0]!, gameState.turn)
+                  )}
                 </span>
               )}
             </button>

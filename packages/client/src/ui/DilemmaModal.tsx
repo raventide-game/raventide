@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   DILEMMA_BY_ID,
+  dilemmaTurnsRemaining,
   FAITH_PATH_SPECS,
   type DilemmaCategory,
   type DilemmaEffectBundle,
@@ -66,6 +67,10 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => el.offsetParent !== null
   );
+}
+
+export function formatTurnsLeft(turns: number): string {
+  return `expires in ${turns} ${turns === 1 ? "turn" : "turns"}`;
 }
 
 function formatSigned(value: number): string {
@@ -273,6 +278,11 @@ export function DilemmaModal({
             <div className="hud-subtitle" data-testid="dilemma-subtitle">
               {targetHoldName} · Turn {currentTurn} · {faction.pendingDilemmas.length} Pending ·{" "}
               {faction.treasury.silver} Silver
+              {activePending && (
+                <span data-testid="dilemma-deadline">
+                  {" "}· {formatTurnsLeft(dilemmaTurnsRemaining(activePending, currentTurn))}
+                </span>
+              )}
             </div>
           </div>
 
