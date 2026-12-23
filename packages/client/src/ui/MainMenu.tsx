@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useEffect, useRef, type JSX } from "react";
 
 export interface MainMenuProps {
   readonly open: boolean;
@@ -21,10 +21,46 @@ export function MainMenu({
   onMultiplayer,
   onMapEditor
 }: MainMenuProps): JSX.Element | null {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const dialog = dialogRef.current;
+    const buttons = (): HTMLButtonElement[] =>
+      Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
+    buttons()[0]?.focus();
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key !== "Tab" || !dialog) return;
+      const items = buttons();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!dialog.contains(active)) {
+        ev.preventDefault();
+        (ev.shiftKey ? last : first).focus();
+      } else if (ev.shiftKey && active === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && active === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   if (!open) return null;
   return (
     <div className="settlement-overlay main-menu" data-testid="main-menu">
-      <div className="main-menu-box" role="dialog" aria-modal="true" aria-labelledby="main-menu-title">
+      <div
+        ref={dialogRef}
+        className="main-menu-box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="main-menu-title"
+      >
         <div id="main-menu-title" className="hud-title main-menu-title">
           Raventide
         </div>
