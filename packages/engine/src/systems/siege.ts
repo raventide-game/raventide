@@ -259,6 +259,36 @@ export function computeSiegeSurvivalTurns(
   return MONTHS_PER_YEAR * 40;
 }
 
+export function computeSiegeStarvationTurns(
+  settlement: Settlement,
+  policy: RationingPolicy,
+  season: Season,
+  monthInSeason: number
+): number {
+  if (settlement.food > 0) {
+    return 0;
+  }
+  const startMonth = SEASONS.indexOf(season) * MONTHS_PER_SEASON + monthInSeason;
+  const spec = RATIONING_SPECS[policy];
+  let cohesion = settlement.cohesion;
+  for (let turns = 1; turns <= MONTHS_PER_YEAR * 40; turns++) {
+    const monthInTurn = monthInSeasonFor((startMonth + turns - 1) % MONTHS_PER_YEAR);
+    cohesion = Math.max(
+      0,
+      Math.min(
+        100,
+        cohesion +
+          seasonalShare(spec.cohesionDeltaPerTurn, monthInTurn) -
+          seasonalShare(10, monthInTurn)
+      )
+    );
+    if (cohesion === 0) {
+      return turns;
+    }
+  }
+  return MONTHS_PER_YEAR * 40;
+}
+
 export function startSiege(
   state: GameState,
   map: HexMap,

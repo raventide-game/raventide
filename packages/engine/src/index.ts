@@ -247,6 +247,7 @@ export {
   computeIntrinsicGarrisonBase,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
+  computeSiegeStarvationTurns,
   getSiegeYieldModifier,
   hasSiegeDefenders,
   isSettlementCoastalBlockaded,
