@@ -10,6 +10,7 @@ import {
   computeFactionDecayGraceTurns,
   computeFactionFieldDrillUpkeep,
   computeFactionResearchPerTurn,
+  computeResourceDeltas,
   computeFactionSiegeRamBonus,
   computeFactionTrainingCap,
   computeFactionVisibility,
@@ -122,6 +123,7 @@ import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
+import { TopBand } from "./ui/TopBand";
 import { MultiplayerController, type MpControllerSnapshot } from "./net/mpController";
 import { BotWorkerClient } from "./workers/botWorkerClient";
 
@@ -2657,8 +2659,168 @@ export function App() {
     };
   }, [activeWarband, activeFactionId, humanFaction, gameState.settlements, gameState.sieges]);
 
+  const resourceDeltas = useMemo(
+    () => computeResourceDeltas(gameState, activeFactionId, hexMap),
+    [gameState, activeFactionId, hexMap]
+  );
+  const undoTooltip =
+    undoTopCommand !== undefined && canUndo
+      ? `Undo: ${undoLabel(undoTopCommand)}${undoPlan?.commands.some((c) => c.type === "MOVE_WARBAND") ? " (warband moves are kept)" : ""}`
+      : "Nothing to undo this turn";
+  const incomingProposalCount = gameState.diplomaticProposals.filter(
+    (p) => p.toFactionId === activeFactionId
+  ).length;
+  const faithLabel = humanFaction
+    ? humanFaction.religion.faithPath === "NORSE_TRADITIONAL"
+      ? humanFaction.religion.cultFocus === "NONE"
+        ? "Choose Cult"
+        : CULT_SPECS[humanFaction.religion.cultFocus].label
+      : FAITH_PATH_SPECS[humanFaction.religion.faithPath].label
+    : "";
+  const navDisabled = advancingTurn || !humanFaction || (battleModalOpen && battleModalLocked);
+
   return (
     <div className="app-shell">
+      <TopBand
+        turnLabel={`Turn ${gameState.turn} · ${formatCalendarLabel(gameState.season, monthInSeasonFor(gameState.monthIndex), gameState.year)}`}
+        seasonEffect={SEASON_MODIFIERS[gameState.season].label}
+        resources={humanFaction?.treasury ?? { timber: 0, iron: 0, stone: 0, silver: 0 }}
+        deltas={resourceDeltas}
+        renown={humanFaction?.renown ?? 0}
+        research={humanFaction?.research ?? 0}
+        researchPerTurn={researchPerTurn}
+        undo={{ disabled: !canUndo, tooltip: undoTooltip, onClick: handleUndo }}
+        advance={
+          isMpMatch
+            ? null
+            : {
+                label: advancingTurn ? "Resolving Bots..." : "Advance Month",
+                disabled: advancingTurn || (battleModalOpen && battleModalLocked),
+                onClick: () => void handleAdvanceSeason()
+              }
+        }
+        progression={{
+          label: "Progression",
+          disabled: navDisabled,
+          badge:
+            totalReadyProgressions > 0 ? (
+              <span className="hud-ready-badge" data-testid="progression-ready-count">
+                {totalReadyProgressions}
+              </span>
+            ) : null,
+          onClick: openProgressionModal
+        }}
+        religion={{
+          label: humanFaction ? `Faith: ${faithLabel}` : "Religion",
+          disabled: navDisabled,
+          badge:
+            humanFaction?.religion.christianArrivalTriggered &&
+            humanFaction.religion.faithPath === "NORSE_TRADITIONAL" ? (
+              <span className="hud-ready-badge" data-testid="faith-crisis-badge">
+                !
+              </span>
+            ) : null,
+          onClick: openReligionModal
+        }}
+        diplomacy={{
+          label: "Diplomacy",
+          disabled: navDisabled,
+          badge:
+            incomingProposalCount > 0 ? (
+              <span className="hud-ready-badge" data-testid="diplomacy-proposal-count">
+                {incomingProposalCount}
+              </span>
+            ) : null,
+          onClick: openDiplomacyModal
+        }}
+        saveMenu={
+          <>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="save-file-btn"
+              disabled={advancingTurn || wasmStatus !== "ready"}
+              onClick={handleDownloadSave}
+            >
+              Save .raventide
+            </button>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="load-file-trigger-btn"
+              disabled={
+                isMpMatch ||
+                advancingTurn ||
+                wasmStatus !== "ready" ||
+                (battleModalOpen && battleModalLocked)
+              }
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Load .raventide
+            </button>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="load-autosave-btn"
+              disabled={
+                isMpMatch ||
+                advancingTurn ||
+                wasmStatus !== "ready" ||
+                !autoSaveMeta ||
+                (battleModalOpen && battleModalLocked)
+              }
+              onClick={() => void handleLoadAutoSave()}
+              title={
+                isMpMatch
+                  ? "Leave multiplayer match before loading a single-player save"
+                  : autoSaveMeta
+                    ? `Restore Turn ${autoSaveMeta.turn} (${formatCalendarLabel(autoSaveMeta.season as Season, monthInSeasonFor(autoSaveMeta.monthIndex), autoSaveMeta.year)})`
+                    : "No auto-save stored yet"
+              }
+            >
+              Auto-Save{autoSaveMeta ? ` T${autoSaveMeta.turn}` : ""}
+            </button>
+            {saveStatus.message && (
+              <div className={`hud-save-status ${saveStatus.kind}`} data-testid="save-status">
+                {saveStatus.message}
+              </div>
+            )}
+          </>
+        }
+        settingsMenu={
+          <>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="grid-mode-btn"
+              onClick={() => {
+                const next = cycleHexGridMode(hexGridMode);
+                sceneRef.current?.setHexGridMode(next);
+              }}
+              title="Cycle Hex Grid Border (G)"
+            >
+              Grid: {hexGridMode === "bold" ? "Bold" : hexGridMode === "subtle" ? "Subtle" : "Off"}
+            </button>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="fow-toggle-btn"
+              onClick={() => setFogEnabled((prev) => !prev)}
+              title="Toggle 3-Tier Fog of War Shader"
+            >
+              FoW: {fogEnabled ? "On" : "Off"}
+            </button>
+          </>
+        }
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".raventide,application/octet-stream"
+        data-testid="load-file-input"
+        style={{ display: "none" }}
+        onChange={(e) => void handleUploadSaveFile(e)}
+      />
       <div className="canvas-host" ref={canvasHostRef} data-testid="canvas-host" />
 
       <aside className="hud-panel hud-left">
@@ -2679,35 +2841,6 @@ export function App() {
           </div>
           <span className="hud-badge">M9</span>
         </div>
-
-        <div className="hud-row">
-          <span>Month / Year</span>
-          <span className="hud-value" data-testid="turn-label">
-            Turn {gameState.turn} ·{" "}
-            {formatCalendarLabel(
-              gameState.season,
-              monthInSeasonFor(gameState.monthIndex),
-              gameState.year
-            )}
-          </span>
-        </div>
-
-        <div className="hud-muted" data-testid="season-effect">
-          {SEASON_MODIFIERS[gameState.season].label}
-        </div>
-
-        {humanFaction && (
-          <div className="hud-treasury-bar" data-testid="treasury-bar">
-            <span data-testid="treasury-timber">{humanFaction.treasury.timber} Timber</span>
-            <span data-testid="treasury-iron">{humanFaction.treasury.iron} Iron</span>
-            <span data-testid="treasury-stone">{humanFaction.treasury.stone} Stone</span>
-            <span data-testid="treasury-silver">{humanFaction.treasury.silver} Silver</span>
-            <span data-testid="treasury-renown">{humanFaction.renown} Renown</span>
-            <span data-testid="treasury-research">
-              {humanFaction.research} Res (+{researchPerTurn}/t)
-            </span>
-          </div>
-        )}
 
         <div className="hud-row">
           <span>Rust/WASM Sim</span>
@@ -2822,46 +2955,6 @@ export function App() {
           ))}
         </div>
 
-        <button
-          type="button"
-          className="hud-btn-secondary hud-progression-btn"
-          data-testid="open-progression-btn"
-          disabled={advancingTurn || !humanFaction || (battleModalOpen && battleModalLocked)}
-          onClick={openProgressionModal}
-        >
-          <span>Progression Trees</span>
-          {totalReadyProgressions > 0 && (
-            <span className="hud-ready-badge" data-testid="progression-ready-count">
-              {totalReadyProgressions}
-            </span>
-          )}
-        </button>
-
-        {humanFaction && (
-          <button
-            type="button"
-            className="hud-btn-secondary hud-progression-btn"
-            data-testid="open-religion-btn"
-            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-            onClick={openReligionModal}
-          >
-            <span>
-              Faith:{" "}
-              {humanFaction.religion.faithPath === "NORSE_TRADITIONAL"
-                ? humanFaction.religion.cultFocus === "NONE"
-                  ? "Choose Cult"
-                  : CULT_SPECS[humanFaction.religion.cultFocus].label
-                : FAITH_PATH_SPECS[humanFaction.religion.faithPath].label}
-            </span>
-            {humanFaction.religion.christianArrivalTriggered &&
-              humanFaction.religion.faithPath === "NORSE_TRADITIONAL" && (
-                <span className="hud-ready-badge" data-testid="faith-crisis-badge">
-                  !
-                </span>
-              )}
-          </button>
-        )}
-
         {humanFaction &&
           (humanFaction.pendingDilemmas.length > 0 ||
             gameState.delayedConsequences.some((c) => c.factionId === humanFaction.id)) && (
@@ -2884,28 +2977,6 @@ export function App() {
               )}
             </button>
           )}
-
-        {humanFaction && (
-          <button
-            type="button"
-            className="hud-btn-secondary hud-progression-btn"
-            data-testid="open-diplomacy-btn"
-            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-            onClick={openDiplomacyModal}
-          >
-            <span>Diplomacy &amp; Covert</span>
-            {(() => {
-              const incomingCount = gameState.diplomaticProposals.filter(
-                (p) => p.toFactionId === activeFactionId
-              ).length;
-              return incomingCount > 0 ? (
-                <span className="hud-ready-badge" data-testid="diplomacy-proposal-count">
-                  {incomingCount}
-                </span>
-              ) : null;
-            })()}
-          </button>
-        )}
 
         <button
           type="button"
@@ -3228,96 +3299,6 @@ export function App() {
           );
         })()}
 
-        {!isMpMatch && (
-          <button
-            type="button"
-            className="hud-btn"
-            data-testid="advance-season-btn"
-            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-            onClick={() => void handleAdvanceSeason()}
-          >
-            {advancingTurn ? "Resolving Bots..." : "Advance Month"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="hud-btn"
-          data-testid="undo-btn"
-          disabled={!canUndo}
-          title={
-            undoTopCommand !== undefined && canUndo
-              ? `Undo: ${undoLabel(undoTopCommand)}${undoPlan?.commands.some((c) => c.type === "MOVE_WARBAND") ? " (warband moves are kept)" : ""}`
-              : "Nothing to undo this turn"
-          }
-          onClick={handleUndo}
-        >
-          Undo
-        </button>
-
-        <div className="hud-section-label">Encrypted Saves (.raventide)</div>
-        <div className="hud-chip-row">
-          <button
-            type="button"
-            className="hud-chip"
-            data-testid="save-file-btn"
-            disabled={advancingTurn || wasmStatus !== "ready"}
-            onClick={handleDownloadSave}
-          >
-            Save .raventide
-          </button>
-          <button
-            type="button"
-            className="hud-chip"
-            data-testid="load-file-trigger-btn"
-            disabled={
-              isMpMatch ||
-              advancingTurn ||
-              wasmStatus !== "ready" ||
-              (battleModalOpen && battleModalLocked)
-            }
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Load .raventide
-          </button>
-          <button
-            type="button"
-            className="hud-chip"
-            data-testid="load-autosave-btn"
-            disabled={
-              isMpMatch ||
-              advancingTurn ||
-              wasmStatus !== "ready" ||
-              !autoSaveMeta ||
-              (battleModalOpen && battleModalLocked)
-            }
-            onClick={() => void handleLoadAutoSave()}
-            title={
-              isMpMatch
-                ? "Leave multiplayer match before loading a single-player save"
-                : autoSaveMeta
-                  ? `Restore Turn ${autoSaveMeta.turn} (${formatCalendarLabel(autoSaveMeta.season as Season, monthInSeasonFor(autoSaveMeta.monthIndex), autoSaveMeta.year)})`
-                  : "No auto-save stored yet"
-            }
-          >
-            Auto-Save{autoSaveMeta ? ` T${autoSaveMeta.turn}` : ""}
-          </button>
-        </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".raventide,application/octet-stream"
-          data-testid="load-file-input"
-          style={{ display: "none" }}
-          onChange={(e) => void handleUploadSaveFile(e)}
-        />
-        {saveStatus.message && (
-          <div
-            className={`hud-save-status ${saveStatus.kind}`}
-            data-testid="save-status"
-          >
-            {saveStatus.message}
-          </div>
-        )}
       </aside>
 
       <aside className="hud-panel hud-right" data-testid="hex-inspector">
@@ -3860,28 +3841,6 @@ export function App() {
             title="Reset Camera"
           >
             Reset
-          </button>
-          <span className="cam-sep" />
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="grid-mode-btn"
-            onClick={() => {
-              const next = cycleHexGridMode(hexGridMode);
-              sceneRef.current?.setHexGridMode(next);
-            }}
-            title="Cycle Hex Grid Border (G)"
-          >
-            Grid: {hexGridMode === "bold" ? "Bold" : hexGridMode === "subtle" ? "Subtle" : "Off"}
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="fow-toggle-btn"
-            onClick={() => setFogEnabled((prev) => !prev)}
-            title="Toggle 3-Tier Fog of War Shader"
-          >
-            FoW: {fogEnabled ? "On" : "Off"}
           </button>
         </div>
         <div className="camera-readout" data-testid="camera-state">

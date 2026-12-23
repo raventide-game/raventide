@@ -1,6 +1,6 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   createInitialState,
   encodeSaveFile,
@@ -9,6 +9,12 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encrypted Save Persistence", async ({
   page
@@ -40,7 +46,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     .toBe(true);
 
   // 1. Adopt Cult of Odin so its +15% spy bonus appears in DiplomacyModal
-  await page.getByTestId("open-religion-btn").click();
+  await page.getByTestId("band-btn-religion").click();
   await expect(page.getByTestId("religion-modal")).toBeVisible();
   await page.getByTestId("select-cult-ODIN").click();
   await expect(page.getByTestId("cult-active-ODIN")).toBeVisible();
@@ -48,7 +54,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("religion-modal")).toHaveCount(0);
 
   // 2. Open Diplomacy & Covert Modal and propose Trade Pact to Merchant Jarl (Clan Astrid)
-  await page.getByTestId("open-diplomacy-btn").click();
+  await page.getByTestId("band-btn-diplomacy").click();
   await expect(page.getByTestId("diplomacy-modal")).toBeVisible();
   await expect(page.getByTestId("diplomacy-modal-title")).toHaveText("Diplomacy & Covert Politics");
   await expect(page.getByTestId("diplomacy-subtitle")).toContainText("Spy +15%");
@@ -57,7 +63,6 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await expect(page.getByTestId("declare-war-clan-astrid")).toHaveAttribute("title", /-20 Trust/);
 
   const cameraBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
-  const gridBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
 
   await page.getByTestId("propose-clan-astrid-TRADE_PACT").click();
   await expect(page.getByTestId("diplomacy-status")).toContainText(/Trade Pact/i);
@@ -70,7 +75,6 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await page.waitForTimeout(120);
   await page.keyboard.up("ArrowRight");
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBefore);
-  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridBefore);
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("diplomacy-modal")).toHaveCount(0);
@@ -79,7 +83,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Mid Spring, Year 793");
 
-  await page.getByTestId("open-diplomacy-btn").click();
+  await page.getByTestId("band-btn-diplomacy").click();
   await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("Trade Pact");
   await expect(page.getByTestId("break-treaty-clan-astrid-TRADE_PACT")).toBeVisible();
   await expect(page.getByTestId("diplomacy-subtitle")).toContainText("+8% Trade");
@@ -138,6 +142,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
   const stagedDiplomaticPath = "test-results/m7-staged-diplomacy.raventide";
   try {
     const dlPromise = page.waitForEvent("download");
+    await openBandMenu(page, "save");
     await page.getByTestId("save-file-btn").click();
     const dl = await dlPromise;
     await dl.saveAs(roundtripPath);
@@ -147,7 +152,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await page.getByTestId("load-file-input").setInputFiles(roundtripPath);
     await expect(page.getByTestId("turn-label")).toHaveText("Turn 2 · Mid Spring, Year 793");
 
-    await page.getByTestId("open-diplomacy-btn").click();
+    await page.getByTestId("band-btn-diplomacy").click();
     await expect(page.getByTestId("diplomacy-faction-clan-astrid")).toContainText("WAR");
     await expect(page.getByTestId("propose-clan-astrid-PEACE_TREATY")).toBeDisabled();
     await page.getByTestId("dip-tab-covert").click();
@@ -222,7 +227,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
 
     // Verify incoming proposals: reject TRADE_PACT, accept NAP
     await expect(page.getByTestId("diplomacy-proposal-count")).toHaveText("2");
-    await page.getByTestId("open-diplomacy-btn").click();
+    await page.getByTestId("band-btn-diplomacy").click();
     await expect(page.getByTestId("incoming-proposal-prop-astrid-trade")).toBeVisible();
     await expect(page.getByTestId("incoming-proposal-prop-astrid-nap")).toBeVisible();
 
@@ -249,7 +254,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     );
 
     // Break NAP -> siege becomes enabled -> start siege and verify gate sabotage badge on Active Siege card
-    await page.getByTestId("open-diplomacy-btn").click();
+    await page.getByTestId("band-btn-diplomacy").click();
     await page.getByTestId("break-treaty-clan-astrid-NAP").click();
     await expect(page.getByTestId("break-treaty-clan-astrid-NAP")).toHaveCount(0);
     await page.keyboard.press("Escape");

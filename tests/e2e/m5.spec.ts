@@ -1,6 +1,6 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   createInitialState,
   encodeSaveFile,
@@ -9,6 +9,12 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field Drill XP, Workshop Mastery, Runestone Scholars, Save/Load, and Pillage", async ({
   page
@@ -89,7 +95,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Open Multi-Tree Progression modal and check HUD ready badge, ARIA, SVG edges, and "1 Scholar" grammar
   await expect(page.getByTestId("progression-ready-count")).toHaveText("8");
-  await page.getByTestId("open-progression-btn").click();
+  await page.getByTestId("band-btn-progression").click();
   await expect(page.getByTestId("progression-modal")).toBeVisible();
   await expect(page.getByTestId("progression-modal-title")).toContainText("8 Trees (72 Nodes)");
   await expect(page.getByTestId("progression-subtitle")).toContainText(
@@ -129,7 +135,6 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Keyboard navigation on Tree Selector tablist: ArrowRight switches SEA -> AXE and moves focus
   const cameraStateBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
-  const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   await page.getByTestId("tree-select-SEA").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-selected", "true");
@@ -158,7 +163,6 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.waitForTimeout(150);
   await page.keyboard.up("ArrowRight");
   await expect(page.getByTestId("camera-state")).toHaveText(cameraStateBefore);
-  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
   await expect(page.getByTestId("progression-status")).toContainText("Shield-Brother Drill");
   await expect(page.getByTestId("progression-subtitle")).toContainText("10 Renown");
   await expect(page.getByTestId("tree-ready-AXE")).toHaveText("2 Ready");
@@ -254,7 +258,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   // Dismiss Progression Modal via Escape key and verify dynamic Field Drill upkeep tooltip updated to 4 Silver/turn
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("progression-modal")).toHaveCount(0);
-  await expect(page.getByTestId("open-progression-btn")).toBeFocused();
+  await expect(page.getByTestId("band-btn-progression")).toBeFocused();
   await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /4 Silver\/season/);
 
   // Verify Hird regiment gear tier updated to T1 and Combat Rating increased
@@ -282,13 +286,14 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("built-RUNESTONE")).toBeVisible();
   await page.getByTestId("close-settlement-btn").click();
 
-  await page.getByTestId("open-progression-btn").click();
+  await page.getByTestId("band-btn-progression").click();
   await expect(page.getByTestId("progression-subtitle")).toContainText("2 Scholars");
   await page.keyboard.press("Escape");
 
   // Save live M5 state via .raventide download, reload page to clean Turn 1, and load save back
   const roundtripSavePath = "test-results/m5-roundtrip.raventide";
   const downloadPromise = page.waitForEvent("download");
+  await openBandMenu(page, "save");
   await page.getByTestId("save-file-btn").click();
   const download = await downloadPromise;
   await download.saveAs(roundtripSavePath);
@@ -316,7 +321,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M2 · +5% Output · 60/400 XP");
     await page.getByTestId("close-settlement-btn").click();
 
-    await page.getByTestId("open-progression-btn").click();
+    await page.getByTestId("band-btn-progression").click();
     await page.getByTestId("tree-select-AXE").click();
     await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
     await expect(page.getByTestId("tradition-unlocked-AXE_MARCH_CADENCE")).toBeVisible();

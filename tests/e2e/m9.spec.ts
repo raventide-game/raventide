@@ -161,7 +161,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     let prevHash = initialHashes[0]!;
 
     // Turn 1: Peer A (survivorA) queues Cult of Odin; Peer B (survivorB) queues Timber Granary
-    await survivorA.getByTestId("open-religion-btn").click();
+    await survivorA.getByTestId("band-btn-religion").click();
     await expect(survivorA.getByTestId("religion-modal")).toBeVisible();
     await survivorA.getByTestId("select-cult-ODIN").click();
     await survivorA.getByTestId("close-religion-btn").click();
@@ -205,7 +205,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       prevHash = hashes[0]!;
 
       if (nextTurn === 2) {
-        await expect(survivorA.getByTestId("open-religion-btn")).toContainText("Cult of Odin");
+        await expect(survivorA.getByTestId("band-btn-religion")).toContainText("Cult of Odin");
         await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
         await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toHaveCount(0);
       }

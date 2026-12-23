@@ -16,6 +16,12 @@ async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number
   return pos!;
 }
 
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
+
 test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud, and replenish MP on season advance", async ({
   page
 }) => {
@@ -35,6 +41,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await openBandMenu(page, "settings");
   await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: On");
 
   // Initial load automatically selects the human faction's starting Hird at Hrafnsvik (2, 4)
@@ -102,6 +109,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await expect(page.getByTestId("warband-mp")).toHaveText("7.0 / 7.0 MP");
 
   // Verify FoW toggle works cleanly
+  await openBandMenu(page, "settings");
   await page.getByTestId("fow-toggle-btn").click();
   await expect(page.getByTestId("fow-toggle-btn")).toHaveText("FoW: Off");
   await page.getByTestId("fow-toggle-btn").click();

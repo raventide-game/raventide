@@ -1,4 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and previews paths", async ({
   page
@@ -84,6 +90,7 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.screenshot({ path: "test-results/m1-zoomed-rotated.png" });
 
   // Verify hex grid toggle cycles Bold -> Subtle -> Off -> Bold (via button & hotkey G)
+  await openBandMenu(page, "settings");
   await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Bold");
   await page.getByTestId("grid-mode-btn").click();
   await expect(page.getByTestId("grid-mode-btn")).toHaveText("Grid: Subtle");

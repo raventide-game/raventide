@@ -1,7 +1,13 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M3 settlements build structures, cycle 4 seasons with winter snow, save/load encrypted .raventide files, and reject tampered saves", async ({
   page
@@ -47,6 +53,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
     await page.getByTestId("advance-season-btn").click();
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Early Summer, Year 793");
+  await openBandMenu(page, "save");
   await expect(page.getByTestId("load-autosave-btn")).toBeEnabled();
 
   // Verify seasonal HUD MP parity in Summer (Scout: 7.0/7.0 MP on both left chip and right panel)
@@ -69,6 +76,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("5.0/5.0 MP");
   await expect(page.getByTestId("warband-mp")).toHaveText("5.0 / 5.0 MP");
 
+  await openBandMenu(page, "settings");
   await page.getByTestId("fow-toggle-btn").click(); // briefly view full winter snow terrain
   await page.screenshot({ path: "test-results/m3-winter-snow.png" });
   await page.getByTestId("fow-toggle-btn").click();
@@ -77,6 +85,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   const savedHash = (await page.getByTestId("state-hash").textContent())?.trim() ?? "";
   expect(savedHash).toMatch(/^[0-9a-f]{64}$/);
 
+    await openBandMenu(page, "save");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByTestId("save-file-btn").click()
@@ -107,6 +116,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   writeFileSync(tamperedPath, tamperedBytes);
   try {
     await page.getByTestId("load-file-input").setInputFiles(tamperedPath);
+    await openBandMenu(page, "save");
     await expect(page.getByTestId("save-status")).toContainText(/corrupted or tampered/i);
     // Active game state must remain intact on Turn 10 with identical stateHash
     await expect(page.getByTestId("state-hash")).toHaveText(savedHash);

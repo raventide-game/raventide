@@ -20,16 +20,22 @@ body,
 }
 
 .app-shell {
+  --band-height: 44px;
   position: relative;
   width: 100%;
   height: 100%;
 }
 
+@media (max-width: 1500px) {
+  .app-shell {
+    --band-height: 80px;
+  }
+}
+
 .canvas-host {
   position: absolute;
-  inset: 0;
+  inset: var(--band-height) 0 0 0;
   width: 100%;
-  height: 100%;
   cursor: grab;
 }
 
@@ -39,9 +45,9 @@ body,
 
 .hud-panel {
   position: absolute;
-  top: 16px;
+  top: calc(var(--band-height) + 12px);
   width: 312px;
-  max-height: calc(100vh - 82px);
+  max-height: calc(100vh - var(--band-height) - 78px);
   overflow-y: auto;
   padding: 14px 16px;
   background: rgba(11, 18, 26, 0.84);
@@ -385,19 +391,6 @@ body,
   align-items: center;
   font-size: 0.67rem;
   color: #9cb4c9;
-}
-
-.hud-treasury-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 8px;
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: rgba(18, 30, 42, 0.75);
-  border: 1px solid rgba(196, 158, 94, 0.25);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.7rem;
-  color: #e7d5af;
 }
 
 .hud-save-status {
@@ -2527,4 +2520,184 @@ body,
   .mp-launch-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.top-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  height: var(--band-height);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  row-gap: 4px;
+  gap: 12px;
+  padding: 0 12px;
+  background: #0f1822;
+  border-bottom: 1px solid rgba(196, 158, 94, 0.38);
+  color: #e6edf3;
+  font-size: 0.78rem;
+}
+
+.band-calendar {
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: #f4dfba;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.band-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.band-resources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.band-res {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(196, 158, 94, 0.25);
+  background: rgba(18, 30, 42, 0.75);
+  color: #e7d5af;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.band-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.band-menu-anchor {
+  position: relative;
+}
+
+.band-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(185, 149, 92, 0.4);
+  background: rgba(24, 36, 48, 0.9);
+  color: #e9d3a8;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.band-btn:hover {
+  background: rgba(45, 62, 80, 0.95);
+}
+
+.band-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.band-btn-primary {
+  border-color: #c69c57;
+  background: linear-gradient(180deg, #3c2f1d, #261d12);
+  color: #f4dfba;
+  font-weight: 600;
+}
+
+.band-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 200px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(196, 158, 94, 0.38);
+  background: #0f1822;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+.ui-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.ui-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(196, 158, 94, 0.45);
+  background: #0f1822;
+  color: #e6edf3;
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.band-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.band-tip-title {
+  font-weight: 700;
+  color: #f4dfba;
+}
+
+.band-tip-meaning {
+  color: #b8c7d6;
+}
+
+.band-tip-net {
+  font-weight: 600;
+}
+
+.band-tip-row {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.band-tone-gain {
+  color: #7ee787;
+}
+
+.band-tone-loss {
+  color: #ff7b72;
+}
+
+.band-tone-neutral {
+  color: #e7d5af;
+}
+
+.top-band button:focus-visible,
+.band-calendar:focus-visible {
+  outline: 2px solid #e7c58a;
+  outline-offset: 2px;
 }

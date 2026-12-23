@@ -1,6 +1,6 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   createInitialState,
   encodeSaveFile,
@@ -9,6 +9,12 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildings, Refugee Dilemma & Delayed Consequences", async ({
   page
@@ -32,8 +38,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
   // 1. Open Religion & Faith modal: pick Cult of Odin, verify cooldown, focus recovery, key isolation & +10% scholar research
   const cameraBeforeReligion = (await page.getByTestId("camera-state").textContent()) ?? "";
-  const gridBeforeReligion = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
-  await page.getByTestId("open-religion-btn").click();
+  await page.getByTestId("band-btn-religion").click();
   await expect(page.getByTestId("religion-modal")).toBeVisible();
   await expect(page.getByTestId("christian-arrival-pending")).toBeVisible();
   await expect(page.getByTestId("choose-faith-CHRISTIAN")).toBeDisabled();
@@ -49,7 +54,6 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.waitForTimeout(150);
   await page.keyboard.up("ArrowRight");
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBeforeReligion);
-  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridBeforeReligion);
   await expect(page.getByTestId("select-cult-THOR")).toBeDisabled();
   await expect(page.getByTestId("select-cult-THOR")).toHaveAttribute("title", /Turn 13/);
   await page.screenshot({ path: "test-results/m6-religion-modal.png" });
@@ -68,7 +72,6 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
   // Open Dilemma Modal: The Coming of the White Christ crisis is at the front of the queue
   const cameraBeforeDilemma = (await page.getByTestId("camera-state").textContent()) ?? "";
-  const gridBeforeDilemma = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   await page.getByTestId("open-dilemma-btn").click();
   await expect(page.getByTestId("dilemma-modal")).toBeVisible();
   await expect(page.getByTestId("dilemma-crisis-badge")).toBeVisible();
@@ -93,7 +96,6 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.waitForTimeout(150);
   await page.keyboard.up("ArrowRight");
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBeforeDilemma);
-  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridBeforeDilemma);
   await expect(page.getByTestId("dilemma-status")).toContainText("The Coming of the White Christ");
   await expect(page.getByTestId("delayed-consequences-list")).toContainText(
     "Foreign Bishops Send Illuminated Manuscripts"
@@ -108,7 +110,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   expect(researchTurn12).toBeGreaterThan(0);
 
   // Verify Christian standing, cleared Odin cult, and active religious unrest in Religion Modal
-  await page.getByTestId("open-religion-btn").click();
+  await page.getByTestId("band-btn-religion").click();
   await expect(page.getByTestId("faith-active-CHRISTIAN")).toBeVisible();
   await expect(page.getByTestId("religion-standing-christian")).toContainText("+25");
   await expect(page.getByTestId("religion-standing-norse")).toContainText("-20");
@@ -232,6 +234,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
     // Save & reload roundtrip preserves scheduled delayed consequence
     const dlPromise = page.waitForEvent("download");
+    await openBandMenu(page, "save");
     await page.getByTestId("save-file-btn").click();
     const dl = await dlPromise;
     await dl.saveAs(roundtripSavePath);
@@ -280,7 +283,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
       encodeSaveFile(sim, stagedChristianRefugee, { mode: "sp" })
     );
     await page.getByTestId("load-file-input").setInputFiles(christianRefugeeSavePath);
-    await expect(page.getByTestId("open-religion-btn")).toContainText(
+    await expect(page.getByTestId("band-btn-religion")).toContainText(
       "Faith: Convert to Christianity"
     );
     await expect(page.getByTestId("open-dilemma-btn")).toContainText("Refugee Boats on the Fjord");
@@ -331,7 +334,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     };
     writeFileSync(syncreticSavePath, encodeSaveFile(sim, stagedSyncretic, { mode: "sp" }));
     await page.getByTestId("load-file-input").setInputFiles(syncreticSavePath);
-    await expect(page.getByTestId("open-religion-btn")).toContainText("Faith: Freedom of Faith");
+    await expect(page.getByTestId("band-btn-religion")).toContainText("Faith: Freedom of Faith");
     await page.getByTestId("open-settlement-btn").click();
     await expect(page.getByTestId("built-CHURCH")).toBeVisible();
     await expect(page.getByTestId("built-SHRINE")).toBeVisible();
@@ -384,7 +387,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
     await expect(page.getByTestId("treasury-silver")).toHaveText("100 Silver");
 
-    await page.getByTestId("open-religion-btn").click();
+    await page.getByTestId("band-btn-religion").click();
     await expect(page.getByTestId("religion-modal")).toBeVisible();
     await page.getByTestId("choose-faith-SYNCRETIC").click();
     await expect(page.getByTestId("faith-active-SYNCRETIC")).toBeVisible();

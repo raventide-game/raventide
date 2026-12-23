@@ -161,7 +161,8 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await page.getByTestId("close-settlement-btn").click();
 
   await expect(page.getByTestId("undo-btn")).toBeEnabled();
-  await expect(page.getByTestId("undo-btn")).toHaveAttribute("title", "Undo: start Farmstead");
+  await page.getByTestId("undo-btn").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Undo: start Farmstead");
   await expect(page.getByTestId("treasury-bar")).not.toHaveText(startTreasury!);
 
   await page.getByTestId("undo-btn").click();
@@ -185,7 +186,8 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("6 turn(s)");
   await page.getByTestId("close-settlement-btn").click();
 
-  await expect(page.getByTestId("undo-btn")).toHaveAttribute("title", "Undo: recruit regiment");
+  await page.getByTestId("undo-btn").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Undo: recruit regiment");
   await page.getByTestId("undo-btn").click();
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);

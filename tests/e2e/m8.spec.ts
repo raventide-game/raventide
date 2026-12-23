@@ -1,6 +1,12 @@
 import { readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
 
 test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live Play", async ({
   page
@@ -57,23 +63,24 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("proc-preview-status")).toContainText(/Valid/i);
   await page.getByTestId("proc-launch-btn").click();
   await expect(page.getByTestId("map-select-modal")).toHaveCount(0);
+  await openBandMenu(page, "save");
   await expect(page.getByTestId("save-status")).toContainText("Seed 88123");
   await expect(page.getByTestId("map-label")).toContainText("352 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
   // 3. Open Map Editor, load Twin Fjords template, edit map name + paint terrain + toggle river, export JSON
+  await openBandMenu(page, "settings");
+  const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   await page.getByTestId("open-map-editor-btn").click();
   await expect(page.getByTestId("map-editor-modal")).toBeVisible();
   await page.getByTestId("editor-template-twin-fjords").click();
   await expect(page.getByTestId("editor-validation-status")).toContainText("Valid");
 
   // Verify grid toggle and camera keys do not leak behind Map Editor modal
-  const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
   const cameraBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
   await page.keyboard.press("g");
   await page.keyboard.press("+");
   await page.keyboard.press("w");
-  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
   await expect(page.getByTestId("camera-state")).toHaveText(cameraBefore);
 
   // Paint a FARMLAND hex at (6, 4) -> HILLS, toggle a symmetric river edge, and rename the custom map
@@ -140,6 +147,8 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await page.getByTestId("editor-play-factions").selectOption("3");
   await page.getByTestId("editor-play-map-btn").click();
   await expect(page.getByTestId("map-editor-modal")).toHaveCount(0);
+  await openBandMenu(page, "settings");
+  await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
   await expect(page.getByTestId("map-label")).toContainText("Custom Fjord Saga · 432 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
