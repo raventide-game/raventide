@@ -95,6 +95,25 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   const overviewStats = await renderStats(page);
   console.log(`M12 render stats: ${JSON.stringify(overviewStats)}`);
   expect(overviewStats.drawCalls).toBeLessThanOrEqual(60);
+  const plateOverlaps = await page.evaluate(() => {
+    const viewport = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    const blockers = Array.from(document.querySelectorAll(".hud-panel")).map((el) => el.getBoundingClientRect());
+    const intersects = (a: DOMRect, b: { left: number; top: number; right: number; bottom: number }) =>
+      a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    return Array.from(document.querySelectorAll<HTMLElement>(".settlement-nameplate"))
+      .filter((el) => el.checkVisibility())
+      .map((el) => ({ id: el.dataset.settlementId, rect: el.getBoundingClientRect() }))
+      .filter(
+        ({ rect }) =>
+          rect.left < viewport.left ||
+          rect.right > viewport.right ||
+          rect.top < viewport.top ||
+          rect.bottom > viewport.bottom ||
+          blockers.some((b) => intersects(rect, b))
+      )
+      .map(({ id }) => id);
+  });
+  expect(plateOverlaps).toEqual([]);
 
   await page.getByTestId("focus-start-0").click();
   await page.getByTestId("cam-zoom-in").click();

@@ -28,6 +28,11 @@ interface Nameplate {
   readonly anchor: THREE.Vector3;
 }
 
+function isUnobstructed(container: HTMLElement, x: number, y: number): boolean {
+  const hit = document.elementFromPoint(x, y);
+  return hit !== null && container.contains(hit);
+}
+
 export function createSettlementOverlay(
   field: TerrainField,
   container: HTMLElement
@@ -180,6 +185,17 @@ export function createSettlementOverlay(
           }
         }
         plate.el.hidden = !visible;
+      }
+      if (typeof document.elementFromPoint !== "function") return;
+      for (const plate of plates) {
+        if (plate.el.hidden) continue;
+        const rect = plate.el.getBoundingClientRect();
+        plate.el.hidden = !(
+          isUnobstructed(container, rect.left, rect.top) &&
+          isUnobstructed(container, rect.right - 1, rect.top) &&
+          isUnobstructed(container, rect.left, rect.bottom - 1) &&
+          isUnobstructed(container, rect.right - 1, rect.bottom - 1)
+        );
       }
     },
     dispose(): void {

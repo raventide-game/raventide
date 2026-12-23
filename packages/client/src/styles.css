@@ -2844,6 +2844,10 @@ body,
   will-change: transform;
 }
 
+.settlement-nameplate[hidden] {
+  display: none;
+}
+
 .settlement-nameplate.is-capital {
   border-color: #c99a45;
   font-size: 0.8rem;
