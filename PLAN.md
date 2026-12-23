@@ -11,7 +11,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 | **Engine Stack** | **Hybrid TypeScript + Rust/WASM**: Strict pure TypeScript strategic engine (`packages/engine`) + **Rust → WebAssembly (`packages/sim-wasm`)** for the **Combat/Siege Simulation Engine** and **Tamper-Resistant Save Codec**. Hot paths (pathfinding, LoS, mapgen, Bot AI) sit behind clean interfaces and migrate into `sim-wasm` whenever profiling exceeds frame/turn budgets. |
 | **Map Units** | **Warbands / Army Stacks** on the hex map (1–8 regiments + optional Commander per warband). |
 | **Time Scale** | **12 Months per Year**, 3 per Season (`Spring`, `Summer`, `Autumn`, `Winter`), driving harvests, raiding windows, winter attrition, and siege supply pressure. One turn is one month. |
-| **Multiplayer Turn Model** | **Simultaneous Turns** with deterministic commit-reveal resolution over hostless WebRTC full mesh (2–16 players, GitHub Pages compatible). |
+| **Multiplayer Turn Model** | **Simultaneous Turns** with deterministic commit-reveal resolution over hostless WebRTC full mesh (GitHub Pages compatible). A match seats up to the map's start count, so Twin Fjords seats 4 players. The mesh room allows up to 16 peers. |
 | **Visual Style** | **Stylized Illustrated 3D WebGL** via Three.js (*Humankind* / *Total War: Warhammer* campaign-map inspiration): continuous sculpted & terraced terrain with repeatable, combinable painterly biome patterns, subtle comic cel-shading and restrained silhouette ink accents, depth-tinted fjord water, carved winding rivers, and an always-available crisp dark hex-grid border overlay (toggleable Bold / Subtle / Off). |
 | **Experience, Training & Decay** | Units gain XP from combat (up to Rank 5) and from **Training** (capped below max rank). Extended peace without fighting causes **XP decay**, which is **completely halted** while actively training. |
 | **Portable Encrypted Saves** | Local IndexedDB auto-saves + downloadable `.raventide` save files protected via **authenticated encryption (AES-256-GCM) + integrity verification** inside `packages/sim-wasm` to prevent casual tampering/editing. |
@@ -28,7 +28,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
 - **Victory Paths** (set at match creation; all paths default on):
   - **High King**: a faction wins with a strict majority of all settlements on the map. Settlements of its vassals count for the overlord.
-  - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity, Resist & Fight Christianity, or Freedom of Faith) hold a strict majority of settlements, and one faction in that group holds the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
+  - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity, Resist & Fight Christianity, or Freedom of Faith) hold a strict majority of settlements. One faction in that group must hold more than half of the group's settlements and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
   - **Saga of Renown**: a faction wins when it reaches the renown target (default 5000). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
   - The check runs at the end of each turn. The first win is kept, and the game can continue after a win.
@@ -64,7 +64,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.
 - **Resources**:
-  - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep).
+  - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
   - **Goods** (Timber, Iron/Ore, Stone).
   - **Valuables** (Hacksilver/Silver, Prestige/Renown).
 - **Social Strata**:
@@ -74,7 +74,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 
 ### 3.3 Dual Progression Trees & Equipment
 1. **Tradition & Legacy Tree (Deed-Driven "Technology Tree")**
-   - Funded by **Renown / Mastery Points** earned from milestones, battles/raids, yearly progression, and dilemmas.
+   - Funded by **Renown / Mastery Points** earned from milestones, battles/raids, the seasonal renown deed (+5 renown for every faction at each season start), and dilemmas.
    - Four branches: *Way of the Sea* (travel speed, ocean endurance), *Way of the Axe* (combat doctrines, raid loot, higher training cap), *Way of the Thing* (diplomatic reach, assimilation, cohesion), *Way of the Hearth* (winter resilience, craftsman XP).
 2. **Craft & Science Tree (Scholar-Driven "Science Tree")**
    - Driven by assigned **Scholars / Runemasters / Master Smiths** producing Research/turn.
@@ -111,7 +111,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   3. **Freedom of Faith (Syncretic)**: Minimal religious revolt, open trade with both sides, unique dual-heritage events; slower religious unity and lower zealot peaks.
 
 ### 3.6 Dynamic Events & Dilemmas
-- Prerequisite + weighted seeded-RNG dilemmas each turn (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*).
+- Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player opens it from the Dilemma button and resolves it. No new dilemma rolls while one is pending.
 - Transparent immediate impacts + visible systemic consequences (e.g., welcoming refugees adds food load + cultural tension; enslaving adds thralls + raises slave-revolt probability; rejecting hurts renown/risks retaliation).
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
