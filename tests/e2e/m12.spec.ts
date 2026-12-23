@@ -148,16 +148,33 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   const start = await warbandRenderState(page, "clan-bjorn-scout");
   expect(start).not.toBeNull();
   const target = await getTilePos(page, 4, 4);
+  await page.evaluate((warbandId) => {
+    const w = window as unknown as {
+      __RAVENTIDE_DEBUG__?: { getWarbandRenderState: (id: string) => WarbandRenderState | null };
+      __marchSamples?: WarbandRenderState[];
+    };
+    const samples: WarbandRenderState[] = [];
+    w.__marchSamples = samples;
+    const sample = () => {
+      const state = w.__RAVENTIDE_DEBUG__?.getWarbandRenderState(warbandId);
+      if (state) samples.push(state);
+      if (samples.length < 2000) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, "clan-bjorn-scout");
   await page.mouse.click(target.x, target.y, { button: "right" });
   await expect
     .poll(
-      async () => {
-        const state = await warbandRenderState(page, "clan-bjorn-scout");
-        if (!state?.animating) return false;
-        const { q, r } = state.coord;
-        return !(q === start!.coord.q && r === start!.coord.r) && !(q === 4 && r === 4);
-      },
-      { intervals: [20], timeout: 5000 }
+      () =>
+        page.evaluate(
+          ({ sq, sr }) =>
+            ((window as unknown as { __marchSamples?: WarbandRenderState[] }).__marchSamples ?? []).some(
+              ({ animating, coord: { q, r } }) =>
+                animating && !(q === sq && r === sr) && !(q === 4 && r === 4)
+            ),
+          { sq: start!.coord.q, sr: start!.coord.r }
+        ),
+      { timeout: 5000 }
     )
     .toBe(true);
   await expect(page.getByTestId("warband-mp")).not.toHaveText("6.0 / 6.0 MP");
