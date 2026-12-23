@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { hasRiverOnEdge, type HexDirection } from "@raventide/engine";
+import { hasRiverOnEdge, type HexDirection, type TerrainType } from "@raventide/engine";
 import { hashCoords, WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
 
@@ -311,6 +311,12 @@ function buildLongshipHull(): THREE.BufferGeometry {
   return merged;
 }
 
+const LIGHT_FOREST_TREES = 8;
+const DENSE_FOREST_TREES = 13;
+const FARM_BARN_THRESHOLD = 0.6;
+const HAMLET_HOUSES_PER_NEIGHBOR = 2;
+const HAMLET_GROUND: ReadonlySet<TerrainType> = new Set<TerrainType>(["FARMLAND", "LIGHT_FOREST", "TUNDRA", "HILLS"]);
+
 export function createWorldProps(
   field: TerrainField,
   patterns: TerrainPatternSet
@@ -385,8 +391,8 @@ export function createWorldProps(
 
   for (let i = 0; i < hexMap.tiles.length; i++) {
     const tile = hexMap.tiles[i]!;
-    if (tile.terrain === "LIGHT_FOREST") treeCount += 4;
-    else if (tile.terrain === "DENSE_FOREST") treeCount += 7;
+    if (tile.terrain === "LIGHT_FOREST") treeCount += LIGHT_FOREST_TREES;
+    else if (tile.terrain === "DENSE_FOREST") treeCount += DENSE_FOREST_TREES;
     else if (tile.terrain === "MOUNTAINS") {
       if (tile.isPass) passCragCount += 2;
       else peakCount += 1;
@@ -395,11 +401,12 @@ export function createWorldProps(
     } else if (tile.terrain === "TUNDRA") {
       boulderCount += 2;
     } else if (tile.terrain === "FARMLAND") {
-      if (hashCoords(tile.q * 11, tile.r * 19) > 0.76) {
+      if (hashCoords(tile.q * 11, tile.r * 19) > FARM_BARN_THRESHOLD) {
         farmAccentCount += 1;
       }
     } else if (tile.terrain === "SETTLEMENT") {
       settlementCount += 1;
+      farmAccentCount += HAMLET_HOUSES_PER_NEIGHBOR * 6;
       if (tile.hasHarbor) harborCount += 1;
     }
   }
@@ -438,7 +445,8 @@ export function createWorldProps(
       const tile = hexMap.tiles[i]!;
       if (tile.terrain !== "LIGHT_FOREST" && tile.terrain !== "DENSE_FOREST") continue;
 
-      const count = tile.terrain === "DENSE_FOREST" ? 7 : 4;
+      const isDense = tile.terrain === "DENSE_FOREST";
+      const count = isDense ? DENSE_FOREST_TREES : LIGHT_FOREST_TREES;
       const cx = field.tileCenters[i * 3]!;
       const cz = field.tileCenters[i * 3 + 2]!;
 
@@ -446,11 +454,11 @@ export function createWorldProps(
         const seedA = hashCoords(tile.q * 17 + k * 3, tile.r * 31 - k);
         const seedB = hashCoords(tile.q * 29 - k, tile.r * 13 + k * 5);
         const angle = (k / count) * Math.PI * 2 + seedA * 0.85;
-        const dist = (count === 7 ? 0.12 + seedB * 0.56 : 0.16 + seedB * 0.48) * field.hexRadius;
+        const dist = (isDense ? 0.08 + seedB * 0.64 : 0.12 + seedB * 0.56) * field.hexRadius;
         const pos = findSafePropPosition(field, tile.riverEdges, cx, cz, angle, dist);
         if (!pos) continue;
         const { x: tx, y: ty, z: tz } = pos;
-        const scale = (count === 7 ? 0.78 : 0.68) + seedA * 0.44;
+        const scale = (isDense ? 0.7 : 0.6) + seedA * 0.42;
         const leanX = (seedB - 0.5) * 0.08;
         const leanZ = (seedA - 0.5) * 0.08;
 
@@ -701,7 +709,7 @@ export function createWorldProps(
     for (let i = 0; i < hexMap.tiles.length; i++) {
       const tile = hexMap.tiles[i]!;
       if (tile.terrain !== "FARMLAND") continue;
-      if (hashCoords(tile.q * 11, tile.r * 19) <= 0.76) continue;
+      if (hashCoords(tile.q * 11, tile.r * 19) <= FARM_BARN_THRESHOLD) continue;
 
       const cx = field.tileCenters[i * 3]!;
       const cz = field.tileCenters[i * 3 + 2]!;
@@ -721,6 +729,39 @@ export function createWorldProps(
       barnOutlineMesh.setMatrixAt(fIdx, dummy.matrix);
       barnTileIndices[fIdx] = i;
       fIdx += 1;
+    }
+
+    for (let i = 0; i < hexMap.tiles.length; i++) {
+      const tile = hexMap.tiles[i]!;
+      if (tile.terrain !== "SETTLEMENT") continue;
+      const sx = field.tileCenters[i * 3]!;
+      const sz = field.tileCenters[i * 3 + 2]!;
+      for (let d = 0; d < 6; d++) {
+        const nIdx = hexMap.getNeighborIndex(i, d as 0 | 1 | 2 | 3 | 4 | 5);
+        if (nIdx < 0) continue;
+        const neighbor = hexMap.tiles[nIdx]!;
+        if (!HAMLET_GROUND.has(neighbor.terrain)) continue;
+        const nx = field.tileCenters[nIdx * 3]!;
+        const nz = field.tileCenters[nIdx * 3 + 2]!;
+        const towardAngle = Math.atan2(sz - nz, sx - nx);
+        for (let k = 0; k < HAMLET_HOUSES_PER_NEIGHBOR; k++) {
+          const sA = hashCoords(neighbor.q * 23 + k * 7, neighbor.r * 37 - k * 3);
+          const angle = towardAngle + (k === 0 ? -0.55 : 0.55) + (sA - 0.5) * 0.5;
+          const dist = (0.42 + sA * 0.2) * field.hexRadius;
+          const pos = findSafePropPosition(field, neighbor.riverEdges, nx, nz, angle, dist);
+          if (!pos) continue;
+          dummy.position.set(pos.x, pos.y - 0.01, pos.z);
+          dummy.rotation.set(0, -towardAngle + (sA - 0.5) * 0.6, 0);
+          const houseScale = 0.82 + sA * 0.3;
+          dummy.scale.set(houseScale, houseScale, houseScale);
+          dummy.updateMatrix();
+          barnWallMesh.setMatrixAt(fIdx, dummy.matrix);
+          barnRoofMesh.setMatrixAt(fIdx, dummy.matrix);
+          barnOutlineMesh.setMatrixAt(fIdx, dummy.matrix);
+          barnTileIndices[fIdx] = nIdx;
+          fIdx += 1;
+        }
+      }
     }
 
     barnWallMesh.count = fIdx;
