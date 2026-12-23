@@ -92,6 +92,7 @@ test("M11b Escape keeps playing and the Main Menu button returns to the menu", a
   try {
     await page.getByTestId("advance-season-btn").click();
     await expect(page.getByTestId("victory-overlay")).toBeVisible();
+    await expect(page.getByTestId("victory-keep-playing")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("victory-overlay")).toHaveCount(0);
   } finally {
