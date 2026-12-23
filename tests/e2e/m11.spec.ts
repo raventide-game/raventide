@@ -258,3 +258,26 @@ test("M11 Continue restores an autosave from a non-default map after reload", as
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+test("M11 New Game clears the previous autosave", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  const startLabel = (await page.getByTestId("turn-label").textContent())?.trim() ?? "";
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("turn-label")).not.toHaveText(startLabel);
+
+  await returnToMainMenuFromBand(page);
+  await expect(page.getByTestId("main-menu-continue-btn")).toBeEnabled();
+
+  await page.getByTestId("main-menu-new-game-btn").click();
+  await page.getByTestId("setup-start-btn").click();
+  await expect(page.getByTestId("turn-label")).toHaveText(startLabel);
+
+  await returnToMainMenuFromBand(page);
+  await expect(page.getByTestId("main-menu-continue-btn")).toBeDisabled();
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+

@@ -121,6 +121,25 @@ export async function readAutoSave(): Promise<StoredAutoSave | null> {
   }
 }
 
+export async function clearAutoSave(): Promise<void> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openSaveDb();
+    if (!db) return;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).delete(LATEST_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB auto-save clear failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB auto-save clear aborted"));
+    });
+  } catch {
+    return;
+  } finally {
+    db?.close();
+  }
+}
+
 export function downloadSaveBytes(bytes: Uint8Array, filename: string): void {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);

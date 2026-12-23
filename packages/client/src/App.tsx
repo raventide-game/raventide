@@ -107,6 +107,7 @@ import {
 } from "./renderer/worldScene";
 import { cycleHexGridMode } from "./renderer/terrainMath";
 import {
+  clearAutoSave,
   downloadSaveBytes,
   readAutoSave,
   readUploadedFileBytes,
@@ -1391,6 +1392,7 @@ export function App() {
     const nextState = createInitialState(config, nextHexMap);
     stateGenRef.current += 1;
     autoSaveSeqRef.current += 1;
+    autoSaveChainRef.current = autoSaveChainRef.current.then(() => clearAutoSave());
     setAutoSaveMeta(null);
     setMatchNonce((n) => n + 1);
     setHoveredTile(null);
