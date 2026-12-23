@@ -2645,6 +2645,14 @@ body,
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 0;
+}
+
+.band-center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
 }
 
 .ui-icon {
@@ -2669,8 +2677,9 @@ body,
 }
 
 .band-actions {
-  margin-left: auto;
+  flex: 1 1 0;
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
 }

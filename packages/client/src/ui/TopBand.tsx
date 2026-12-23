@@ -124,20 +124,6 @@ export function TopBand({
 
   return (
     <header className="top-band" data-testid="top-band">
-      <span
-        className="band-calendar"
-        tabIndex={0}
-        aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
-        data-testid="band-calendar"
-      >
-        <span className="band-value" data-testid="turn-label">
-          {turnLabel}
-        </span>{" "}
-        <span className="hud-muted band-season-effect" data-testid="season-effect">
-          {seasonEffect}
-        </span>
-      </span>
-
       <div className="band-resources" data-testid="treasury-bar">
         {RESOURCE_KEYS.map((key) => (
           <Tooltip
@@ -233,19 +219,20 @@ export function TopBand({
         </Tooltip>
       </div>
 
-      <div className="band-actions">
-        <Tooltip content={undo.tooltip}>
-          <button
-            type="button"
-            className="band-btn band-btn-icon"
-            data-testid="undo-btn"
-            aria-label="Undo"
-            aria-disabled={undo.disabled}
-            onClick={undo.disabled ? undefined : undo.onClick}
-          >
-            <Icon name="undo" />
-          </button>
-        </Tooltip>
+      <div className="band-center">
+        <span
+          className="band-calendar"
+          tabIndex={0}
+          aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
+          data-testid="band-calendar"
+        >
+          <span className="band-value" data-testid="turn-label">
+            {turnLabel}
+          </span>{" "}
+          <span className="hud-muted band-season-effect" data-testid="season-effect">
+            {seasonEffect}
+          </span>
+        </span>
         {advance && (
           <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Ends the month. Bots take their turns, then the economy resolves.`}>
             <button
@@ -261,6 +248,21 @@ export function TopBand({
             </button>
           </Tooltip>
         )}
+      </div>
+
+      <div className="band-actions">
+        <Tooltip content={undo.tooltip}>
+          <button
+            type="button"
+            className="band-btn band-btn-icon"
+            data-testid="undo-btn"
+            aria-label="Undo"
+            aria-disabled={undo.disabled}
+            onClick={undo.disabled ? undefined : undo.onClick}
+          >
+            <Icon name="undo" />
+          </button>
+        </Tooltip>
         <div className="band-menu-anchor">
           <Tooltip content={openMenu === "save" ? null : "Save / Load"}>
             <button
