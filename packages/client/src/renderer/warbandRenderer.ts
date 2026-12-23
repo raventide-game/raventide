@@ -46,14 +46,25 @@ const FACTION_PALETTES: ReadonlyArray<FactionPalette> = [
   { primary: 0x824ea8, accent: 0xe8b86d }  // Amethyst & amber
 ];
 
-export function factionPalette(factionId: FactionId): FactionPalette {
-  if (factionId === "clan-bjorn") return FACTION_PALETTES[0]!;
-  if (factionId === "clan-astrid") return FACTION_PALETTES[1]!;
+export type FactionEmblem = "raven" | "wolf" | "serpent" | "axe";
+const FACTION_EMBLEMS: ReadonlyArray<FactionEmblem> = ["raven", "wolf", "serpent", "axe"];
+
+function factionSlot(factionId: FactionId): number {
+  if (factionId === "clan-bjorn") return 0;
+  if (factionId === "clan-astrid") return 1;
   let hash = 0;
   for (let i = 0; i < factionId.length; i++) {
     hash = (Math.imul(hash, 31) + factionId.charCodeAt(i)) | 0;
   }
-  return FACTION_PALETTES[Math.abs(hash) % FACTION_PALETTES.length]!;
+  return Math.abs(hash) % FACTION_PALETTES.length;
+}
+
+export function factionPalette(factionId: FactionId): FactionPalette {
+  return FACTION_PALETTES[factionSlot(factionId)]!;
+}
+
+export function factionEmblem(factionId: FactionId): FactionEmblem {
+  return FACTION_EMBLEMS[factionSlot(factionId)]!;
 }
 
 function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {

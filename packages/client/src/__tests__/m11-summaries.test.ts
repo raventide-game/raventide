@@ -118,6 +118,7 @@ describe("M11 warband summary", () => {
     });
     expect(buildWarbandSummary(wb, { ...ENEMY_VIEW, stealthed: true })).toEqual({
       id: "wb-1",
+      factionId: "clan-harald",
       name: "Clan Bjorn Hird",
       owner: "Clan Harald",
       soldiers: 40,

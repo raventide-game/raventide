@@ -51,6 +51,7 @@ export interface WarbandStats {
   readonly id: string;
   readonly name: string;
   readonly owner: string;
+  readonly factionId: FactionId;
   readonly regiments: readonly RegimentStats[];
   readonly soldiers: number;
   readonly power: number | null;
@@ -64,6 +65,7 @@ export interface SettlementStats {
   readonly id: string;
   readonly name: string;
   readonly owner: string;
+  readonly factionId: FactionId;
   readonly hallTier: number;
   readonly population: number;
   readonly popCap: number;
@@ -157,6 +159,7 @@ export function buildWarbandSummary(
     id: warband.id,
     name: warband.name,
     owner: view.owner,
+    factionId: warband.factionId,
     regiments: warband.regiments.map(isOwn ? buildRegimentStats : buildHiddenRegimentStats),
     soldiers: warband.regiments.reduce((sum, reg) => sum + reg.count, 0),
     power: isOwn ? computeWarbandPower(warband) : null,
@@ -186,6 +189,7 @@ export function buildSettlementSummary(
     id: settlement.id,
     name: settlement.name,
     owner: view.owner,
+    factionId: settlement.factionId,
     hallTier: settlement.hallTier,
     population: settlement.karls + settlement.thralls + settlement.refugees,
     popCap: capacity.popCap,

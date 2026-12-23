@@ -1,3 +1,4 @@
+import { FactionBadge } from "./FactionBadge";
 import type { RegimentStats, SettlementStats, WarbandStats } from "./summaries";
 
 export function RegimentSummary({ summary }: { summary: RegimentStats }) {
@@ -17,7 +18,7 @@ export function WarbandSummary({ summary }: { summary: WarbandStats }) {
   return (
     <>
       <span className="band-tip-meaning">
-        {summary.name} · {summary.owner}
+        {summary.name} · <FactionBadge factionId={summary.factionId} name={summary.owner} />
       </span>
       <span>Soldiers {summary.soldiers}</span>
       {summary.power !== null && summary.remainingMp !== null && summary.maxMp !== null && (
@@ -41,7 +42,7 @@ export function SettlementSummary({ summary }: { summary: SettlementStats }) {
   return (
     <>
       <span className="band-tip-meaning">
-        {summary.name} · {summary.owner}
+        {summary.name} · <FactionBadge factionId={summary.factionId} name={summary.owner} />
       </span>
       <span>
         Hall tier {summary.hallTier} · Pop {summary.population}/{summary.popCap}
