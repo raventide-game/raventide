@@ -236,6 +236,7 @@ declare global {
   interface Window {
     __RAVENTIDE_DEBUG__?: {
       getTileScreenPosition: (coord: AxialCoord) => { x: number; y: number } | null;
+      getRenderStats: () => { initMs: number; drawCalls: number; triangles: number };
     };
   }
 }
@@ -886,7 +887,8 @@ export function App() {
       });
       sceneRef.current = handle;
       window.__RAVENTIDE_DEBUG__ = {
-        getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord)
+        getTileScreenPosition: (coord: AxialCoord) => handle.getTileScreenPosition(coord),
+        getRenderStats: () => handle.getRenderStats()
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {
