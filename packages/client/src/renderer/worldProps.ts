@@ -911,9 +911,9 @@ export function createWorldProps(
   // 6. Norse Settlements (Mead Hall, Cottages, Timber Palisade, Beacon, Pier & Moored Longship)
   if (settlementCount > 0) {
     const wallsGeom = track(buildLonghouseWalls());
-    const wallsOutlineGeom = track(createSubtleOutlineGeometry(wallsGeom, 0.02));
+    const wallsOutlineGeom = track(createSubtleOutlineGeometry(wallsGeom, 0.08));
     const roofsGeom = track(buildLonghouseRoofs());
-    const roofsOutlineGeom = track(createSubtleOutlineGeometry(roofsGeom, 0.02));
+    const roofsOutlineGeom = track(createSubtleOutlineGeometry(roofsGeom, 0.08));
     const palisadeGeom = track(buildPalisadeRing());
     const beaconGeom = track(new THREE.CylinderGeometry(0.035, 0.055, 0.52, 6));
     beaconGeom.translate(0, 0.26, 0);
@@ -973,7 +973,7 @@ export function createWorldProps(
       pierMesh = track(new THREE.InstancedMesh(pierGeom, pierMat, harborCount));
 
       const shipGeom = track(buildLongshipHull());
-      const shipOutlineGeom = track(createSubtleOutlineGeometry(shipGeom, 0.015));
+      const shipOutlineGeom = track(createSubtleOutlineGeometry(shipGeom, 0.05));
       const shipMat = track(
         new THREE.MeshToonMaterial({
           color: 0x633c22,
