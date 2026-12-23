@@ -9,6 +9,7 @@ export interface MainMenuProps {
   readonly onLoadGame: () => void;
   readonly onMultiplayer: () => void;
   readonly onMapEditor: () => void;
+  readonly onClose?: (() => void) | undefined;
 }
 
 export function MainMenu({
@@ -19,13 +20,24 @@ export function MainMenu({
   onContinue,
   onLoadGame,
   onMultiplayer,
-  onMapEditor
+  onMapEditor,
+  onClose
 }: MainMenuProps): JSX.Element | null {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!open || !onClose) return;
+    const onEscape = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [open, onClose]);
+
+  useEffect(() => {
     if (!open) return;
     const dialog = dialogRef.current;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const buttons = (): HTMLButtonElement[] =>
       Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? []);
     buttons()[0]?.focus();
@@ -48,7 +60,10 @@ export function MainMenu({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previous?.focus();
+    };
   }, [open]);
 
   if (!open) return null;

@@ -117,6 +117,24 @@ test("M11 Main Menu from the band returns to the menu after confirm", async ({ p
   expect(pageErrors).toEqual([]);
 });
 
+test("M11 Escape closes the main menu back to the running game only", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await page.goto("/");
+  await expect(page.getByTestId("wasm-status")).toHaveText("ready");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("main-menu")).toBeVisible();
+
+  await startDefaultGame(page);
+  await returnToMainMenuFromBand(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("main-menu")).toHaveCount(0);
+  await expect(page.getByTestId("top-band")).toBeVisible();
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
 test("M11 Continue restores the autosaved turn", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 

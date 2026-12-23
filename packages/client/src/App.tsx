@@ -294,6 +294,7 @@ export function App() {
   const pathfinder = useMemo(() => new TsPathfinder(), []);
   const initialState = useMemo(() => createInitialState(INITIAL_CONFIG, HexMap.fromDefinition(TWIN_FJORDS_MAP)), []);
   const [screen, setScreen] = useState<"menu" | "setup" | "game">("menu");
+  const [menuOverGame, setMenuOverGame] = useState(false);
   const [setupSession, setSetupSession] = useState<number>(0);
   const [mapEditorModalOpen, setMapEditorModalOpen] = useState<boolean>(false);
   const [editorInitialMap, setEditorInitialMap] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
@@ -1371,6 +1372,7 @@ export function App() {
       return;
     }
     closeAllOverlays();
+    setMenuOverGame(true);
     setScreen("menu");
   };
 
@@ -4022,6 +4024,7 @@ export function App() {
           openMultiplayerModal(true);
         }}
         onMapEditor={() => openMapEditorModal(activeMapDef)}
+        onClose={menuOverGame ? () => setScreen("game") : undefined}
       />
 
       <GameSetupScreen
