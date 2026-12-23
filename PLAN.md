@@ -23,7 +23,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Role**: Jarl / Chieftain of a Norse clan starting with a coastal **Main Hold (Capital)**, a starting warband, and a scout.
 - **Seasonal Cycle (12 Turns = 1 Year, 3 Months per Season)**: Durations are set in months or years. Per-turn rates scale so that per-year balance stays the same.
   - **Spring**: Planting, river thaw, fleet muster.
-  - **Summer**: Peak movement & naval raiding range, high trade yields.
+  - **Summer**: +1 movement point and +30% silver trade.
   - **Autumn**: Harvest stockpiled into settlement Granaries.
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
 - **Victory Paths** (set at match creation; all paths default on):
@@ -119,6 +119,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
 - **Naval Expeditions**: An embarked warband can start an expedition from the warband panel.
   - *Raid* targets a settlement with a harbor (`hasHarbor`) that is in range over water. It yields loot and `1–3` thralls. A repelled raid costs `30%` regiment strength.
+    - Sea range in hexes by ship: Coastal Boat `2`, Karve `3` (research *Karve Longboats*), Knarr `4`, Drakkar `5`. Winter cuts range by `2`, with a minimum of `1`.
   - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (log event only, no dilemma), nothing, or a storm (`20%` regiment loss).
   - Storms and winter months add risk.
 - **3-Tier Visibility**:

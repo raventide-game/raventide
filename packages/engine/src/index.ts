@@ -150,6 +150,7 @@ export {
 } from "./systems/warbands.js";
 export {
   EXPEDITION_RANGE_BY_SHIP,
+  nextExpeditionShipClass,
   getExpeditionRange,
   listRaidOptions,
   type RaidOption

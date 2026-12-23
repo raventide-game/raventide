@@ -80,6 +80,11 @@ export interface ExpeditionResolution {
   readonly raids: readonly { readonly factionId: FactionId; readonly targetFactionId: FactionId }[];
 }
 
+export function nextExpeditionShipClass(current: UnlockedShipClass): UnlockedShipClass | null {
+  const classes = Object.keys(EXPEDITION_RANGE_BY_SHIP) as UnlockedShipClass[];
+  return classes[classes.indexOf(current) + 1] ?? null;
+}
+
 export function getExpeditionRange(faction: FactionState, season: Season): number {
   const base = EXPEDITION_RANGE_BY_SHIP[faction.unlockedShipClass];
   return season === "Winter" ? Math.max(1, base - WINTER_EXPEDITION_RANGE_PENALTY) : base;

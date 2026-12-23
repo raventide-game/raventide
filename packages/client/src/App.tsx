@@ -28,7 +28,10 @@ import {
   FAITH_PATH_SPECS,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
   getBuiltinMap,
+  EXPEDITION_RANGE_BY_SHIP,
+  SCIENCE_SPECS,
   getExpeditionRange,
+  nextExpeditionShipClass,
   getFactionObservers,
   getRegimentRank,
   getWarbandMovementMode,
@@ -3756,6 +3759,9 @@ export function App() {
               const raidTargetName = (id: string | undefined) =>
                 gameState.settlements.find((s) => s.id === id)?.name ?? "unknown";
               const seaRange = humanFaction ? getExpeditionRange(humanFaction, gameState.season) : 0;
+              const nextRaidShip = humanFaction
+                ? nextExpeditionShipClass(humanFaction.unlockedShipClass)
+                : null;
               const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
               return (
                 <div className="hud-expedition" data-testid="expedition-section">
@@ -3783,6 +3789,13 @@ export function App() {
                   ) : (
                     <>
                       <div className="hud-muted">Sea range {seaRange} hexes (less in winter).</div>
+                      {raidOptions.length === 0 && humanFaction && (
+                        <div className="hud-muted" data-testid="raid-reach-hint">
+                          {nextRaidShip
+                            ? `No harbor hold in range. Research ${SCIENCE_SPECS[`SHIP_${nextRaidShip}` as ScienceId].label} to reach ${EXPEDITION_RANGE_BY_SHIP[nextRaidShip]} hexes.`
+                            : "No harbor hold in range. Your fleet has the longest reach."}
+                        </div>
+                      )}
                       <select
                         className="hud-select"
                         data-testid="expedition-target-select"

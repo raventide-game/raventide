@@ -10,6 +10,7 @@ import {
   HexMap,
   isValidGameState,
   isWaterTerrain,
+  nextExpeditionShipClass,
   listRaidOptions,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -507,5 +508,14 @@ describe("M10 naval expeditions: saves and multiplayer", () => {
         })
       )
     ).toBeNull();
+  });
+});
+
+describe("M10 expedition reach hints", () => {
+  it("names the next ship class that extends the sea raid range", () => {
+    expect(nextExpeditionShipClass("COASTAL")).toBe("KARVE");
+    expect(nextExpeditionShipClass("KARVE")).toBe("KNARR");
+    expect(nextExpeditionShipClass("KNARR")).toBe("DRAKKAR");
+    expect(nextExpeditionShipClass("DRAKKAR")).toBeNull();
   });
 });
