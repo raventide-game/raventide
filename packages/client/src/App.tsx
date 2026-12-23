@@ -45,6 +45,11 @@ import {
   isWarbandStealthed,
   isWarbandVisibleToFaction,
   listRaidOptions,
+  VOYAGE_DESTINATIONS,
+  VOYAGE_DESTINATION_SPECS,
+  computeVoyageDuration,
+  computeVoyageLostPct,
+  type VoyageDestination,
   loadSimWasm,
   parseMapJson,
   MAX_COMMANDS_PER_REVEAL,
@@ -126,6 +131,7 @@ import {
   buildNextHint,
   buildProvisionLines,
   buildTurnReportLines,
+  buildVoyageLines,
   formatTurnsLeft
 } from "./ui/turnReportLines";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
@@ -353,6 +359,7 @@ export function App() {
     message: ""
   });
   const [expeditionTargetId, setExpeditionTargetId] = useState<string>("");
+  const [voyageDestination, setVoyageDestination] = useState<VoyageDestination | "">("");
   const [expeditionFeedback, setExpeditionFeedback] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -1371,6 +1378,7 @@ export function App() {
         setTurnReportLines([
           ...buildTurnReportLines(treasuryBefore, treasuryAfter, res.events),
           ...buildProvisionLines(res.state, activeFactionId),
+          ...buildVoyageLines(res.state, activeFactionId),
           buildNextHint(res.state, activeFactionId)
         ]);
       }
@@ -1835,6 +1843,42 @@ export function App() {
       setExpeditionFeedback({ kind: "ok", message: "Expedition set. It resolves at end of turn." });
     } catch (err) {
       setExpeditionFeedback({ kind: "err", message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleStartVoyage = (warbandId: string, destination: VoyageDestination) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = { type: "START_VOYAGE", factionId: activeFactionId, warbandId, destination };
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setExpeditionFeedback({ kind, message });
+      })
+    ) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setVoyageDestination("");
+      setMoveFeedback(res.events[0]?.message ?? "Voyage started");
+    } catch (err) {
+      setExpeditionFeedback({ kind: "err", message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleHoldAction = (cmd: GameCommand) => {
+    if (advancingTurnRef.current) return;
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({ kind: "ok", message: res.events[0]?.message ?? "Done" });
+    } catch (err) {
+      setConstructionMessage({ kind: "err", message: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -2785,6 +2829,9 @@ export function App() {
         turnLabel={`Turn ${gameState.turn} · ${formatCalendarLabel(gameState.season, monthInSeasonFor(gameState.monthIndex), gameState.year)}`}
         seasonEffect={SEASON_MODIFIERS[gameState.season].label}
         resources={humanFaction?.treasury ?? { timber: 0, iron: 0, stone: 0, silver: 0 }}
+        thralls={gameState.settlements
+          .filter((s) => s.factionId === activeFactionId)
+          .reduce((sum, s) => sum + s.thralls, 0)}
         getDeltas={getResourceDeltas}
         renown={humanFaction?.renown ?? 0}
         renownTarget={gameState.victoryRules.sagaOfRenown ? gameState.victoryRules.renownTarget : null}
@@ -3866,6 +3913,55 @@ export function App() {
                       </div>
                     </>
                   )}
+                  {!expedition && humanFaction && (() => {
+                    const preview =
+                      voyageDestination === ""
+                        ? null
+                        : {
+                            turns: computeVoyageDuration(voyageDestination, humanFaction.unlockedShipClass),
+                            lost: computeVoyageLostPct(
+                              activeWarband,
+                              voyageDestination,
+                              humanFaction.unlockedShipClass,
+                              gameState.season
+                            )
+                          };
+                    return (
+                      <>
+                        <div className="hud-section-label">Voyage</div>
+                        <select
+                          className="hud-select"
+                          data-testid="voyage-destination-select"
+                          value={voyageDestination}
+                          disabled={advancingTurn}
+                          onChange={(e) => setVoyageDestination(e.target.value as VoyageDestination | "")}
+                        >
+                          <option value="">Choose a destination</option>
+                          {VOYAGE_DESTINATIONS.map((d) => (
+                            <option key={d} value={d}>
+                              {VOYAGE_DESTINATION_SPECS[d].label}
+                            </option>
+                          ))}
+                        </select>
+                        {preview && (
+                          <div className="hud-muted" data-testid="voyage-hint">
+                            {`Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-voyage-btn"
+                          disabled={advancingTurn || voyageDestination === ""}
+                          onClick={() => {
+                            if (voyageDestination !== "") handleStartVoyage(activeWarband.id, voyageDestination);
+                          }}
+                        >
+                          Sail
+                        </button>
+                      </>
+                    );
+                  })()}
                   {expeditionFeedback.message && (
                     <div
                       className={`hud-save-status ${expeditionFeedback.kind}`}
@@ -4076,6 +4172,25 @@ export function App() {
           onRecruit={(regimentType) => handleRecruit(openSettlement.id, regimentType)}
           onCancelRecruitment={(regimentType) =>
             handleCancelRecruitment(openSettlement.id, regimentType)
+          }
+          onHoldFeast={() =>
+            handleHoldAction({ type: "HOLD_FEAST", factionId: activeFactionId, settlementId: openSettlement.id })
+          }
+          onSellThrall={() =>
+            handleHoldAction({
+              type: "SELL_THRALLS",
+              factionId: activeFactionId,
+              settlementId: openSettlement.id,
+              count: 1
+            })
+          }
+          onFreeThrall={() =>
+            handleHoldAction({
+              type: "FREE_THRALLS",
+              factionId: activeFactionId,
+              settlementId: openSettlement.id,
+              count: 1
+            })
           }
           onSetRations={(policy) => handleSetSiegeRations(openSettlement.id, policy)}
           onSallyOut={

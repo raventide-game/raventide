@@ -34,6 +34,7 @@ interface TopBandProps {
   turnLabel: string;
   seasonEffect: string;
   resources: ResourceBundle;
+  thralls: number;
   getDeltas: () => ResourceDeltas;
   renown: number;
   renownTarget: number | null;
@@ -86,6 +87,7 @@ export function TopBand({
   turnLabel,
   seasonEffect,
   resources,
+  thralls,
   getDeltas,
   renown,
   renownTarget,
@@ -154,6 +156,16 @@ export function TopBand({
             </span>
           </Tooltip>
         ))}
+        <span
+          className="band-res"
+          role="img"
+          tabIndex={0}
+          aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
+          data-testid="band-thralls"
+        >
+          <Icon name={BAND_COUNTERS.thralls.icon} />
+          <span data-testid="thralls-count">{thralls}</span>
+        </span>
         <Tooltip
           content={
             <span className="band-tip">

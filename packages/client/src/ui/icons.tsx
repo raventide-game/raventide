@@ -38,6 +38,13 @@ const ICONS = {
       <path d="M5 22V3M5 4h15l-4 5 4 5H5" />
     </>
   ),
+  thralls: (
+    <>
+      <circle cx="8" cy="8" r="3" />
+      <circle cx="16" cy="16" r="3" />
+      <path d="M10 10l4 4" />
+    </>
+  ),
   research: (
     <>
       <path d="M4 20C8 10 13 4 21 3c-1 8-6 12-13 13z" />
@@ -92,7 +99,8 @@ export const BAND_COUNTERS = {
   silver: { label: "Silver", icon: "silver" },
   renown: { label: "Renown", icon: "renown" },
   victory: { label: "Victory progress", icon: "victory" },
-  research: { label: "Research", icon: "research" }
+  research: { label: "Research", icon: "research" },
+  thralls: { label: "Thralls", icon: "thralls" }
 } satisfies Record<string, { label: string; icon: IconName }>;
 
 export function Icon({ name }: { name: IconName }) {

@@ -5,6 +5,10 @@ import {
   BUILDING_KINDS,
   BUILDING_SPECS,
   canAfford,
+  computeFeastCost,
+  FEAST_CONSTANTS,
+  getRecruitmentLock,
+  THRALL_CONSTANTS,
   canBuildFaithBuilding,
   computeSettlementCapacity,
   countPendingBuilds,
@@ -88,6 +92,9 @@ export interface SettlementDrawerProps {
   readonly onCancelConstruction: (buildingKind: BuildingKind | undefined) => void;
   readonly onRecruit: (regimentType: RecruitableRegimentKind) => void;
   readonly onCancelRecruitment: (regimentType: RecruitableRegimentKind) => void;
+  readonly onHoldFeast: () => void;
+  readonly onSellThrall: () => void;
+  readonly onFreeThrall: () => void;
   readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
   readonly onSallyOut?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -117,6 +124,9 @@ export function SettlementDrawer({
   onCancelConstruction,
   onRecruit,
   onCancelRecruitment,
+  onHoldFeast,
+  onSellThrall,
+  onFreeThrall,
   onSetRations,
   onSallyOut,
   onClose
@@ -556,6 +566,65 @@ export function SettlementDrawer({
           })}
         </div>
 
+        <div className="settlement-section" data-testid="hold-section">
+          <div className="hud-section-label">Hold</div>
+          <div className="building-meta" data-testid="hold-thralls">Thralls: {settlement.thralls}</div>
+          <div className="hud-chip-row">
+            <button
+              type="button"
+              className="hud-btn-secondary"
+              data-testid="sell-thrall-btn"
+              disabled={settlement.thralls < 1}
+              onClick={onSellThrall}
+            >
+              Sell 1 thrall for {THRALL_CONSTANTS.saleSilver} Silver
+            </button>
+            <button
+              type="button"
+              className="hud-btn-secondary"
+              data-testid="free-thrall-btn"
+              disabled={settlement.thralls < 1}
+              onClick={onFreeThrall}
+            >
+              Free 1 thrall for {THRALL_CONSTANTS.freeRenown} renown
+            </button>
+          </div>
+          {(() => {
+            const feastCost = computeFeastCost(settlement.karls);
+            const feastReasons: string[] = [];
+            if (
+              settlement.lastFeastTurn > 0 &&
+              currentTurn - settlement.lastFeastTurn < FEAST_CONSTANTS.cooldownTurns
+            ) {
+              feastReasons.push(
+                `Feasted recently; wait ${FEAST_CONSTANTS.cooldownTurns - (currentTurn - settlement.lastFeastTurn)} more turns`
+              );
+            }
+            if (settlement.food < feastCost.food) feastReasons.push("Insufficient food");
+            if (!canAfford(treasury, { timber: 0, iron: 0, stone: 0, silver: feastCost.silver })) {
+              feastReasons.push("Insufficient Silver");
+            }
+            return (
+              <>
+                <div className="building-meta" data-testid="feast-cost">
+                  Feast: {feastCost.food} Food, {feastCost.silver} Silver · +{FEAST_CONSTANTS.renown} renown · +
+                  {FEAST_CONSTANTS.cohesionGain} cohesion · once every {FEAST_CONSTANTS.cooldownTurns} turns
+                </div>
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="hold-feast-btn"
+                  disabled={feastReasons.length > 0}
+                  title={feastReasons.length > 0 ? feastReasons.join(" · ") : undefined}
+                  onClick={onHoldFeast}
+                >
+                  Hold a feast
+                </button>
+              </>
+            );
+          })()}
+        </div>
+
         <div className="settlement-section" data-testid="recruitment-section">
           <div className="hud-section-label">Recruit Regiments</div>
           <div className="building-grid">
@@ -563,9 +632,7 @@ export function SettlementDrawer({
               const spec = REGIMENT_RECRUIT_SPECS[kind];
               const buildingLabel =
                 BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
-              const hasBuilding = settlement.buildings.some(
-                (b) => b.kind === spec.buildingKind && b.tier >= spec.buildingMinTier
-              );
+              const lock = getRecruitmentLock(settlement, kind);
               const buildingTraining = settlement.recruitments.some(
                 (r) => r.buildingKind === spec.buildingKind
               );
@@ -576,8 +643,8 @@ export function SettlementDrawer({
                 silver: spec.silver
               };
               const disabledReasons: string[] = [];
-              if (!hasBuilding) {
-                disabledReasons.push(`Requires ${buildingLabel}`);
+              if (lock !== null) {
+                disabledReasons.push(`Requires ${lock}`);
               }
               if (buildingTraining) {
                 disabledReasons.push("Building already training a regiment");
@@ -600,6 +667,11 @@ export function SettlementDrawer({
                     {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
                     {spec.turns}t
                   </div>
+                  {lock !== null && (
+                    <div className="hud-muted" data-testid={`recruit-locked-${kind}`}>
+                      Locked: requires {lock}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="hud-btn-secondary"

@@ -10,7 +10,7 @@ const noop = () => undefined;
 describe("m12 band icons", () => {
   it("gives every resource and counter its own symbol", () => {
     const keys = Object.keys(BAND_COUNTERS) as (keyof typeof BAND_COUNTERS)[];
-    expect(keys).toEqual(["timber", "iron", "stone", "silver", "renown", "victory", "research"]);
+    expect(keys).toEqual(["timber", "iron", "stone", "silver", "renown", "victory", "research", "thralls"]);
     const drawings = keys.map((key) => renderToStaticMarkup(createElement(Icon, { name: BAND_COUNTERS[key].icon })));
     expect(new Set(drawings).size).toBe(keys.length);
     for (const drawing of drawings) expect(drawing).toContain('aria-hidden="true"');
@@ -22,6 +22,7 @@ describe("m12 band icons", () => {
         turnLabel: "Turn 1",
         seasonEffect: "Harvest",
         resources: { ...ZERO, timber: 140 },
+        thralls: 0,
         getDeltas: () => ({ net: ZERO, production: ZERO, other: ZERO }),
         renown: 5,
         renownTarget: 3000,

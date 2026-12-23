@@ -14,6 +14,7 @@ function render(overrides: Partial<TopBandProps> = {}) {
     turnLabel: "Turn 1 · Early Spring, Year 793",
     seasonEffect: "Harvest",
     resources: ZERO,
+    thralls: 0,
     getDeltas,
     renown: 0,
     renownTarget: 3000,
@@ -80,5 +81,13 @@ describe("M11 top band", () => {
     expect(openingTag(markup, "band-calendar")).toContain(
       'aria-label="Turn 1 · Early Spring, Year 793, Harvest"'
     );
+  });
+});
+
+describe("M14 thralls counter", () => {
+  it("shows the thrall count with the word label in the top band", () => {
+    const { markup } = render({ thralls: 12 });
+    expect(openingTag(markup, "band-thralls")).toContain('aria-label="Thralls 12"');
+    expect(markup).toContain(">12<");
   });
 });

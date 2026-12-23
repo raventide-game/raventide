@@ -6,7 +6,8 @@ import {
   dilemmaTurnsRemaining,
   type GameState,
   MONTHS_PER_SEASON,
-  monthInSeasonFor
+  monthInSeasonFor,
+  VOYAGE_DESTINATION_SPECS
 } from "@raventide/engine";
 
 export interface TurnReportResources {
@@ -32,7 +33,14 @@ const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
   "DILEMMA_EXPIRED",
   "WAR_DECLARED",
   "PEACE_SIGNED",
-  "VICTORY_ACHIEVED"
+  "VICTORY_ACHIEVED",
+  "EXPEDITION_RESOLVED",
+  "VOYAGE_DEPARTED",
+  "VOYAGE_RETURNED",
+  "VOYAGE_LOST",
+  "FEAST_HELD",
+  "THRALLS_SOLD",
+  "THRALLS_EMANCIPATED"
 ]);
 
 const RESOURCE_KEYS = ["timber", "iron", "stone", "silver"] as const;
@@ -53,6 +61,15 @@ export function buildTurnReportLines(
   const resourceLine = `Resources: ${RESOURCE_KEYS.map((key) => `${signed(after[key] - before[key])} ${key}`).join(", ")}`;
   const eventLines = events.filter((e) => REPORTED_EVENT_KINDS.has(e.kind)).map((e) => e.message);
   return [resourceLine, ...eventLines];
+}
+
+export function buildVoyageLines(state: GameState, factionId: string): string[] {
+  return state.voyages
+    .filter((v) => v.factionId === factionId)
+    .map((v) => {
+      const turns = v.returnTurn - state.turn;
+      return `${v.warband.name} is at sea to ${VOYAGE_DESTINATION_SPECS[v.destination].label}, back in ${turns} ${turns === 1 ? "turn" : "turns"}.`;
+    });
 }
 
 export function buildProvisionLines(state: GameState, factionId: string): string[] {
