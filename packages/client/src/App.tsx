@@ -2757,6 +2757,7 @@ export function App() {
       selectedTile ?? (hexMap.starts[0] ? (hexMap.getTile(hexMap.starts[0]) ?? null) : null);
     const rival = hexMap.starts[1] ? (hexMap.getTile(hexMap.starts[1]) ?? null) : null;
     if (!origin || !rival) return;
+    setSelectedWarbandId(null);
     setSelectedTile(origin);
     setTargetTile(rival);
   };

@@ -125,6 +125,19 @@ export function TopBand({
   return (
     <header className="top-band" data-testid="top-band">
       <div className="band-left">
+        <span
+          className="band-calendar"
+          tabIndex={0}
+          aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
+          data-testid="band-calendar"
+        >
+          <span className="band-value" data-testid="turn-label">
+            {turnLabel}
+          </span>{" "}
+          <span className="hud-muted band-season-effect" data-testid="season-effect">
+            {seasonEffect}
+          </span>
+        </span>
         <div className="band-resources" data-testid="treasury-bar">
           {RESOURCE_KEYS.map((key) => (
             <Tooltip
@@ -232,19 +245,6 @@ export function TopBand({
           </Tooltip>
         </div>
 
-        <span
-          className="band-calendar"
-          tabIndex={0}
-          aria-label={seasonEffect ? `${turnLabel}, ${seasonEffect}` : turnLabel}
-          data-testid="band-calendar"
-        >
-          <span className="band-value" data-testid="turn-label">
-            {turnLabel}
-          </span>{" "}
-          <span className="hud-muted band-season-effect" data-testid="season-effect">
-            {seasonEffect}
-          </span>
-        </span>
       </div>
 
       <div className="band-center">
