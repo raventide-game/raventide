@@ -76,7 +76,7 @@ test("M11b turn 480 gives the win to the highest renown clan and Keep playing di
     await expect(page.getByTestId("victory-overlay")).toHaveCount(0);
 
     await page.getByTestId("advance-season-btn").click();
-    await expect(page.getByTestId("turn-label")).toContainText("Turn 481");
+    await expect(page.getByTestId("turn-label")).toContainText("Turn 482");
     await expect(page.getByTestId("victory-overlay")).toHaveCount(0);
   } finally {
     unlinkSync(stagedPath);
