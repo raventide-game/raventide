@@ -38,7 +38,6 @@ import {
   canAfford,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
-  HALL_TIER_SPECS,
   SEASON_MODIFIERS,
   type ResourceBundle,
   type Settlement,
@@ -870,9 +869,7 @@ function transferSettlementOwnership(
     (other) => other.id !== settlement.id && other.factionId === victorFactionId && other.isCapital
   );
   const nextIsCapital = victorHasCapital ? false : settlement.isCapital;
-  const maxSlots = nextIsCapital
-    ? HALL_TIER_SPECS[settlement.hallTier].capitalSlots
-    : HALL_TIER_SPECS[settlement.hallTier].colonySlots;
+  const maxSlots = computeSettlementCapacity({ ...settlement, isCapital: nextIsCapital }).maxSlots;
   const faithSanitized = victorFaction
     ? settlement.buildings.flatMap((b) => {
         if (!canBuildFaithBuilding(victorFaction.religion, b.kind, 1).allowed) {

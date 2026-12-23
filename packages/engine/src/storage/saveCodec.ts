@@ -76,7 +76,10 @@ import {
   type Warband
 } from "../systems/warbands.js";
 
-export const SAVE_FORMAT_VERSION = 1;
+import { VILLAGE_CONSTANTS } from "../systems/villages.js";
+import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
+
+export const SAVE_FORMAT_VERSION = 2;
 export const GAME_VERSION = "0.3.0";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
@@ -84,7 +87,7 @@ export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 
 export interface SaveFileHeader {
-  readonly formatVersion: 1;
+  readonly formatVersion: 2;
   readonly gameVersion: string;
   readonly turn: number;
   readonly year: number;
@@ -397,7 +400,16 @@ function isValidSettlement(value: unknown): boolean {
   }
   if (!isValidCoord(value.coord)) return false;
   if (typeof value.isCapital !== "boolean" || typeof value.hasHarbor !== "boolean") return false;
-  if (!isSafeInt(value.hallTier) || value.hallTier < 1 || value.hallTier > 5) return false;
+  if (value.kind !== undefined && !SETTLEMENT_KINDS.includes(value.kind as SettlementKind)) {
+    return false;
+  }
+  if (
+    !isSafeInt(value.hallTier) ||
+    value.hallTier < 1 ||
+    value.hallTier > getMaxHallTier(value as unknown as Settlement)
+  ) {
+    return false;
+  }
   if (!isSafeInt(value.food) || value.food < 0) return false;
   if (!isSafeInt(value.karls) || value.karls < 0) return false;
   if (!isSafeInt(value.thralls) || value.thralls < 0) return false;
@@ -579,9 +591,47 @@ function isValidVictoryResult(
   }
 }
 
+function isBoundedInt(value: unknown, max: number): boolean {
+  return isSafeInt(value) && value >= 0 && value <= max;
+}
+
+function isValidIntCoord(value: unknown): value is AxialCoord {
+  return isPlainObject(value) && isSafeInt(value.q) && isSafeInt(value.r);
+}
+
+const MAX_LAND_ENTRIES = 10_000;
+
+function isValidLand(
+  villages: unknown,
+  ruins: unknown,
+  settlementCoordKeys: ReadonlySet<string>,
+  turn: number
+): boolean {
+  if (!Array.isArray(villages) || villages.length > MAX_LAND_ENTRIES) return false;
+  if (!Array.isArray(ruins) || ruins.length > MAX_LAND_ENTRIES) return false;
+  const ids = new Set<string>();
+  const coords = new Set<string>(settlementCoordKeys);
+  const claim = (coord: AxialCoord): boolean => {
+    const key = `${coord.q},${coord.r}`;
+    if (coords.has(key)) return false;
+    coords.add(key);
+    return true;
+  };
+  for (const v of villages) {
+    if (!isPlainObject(v) || !isNonEmptyString(v.id) || !isNonEmptyString(v.name)) return false;
+    if (ids.has(v.id)) return false;
+    ids.add(v.id);
+    if (!isValidIntCoord(v.coord) || !claim(v.coord)) return false;
+    if (!isBoundedInt(v.population, VILLAGE_CONSTANTS.populationMax)) return false;
+    if (!isBoundedInt(v.militia, VILLAGE_CONSTANTS.militiaMax)) return false;
+    if (!isBoundedInt(v.lastRaidedTurn, turn)) return false;
+  }
+  return ruins.every((r) => isValidIntCoord(r) && claim(r));
+}
+
 export function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
-  if (state.schemaVersion !== 1) return false;
+  if (state.schemaVersion !== 2) return false;
   if (!isSafeInt(state.seed) || state.seed < 0) return false;
   if (!isNonEmptyString(state.mapId)) return false;
   if (!isSafeInt(state.turn) || state.turn < 1) return false;
@@ -717,6 +767,8 @@ export function isValidGameState(state: unknown): state is GameState {
       histIds.add(h.dilemmaId);
     }
     if (factionIds.has(faction.id)) return false;
+    if (!isBoundedInt(faction.settlementsFounded, MAX_LAND_ENTRIES)) return false;
+    if (!isBoundedInt(faction.lastFoundedTurn, state.turn)) return false;
     factionIds.add(faction.id);
     factionById.set(faction.id, faction as unknown as FactionState);
   }
@@ -973,6 +1025,8 @@ export function isValidGameState(state: unknown): state is GameState {
       return false;
     }
   }
+
+  if (!isValidLand(state.villages, state.ruins, settlementCoordKeys, state.turn)) return false;
 
   if (!isValidVictoryRules(state.victoryRules)) return false;
   if (

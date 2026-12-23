@@ -102,6 +102,10 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
+  RAID_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
+  CAPTURE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
+  RAZE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
+  FOUND_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   START_EXPEDITION: new Set(["type", "factionId", "warbandId", "kind", "targetSettlementId"]),
   CANCEL_EXPEDITION: new Set(["type", "factionId", "warbandId"]),
   START_VOYAGE: new Set(["type", "factionId", "warbandId", "destination"]),
@@ -678,7 +682,12 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
     case "SET_WARBAND_DRILL":
       return isSafeString(raw.warbandId, 128) && typeof raw.enabled === "boolean";
     case "PILLAGE_SETTLEMENT":
+    case "FOUND_SETTLEMENT":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);
+    case "RAID_VILLAGE":
+    case "CAPTURE_VILLAGE":
+    case "RAZE_VILLAGE":
+      return isSafeString(raw.warbandId, 128) && isSafeString(raw.villageId, 128);
     case "SET_CULT_FOCUS":
       return isSafeString(raw.cult, 64);
     case "CHOOSE_FAITH_PATH":

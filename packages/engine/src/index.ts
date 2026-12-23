@@ -192,6 +192,9 @@ export {
   computeSettlementYield,
   computeSlaveRevoltRiskPct,
   createStartingSettlement,
+  getMaxHallTier,
+  SETTLEMENT_KINDS,
+  type SettlementKind,
   pillageSettlement,
   resolveEconomyAndSeasonTurn,
   startSettlementConstruction,
@@ -604,3 +607,15 @@ export {
   validateWireMessage,
   verifyAndConstructLobbyStart
 } from "./net/turnSync.js";
+export {
+  FOUNDING_CONSTANTS,
+  VILLAGE_CONSTANTS,
+  getFoundingBlock,
+  getFoundingCost,
+  getFoundingSiteBlock,
+  getVillageActionBlock,
+  placeVillages,
+  type FoundingCost,
+  type Village,
+  type VillageAction
+} from "./systems/villages.js";

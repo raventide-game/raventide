@@ -809,12 +809,21 @@ export interface RecruitmentOrder {
   readonly costPaid: RecruitmentCost;
 }
 
+export const SETTLEMENT_KINDS = ["VILLAGE", "FOUNDED"] as const;
+export type SettlementKind = (typeof SETTLEMENT_KINDS)[number];
+
+export function getMaxHallTier(settlement: Pick<Settlement, "kind">): HallTier {
+  return settlement.kind === "VILLAGE" ? 2 : 5;
+}
+
 export interface Settlement {
   readonly id: string;
   readonly factionId: FactionId;
   readonly name: string;
   readonly coord: AxialCoord;
   readonly isCapital: boolean;
+  /** Absent for a full hold; only full holds count toward High King and Faith Hegemony. */
+  readonly kind?: SettlementKind;
   readonly hasHarbor: boolean;
   readonly hallTier: HallTier;
   readonly food: number;
@@ -902,7 +911,10 @@ export function computeSettlementCapacity(
     hall.granaryCap + (faction ? computeFactionGranaryCapBonus(faction) : 0);
   let defenseBonusPct =
     hall.defenseBonusPct + (faction ? computeFactionDefenseBonusPct(faction) : 0);
-  const popCap = hall.popCap + (faction ? computeFactionPopCapBonus(faction) : 0);
+  const village = settlement.kind === "VILLAGE";
+  const popCap =
+    (village ? Math.floor(hall.popCap / 2) : hall.popCap) +
+    (faction ? computeFactionPopCapBonus(faction) : 0);
 
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
@@ -912,7 +924,11 @@ export function computeSettlementCapacity(
   }
 
   return {
-    maxSlots: settlement.isCapital ? hall.capitalSlots : hall.colonySlots,
+    maxSlots: village
+      ? settlement.hallTier
+      : settlement.isCapital
+        ? hall.capitalSlots
+        : hall.colonySlots,
     popCap,
     granaryCap,
     garrisonCap: hall.garrisonCap,
@@ -1212,7 +1228,7 @@ export function startSettlementConstruction(
     if (buildingKind !== undefined) {
       throw new Error("buildingKind must not be provided for UPGRADE_HALL");
     }
-    if (settlement.hallTier >= 5) {
+    if (settlement.hallTier >= getMaxHallTier(settlement)) {
       throw new Error(`${settlement.name} is already at maximum Hall tier`);
     }
     const nextTier = (settlement.hallTier + 1) as HallTier;

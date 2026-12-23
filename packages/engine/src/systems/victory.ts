@@ -63,10 +63,16 @@ export function resolveVictoryRules(config: VictoryConfig | undefined): VictoryR
 
 export function evaluateVictory(input: VictoryInput): VictoryResult | null {
   const { turn, rules, factions, settlements, relations } = input;
-  const total = settlements.length;
   const owned = new Map<FactionId, number>();
+  const settled = new Set<FactionId>();
   for (const f of factions) owned.set(f.id, 0);
-  for (const s of settlements) owned.set(s.factionId, (owned.get(s.factionId) ?? 0) + 1);
+  let total = 0;
+  for (const s of settlements) {
+    settled.add(s.factionId);
+    if (s.kind !== undefined) continue;
+    total += 1;
+    owned.set(s.factionId, (owned.get(s.factionId) ?? 0) + 1);
+  }
 
   if (rules.highKing && total > 0) {
     for (const f of factions) {
@@ -110,7 +116,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
   if (rules.sagaOfRenown) {
     let leader: FactionState | null = null;
     for (const f of factions) {
-      if ((owned.get(f.id) ?? 0) === 0) continue;
+      if (!settled.has(f.id)) continue;
       if (leader === null || f.renown > leader.renown) leader = f;
     }
     if (leader !== null && (leader.renown >= rules.renownTarget || turn >= VICTORY_TURN_LIMIT)) {

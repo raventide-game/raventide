@@ -38,6 +38,7 @@ import type {
   NorseCultFocus
 } from "../systems/religion.js";
 import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems/siege.js";
+import type { Village } from "../systems/villages.js";
 import type { VictoryConfig, VictoryResult, VictoryRules } from "../systems/victory.js";
 import type { Voyage, VoyageDestination } from "../systems/voyages.js";
 import type {
@@ -79,10 +80,12 @@ export interface FactionState {
   readonly religion: FactionReligionState;
   readonly pendingDilemmas: readonly PendingDilemma[];
   readonly dilemmaHistory: readonly DilemmaHistoryEntry[];
+  readonly settlementsFounded: number;
+  readonly lastFoundedTurn: number;
 }
 
 export interface GameState {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly seed: number;
   readonly mapId: string;
   readonly turn: number;
@@ -93,6 +96,8 @@ export interface GameState {
   readonly prngState: PrngState;
   readonly factions: readonly FactionState[];
   readonly settlements: readonly Settlement[];
+  readonly villages: readonly Village[];
+  readonly ruins: readonly AxialCoord[];
   readonly warbands: readonly Warband[];
   readonly voyages: readonly Voyage[];
   readonly sieges: readonly SiegeState[];
@@ -233,6 +238,18 @@ export type GameCommand =
       readonly settlementId: string;
     }
   | {
+      readonly type: "RAID_VILLAGE" | "CAPTURE_VILLAGE" | "RAZE_VILLAGE";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly villageId: string;
+    }
+  | {
+      readonly type: "FOUND_SETTLEMENT";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly settlementId: string;
+    }
+  | {
       readonly type: "SET_CULT_FOCUS";
       readonly factionId: FactionId;
       readonly cult: NorseCultFocus;
@@ -339,6 +356,10 @@ export interface TurnEvent {
     | "SIEGE_LIFTED"
     | "SIEGE_SURRENDER"
     | "SETTLEMENT_CAPTURED"
+    | "VILLAGE_RAIDED"
+    | "VILLAGE_CAPTURED"
+    | "VILLAGE_RAZED"
+    | "SETTLEMENT_FOUNDED"
     | "BATTLE_RESOLVED"
     | "TRADITION_UNLOCKED"
     | "SCIENCE_UNLOCKED"

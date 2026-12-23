@@ -56,6 +56,7 @@ import {
   computeSettlementCapacity,
   countPendingBuilds,
   createStartingSettlement,
+  getMaxHallTier,
   FEAST_CONSTANTS,
   freeThralls,
   getBuildingTrack,
@@ -151,8 +152,21 @@ import {
   type TurnEvent,
   type TurnResult
 } from "./types.js";
+import {
+  FOUNDING_CONSTANTS,
+  foundSettlement,
+  placeVillages,
+  regrowVillages,
+  resolveVillageAction,
+  type Village
+} from "../systems/villages.js";
 
 const DEFAULT_START_YEAR = 793;
+
+interface LandContext {
+  villages: Village[];
+  ruins: AxialCoord[];
+}
 
 const builtinMapCache = new Map<string, HexMap>();
 
@@ -233,7 +247,9 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
       unlockedShipClass: "COASTAL" as const,
       religion: createInitialReligionState(),
       pendingDilemmas: [],
-      dilemmaHistory: []
+      dilemmaHistory: [],
+      settlementsFounded: 0,
+      lastFoundedTurn: 0
     }));
 
   const map = resolveMap(config.mapId, customMap);
@@ -257,6 +273,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
       occupied.push({ q: start.q, r: start.r });
     }
   }
+
+  const startCount = occupied.length;
 
   for (let i = 0; i < startOrder.length; i++) {
     const faction = startOrder[i]!;
@@ -323,7 +341,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftState: GameState = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     seed,
     mapId: config.mapId,
     turn: 1,
@@ -334,6 +352,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     prngState: rng.state(),
     factions,
     settlements,
+    villages: map ? placeVillages(map, seed, occupied.slice(0, startCount)) : [],
+    ruins: [],
     warbands,
     sieges: [],
     voyages: [],
@@ -367,7 +387,15 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
 
 function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SET_WARBAND_DRILL") {
-    return cmd.enabled ? 3 : 0;
+    return cmd.enabled ? 4 : 0;
+  }
+  if (
+    cmd.type === "RAID_VILLAGE" ||
+    cmd.type === "CAPTURE_VILLAGE" ||
+    cmd.type === "RAZE_VILLAGE" ||
+    cmd.type === "FOUND_SETTLEMENT"
+  ) {
+    return 3;
   }
   if (
     cmd.type === "UNLOCK_TRADITION" ||
@@ -464,6 +492,8 @@ interface BatchConflictTracker {
   readonly pillagedSettlements: Map<string, FactionId>;
   readonly capturedSettlements: Map<string, FactionId>;
   readonly silverPillagedByVictim: Map<FactionId, number>;
+  readonly villagesTakenBy: Map<string, FactionId>;
+  readonly foundedByOthers: { readonly factionId: FactionId; readonly coord: AxialCoord }[];
 }
 
 function createBatchConflictTracker(): BatchConflictTracker {
@@ -480,7 +510,9 @@ function createBatchConflictTracker(): BatchConflictTracker {
     siegedSettlements: new Map<string, FactionId>(),
     pillagedSettlements: new Map<string, FactionId>(),
     capturedSettlements: new Map<string, FactionId>(),
-    silverPillagedByVictim: new Map<FactionId, number>()
+    silverPillagedByVictim: new Map<FactionId, number>(),
+    villagesTakenBy: new Map<string, FactionId>(),
+    foundedByOthers: []
   };
 }
 
@@ -506,7 +538,9 @@ function cloneBatchConflictTracker(tracker: BatchConflictTracker): BatchConflict
     siegedSettlements: new Map(tracker.siegedSettlements),
     pillagedSettlements: new Map(tracker.pillagedSettlements),
     capturedSettlements: new Map(tracker.capturedSettlements),
-    silverPillagedByVictim: new Map(tracker.silverPillagedByVictim)
+    silverPillagedByVictim: new Map(tracker.silverPillagedByVictim),
+    villagesTakenBy: new Map(tracker.villagesTakenBy),
+    foundedByOthers: [...tracker.foundedByOthers]
   };
 }
 
@@ -587,7 +621,7 @@ function getValidConstructionCost(
     return null;
   }
   if (action === "UPGRADE_HALL") {
-    if (buildingKind !== undefined || settlement.hallTier >= 5) return null;
+    if (buildingKind !== undefined || settlement.hallTier >= getMaxHallTier(settlement)) return null;
     return HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier].upgradeCost;
   }
   if (action !== "BUILD" && action !== "UPGRADE_BUILDING") return null;
@@ -659,6 +693,7 @@ function executeCommandInPlace(
   voyageList: Voyage[],
   siegeList: SiegeState[],
   delayedList: ScheduledConsequence[],
+  land: LandContext,
   m7: M7MutableContext,
   exploredMap: Record<FactionId, readonly number[]>,
   cmd: GameCommand,
@@ -835,6 +870,97 @@ function executeCommandInPlace(
       message: `${settlement.name} held a feast: +${FEAST_CONSTANTS.renown} renown and +${FEAST_CONSTANTS.cohesionGain} cohesion`
     });
     return false;
+  }
+
+  if (cmd.type === "RAID_VILLAGE" || cmd.type === "CAPTURE_VILLAGE" || cmd.type === "RAZE_VILLAGE") {
+    if (!map) {
+      throw new Error(`Map '${state.mapId}' is required to execute ${cmd.type}`);
+    }
+    const takenBy = batchTracker?.villagesTakenBy.get(cmd.villageId);
+    if (takenBy !== undefined && takenBy !== cmd.factionId) {
+      return false;
+    }
+    const vIdx = land.villages.findIndex((v) => v.id === cmd.villageId);
+    if (vIdx === -1) {
+      throw new Error(`Unknown villageId in ${cmd.type}: ${cmd.villageId}`);
+    }
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId && w.factionId === cmd.factionId);
+    if (wbIdx === -1) {
+      throw new Error(`Faction ${cmd.factionId} has no warband ${cmd.warbandId}`);
+    }
+    const village = land.villages[vIdx]!;
+    const action = cmd.type === "RAID_VILLAGE" ? "RAID" : cmd.type === "CAPTURE_VILLAGE" ? "CAPTURE" : "RAZE";
+    const result = resolveVillageAction({
+      state: { turn: state.turn, warbands: warbandList, sieges: siegeList },
+      map,
+      faction,
+      warband: warbandList[wbIdx]!,
+      village,
+      action,
+      settlements: settlementList,
+      rng: m7.rng
+    });
+    factionMap.set(cmd.factionId, result.faction);
+    warbandList[wbIdx] = result.warband;
+    settlementList.splice(0, settlementList.length, ...result.settlements);
+    if (result.village) {
+      land.villages[vIdx] = result.village;
+    } else {
+      land.villages.splice(vIdx, 1);
+    }
+    if (action === "RAZE") {
+      land.ruins.push({ q: village.coord.q, r: village.coord.r });
+      land.ruins.sort(compareAxial);
+    }
+    batchTracker?.villagesTakenBy.set(cmd.villageId, cmd.factionId);
+    events.push({
+      turn: state.turn,
+      kind: action === "RAID" ? "VILLAGE_RAIDED" : action === "CAPTURE" ? "VILLAGE_CAPTURED" : "VILLAGE_RAZED",
+      message: result.message
+    });
+    return action === "CAPTURE";
+  }
+
+  if (cmd.type === "FOUND_SETTLEMENT") {
+    if (!map) {
+      throw new Error(`Map '${state.mapId}' is required to execute FOUND_SETTLEMENT`);
+    }
+    const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId && w.factionId === cmd.factionId);
+    if (wbIdx === -1) {
+      throw new Error(`Faction ${cmd.factionId} has no warband ${cmd.warbandId}`);
+    }
+    const warband = warbandList[wbIdx]!;
+    if (
+      batchTracker?.foundedByOthers.some(
+        (f) =>
+          f.factionId !== cmd.factionId &&
+          hexDistance(f.coord, warband.coord) < FOUNDING_CONSTANTS.minSettlementDistance
+      )
+    ) {
+      return false;
+    }
+    const source = settlementList.find((s) => s.id === cmd.settlementId);
+    if (!source) {
+      throw new Error(`Unknown settlementId in FOUND_SETTLEMENT: ${cmd.settlementId}`);
+    }
+    const result = foundSettlement({
+      state: { turn: state.turn, settlements: settlementList, villages: land.villages, sieges: siegeList },
+      map,
+      faction,
+      warband,
+      source
+    });
+    factionMap.set(cmd.factionId, result.faction);
+    warbandList[wbIdx] = result.warband;
+    settlementList.splice(0, settlementList.length, ...result.settlements);
+    land.ruins = land.ruins.filter((r) => hexDistance(r, warband.coord) !== 0);
+    batchTracker?.foundedByOthers.push({ factionId: cmd.factionId, coord: warband.coord });
+    events.push({
+      turn: state.turn,
+      kind: "SETTLEMENT_FOUNDED",
+      message: `${faction.name} founded ${result.name}`
+    });
+    return true;
   }
 
   if (cmd.type === "START_EXPEDITION") {
@@ -2115,6 +2241,7 @@ export function applyCommand(
   const voyageList: Voyage[] = [...state.voyages];
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
+  const land: LandContext = { villages: [...state.villages], ruins: [...state.ruins] };
   const m7: M7MutableContext = {
     relations: [...state.diplomaticRelations],
     proposals: [...state.diplomaticProposals],
@@ -2132,6 +2259,7 @@ export function applyCommand(
     voyageList,
     siegeList,
     delayedList,
+    land,
     m7,
     exploredMap,
     command,
@@ -2159,6 +2287,8 @@ export function applyCommand(
     warbands: warbandList,
     voyages: voyageList,
     sieges: siegeList,
+    villages: land.villages,
+    ruins: land.ruins,
     delayedConsequences: delayedList,
     diplomaticRelations: m7.relations,
     diplomaticProposals: m7.proposals,
@@ -2256,6 +2386,7 @@ export function applyTurnBatch(
   const voyageList: Voyage[] = [...state.voyages];
   const siegeList: SiegeState[] = state.sieges.map((s) => ({ ...s }));
   const delayedList: ScheduledConsequence[] = [...state.delayedConsequences];
+  const land: LandContext = { villages: [...state.villages], ruins: [...state.ruins] };
   const m7: M7MutableContext = {
     relations: [...state.diplomaticRelations],
     proposals: [...state.diplomaticProposals],
@@ -2284,6 +2415,7 @@ export function applyTurnBatch(
           voyageList,
           siegeList,
           delayedList,
+          land,
           m7,
           exploredMap,
           cmd,
@@ -2304,6 +2436,8 @@ export function applyTurnBatch(
     const snapVoyages = [...voyageList];
     const snapSieges = [...siegeList];
     const snapDelayed = [...delayedList];
+    const snapVillages = [...land.villages];
+    const snapRuins = [...land.ruins];
     const snapRelations = [...m7.relations];
     const snapProposals = [...m7.proposals];
     const snapCooldowns = [...m7.covertCooldowns];
@@ -2323,6 +2457,7 @@ export function applyTurnBatch(
           voyageList,
           siegeList,
           delayedList,
+          land,
           m7,
           exploredMap,
           cmd,
@@ -2347,6 +2482,8 @@ export function applyTurnBatch(
       siegeList.push(...snapSieges);
       delayedList.length = 0;
       delayedList.push(...snapDelayed);
+      land.villages = snapVillages;
+      land.ruins = snapRuins;
       m7.relations = snapRelations;
       m7.proposals = snapProposals;
       m7.covertCooldowns = snapCooldowns;
@@ -2576,6 +2713,8 @@ export function applyTurnBatch(
     warbands: nextWarbands,
     voyages: nextVoyages,
     sieges: nextSieges,
+    villages: regrowVillages(land.villages),
+    ruins: land.ruins,
     delayedConsequences: remainingDelayed,
     diplomaticRelations: m7.relations,
     diplomaticProposals: m7.proposals,
