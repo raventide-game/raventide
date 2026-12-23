@@ -1,6 +1,6 @@
 # Raventide — Design, Architecture & Implementation Plan
 
-Status: **Draft for Review** (pre-implementation)
+Status: **Living plan.** Milestones M0–M11 are done. The alpha is deployed at https://raventi.de (tag `v0.1.0-alpha`). M12 and M13 are planned.
 
 ---
 
@@ -48,9 +48,9 @@ Status: **Draft for Review** (pre-implementation)
 | **Light Forest** | 1.5 | Impassable | +15% | Normal | Timber, Game |
 | **Dense Forest** | 2 | Impassable | +25% | **Blocks LoS beyond; hides units** | Timber, Furs |
 | **Hills** | 2 | Impassable | +25% | **+1 Vision Range on top** | Ore, Stone |
-| **Mountains** | 3 (passes) / Impassable | Impassable | +40% | Blocks LoS | Iron, Silver |
+| **Mountains** | 3 | Impassable | +40% | Blocks LoS | Iron, Silver |
 | **Tundra / Bog** | 2 | Impassable | +10% | Normal | Peat, Furs |
-| **Settlement / Village** | 1 (friendly) | Harbor access | Wall tier | Clear + Watchtower | Hub |
+| **Settlement / Village** | 1 (friendly) | Harbor access | +20% | Clear + Watchtower (+1 vision) | Hub |
 
 - **Data-Driven Schema (`raventide.map.v1`)**:
   - **3 Handcrafted Launch Maps**: *Twin Fjords* (2–4 factions), *The North Sea Rim* (4–6 factions), *Rivers of the Rus & Baltic* (6–8 factions).
@@ -58,8 +58,8 @@ Status: **Draft for Review** (pre-implementation)
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 8` in Capital; `2 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
-- **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine/Smithy, Trading Post/Shipyard, **Training Yard / Huskarl Mead Hall** (enables unit training & decay halt), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Abbey, Thrall Quarters, Thing Assembly.
-- **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard, Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
+- **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
+- **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep).
@@ -82,17 +82,20 @@ Status: **Draft for Review** (pre-implementation)
 ### 3.4 Experience, Training Cap & Inactivity Decay
 - **Soldier Experience (Regiment Ranks 1–5)**:
   - XP Thresholds (configurable constants): `Rank 1: 0`, `Rank 2: 100`, `Rank 3: 250`, `Rank 4: 450`, `Rank 5: 700` (max `850`).
-  - Each rank grants deterministic combat bonuses (Attack, Defense, Morale) and unlocks a Veteran Trait at Ranks 3 & 5.
+  - Each rank grants fixed combat bonuses (Attack, Defense, Morale). Ranks 3–5 also show a trait label: *Shield-Hardened* (Ranks 3–4) and *Einherjar Veteran* (Rank 5).
+  - Trait labels have no mechanical effect. The rank bonuses carry all combat effect.
   - **Training XP & Cap**:
-    - A warband can gain **Training XP** each turn when stationed at a friendly settlement with a **Training Yard** (or **Huskarl Mead Hall**), OR when set to **Field Drill** posture (spends 100% MP + small silver/food upkeep, mild stamina cost if ambushed).
+    - A warband can gain **Training XP** each turn when stationed at a friendly settlement with a **Training Yard** (tier 2 is the **Huskarl Mead Hall**), OR when set to **Field Drill** posture (starts only with full movement points and blocks marching; upkeep is 5 Silver per season, reduced by up to 2 with traditions, minimum 2; no food upkeep).
     - **Training Cap**: Training can ONLY raise XP up to a ceiling:
       - *Field Drill*: caps at **Rank 2 (`120 XP`)**.
       - *Training Yard*: caps at **Rank 2.5 (`200 XP`)**.
-      - *Huskarl Mead Hall (+ martial doctrine)*: caps at **Rank 3 (`300 XP`)**.
+      - *Huskarl Mead Hall*: caps at **Rank 3 (`260 XP`)**; with the *Huskarl Oath* tradition, `300 XP`.
     - Reaching true battle-hardened **Ranks 4–5** requires **actual combat/raids**.
   - **Inactivity Decay (Rust / Skill Atrophy)**:
     - Every regiment tracks `turnsSinceCombat`.
-    - After a grace period of `24` turns (2 in-game years) without combat, if the unit is **NOT actively training**, it loses XP each turn (`-8 XP/turn`, scaling gently at higher ranks to `-12 XP/turn` at Rank 5), down to a floor of `Rank 1 (0 XP)` (or a `50 XP` muscle-memory floor for units that once reached Rank 4+).
+    - After a grace period of `24` turns (2 in-game years; `+6` turns with the Way of the Axe veteran-memory tradition) without combat, if the unit is **NOT actively training**, it loses XP each turn (one month).
+    - The decay rate is set per season and split across the three months of the season. Rates: `8` XP per season at Ranks 1–2, `9` at Rank 3, `10` at Rank 4, `12` at Rank 5 (code field `decayPerTurn`).
+    - Decay stops at a floor of `Rank 1 (0 XP)`, or at a `50 XP` muscle-memory floor for units that once reached Rank 4+.
   - **Decay Halt via Training**:
     - Any regiment actively training (stationed in a settlement with training facilities OR toggled to *Field Drill*) suffers **0 XP decay** — preserving Rank 4–5 veterans indefinitely during peacetime without allowing training to push them higher.
 - **Craftsman Experience (Workshop Mastery 1–5)**:
@@ -100,7 +103,7 @@ Status: **Draft for Review** (pre-implementation)
 
 ### 3.5 Religion (Norse Variants → Coming of Christianity)
 - **Early Cult Focus**: Choose/shift emphasis among *Odin* (lore, spies, elite warriors), *Thor* (levies, sea/storm defense), or *Freyr* (food, trade, growth).
-- **Mid-Game Christian Arrival**: Triggered by turn threshold + foreign contact/monastery raids. Unlocks three strategic paths:
+- **Mid-Game Christian Arrival**: Triggered at turn `36`, or at turn `18` after the realm's first pillage of a foreign settlement. Unlocks three strategic paths:
   1. **Convert to Christianity**: Unlocks Abbeys/Churches, strong Science & Christian trade/diplomacy, restricts Thrall economy, triggers initial traditionalist unrest.
   2. **Resist & Fight Christianity**: Boosts Norse martial fervor, raiding bonuses, full Thrall economy; invites hostile pressure/crusades from Christian realms.
   3. **Freedom of Faith (Syncretic)**: Minimal religious revolt, open trade with both sides, unique dual-heritage events; slower religious unity and lower zealot peaks.
@@ -111,23 +114,27 @@ Status: **Draft for Review** (pre-implementation)
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
 - **Movement**: Slowest regiment sets warband MP; terrain costs scale across plains, forests, hills, rivers, mountains; coastal embarkation onto fleets.
-- **Naval Expeditions**: An embarked warband can start an expedition from the warband panel. *Raid* targets a coastal settlement or monastery for loot and thralls. *Explore* reveals sea and coast and can find treasure or trigger discovery events. Storms and winter months add risk.
+- **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
+- **Naval Expeditions**: An embarked warband can start an expedition from the warband panel.
+  - *Raid* targets a settlement with a harbor (`hasHarbor`) that is in range over water. It yields loot and `1–3` thralls. A repelled raid costs `30%` regiment strength.
+  - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (log event only, no dilemma), nothing, or a storm (`20%` regiment loss).
+  - Storms and winter months add risk.
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)
   2. `FOG` (terrain & static settlements dimmed; armies hidden)
   3. `VISIBLE` (live terrain, armies, structures)
-- **Vision & Stealth**: Standard warband (`1` clear + `1` fog); Hills (`+1` vision); Scouts/Watchtowers (`+2` vision + **detect hidden units in Dense Forest**). Dense Forests block LoS beyond them and conceal stationed warbands for ambushes.
+- **Vision & Stealth**: Standard warband (`1` clear + `1` fog); Hills and Watchtower tiles (`+1` vision); Scouts (`+2` vision + **detect hidden units in Dense Forest**). Dense Forests block LoS beyond them and conceal stationed warbands for ambushes.
 
 ### 3.8 Elaborate Combat, Naval & Siege Simulator (Rust/WASM)
 Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer / basis-point math** (no cross-platform floating-point variance):
 - **Pre-Battle Command UI**: Terrain, season, scouted enemy intel, **Battle Doctrine** (*Shield Wall*, *Hit-and-Run Skirmish*, *Wedge Charge*, *Forest Ambush*, *Feigned Retreat*) + per-group orders (*Skirmish / Focus Ranged / Hold / Flank*).
 - **Tick-Based Resolution (20–40 micro-rounds)**: Simulates distance bands (`Far → Mid → Skirmish → Melee`), regiment speed (fast archers kiting slow infantry in Hit-and-Run until arrows/terrain run out), armor vs pierce, stamina, morale/rout, terrain/elevation, gear tier, and soldier XP ranks. Outputs compact phase-by-phase replay frames for visual playback.
-- **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ram*, *Grapple & Board* using embarked warriors).
+- **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ramming Run*, *Grapple & Board* using embarked warriors).
 - **Multi-Turn Sieges**: Encirclement cuts external food/water (coastal towns also need Naval Blockade). Tracks **Provisions** and Defender **Rationing Policy** (*Full / Half / Starvation* — extending survival turns at explicit penalties to garrison combat efficiency, worker output, morale, and unrest). Supports siege equipment construction, Sally Out, Starve Out, and Wall Assault.
 
 ### 3.9 Diplomacy, Covert Politics & AI Bots
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
-- **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Granary/Well* (combos with sieges), *Sow Discord*, *Incite Thrall/Faith Unrest*, *Bribe Gatekeeper*.
+- **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 
 ---
@@ -139,7 +146,7 @@ flowchart TD
     subgraph Client["packages/client (React + Three.js + Vite)"]
         UI["HUD, Settlement, Trees, Diplomacy, Battle Replay UI"]
         Renderer["Three.js 2.5D Instanced Hex World & FoW Shader"]
-        Worker["Web Worker: Bot AI & WASM Combat Sim"]
+        Worker["Web Worker: Bot AI"]
         Storage["IndexedDB Auto-Saves + .raventide File I/O"]
         Net["WebRTC Full-Mesh + Hostless Turn Sync (M9)"]
     end
@@ -161,7 +168,7 @@ flowchart TD
     UI --> Reducer
     Renderer --> State
     Worker --> BotAI
-    Worker --> CombatSim
+    UI --> CombatSim
     Storage --> SaveCrypto
     Net --> Reducer
     Reducer --> CombatSim
@@ -178,13 +185,14 @@ raventide/
 │   │       ├── lib.rs            # WASM exports & versioned ABI
 │   │       ├── prng.rs           # Deterministic Xoshiro128** PRNG
 │   │       ├── combat/           # Land, naval, siege fixed-point simulator + replay frames
-│   │       └── save_codec.rs     # Deflate + AES-256-GCM + HMAC tamper-resistant save codec
+│   │       └── save_codec.rs     # Deflate + HKDF-SHA256 + AES-256-GCM tamper-resistant save codec
 │   ├── engine/                   # Pure zero-DOM TypeScript game engine
 │   │   └── src/
 │   │       ├── state/            # Canonical GameState, types, deterministic SHA-256 stateHash
 │   │       ├── hex/              # Axial hex math, pathfinding, 3-tier LoS (IPathfinder)
 │   │       ├── systems/          # Economy, settlements, XP/training/decay, trees, religion, events, diplomacy
-│   │       ├── combat/           # TS bridge to sim-wasm (ISimEngine)
+│   │       ├── combat/           # Combat type definitions
+│   │       ├── wasm/             # loadSimWasm bridge to sim-wasm (ISimEngine)
 │   │       ├── ai/               # 5 bot personalities (IBotPlanner)
 │   │       ├── maps/             # 3 handcrafted JSON maps + procedural mapgen + validator
 │   │       └── net/              # Simultaneous turn commit-reveal & hostless P2P state machine
@@ -192,7 +200,7 @@ raventide/
 │       └── src/
 │           ├── renderer/         # Three.js 2.5D hex world, low-poly procedural models, FoW shader
 │           ├── ui/               # HUD, Settlement, Dual Trees, Pre-Battle/Replay, Diplomacy, Map Editor
-│           ├── workers/          # Web Worker hosting Bot AI & sim-wasm calls
+│           ├── workers/          # Web Worker hosting Bot AI
 │           └── storage/          # IndexedDB + encrypted .raventide download/upload
 ├── tests/e2e/                    # Playwright browser & multiplayer E2E suites
 └── .github/workflows/deploy.yml  # CI test + Rust/WASM build + GitHub Pages deploy
@@ -220,7 +228,7 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
 - **Security Guarantee**: Prevents casual text/hex editing, stat tweaking, and silent file corruption (any single-bit modification fails GCM authentication and displays a clear *"Save file corrupted or tampered"* error). Client-side encryption cannot stop determined reverse-engineering, so M9 multiplayer also validates peer turn hash chains.
 
 ### 4.4 Serverless Hostless P2P Multiplayer (M9)
-- **Full Mesh WebRTC `DataChannel`** (2–16 players) with zero-server signaling (`trystero` over public relays + manual SDP copy/paste fallback).
+- **Full Mesh WebRTC `DataChannel`** (up to `16` players, `MAX_MP_PLAYERS`) with room-code signaling. Signaling uses an optional user-entered WebSocket relay URL or manual SDP copy/paste. No default relay or STUN server is configured (see M13).
 - **Simultaneous Turn Commit-Reveal**: Every peer broadcasts `SHA-256(turnCommands + turnNonce)` → once all active peers commit, everyone reveals commands → all peers run the deterministic turn batch and compare `stateHash`.
 - **Automatic Host Migration**: Deterministic lowest active `peerId` coordinates late-join/reconnect snapshot handoff. If the original creator disconnects, gameplay continues seamlessly without crashing; disconnected slots wait for reconnect or accept voted AI Bot takeover.
 
@@ -247,7 +255,7 @@ Every milestone has machine-verifiable **Acceptance Gates** checked autonomously
 | Milestone | Scope & Deliverables | Autonomous Verification Gate |
 | :--- | :--- | :--- |
 | **M0: Monorepo, Rust/WASM Bridge & CI** | Workspace setup (`packages/sim-wasm`, `packages/engine`, `packages/client`), Rust `wasm32-unknown-unknown` build pipeline (`wasm-bindgen` / `wasm-pack`), Vitest + Playwright harness, canonical PRNG & `stateHash`, GitHub Pages workflow. | `cargo test` passes; WASM builds & loads cleanly in both Node (Vitest) and Chromium (Playwright); `npm run typecheck && npm run build` pass; identical seeded runs match SHA-256 `stateHash`; 0 console errors. |
-| **M1: Hex World & 2.5D Three.js Renderer** | Axial hex engine, elevation/terrain/rivers, Map #1 (*Twin Fjords*), Three.js instanced low-poly 2.5D renderer, isometric camera (pan/zoom/rotate/select), HUD shell + **Carbon determinism contract audit**. | Hex math/pathfinding tests pass across rivers & elevation; Playwright loads built app, selects hexes, pans/zooms, captures PNG inspected via `read_file`; 0 WebGL/console errors; benchmark logs pathfinding < 15 ms. |
+| **M1: Hex World & 2.5D Three.js Renderer** | Axial hex engine, elevation/terrain/rivers, Map #1 (*Twin Fjords*), Three.js 2.5D hex renderer with instanced low-poly procedural props and a fog-of-war tile texture, isometric camera (pan/zoom/rotate/select), HUD shell + **Carbon determinism contract audit**. | Hex math/pathfinding tests pass across rivers & elevation; Playwright loads built app, selects hexes, pans/zooms, captures PNG inspected via `read_file`; 0 WebGL/console errors; benchmark logs pathfinding < 15 ms. |
 | **M1.5: Stylized Illustrated Map & Art Direction** | Continuous sculpted & terraced terrain mesh derived from `HexMap`, repeatable/combinable procedural painterly biome patterns (*Humankind* / *Total War: Warhammer* inspiration), subtle comic cel-shading & restrained silhouette outlines, crisp analytical dark hex-grid border (Bold / Subtle / Off toggle), depth-tinted water with shoreline foam, carved winding rivers, upgraded instanced Nordic props & hamlets, modular renderer split. | Terrain math/heightfield/picking unit tests pass; Playwright captures overview, close-up, and grid-toggle PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build < 120 ms & draw calls budgeted for 60 FPS; review-fix loop passes with 0 major findings. |
 | **M2: Warbands, Movement & 3-Tier Fog of War** | Warband stacks (1–8 regiments), terrain/river MP costs, coastal embarkation, 3-tier visibility (`UNEXPLORED`/`FOG`/`VISIBLE`), Dense Forest LoS blocking & ambush stealth, Scout reveal, GPU FoW shader mask. | Deterministic tests verify hill vision bonus, forest stealth, scout detection, river MP penalties; Playwright screenshot visually confirms black shroud → dimmed fog → lit visible transitions on movement. |
 | **M3: Settlements, Economy, Seasons & Encrypted Saves** | *Total War*-style settlement slots & building chains, Food/Goods/Valuables, Karls/Thralls, 4-Season cycle (winter burn/attrition), IndexedDB auto-saves + **Rust/WASM AES-256-GCM `.raventide` download/upload codec**. | 20-turn headless economy sim satisfies all resource/pop invariants; save → encrypt → download → upload → load produces bit-identical `stateHash`; **negative tamper test** flipping 1 byte of `.raventide` cleanly rejects load; Playwright verifies build & save/load flow. |
@@ -255,7 +263,7 @@ Every milestone has machine-verifiable **Acceptance Gates** checked autonomously
 | **M5: Dual Progression Trees, Gear & XP Training/Decay** | Tradition/Legacy Tree + Craft/Science Tree (Scholars), equipment tiers, **Soldier XP (combat Ranks 1–5, Training Cap, inactivity decay after grace period, decay halt while training)**, Workshop Craftsman mastery & pillage degradation. | Automated unit tests prove: training stops strictly at facility cap (cannot reach Rank 4–5); idle units lose XP after grace turns; training/drilling Rank 5 veterans halts decay completely (`delta == 0`); unlocking Steel/Drakkar updates unit stats & naval range; Playwright renders and unlocks nodes in both trees. |
 | **M6: Religion & Dynamic Event Dilemmas** | Norse cults (Odin/Thor/Freyr), mid-game Christianity arrival & 3-way choice (Convert / Resist / Freedom of Faith), data-driven Dilemma engine (25+ events including Refugees, Thrall Revolt, Winter Famine, Missionaries). | Scenario tests trigger Christianity crisis & Refugee dilemma, verifying thrall-share revolt probability curve, conversion building/diplomacy shifts, and multi-turn delayed consequences; Playwright completes dilemma choices in UI. |
 | **M7: Diplomacy, Covert Politics & Bot AI** | Formal treaties (NAP, Trade, Alliance, Vassal, War, Peace), Spies/Bribery missions (Intel, Sabotage Stores, Sow Discord, Incite Unrest, Bribe Gatekeeper), 5 Bot personalities in Web Worker. | **50-turn headless 6-bot soak test** completes with 0 crashes/softlocks, deterministic replay match across 2 runs, measurable personality divergence (Berserker raids > Merchant; Merchant trade pacts > Berserker), turn latency < 300 ms (else triggers Rust/WASM AI escalation). |
-| **M8: Full Map Suite, Procedural Gen & Map Editor** | Maps #2 (*North Sea Rim*) & #3 (*Rivers of the Rus*), seeded procedural map generator, in-browser Map Editor (paint terrain/elevation/rivers/starts + validator + JSON import/export), polish & tooltips. | Validator passes all 3 handcrafted maps + 20 procedural seeds (balanced starts, reachable capitals); Playwright edits custom map, exports JSON, re-imports, and plays 3 turns on it with 0 errors. |
+| **M8: Full Map Suite, Procedural Gen & Map Editor** | Maps #2 (*North Sea Rim*) & #3 (*Rivers of the Rus*), seeded procedural map generator, in-browser Map Editor (paint terrain/elevation/rivers/starts + validator + JSON import/export), map selector. | Validator passes all 3 handcrafted maps + 20 procedural seeds (balanced starts, reachable capitals); Playwright edits custom map, exports JSON, re-imports, and plays 3 turns on it with 0 errors. |
 | **M9: Serverless Hostless P2P Multiplayer** | WebRTC full-mesh (`DataChannel`), room-code signaling + manual SDP fallback, simultaneous-turn commit-reveal + `stateHash` desync check, automatic host migration + reconnect/bot takeover + **Carbon sync/security audit**. | Automated multi-page Playwright test runs 3–4 peers for 10 simultaneous turns, **closes original creator tab mid-game**, verifies remaining peers auto-migrate coordinator and finish turns 11–15 with identical `stateHash`. |
 | **M10: Monthly Calendar, Recruitment, Expeditions & Undo** | 12 turns per year (3 months per season) with per-turn rates, durations, decay grace, and victory turn rescaled; Civil and Military construction tracks (one start or expansion per track per turn); regiment recruitment from Karls in military buildings; naval expeditions (*Raid*, *Explore*) with treasure and discovery events; undo of this turn's own undoable actions (construction, recruitment, expeditions, drill, focus, research) until End Turn, before commit in multiplayer; warband moves stay applied and are not undone, and a barrier command (war, treaty, siege, dilemma) blocks undo for earlier actions; bots use recruitment and expeditions. | Unit tests: 12-turn year cycles seasons correctly and per-year yields match the 4-turn baseline within tolerance; a second start on the same track in one turn is rejected; recruitment deducts Karls and resources and spawns the regiment after its duration; undo restores the exact pre-action `stateHash`; expedition outcomes are deterministic per seed; 50-turn bot soak stays deterministic; Playwright recruits a unit, starts a raid, and undoes a construction. |
 | **M11: Game Flow & UI Overhaul** | Main menu with game setup (map, factions, bots, victory paths, multiplayer entry); top band with resources and buttons to open menus (save/load, progression, religion, diplomacy, settings); tooltips for resources (per-turn gain and loss, color-coded), traits, buildings, and selections; hover cards for towns and units, and unit names show current stats and strength; remove or merge windows that the top band and tooltips replace; undo control in the top band. | Unit tests verify per-turn resource delta computation used by tooltips; Playwright starts a game from the setup menu, hovers a resource, a town, and a unit and checks tooltip content, saves and loads from the top band menu; keyboard focus shows tooltips; 0 console errors; review-fix loop passes with 0 major findings. |
