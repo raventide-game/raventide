@@ -167,3 +167,29 @@ test("M11b setup toggles require a victory path and a valid renown target", asyn
   expect(errors.pageErrors).toEqual([]);
   expect(errors.consoleErrors).toEqual([]);
 });
+
+test("M11b reloading a post-victory save keeps a dismissed overlay dismissed", async ({ page }) => {
+  const errors = trackErrors(page);
+  const victory = { factionId: HUMAN, path: "SAGA_OF_RENOWN" as const, turn: 480 };
+  const won = { ...turn480State({ [HUMAN]: 500, [BOT]: 40 }), victory };
+  const stagedPath = await loadCraftedSave(page, "m11b-post-victory-first", won);
+  const reloadPath = "test-results/m11b-post-victory-reload.raventide";
+  try {
+    await expect(page.getByTestId("victory-overlay")).toBeVisible();
+    await page.getByTestId("victory-keep-playing").click();
+    await expect(page.getByTestId("victory-overlay")).toHaveCount(0);
+
+    const wasmBytes = readFileSync(path.resolve("packages/engine/wasm/raventide_sim_wasm.wasm"));
+    const sim = await loadSimWasm(wasmBytes);
+    writeFileSync(reloadPath, encodeSaveFile(sim, { ...won, turn: 481 }, { mode: "sp" }));
+    await page.getByTestId("load-file-input").setInputFiles(reloadPath);
+    await expect(page.getByTestId("turn-label")).toContainText("Turn 481");
+    await expect(page.getByTestId("victory-overlay")).toHaveCount(0);
+  } finally {
+    unlinkSync(stagedPath);
+    unlinkSync(reloadPath);
+  }
+
+  expect(errors.pageErrors).toEqual([]);
+  expect(errors.consoleErrors).toEqual([]);
+});

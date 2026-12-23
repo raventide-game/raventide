@@ -79,7 +79,6 @@ import {
   type MovementMode,
   type NewGameConfig,
   type NorseCultFocus,
-  type VictoryResult,
   type PathResult,
   type ProposalTreatyKind,
   type RationingPolicy,
@@ -349,10 +348,13 @@ export function App() {
   const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
-  const [dismissedVictory, setDismissedVictory] = useState<VictoryResult | null>(null);
+  const [dismissedVictoryKey, setDismissedVictoryKey] = useState<string | null>(null);
+  const victoryKey = gameState.victory
+    ? `${gameState.victory.path}:${gameState.victory.factionId}:${gameState.victory.turn}`
+    : null;
   const pendingVictory =
-    gameState.victory !== null && gameState.victory !== dismissedVictory ? gameState.victory : null;
-  const dismissVictory = useCallback(() => setDismissedVictory(gameState.victory), [gameState.victory]);
+    gameState.victory !== null && victoryKey !== dismissedVictoryKey ? gameState.victory : null;
+  const dismissVictory = useCallback(() => setDismissedVictoryKey(victoryKey), [victoryKey]);
   const [undoLog, setUndoLog] = useState<UndoLog | null>(null);
   const applyLocalCommand = (command: GameCommand): TurnResult => {
     const res = applyCommand(gameState, command, hexMap);
