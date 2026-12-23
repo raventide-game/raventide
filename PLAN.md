@@ -32,6 +32,9 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
 - **Victory Paths** (set at match creation; all paths default on):
   - **High King**: a faction wins with a strict majority of all settlements on the map. Settlements of its vassals count for the overlord.
+    - Only full holds count. Captured villages and founded settlements do not count, neither for the owner nor for the total.
+    - Faith Hegemony counts the same holds as High King.
+    - Saga of Renown needs at least one settlement of any kind.
   - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity or Resist & Fight Christianity) hold a strict majority of settlements. Freedom of Faith (Syncretic) does not qualify. One faction in that group must hold more than half of the group's settlements and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
   - **Saga of Renown**: a faction wins when it reaches the renown target (default 5000). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
@@ -88,6 +91,37 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Karls (Freemen)**: Core economic & levy base; sensitive to food, cohesion, and faith.
   - **Thralls (Slaves)**: Acquired via raids or events; high raw output, low food upkeep, drives non-linear **Slave Revolt Risk** based on `thrall_share`.
   - **Refugees / Outsiders**: Temporary demographic tag generating **Cultural Tension** proportional to share until assimilated.
+
+#### Independent Villages
+- A village is a small settlement with no owner. Each match places them from the seed.
+- The map has one village per 60 open land hexes. Map holds with no faction become villages first.
+- Villages keep 3 hexes distance to each other and 4 hexes to faction starts.
+- A village has a population (60, maximum 80) and a militia (40). Population grows 2 per month. Militia grows 3 per month.
+- A warband acts on a village from the same hex or an adjacent hex. The warband must be stronger than the militia. The action uses all movement points and costs some men.
+
+| Action | Result |
+| :--- | :--- |
+| Raid | Silver, food, sometimes thralls, +3 renown. The village loses population and militia. No new raid for 8 turns. |
+| Capture | The village becomes a small settlement of the faction. +5 renown. |
+| Raze | More Silver, food and thralls, +12 renown. The village leaves ruins. |
+
+- A captured village has 1 building slot (2 at Hall tier 2), half the population cap, and a maximum Hall tier of 2.
+
+#### Founding Settlements
+- A warband on open land leads settlers from one of the faction's settlements.
+- The site must be 4 hexes or more from each settlement and village.
+
+| Cost | First founding | Each later founding adds |
+| :--- | :---: | :---: |
+| Silver (treasury) | 300 | 200 |
+| Timber (treasury) | 150 | 100 |
+| Food (source settlement) | 120 | 60 |
+| Karls (source settlement) | 60 | 0 |
+
+- The source settlement keeps at least 40 Karls.
+- A faction waits 24 turns between foundings.
+- A founded settlement starts with 40 Karls and grows like other colonies.
+- Captured villages and founded settlements cannot hold feasts.
 
 ### 3.3 Dual Progression Trees & Equipment
 1. **Tradition & Legacy Tree (Deed-Driven "Technology Tree")**
@@ -175,6 +209,9 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 - **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
 - **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12.
+- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Zealot 2, Merchant 3, Steadfast 4). After that limit, a Berserker raids or razes, a Zealot razes, and the others raid. A bot marches to a village within 9 hexes of its home when it has no war march.
+- **Bot Founding**: A bot founds only with 800 Silver above the cost and no village within 9 hexes. A bot keeps at most 4 settlements this way.
+- **Bot Strength Estimate**: Captured villages and founded settlements add no strength.
 
 ---
 
