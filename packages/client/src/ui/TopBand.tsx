@@ -131,7 +131,7 @@ export function TopBand({
         <span className="band-value" data-testid="turn-label">
           {turnLabel}
         </span>{" "}
-        <span className="hud-muted" data-testid="season-effect">
+        <span className="hud-muted band-season-effect" data-testid="season-effect">
           {seasonEffect}
         </span>
       </span>
@@ -193,6 +193,7 @@ export function TopBand({
             data-testid="band-victory"
           >
             <Icon name={BAND_COUNTERS.victory.icon} />
+            <span data-testid="treasury-victory">{`${renown}/${renownTarget}`}</span>
           </span>
         </Tooltip>
         <Tooltip

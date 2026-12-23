@@ -67,6 +67,7 @@ body,
 .hud-right {
   right: 16px;
   width: 320px;
+  padding-bottom: 24px;
 }
 
 .hud-header {
@@ -2964,4 +2965,34 @@ body,
   color: var(--faction-accent);
   font-size: 0.6rem;
   line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 1180px) {
+  .top-band {
+    gap: 6px;
+  }
+
+  .band-season-effect {
+    display: none;
+  }
+
+  .band-res {
+    gap: 3px;
+    padding: 3px 5px;
+  }
+
+  .band-resources {
+    gap: 3px;
+  }
 }
