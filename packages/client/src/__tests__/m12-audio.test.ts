@@ -12,7 +12,7 @@ import {
 import { MainMenu } from "../ui/MainMenu.js";
 import { MusicSettingsPanel } from "../ui/MusicSettingsPanel.js";
 
-function fakeSetup(stored: string | null = null, rejectFirst = false) {
+function fakeSetup(stored: string | null = null, rejectFirst = false, neverSettle = false) {
   const data = new Map<string, string>();
   if (stored !== null) data.set(MUSIC_STORAGE_KEY, stored);
   let plays = 0;
@@ -23,6 +23,7 @@ function fakeSetup(stored: string | null = null, rejectFirst = false) {
     muted = false;
     play = vi.fn(() => {
       plays += 1;
+      if (neverSettle) return new Promise<void>(() => undefined);
       return rejectFirst && plays === 1 ? Promise.reject(new Error("NotAllowedError")) : Promise.resolve();
     });
   }
@@ -80,6 +81,10 @@ describe("music player", () => {
 
   it.each(["pointerdown", "keydown"])("starts on %s, only once", async (type) => {
     const { audios, input } = fakeSetup();
+    const pending = fakeSetup(null, false, true);
+    pending.input(type);
+    pending.input(type);
+    expect(pending.audios[0]!.play).toHaveBeenCalledTimes(1);
     await input(type);
     await input(type);
     expect(audios).toHaveLength(1);

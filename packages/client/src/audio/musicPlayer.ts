@@ -61,12 +61,17 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
 
   return {
     listen(target: EventTarget): void {
+      let starting = false;
       const start = (): void => {
+        if (starting) return;
+        starting = true;
         audio ??= createElement();
         applySettings();
         audio.play().then(
           () => START_EVENTS.forEach((type) => target.removeEventListener(type, start, true)),
-          () => undefined
+          () => {
+            starting = false;
+          }
         );
       };
       START_EVENTS.forEach((type) => target.addEventListener(type, start, true));
