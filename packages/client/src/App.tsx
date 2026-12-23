@@ -105,7 +105,8 @@ import {
   type Season,
   planUndo,
   type UndoLog,
-  type TurnResult
+  type TurnResult,
+  type VillageAction
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -145,6 +146,8 @@ import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SETTLEMENT_KIND_LABEL, SettlementDrawer } from "./ui/SettlementDrawer";
+import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
+import { buildVillageSummary } from "./ui/villageView";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
@@ -281,6 +284,12 @@ function undoLabel(command: GameCommand): string {
   return command.type.toLowerCase().replace(/_/g, " ");
 }
 
+function isCoordExplored(map: HexMap, tiers: Uint8Array | null, coord: AxialCoord): boolean {
+  if (tiers === null) return true;
+  const idx = map.getTileIndex(coord.q, coord.r);
+  return idx !== -1 && (tiers[idx] ?? 0) > 0;
+}
+
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
@@ -405,6 +414,7 @@ export function App() {
 
   const [selectedTile, setSelectedTile] = useState<MapTile | null>(null);
   const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
+  const [foundSourceId, setFoundSourceId] = useState<string | null>(null);
   const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [marchOrder, setMarchOrder] = useState<MarchOrder | null>(null);
@@ -1102,6 +1112,10 @@ export function App() {
   }, [gameState.settlements, activeFactionId]);
 
   useEffect(() => {
+    sceneRef.current?.syncVillages(gameState.villages, gameState.ruins, gameState.turn);
+  }, [gameState.villages, gameState.ruins, gameState.turn, hexMap]);
+
+  useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;
     sceneRef.current?.setReachableTiles(selectedWarbandId ? reachableTiles : [], activeVis);
   }, [selectedWarbandId, reachableTiles, playerVisibility, fogEnabled]);
@@ -1319,6 +1333,21 @@ export function App() {
     }
     return listRaidOptions(gameState, hexMap, activeWarband);
   }, [activeWarband, activeFactionId, gameState, hexMap]);
+
+  const villageNearWarband = useMemo(() => {
+    if (!activeWarband) return null;
+    const tiers = fogEnabled ? playerVisibility.tiers : null;
+    return (
+      gameState.villages.find(
+        (v) => hexDistance(v.coord, activeWarband.coord) <= 1 && isCoordExplored(hexMap, tiers, v.coord)
+      ) ?? null
+    );
+  }, [activeWarband, gameState.villages, hexMap, playerVisibility, fogEnabled]);
+
+  const activeFactionState = useMemo(
+    () => gameState.factions.find((f) => f.id === activeFactionId) ?? null,
+    [gameState.factions, activeFactionId]
+  );
 
   const adjacentBesiegeableSettlement = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId || activeWarband.embarked) {
@@ -1932,6 +1961,45 @@ export function App() {
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "err", message: msg });
     }
+  };
+
+  const runVillageCommand = (cmd: GameCommand): void => {
+    if (advancingTurnRef.current) return;
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setMoveFeedback(message);
+        setSiegeFeedback({ kind, message });
+      })
+    ) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      const msg = res.events.map((e) => e.message).join(" · ") || "Done";
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "ok", message: msg });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMoveFeedback(msg);
+      setSiegeFeedback({ kind: "err", message: msg });
+    }
+  };
+
+  const handleVillageAction = (action: VillageAction, warbandId: string, villageId: string) => {
+    const base = { factionId: activeFactionId, warbandId, villageId };
+    runVillageCommand(
+      action === "RAID"
+        ? { type: "RAID_VILLAGE", ...base }
+        : action === "CAPTURE"
+          ? { type: "CAPTURE_VILLAGE", ...base }
+          : { type: "RAZE_VILLAGE", ...base }
+    );
+  };
+
+  const handleFoundSettlement = (warbandId: string, settlementId: string) => {
+    runVillageCommand({ type: "FOUND_SETTLEMENT", factionId: activeFactionId, warbandId, settlementId });
   };
 
   const handleStartExpedition = (
@@ -2864,7 +2932,14 @@ export function App() {
       });
       return stats ? [stats] : [];
     });
-    return { settlement: settlementStats, warbands };
+    const village = gameState.villages.find((v) => sameHex(v.coord));
+    const explored = isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, hoveredTile);
+    return {
+      settlement: settlementStats,
+      warbands,
+      village: village && explored ? buildVillageSummary(village, gameState.turn) : null,
+      ruin: explored && gameState.ruins.some((r) => sameHex(r))
+    };
   }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId]);
 
   const activeWarbandStats = useMemo(
@@ -3948,6 +4023,31 @@ export function App() {
               <br />
               Keys: with a warband selected, arrows move the cursor, Enter moves, Esc cancels. Otherwise arrows pan.
             </div>
+            {activeWarband && villageNearWarband && (
+              <VillageActions
+                state={gameState}
+                warband={activeWarband}
+                village={villageNearWarband}
+                busy={advancingTurn}
+                onAction={(action) => handleVillageAction(action, activeWarband.id, villageNearWarband.id)}
+              />
+            )}
+            {activeWarband &&
+              activeFactionState &&
+              !gameState.villages.some((v) => axialEquals(v.coord, activeWarband.coord)) &&
+              !gameState.settlements.some((s) => axialEquals(s.coord, activeWarband.coord)) && (
+                <FoundSettlementControl
+                  state={gameState}
+                  map={hexMap}
+                  faction={activeFactionState}
+                  warband={activeWarband}
+                  sources={gameState.settlements.filter((s) => s.factionId === activeFactionId)}
+                  sourceId={foundSourceId}
+                  busy={advancingTurn}
+                  onSourceChange={setFoundSourceId}
+                  onFound={(sourceId) => handleFoundSettlement(activeWarband.id, sourceId)}
+                />
+              )}
             {adjacentBesiegeableSettlement && (() => {
               const siegeDisabledReasons: string[] = [];
               if (hostileTreatyBlock.blocked) {
@@ -4284,7 +4384,12 @@ export function App() {
       )}
 
       {hoverCardData && (
-        <HoverCard settlement={hoverCardData.settlement} warbands={hoverCardData.warbands} />
+        <HoverCard
+          settlement={hoverCardData.settlement}
+          warbands={hoverCardData.warbands}
+          village={hoverCardData.village}
+          ruin={hoverCardData.ruin}
+        />
       )}
 
       <div className="hud-bottom-bar">

@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createInitialState,
+  getFoundingBlock,
+  getFoundingCost,
+  getVillageActionBlock,
+  HexMap,
+  TWIN_FJORDS_MAP,
+  type GameState,
+  type Warband
+} from "@raventide/engine";
+import { FoundSettlementControl, VillageActions } from "../ui/VillageActions.js";
+
+const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+
+function stateWithWarbandOnVillage(): { state: GameState; warband: Warband } {
+  const base = createInitialState(
+    {
+      seed: 11,
+      mapId: map.id,
+      factions: [
+        { id: "p1", name: "Clan One", isHuman: true },
+        { id: "p2", name: "Clan Two", isHuman: false, botPersonality: "MERCHANT_JARL" }
+      ]
+    },
+    map
+  );
+  const village = base.villages[0]!;
+  const own = base.warbands.find((w) => w.factionId === "p1")!;
+  const warband: Warband = { ...own, coord: { ...village.coord }, remainingMp: 0 };
+  return {
+    state: { ...base, warbands: base.warbands.map((w) => (w.id === own.id ? warband : w)) },
+    warband
+  };
+}
+
+describe("village action controls", () => {
+  it("shows each village action with its preview and the engine's disabled reason", () => {
+    const { state, warband } = stateWithWarbandOnVillage();
+    const village = state.villages[0]!;
+    const markup = renderToStaticMarkup(
+      createElement(VillageActions, { state, warband, village, busy: false, onAction: () => undefined })
+    );
+    for (const action of ["RAID", "CAPTURE", "RAZE"] as const) {
+      const reason = getVillageActionBlock(state, warband, village, action);
+      expect(reason).toContain("no remaining MP");
+      expect(markup).toContain(reason!);
+      expect(markup).toMatch(new RegExp(`data-testid="village-${action.toLowerCase()}-btn"[^>]*disabled`));
+    }
+  });
+
+  it("shows the founding cost with its resource icons and the disabled reason", () => {
+    const { state, warband: stranded } = stateWithWarbandOnVillage();
+    const warband = { ...stranded, remainingMp: 4 };
+    const p1 = { ...state.factions.find((f) => f.id === "p1")!, treasury: { timber: 0, iron: 0, stone: 0, silver: 0 } };
+    const source = state.settlements.find((s) => s.factionId === "p1")!;
+    const markup = renderToStaticMarkup(
+      createElement(FoundSettlementControl, {
+        state,
+        map,
+        faction: p1,
+        warband,
+        sources: [source],
+        sourceId: source.id,
+        busy: false,
+        onSourceChange: () => undefined,
+        onFound: () => undefined
+      })
+    );
+    const cost = getFoundingCost(p1);
+    expect(markup).toContain(`${cost.silver} Silver`);
+    expect(markup).toContain('data-testid="found-settlement-btn"');
+    const reason = getFoundingBlock(state, map, p1, warband, source);
+    expect(reason).toContain("Founding needs");
+    expect(markup).toContain("Founding needs");
+    expect(markup).toMatch(/data-testid="found-settlement-btn"[^>]*disabled/);
+  });
+});
