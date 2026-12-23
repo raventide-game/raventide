@@ -144,7 +144,7 @@ import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
-import { SettlementDrawer } from "./ui/SettlementDrawer";
+import { SETTLEMENT_KIND_LABEL, SettlementDrawer } from "./ui/SettlementDrawer";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
@@ -3469,7 +3469,7 @@ export function App() {
                     onClick={() => openSettlementDrawer(s.id)}
                   >
                     <span className="hud-wb-name">
-                      Manage {s.name} (T{s.hallTier})
+                      Manage {s.name} (T{s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
                     </span>
                     <span className="hud-wb-mp">
                       {s.constructions.length > 0

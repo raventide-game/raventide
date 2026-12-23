@@ -7,6 +7,7 @@ import {
   canAfford,
   computeFeastCost,
   FEAST_CONSTANTS,
+  getMaxHallTier,
   getRecruitmentLock,
   THRALL_CONSTANTS,
   canBuildFaithBuilding,
@@ -109,6 +110,10 @@ function formatSigned(val: number): string {
 
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const TRACK_LABEL: Record<ConstructionTrack, string> = { CIVIL: "Civil", MILITARY: "Military" };
+export const SETTLEMENT_KIND_LABEL: Record<NonNullable<Settlement["kind"]>, string> = {
+  VILLAGE: "Captured village",
+  FOUNDED: "Founded"
+};
 
 export function SettlementDrawer({
   settlement,
@@ -154,7 +159,9 @@ export function SettlementDrawer({
   );
   const hallSpec = HALL_TIER_SPECS[settlement.hallTier];
   const nextHallSpec =
-    settlement.hallTier < 5 ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier] : null;
+    settlement.hallTier < getMaxHallTier(settlement)
+      ? HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier]
+      : null;
   const constructionsOnTrack = (track: ConstructionTrack): readonly ActiveConstruction[] =>
     settlement.constructions.filter((c) => getBuildingTrack(c.buildingKind) === track);
   const trackBusyReason = (track: ConstructionTrack): string | null =>
@@ -199,6 +206,7 @@ export function SettlementDrawer({
               {settlement.name}
             </div>
             <div className="hud-subtitle">
+              {settlement.kind !== undefined && `${SETTLEMENT_KIND_LABEL[settlement.kind]} · `}
               {hallSpec.label} (Tier {settlement.hallTier}/5) · Slots{" "}
               {settlement.buildings.length}/{capacity.maxSlots} · Defense +
               {effectiveDefenseBonusPct}%{settlement.hasHarbor ? " · Harbor" : ""}
@@ -622,7 +630,7 @@ export function SettlementDrawer({
               Free 1 thrall for {THRALL_CONSTANTS.freeRenown} renown
             </button>
           </div>
-          {(() => {
+          {settlement.kind === undefined && (() => {
             const feastCost = computeFeastCost(settlement.karls);
             const feastReasons: string[] = [];
             if (

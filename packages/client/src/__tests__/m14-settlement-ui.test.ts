@@ -99,3 +99,18 @@ describe("M14 settlement UI", () => {
     expect(openingTag(none, "free-thrall-btn")).toContain("disabled");
   });
 });
+
+describe("M14 settlement kinds", () => {
+  it("hides feasts and stops hall upgrades at tier 2 for a captured village", () => {
+    const markup = render({ settlement: settlement({ kind: "VILLAGE", hallTier: 2 }) });
+    expect(markup).not.toContain('data-testid="hold-feast-btn"');
+    expect(markup).not.toContain('data-testid="upgrade-hall-btn"');
+    expect(markup).toContain("Village");
+  });
+
+  it("hides feasts for a founded settlement but keeps hall upgrades up to tier 5", () => {
+    const markup = render({ settlement: settlement({ kind: "FOUNDED", hallTier: 2 }) });
+    expect(markup).not.toContain('data-testid="hold-feast-btn"');
+    expect(markup).toContain('data-testid="upgrade-hall-btn"');
+  });
+});
