@@ -59,7 +59,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Extensibility**: Procedural seeded map generator + in-browser Map Editor + JSON import/export using the identical schema.
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
-- **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 8` in Capital; `2 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
+- **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 6 → 7 → 8 → 9` in Capital; `2 → 3 → 3 → 4 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.

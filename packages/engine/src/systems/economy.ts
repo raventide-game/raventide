@@ -101,7 +101,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   2: {
     tier: 2,
     label: "Palisaded Village",
-    capitalSlots: 5,
+    capitalSlots: 6,
     colonySlots: 3,
     popCap: 380,
     granaryCap: 340,
@@ -113,7 +113,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   3: {
     tier: 3,
     label: "Ringfort",
-    capitalSlots: 6,
+    capitalSlots: 7,
     colonySlots: 3,
     popCap: 560,
     granaryCap: 500,
@@ -125,7 +125,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   4: {
     tier: 4,
     label: "Jarl's Hold",
-    capitalSlots: 7,
+    capitalSlots: 8,
     colonySlots: 4,
     popCap: 820,
     granaryCap: 700,
@@ -137,7 +137,7 @@ export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   5: {
     tier: 5,
     label: "Royal Thingstead",
-    capitalSlots: 8,
+    capitalSlots: 9,
     colonySlots: 4,
     popCap: 1150,
     granaryCap: 960,
