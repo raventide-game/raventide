@@ -53,8 +53,7 @@ export function createSettlementOverlay(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
   });
-  const geometry = new THREE.BufferGeometry();
-  const borderMesh = new THREE.Mesh(geometry, material);
+  const borderMesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   borderMesh.renderOrder = 2;
   borderMesh.frustumCulled = false;
 
@@ -115,9 +114,12 @@ export function createSettlementOverlay(
         push(iax, iaz, 0.1);
       }
     }
+    borderMesh.geometry.dispose();
+    const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     geometry.setDrawRange(0, v);
+    borderMesh.geometry = geometry;
     borderMesh.visible = v > 0;
   };
 
@@ -221,7 +223,7 @@ export function createSettlementOverlay(
     },
     dispose(): void {
       layer.remove();
-      geometry.dispose();
+      borderMesh.geometry.dispose();
       material.dispose();
     }
   };
