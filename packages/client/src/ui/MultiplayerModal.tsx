@@ -476,7 +476,7 @@ export function MultiplayerModal({
               Multiplayer Lobby &amp; Sync
             </div>
             <div className="hud-subtitle" data-testid="mp-modal-subtitle">
-              Peer-to-peer WebRTC simultaneous turn lockstep · Commit-Reveal SHA-256 verification
+              Play directly with other browsers. Each turn waits for every player and is checked.
             </div>
           </div>
 
@@ -517,7 +517,7 @@ export function MultiplayerModal({
                 data-testid="mp-tab-manual-sdp"
                 onClick={() => handleSelectTab("manual-sdp")}
               >
-                Manual SDP (Zero-Server)
+                Manual connection (copy codes)
               </button>
             </div>
             <button
@@ -962,10 +962,9 @@ export function MultiplayerModal({
             className="dip-panel mp-panel mp-sdp-panel"
           >
             <section className="settlement-section mp-sdp-step">
-              <div className="hud-section-title">Step 1 — Host: Create Offer Token</div>
+              <div className="hud-section-title">Step 1 — Host: Create invite code</div>
               <p className="hud-muted">
-                Generate a zero-server WebRTC SDP offer token and send it to your peer via chat or
-                clipboard.
+                Create an invite code and send it to your partner by chat or clipboard.
               </p>
               <div className="hud-chip-row">
                 <button
@@ -986,13 +985,13 @@ export function MultiplayerModal({
                 readOnly
                 rows={3}
                 value={sdpOfferOut}
-                placeholder="Generated offer token will appear here..."
-                aria-label="Generated SDP Offer Token"
+                placeholder="Your invite code appears here..."
+                aria-label="Generated invite code"
               />
             </section>
 
             <section className="settlement-section mp-sdp-step">
-              <div className="hud-section-title">Step 2 — Guest: Accept Offer &amp; Create Answer</div>
+              <div className="hud-section-title">Step 2 — Guest: Accept invite &amp; create reply</div>
               <p className="hud-muted">
                 Paste the host&apos;s offer token below to generate your answer token.
               </p>
@@ -1003,7 +1002,7 @@ export function MultiplayerModal({
                 value={sdpOfferIn}
                 onChange={(ev) => setSdpOfferIn(ev.target.value)}
                 placeholder="Paste remote offer token here..."
-                aria-label="Remote SDP Offer Token"
+                aria-label="Invite code from your partner"
               />
               <div className="hud-chip-row">
                 <button
@@ -1015,7 +1014,7 @@ export function MultiplayerModal({
                     void handleAcceptManualOffer();
                   }}
                 >
-                  Accept Offer &amp; Create Answer
+                  Accept invite &amp; create reply
                 </button>
               </div>
               <textarea
@@ -1025,7 +1024,7 @@ export function MultiplayerModal({
                 rows={3}
                 value={sdpAnswerOut}
                 placeholder="Generated answer token will appear here..."
-                aria-label="Generated SDP Answer Token"
+                aria-label="Reply code for your partner"
               />
             </section>
 
@@ -1042,7 +1041,7 @@ export function MultiplayerModal({
                 value={sdpAnswerIn}
                 onChange={(ev) => setSdpAnswerIn(ev.target.value)}
                 placeholder="Paste remote answer token here..."
-                aria-label="Remote SDP Answer Token"
+                aria-label="Reply code from your partner"
               />
               <div className="hud-chip-row">
                 <button

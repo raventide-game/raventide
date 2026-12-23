@@ -761,6 +761,9 @@ export function DiplomacyModal({
                               >
                                 Declare War
                               </button>
+                              <span className="hud-muted" data-testid={`declare-war-note-${rival.id}`}>
+                                -20 Trust. Allies may join.
+                              </span>
                             </>
                           )}
                         </div>
