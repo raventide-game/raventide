@@ -23,7 +23,7 @@ test("M0 shell boots with Rust/WASM parity, WebGL canvas, and deterministic turn
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
 
-  const canvas = page.locator('[data-testid="canvas-host"] canvas');
+  const canvas = page.locator('[data-testid="canvas-host"] canvas:not(.map-minimap)');
   await expect(canvas).toBeVisible();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();

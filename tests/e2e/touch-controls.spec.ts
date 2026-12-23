@@ -37,7 +37,7 @@ test.describe("tablet touch at 1024x768", () => {
     await startDefaultGame(page);
     const before = await page.getByTestId("camera-state").textContent();
     await page.evaluate(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="canvas-host"] canvas')!;
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="canvas-host"] canvas:not(.map-minimap)')!;
       const fire = (target: EventTarget, type: string, id: number, x: number, y: number) =>
         target.dispatchEvent(
           new PointerEvent(type, {

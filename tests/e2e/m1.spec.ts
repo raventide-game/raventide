@@ -47,7 +47,7 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.getByTestId("mode-land").click();
 
   // Click directly on the 3D canvas center to verify raycast hex picking
-  const canvas = page.locator('[data-testid="canvas-host"] canvas');
+  const canvas = page.locator('[data-testid="canvas-host"] canvas:not(.map-minimap)');
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   const centerX = box!.x + box!.width / 2;

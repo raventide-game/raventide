@@ -58,7 +58,7 @@ test("M11 top band shows resource deltas, keyboard tooltips, and band save/load"
   const band = page.getByTestId("top-band");
   await expect(band).toBeVisible();
   const bandBox = await band.boundingBox();
-  const canvasBox = await page.locator('[data-testid="canvas-host"] canvas').boundingBox();
+  const canvasBox = await page.locator('[data-testid="canvas-host"] canvas:not(.map-minimap)').boundingBox();
   expect(bandBox).not.toBeNull();
   expect(canvasBox).not.toBeNull();
   expect(canvasBox!.y).toBeGreaterThanOrEqual(bandBox!.y + bandBox!.height - 1);
