@@ -2504,7 +2504,8 @@ export function App() {
       const decoded = decodeSaveFile(sim, stored.bytes, { expectedMode: "sp" });
       if (
         applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId, targetHexMap) &&
-        targetMapDef !== activeMapDef
+        targetMapDef !== activeMapDef &&
+        sha256Hex(serializeMapJson(targetMapDef)) !== activeMapFingerprint
       ) {
         setActiveMapDef(targetMapDef);
       }
