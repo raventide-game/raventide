@@ -229,7 +229,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS"],
     recruitSilverReserve: 120,
     covertMinSilver: 220,
-    maxSimultaneousWars: 0
+    maxSimultaneousWars: 1
   },
   FAITH_ZEALOT: {
     traditionPriority: ["THING", "AXE", "HEARTH", "SEA"],
@@ -1126,7 +1126,13 @@ export class TsBotPlanner implements IBotPlanner {
         if (!rel || rel.status === "WAR") continue;
         if (rel.status === "PEACE" && state.turn < rel.peaceUntilTurn) continue;
         if (rel.treaties.includes("ALLIANCE") || rel.vassalId !== null) continue;
-        if (rel.treaties.includes("NAP") || rel.treaties.includes("DEFENSIVE_PACT")) continue;
+        if (
+          personality !== "CUNNING_OPPORTUNIST" &&
+          personality !== "STEADFAST_BUILDER" &&
+          (rel.treaties.includes("NAP") || rel.treaties.includes("DEFENSIVE_PACT"))
+        ) {
+          continue;
+        }
 
         const rivalSettlements = settlementsByFaction.get(rival.id) ?? [];
         if (rivalSettlements.length === 0) continue;
@@ -1147,12 +1153,12 @@ export class TsBotPlanner implements IBotPlanner {
             bestScore = score;
             bestTarget = rival.id;
           }
-        } else if (personality === "CUNNING_OPPORTUNIST") {
-          if (state.turn < 12) continue;
+        } else if (personality === "CUNNING_OPPORTUNIST" || personality === "STEADFAST_BUILDER") {
+          if (state.turn < (personality === "CUNNING_OPPORTUNIST" ? 12 : 24)) continue;
           const rivalAlreadyAtWar = shadow.relations.some(
             (r) => r.status === "WAR" && (r.factionA === rival.id || r.factionB === rival.id)
           );
-          const clearlyWeaker = myStrength >= rivalStrength * 1.25;
+          const clearlyWeaker = myStrength >= rivalStrength * 0.9;
           if (!rivalAlreadyAtWar && !clearlyWeaker) continue;
           const score =
             (rivalAlreadyAtWar ? 40 : 0) +
@@ -2013,11 +2019,11 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (rel.status === "WAR") {
         const warAge = state.turn - rel.warStartedTurn;
-        if (personality === "MERCHANT_JARL" && warAge >= 3) {
+        if (personality === "MERCHANT_JARL" && warAge >= 80) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "STEADFAST_BUILDER" &&
-          (warAge >= 9 || myStrength < targetStrength * 0.95)
+          (warAge >= 80 || myStrength < targetStrength * 0.7)
         ) {
           candidate = "PEACE_TREATY";
         } else if (
