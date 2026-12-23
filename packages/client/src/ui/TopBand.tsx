@@ -148,7 +148,7 @@ export function TopBand({
           </Tooltip>
         ))}
         <Tooltip
-          content={<span className="band-tip-meaning">Renown ranks your clan for the Saga of Renown victory.</span>}
+          content={<span className="band-tip-meaning">Renown is gained from events and battles and spent to unlock traditions.</span>}
         >
           <button type="button" className="band-res" data-testid="band-res-renown">
             <span data-testid="treasury-renown">{renown} Renown</span>
