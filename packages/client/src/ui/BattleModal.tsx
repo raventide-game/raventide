@@ -716,7 +716,7 @@ export function BattleModal({
                             {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
                           </div>
                           <div className="building-meta">
-                            XP {reg.xp} · Gear T{reg.gearTier} · Order: {ORDER_LABELS[reg.order]}
+                            Order: {ORDER_LABELS[reg.order]}
                           </div>
                         </div>
                       </div>
