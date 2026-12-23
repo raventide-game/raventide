@@ -3,7 +3,8 @@ import { HexMap, hexSpiral, TWIN_FJORDS_MAP, type AxialCoord } from "@raventide/
 import {
   computeTerritoryBorderEdges,
   computeTerritoryOwners,
-  isSettlementNameplateVisible
+  isSettlementNameplateVisible,
+  seatsVisibleTo
 } from "../renderer/territory";
 
 const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
@@ -71,7 +72,29 @@ describe("M12 territory borders", () => {
     expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(0);
 
     for (const c of hexSpiral(center, 1)) tiers[hexMap.getTileIndex(c.q, c.r)] = 1;
+    expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(0);
+    for (const c of hexSpiral(center, 2)) tiers[hexMap.getTileIndex(c.q, c.r)] = 1;
     expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(18);
+  });
+
+  it("claims territory only from own settlements and enemy settlements on visible hexes", () => {
+    const center = findInlandCenter(2);
+    const centerIdx = hexMap.getTileIndex(center.q, center.r);
+    const own = { id: "own", factionId: "clan-bjorn", coord: center, isCapital: false };
+    const enemy = { id: "enemy", factionId: "clan-astrid", coord: center, isCapital: true };
+    const tiers = new Uint8Array(hexMap.tiles.length);
+    for (const c of hexSpiral(center, 3)) tiers[hexMap.getTileIndex(c.q, c.r)] = 1;
+    tiers[centerIdx] = 0;
+
+    const seats = seatsVisibleTo(hexMap, [own, enemy], "clan-bjorn", tiers);
+    expect(seats).toEqual([own]);
+    expect(seatsVisibleTo(hexMap, [enemy], "clan-bjorn", tiers)).toEqual([]);
+    const owners = computeTerritoryOwners(hexMap, seatsVisibleTo(hexMap, [enemy], "clan-bjorn", tiers));
+    expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(0);
+
+    tiers[centerIdx] = 2;
+    expect(seatsVisibleTo(hexMap, [enemy], "clan-bjorn", tiers)).toEqual([enemy]);
+    expect(seatsVisibleTo(hexMap, [enemy], "clan-bjorn", null)).toEqual([enemy]);
   });
 
   it("shows own nameplates always and enemy nameplates only while their hex is visible", () => {

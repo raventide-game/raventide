@@ -61,6 +61,7 @@ export function computeTerritoryBorderEdges(
       const dir = d as HexDirection;
       const nIdx = hexMap.getNeighborIndex(i, dir);
       if (nIdx !== -1 && owners[nIdx] === factionId) continue;
+      if (nIdx !== -1 && visibilityTiers !== null && (visibilityTiers[nIdx] ?? 0) === 0) continue;
       edges.push({ tileIndex: i, dir, factionId });
     }
   }
@@ -74,4 +75,19 @@ export function isSettlementNameplateVisible(
 ): boolean {
   if (tileIndex < 0) return false;
   return isOwn || visibilityTiers === null || visibilityTiers[tileIndex] === VISIBILITY_VISIBLE;
+}
+
+export function seatsVisibleTo<T extends TerritorySeat>(
+  hexMap: HexMap,
+  seats: readonly T[],
+  viewerFactionId: FactionId,
+  visibilityTiers: Uint8Array | null
+): T[] {
+  return seats.filter((seat) =>
+    isSettlementNameplateVisible(
+      hexMap.getTileIndex(seat.coord.q, seat.coord.r),
+      visibilityTiers,
+      seat.factionId === viewerFactionId
+    )
+  );
 }

@@ -4,7 +4,8 @@ import { hexEdgeEndpoints, WATER_LEVEL, type TerrainField } from "./terrainMath"
 import {
   computeTerritoryBorderEdges,
   computeTerritoryOwners,
-  isSettlementNameplateVisible
+  isSettlementNameplateVisible,
+  seatsVisibleTo
 } from "./territory";
 import { factionPalette } from "./warbandRenderer";
 
@@ -73,7 +74,8 @@ export function createSettlementOverlay(
     Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + BORDER_LIFT;
 
   const rebuildBorders = (): void => {
-    const owners = computeTerritoryOwners(field.hexMap, settlements);
+    const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
+    const owners = computeTerritoryOwners(field.hexMap, seats);
     const edges = computeTerritoryBorderEdges(field.hexMap, owners, tiers);
     const positions = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 3);
     const colors = new Float32Array(edges.length * BORDER_SEGMENTS * 6 * 4);
