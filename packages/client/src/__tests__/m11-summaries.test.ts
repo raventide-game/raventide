@@ -11,6 +11,7 @@ import {
   type Warband
 } from "@raventide/engine";
 import {
+  buildRegimentStats,
   buildRegimentTypeSummary,
   buildSettlementSummary,
   buildWarbandSummary,
@@ -195,3 +196,24 @@ describe("M11 building and regiment type details", () => {
     });
   });
 });
+
+describe("M11 regiment trait", () => {
+  it("names no trait below rank 3", () => {
+    expect(buildRegimentStats(regiment({ xp: 120 })).trait).toBeNull();
+  });
+
+  it("gives the veteran trait of rank 3 with the rank bonuses as effect text", () => {
+    expect(buildRegimentStats(regiment({ xp: 300 })).trait).toEqual({
+      name: "Shield-Hardened",
+      effect: "Blooded: +16% attack, +16% defense, +12% morale"
+    });
+  });
+
+  it("gives the Einherjar trait at rank 5", () => {
+    expect(buildRegimentStats(regiment({ xp: 700 })).trait).toMatchObject({
+      name: "Einherjar Veteran",
+      effect: expect.stringContaining("Einherjar:")
+    });
+  });
+});
+

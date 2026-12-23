@@ -3522,6 +3522,11 @@ export function App() {
                         R{rank} · {reg.xp}/{MAX_REGIMENT_XP} XP · T{reg.gearTier}
                       </span>
                       <span>CR {combatRating}</span>
+                      {regStats?.trait && (
+                        <Tooltip content={<span className="band-tip-meaning">{regStats.trait.effect}</span>}>
+                          <span tabIndex={0}>{regStats.trait.name}</span>
+                        </Tooltip>
+                      )}
                     </div>
                   </div>
                 );

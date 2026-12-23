@@ -8,6 +8,7 @@ import {
   getRegimentRank,
   isScoutWarband,
   MOVE_COST_SCALE,
+  RANK_SPECS,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
   type ActiveConstruction,
@@ -16,6 +17,7 @@ import {
   type FactionId,
   type RecruitableRegimentKind,
   type Regiment,
+  type RegimentRank,
   type ResourceBundle,
   type Season,
   type Settlement,
@@ -28,6 +30,11 @@ export interface SummaryView {
   readonly visible: boolean;
 }
 
+export interface RegimentTrait {
+  readonly name: string;
+  readonly effect: string;
+}
+
 export interface RegimentStats {
   readonly id: string;
   readonly label: string;
@@ -37,6 +44,7 @@ export interface RegimentStats {
   readonly xp: number;
   readonly gearTier: number;
   readonly combatRating: number;
+  readonly trait: RegimentTrait | null;
 }
 
 export interface WarbandStats {
@@ -98,16 +106,27 @@ export function describeWarbandStatus(warband: Warband, stealthed: boolean): str
   return "March Ready";
 }
 
+function buildRegimentTrait(rank: RegimentRank): RegimentTrait | null {
+  const spec = RANK_SPECS[rank];
+  if (spec.trait === null) return null;
+  return {
+    name: spec.trait,
+    effect: `${spec.label}: +${spec.attackBonusPct}% attack, +${spec.defenseBonusPct}% defense, +${spec.moraleBonusPct}% morale`
+  };
+}
+
 export function buildRegimentStats(reg: Regiment): RegimentStats {
+  const rank = getRegimentRank(reg.xp);
   return {
     id: reg.id,
     label: REGIMENT_SPECS[reg.kind].label,
     count: reg.count,
     maxCount: reg.maxCount,
-    rank: getRegimentRank(reg.xp),
+    rank,
     xp: reg.xp,
     gearTier: reg.gearTier,
-    combatRating: computeRegimentCombatRating(reg)
+    combatRating: computeRegimentCombatRating(reg),
+    trait: buildRegimentTrait(rank)
   };
 }
 
