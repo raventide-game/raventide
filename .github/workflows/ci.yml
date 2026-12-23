@@ -46,7 +46,7 @@ jobs:
       - name: Run Rust unit tests
         run: npm run test:rust
 
-      - name: Build WASM, engine, and client
+      - name: Build WASM, engine, client, and relay
         run: npm run build
 
       - name: Typecheck TypeScript packages
@@ -60,8 +60,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Playwright --shard splits by test count, which puts all slow m2-m9 tests in one shard.
-        # "rest" is a catch-all: a new spec file runs there until you move it.
+        # Each group runs the spec files its pattern selects, split by spec file name.
+        # "rest" is a catch-all: a new spec file runs there until you move it into heavy or medium.
         include:
           - group: heavy
             specs: 'm[569]\.spec'
@@ -94,7 +94,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build WASM, engine, and client
+      - name: Build WASM, engine, client, and relay
         run: npm run build
 
       # No --with-deps: the runner image already has Chromium's libraries, and apt costs ~20s.
