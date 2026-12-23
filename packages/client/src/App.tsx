@@ -920,9 +920,7 @@ export function App() {
         const start0 = hexMap.starts[0];
         if (start0) {
           handle.selectHex(start0);
-          if (hexMap.id !== TWIN_FJORDS_MAP.id) {
-            handle.focusHex(start0);
-          }
+          handle.focusStart(start0);
         }
       }
       setWebglStatus("ready");
@@ -1026,7 +1024,7 @@ export function App() {
             pendingFocusCoordRef.current = start0;
           } else {
             pendingFocusCoordRef.current = null;
-            sceneRef.current?.focusHex(start0);
+            sceneRef.current?.focusStart(start0);
           }
         }
       }

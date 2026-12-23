@@ -50,6 +50,9 @@ export interface WorldSceneCallbacks {
   onGridModeChange?: (mode: HexGridMode) => void;
 }
 
+const START_VIEW_DISTANCE = 13;
+const RIGHT_PANEL_INSET_PX = 336;
+
 export interface WorldSceneOptions extends WorldSceneCallbacks {
   initialGridMode?: HexGridMode;
   initialVisibility?: FactionVisibility | null;
@@ -78,6 +81,7 @@ export interface WorldSceneHandle {
   rotateBy(deltaYaw: number): void;
   resetView(): void;
   focusHex(coord: AxialCoord): void;
+  focusStart(coord: AxialCoord): void;
   getCameraState(): CameraViewState;
   getRenderStats(): RenderStats;
   getRoadSegmentCount(): number;
@@ -440,8 +444,8 @@ export function mountWorldScene(
     const defaultYaw = 0;
     const PITCH = 0.86;
     const LEFT_PANEL_INSET_PX = 344;
-    const panelShift =
-      (LEFT_PANEL_INSET_PX / 2) * ((2 * defaultDistance * Math.tan((20 * Math.PI) / 180)) / height);
+    const worldPerPixelAt = (dist: number): number => (2 * dist * Math.tan((20 * Math.PI) / 180)) / height;
+    const panelShift = (LEFT_PANEL_INSET_PX / 2) * worldPerPixelAt(defaultDistance);
     const defaultTargetX = field.bounds.centerX - Math.cos(defaultYaw) * panelShift;
     const defaultTargetZ = field.bounds.centerZ + Math.sin(defaultYaw) * panelShift;
 
@@ -1019,6 +1023,16 @@ export function mountWorldScene(
         if (idx === -1) return;
         targetX = field.tileCenters[idx * 3]!;
         targetZ = field.tileCenters[idx * 3 + 2]!;
+        applyCamera();
+        emitCameraChange();
+      },
+      focusStart(coord: AxialCoord): void {
+        const idx = hexMap.getTileIndex(coord.q, coord.r);
+        if (idx === -1) return;
+        distance = START_VIEW_DISTANCE;
+        const startShift = ((LEFT_PANEL_INSET_PX - RIGHT_PANEL_INSET_PX) / 2) * worldPerPixelAt(distance);
+        targetX = field.tileCenters[idx * 3]! - Math.cos(yaw) * startShift;
+        targetZ = field.tileCenters[idx * 3 + 2]! + Math.sin(yaw) * startShift;
         applyCamera();
         emitCameraChange();
       },
