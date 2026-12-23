@@ -100,4 +100,22 @@ describe("M12 settlement overlay", () => {
     bundle.dispose();
     expect(last).toHaveBeenCalledTimes(1);
   });
+
+  it("creates an enemy nameplate only once its hex is visible", () => {
+    const bundle = overlay();
+    const camera = cameraOver(center);
+    const tiers = new Uint8Array(hexMap.tiles.length);
+    tiers[centerIdx] = 1;
+    bundle.sync([settlement("enemy", "clan-astrid")], "clan-bjorn", tiers);
+    bundle.updateLabels(camera, 800, 800);
+    const layer = container.children[0]!;
+    expect(layer.children).toHaveLength(0);
+
+    tiers[centerIdx] = 2;
+    bundle.setVisibility(tiers);
+    bundle.updateLabels(camera, 800, 800);
+    expect(layer.children).toHaveLength(1);
+    expect(layer.children[0]!.hidden).toBe(false);
+  });
+
 });
