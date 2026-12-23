@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PEERS_PER_ROOM, RATE_MAX_MESSAGES } from "../protocol.js";
-import { RoomRelay, type RelaySocket, type RelayState } from "../worker.js";
+import worker, { RoomRelay, type RelaySocket, type RelayState } from "../worker.js";
 
 class FakeSocket implements RelaySocket {
   readonly sent: (string | ArrayBuffer)[] = [];
@@ -110,5 +110,47 @@ describe("RoomRelay", () => {
     );
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("Worker fetch origin gate", () => {
+  const env = {
+    ROOMS: {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async () => new Response("joined", { status: 200 }) })
+    }
+  };
+
+  function join(origin?: string): Request {
+    const headers: Record<string, string> = { Upgrade: "websocket" };
+    if (origin !== undefined) {
+      headers.Origin = origin;
+    }
+    return new Request("https://relay.raventi.de/ROOM-A", { headers });
+  }
+
+  it.each([
+    undefined,
+    "https://raventi.de",
+    "http://localhost:4173",
+    "http://127.0.0.1:5173",
+    "http://[::1]:5173"
+  ])("routes a join with Origin %s to the room", async (origin) => {
+    const response = await worker.fetch(join(origin), env);
+
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    "https://evil.example",
+    "http://raventi.de",
+    "https://localhost.evil.example",
+    "http://localhost@evil.example",
+    "null",
+    ""
+  ])("answers 403 to a join with Origin %j", async (origin) => {
+    const response = await worker.fetch(join(origin), env);
+
+    expect(response.status).toBe(403);
   });
 });

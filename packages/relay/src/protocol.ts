@@ -3,6 +3,8 @@ export const MAX_PEERS_PER_ROOM = 16;
 export const RATE_WINDOW_MS = 10_000;
 export const RATE_MAX_MESSAGES = 500;
 
+const ALLOWED_ORIGINS = new Set<string>(["https://raventi.de"]);
+const LOOPBACK_HOSTS = new Set<string>(["localhost", "127.0.0.1", "[::1]"]);
 const ROOM_PATH_RE = /^\/([A-Z0-9_-]{1,32})$/;
 const PEER_ID_RE = /^[\x21-\x7e]{1,64}$/;
 const FORBIDDEN_PEER_IDS = new Set<string>(["__proto__", "constructor", "prototype"]);
@@ -12,6 +14,18 @@ const textEncoder = new TextEncoder();
 export interface FrameRejection {
   readonly closeCode: 1003 | 1008 | 1009;
   readonly reason: string;
+}
+
+export function isAllowedOrigin(origin: string | null): boolean {
+  if (origin === null || ALLOWED_ORIGINS.has(origin)) {
+    return true;
+  }
+  try {
+    const url = new URL(origin);
+    return (url.protocol === "http:" || url.protocol === "https:") && LOOPBACK_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function parseRoomPath(pathname: string): string | null {

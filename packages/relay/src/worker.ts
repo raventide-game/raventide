@@ -1,4 +1,10 @@
-import { checkSignalFrame, createRateLimiter, MAX_PEERS_PER_ROOM, parseRoomPath } from "./protocol.js";
+import {
+  checkSignalFrame,
+  createRateLimiter,
+  isAllowedOrigin,
+  MAX_PEERS_PER_ROOM,
+  parseRoomPath
+} from "./protocol.js";
 
 declare const WebSocketPair: new () => Record<0 | 1, RelaySocket>;
 
@@ -75,6 +81,9 @@ export class RoomRelay {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (!isAllowedOrigin(request.headers.get("Origin"))) {
+      return new Response("Origin is not allowed", { status: 403 });
+    }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket upgrade", {
         status: 426,
