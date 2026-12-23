@@ -6,15 +6,16 @@
   "type": "module",
   "workspaces": [
     "packages/engine",
-    "packages/client"
+    "packages/client",
+    "packages/relay"
   ],
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "test:rust": "cargo test --manifest-path packages/sim-wasm/Cargo.toml",
-    "typecheck": "npm run typecheck --workspace=@raventide/engine && npm run typecheck --workspace=@raventide/client && tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "npm run typecheck --workspace=@raventide/engine && npm run typecheck --workspace=@raventide/client && npm run typecheck --workspace=@raventide/relay && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "dev": "npm run dev --workspace=@raventide/client",
-    "build": "npm run build:wasm && npm run build --workspace=@raventide/engine && npm run build --workspace=@raventide/client",
+    "build": "npm run build:wasm && npm run build --workspace=@raventide/engine && npm run build --workspace=@raventide/client && npm run build --workspace=@raventide/relay",
     "test:e2e": "playwright test",
     "verify:m0": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
     "verify:m1": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
