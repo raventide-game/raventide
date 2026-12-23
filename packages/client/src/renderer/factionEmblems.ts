@@ -1,5 +1,7 @@
 export type FactionEmblem = "raven" | "wolf" | "serpent" | "axe" | "neutral";
 
+export const EMBLEM_KINDS: readonly FactionEmblem[] = ["raven", "wolf", "serpent", "axe", "neutral"];
+
 export type EmblemPoint = readonly [number, number];
 
 const EMBLEM_BOX = 24;

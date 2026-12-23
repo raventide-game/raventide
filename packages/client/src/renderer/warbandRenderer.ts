@@ -14,7 +14,8 @@ import { WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
 import { samplePath, trimPathToDestination, type PathPoint } from "./pathAnimation";
 import { layoutWarband, type WarbandLayout } from "./warbandLayout";
-import { emblemUnitOutline, type FactionEmblem } from "./factionEmblems";
+import { EMBLEM_KINDS, type FactionEmblem } from "./factionEmblems";
+import { createEmblemGeometry } from "./emblemGeometry";
 
 const FIGURE_SCALE = 1.3;
 const SETTLEMENT_STANDOFF = 0.48;
@@ -158,20 +159,9 @@ export function createWarbandRenderer(
   bannerPoleGeom.translate(0, 0.36, 0);
   const bannerClothGeom = track(new THREE.BoxGeometry(0.24, 0.17, 0.018));
   bannerClothGeom.translate(0.12, -0.085, 0);
-  const emblemGeoms = new Map<FactionEmblem, THREE.BufferGeometry>();
-  for (const emblem of ["raven", "wolf", "serpent", "axe", "neutral"] as const) {
-    const shape = new THREE.Shape(
-      emblemUnitOutline(emblem).map(([x, y]) => new THREE.Vector2(x, y))
-    );
-    const flat = new THREE.ShapeGeometry(shape);
-    flat.scale(0.065, 0.065, 1);
-    const front = flat.clone().translate(0.12, -0.085, 0.011);
-    const back = flat.clone().rotateY(Math.PI).translate(0.12, -0.085, -0.011);
-    flat.dispose();
-    emblemGeoms.set(emblem, track(mergeWarbandGeometries([front, back])));
-    front.dispose();
-    back.dispose();
-  }
+  const emblemGeoms = EMBLEM_KINDS.map((emblem) =>
+    track(createEmblemGeometry(emblem, 0.065, 0.12, -0.085, 0.011))
+  );
 
   const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
   shipHull.translate(0, 0.07, 0);
@@ -258,9 +248,9 @@ export function createWarbandRenderer(
   const polePart = makePart(bannerPoleGeom, woodMat);
   const clothPart = makePart(bannerClothGeom, tintMat);
   const emblemParts = new Map<FactionEmblem, InstancedPart>();
-  for (const [emblem, geom] of emblemGeoms) {
-    emblemParts.set(emblem, makePart(geom, tintMat));
-  }
+  EMBLEM_KINDS.forEach((emblem, i) => {
+    emblemParts.set(emblem, makePart(emblemGeoms[i]!, tintMat));
+  });
   const shipWoodPart = makePart(shipWoodGeom, woodMat);
   const shipSailPart = makePart(shipSailGeom, tintMat);
   const shipAccentPart = makePart(shipAccentsGeom, tintMat);
