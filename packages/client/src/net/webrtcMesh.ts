@@ -681,8 +681,10 @@ function isValidRelayUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     return (
-      parsed.protocol === "wss:" ||
-      (parsed.protocol === "ws:" && LOOPBACK_RELAY_HOSTS.has(parsed.hostname))
+      parsed.username === "" &&
+      parsed.password === "" &&
+      (parsed.protocol === "wss:" ||
+        (parsed.protocol === "ws:" && LOOPBACK_RELAY_HOSTS.has(parsed.hostname)))
     );
   } catch {
     return false;
@@ -905,7 +907,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     if (this.relayUrl) {
       if (!isValidRelayUrl(this.relayUrl)) {
-        this.emitError(`Invalid relayUrl (must be wss://, or ws:// on localhost): ${this.relayUrl}`);
+        this.emitError(`Invalid relayUrl (must be wss://, or ws:// on localhost, without credentials): ${this.relayUrl}`);
       } else {
         this.openRelaySocket(relayRoomUrl(this.relayUrl, this.roomId));
       }

@@ -1033,6 +1033,30 @@ describe("M9 WebRtcMeshTransport", () => {
     ]);
   });
 
+  it("rejects relay URLs that embed a username or password", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const wsHub = new FakeWebSocketHub();
+    const errors: string[] = [];
+    for (const relayUrl of [
+      "wss://user:secret@relay.example.test/signal",
+      "wss://user@relay.example.test/signal",
+      "ws://user:secret@127.0.0.1:8787"
+    ]) {
+      const peer = new WebRtcMeshTransport({
+        roomId: "CRED-ROOM",
+        localPeerId: "peer-cred",
+        relayUrl,
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: null,
+        createWebSocket: wsHub.createWebSocket
+      });
+      await peer.connect({ onError: (detail) => errors.push(detail) });
+      peer.disconnect();
+    }
+    expect(wsHub.urlsOpened).toEqual([]);
+    expect(errors).toHaveLength(3);
+  });
+
   it("joins the default relay unless the caller overrides it or turns the relay off", async () => {
     const seenRelayUrls: (string | undefined)[] = [];
     const controller = new MultiplayerController({
