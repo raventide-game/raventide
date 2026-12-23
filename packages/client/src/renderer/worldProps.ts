@@ -18,6 +18,7 @@ interface DimmablePropMesh {
 
 interface TrackedPropSet {
   readonly tileIndices: Int32Array;
+  readonly pairIndices: Int32Array;
   readonly meshes: readonly THREE.InstancedMesh[];
   readonly baseMatrices: readonly Float32Array[];
   readonly dimmableMeshes: readonly DimmablePropMesh[];
@@ -385,10 +386,12 @@ export function createWorldProps(
     count: number,
     meshes: readonly THREE.InstancedMesh[],
     dimmableTargets: readonly THREE.InstancedMesh[] = [],
-    minTier = 1
+    minTier = 1,
+    pairIndices = tileIndices
   ): void => {
     if (count <= 0) return;
     const trimmed = tileIndices.subarray(0, count);
+    const trimmedPairs = pairIndices.subarray(0, count);
     const baseMatrices = meshes.map((m) =>
       new Float32Array((m.instanceMatrix.array as Float32Array).subarray(0, count * 16))
     );
@@ -405,7 +408,7 @@ export function createWorldProps(
       );
       return { mesh: m, baseColors };
     });
-    trackedSets.push({ tileIndices: trimmed, meshes, baseMatrices, dimmableMeshes, minTier });
+    trackedSets.push({ tileIndices: trimmed, pairIndices: trimmedPairs, meshes, baseMatrices, dimmableMeshes, minTier });
   };
   const track = <T extends { dispose(): void }>(obj: T): T => {
     disposables.push(obj);
@@ -823,6 +826,7 @@ export function createWorldProps(
     const barnRoofMesh = track(new THREE.InstancedMesh(barnRoofGeom, barnRoofMat, farmAccentCount));
     const barnOutlineMesh = track(new THREE.InstancedMesh(barnOutlineGeom, outlineMat, farmAccentCount));
     const barnTileIndices = new Int32Array(farmAccentCount);
+    const barnPairIndices = new Int32Array(farmAccentCount);
     let fIdx = 0;
 
     for (let i = 0; i < hexMap.tiles.length; i++) {
@@ -847,6 +851,7 @@ export function createWorldProps(
       barnRoofMesh.setMatrixAt(fIdx, dummy.matrix);
       barnOutlineMesh.setMatrixAt(fIdx, dummy.matrix);
       barnTileIndices[fIdx] = i;
+      barnPairIndices[fIdx] = i;
       fIdx += 1;
     }
 
@@ -878,6 +883,7 @@ export function createWorldProps(
           barnRoofMesh.setMatrixAt(fIdx, dummy.matrix);
           barnOutlineMesh.setMatrixAt(fIdx, dummy.matrix);
           barnTileIndices[fIdx] = nIdx;
+          barnPairIndices[fIdx] = i;
           fIdx += 1;
         }
       }
@@ -894,7 +900,9 @@ export function createWorldProps(
         barnTileIndices,
         fIdx,
         [barnWallMesh, barnRoofMesh, barnOutlineMesh],
-        [barnWallMesh, barnRoofMesh]
+        [barnWallMesh, barnRoofMesh],
+        1,
+        barnPairIndices
       );
       group.add(barnWallMesh, barnRoofMesh, barnOutlineMesh);
     }
@@ -1105,7 +1113,7 @@ export function createWorldProps(
   const updateVisibility = (tiers: Uint8Array | null): void => {
     for (let s = 0; s < trackedSets.length; s++) {
       const set = trackedSets[s]!;
-      const { tileIndices, meshes, baseMatrices, dimmableMeshes, minTier } = set;
+      const { tileIndices, pairIndices, meshes, baseMatrices, dimmableMeshes, minTier } = set;
       const count = tileIndices.length;
 
       for (let m = 0; m < meshes.length; m++) {
@@ -1113,8 +1121,10 @@ export function createWorldProps(
         const dst = mesh.instanceMatrix.array as Float32Array;
         const src = baseMatrices[m]!;
         for (let i = 0; i < count; i++) {
-          const tileIdx = tileIndices[i]!;
-          const tier = tiers === null ? 2 : (tiers[tileIdx] ?? 0);
+          const tier =
+            tiers === null
+              ? 2
+              : Math.min(tiers[tileIndices[i]!] ?? 0, tiers[pairIndices[i]!] ?? 0);
           const visible = tier >= minTier;
           const off = i * 16;
           if (visible) {
@@ -1135,8 +1145,10 @@ export function createWorldProps(
         if (!mesh.instanceColor) continue;
         const dstCol = mesh.instanceColor.array as Float32Array;
         for (let i = 0; i < count; i++) {
-          const tileIdx = tileIndices[i]!;
-          const tier = tiers === null ? 2 : (tiers[tileIdx] ?? 0);
+          const tier =
+            tiers === null
+              ? 2
+              : Math.min(tiers[tileIndices[i]!] ?? 0, tiers[pairIndices[i]!] ?? 0);
           const off3 = i * 3;
           if (tier >= 2) {
             dstCol[off3] = baseColors[off3]!;
