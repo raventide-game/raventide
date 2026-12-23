@@ -170,6 +170,82 @@ body,
   border-radius: 6px;
 }
 
+.turn-report {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 420px;
+  z-index: 19;
+  pointer-events: none;
+  padding: 10px 14px;
+  background: rgba(11, 18, 26, 0.92);
+  border: 1px solid rgba(196, 158, 94, 0.5);
+  border-radius: 10px;
+  color: #e8dcc4;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+.turn-report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.first-turn-guide button,
+.turn-report-head button {
+  pointer-events: auto;
+}
+
+.turn-report-lines {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.first-turn-guide {
+  position: absolute;
+  top: calc(var(--band-height) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 420px;
+  z-index: 20;
+  pointer-events: none;
+  padding: 14px 16px;
+  background: rgba(11, 18, 26, 0.92);
+  border: 1px solid rgba(196, 158, 94, 0.5);
+  border-radius: 10px;
+  color: #e8dcc4;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+.first-turn-guide .hud-title {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+.first-turn-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.first-turn-goal {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.hud-debug > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #b7cde0;
+  margin-bottom: 4px;
+}
+
 .hud-chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -1823,12 +1899,12 @@ body,
 .map-select-card-meta {
   display: flex;
   gap: 10px;
-  font-size: 11px;
+  font-size: 12px;
   color: #9bb8d4;
 }
 
 .map-select-active-badge {
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 6px;
 }
 
@@ -1912,7 +1988,7 @@ body,
 }
 
 .proc-hold-item {
-  font-size: 11px;
+  font-size: 12px;
   padding: 3px 8px;
   border-radius: 999px;
   background: rgba(34, 54, 78, 0.65);
@@ -2050,7 +2126,7 @@ body,
   gap: 6px;
   justify-content: flex-start;
   padding: 5px 7px;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -2095,7 +2171,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: #9bb8d4;
 }
 
@@ -2190,7 +2266,7 @@ body,
 }
 
 .map-editor-river-btn {
-  font-size: 11px;
+  font-size: 12px;
   padding: 4px 5px;
   justify-content: center;
 }
@@ -2219,31 +2295,31 @@ body,
 .map-editor-start-badge-btn {
   padding: 3px 0;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .map-editor-start-name-input {
   padding: 3px 6px;
-  font-size: 11px;
+  font-size: 12px;
   min-width: 0;
 }
 
 .map-editor-start-coord {
-  font-size: 10px;
+  font-size: 12px;
   color: #8ba8c4;
 }
 
 .map-editor-start-remove-btn {
   padding: 2px 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .map-editor-error-list {
   margin: 0;
   padding-left: 16px;
   color: #fca5a5;
-  font-size: 11px;
+  font-size: 12px;
   display: flex;
   flex-direction: column;
   gap: 3px;

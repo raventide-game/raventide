@@ -229,11 +229,11 @@ export function describeBuildingTier(spec: BuildingTierSpec): string[] {
 
 export function formatCost(cost: ResourceBundle): string {
   const parts: string[] = [];
-  if (cost.timber > 0) parts.push(`${cost.timber}T`);
-  if (cost.iron > 0) parts.push(`${cost.iron}I`);
-  if (cost.stone > 0) parts.push(`${cost.stone}St`);
-  if (cost.silver > 0) parts.push(`${cost.silver}Ag`);
-  return parts.join(" · ");
+  if (cost.timber > 0) parts.push(`${cost.timber} timber`);
+  if (cost.iron > 0) parts.push(`${cost.iron} iron`);
+  if (cost.stone > 0) parts.push(`${cost.stone} stone`);
+  if (cost.silver > 0) parts.push(`${cost.silver} silver`);
+  return parts.join(", ");
 }
 
 export function buildRegimentTypeSummary(kind: RecruitableRegimentKind): RegimentTypeDetail {

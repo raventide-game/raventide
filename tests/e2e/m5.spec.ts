@@ -41,8 +41,8 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   // Record Turn 1 Hird regiment Combat Rating before Bog Iron T1 unlock
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   const hirdReg1 = page.getByTestId("warband-regiment-clan-bjorn-hird-r1");
-  await expect(hirdReg1).toContainText("R1 · 0/850 XP · T0");
-  const initialCrMatch = ((await hirdReg1.textContent()) ?? "").match(/CR (\d+)/);
+  await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 0");
+  const initialCrMatch = ((await hirdReg1.textContent()) ?? "").match(/Combat rating (\d+)/);
   expect(initialCrMatch).not.toBeNull();
   const initialHirdCr = Number(initialCrMatch![1]);
 
@@ -100,7 +100,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("progression-modal")).toBeVisible();
   await expect(page.getByTestId("progression-modal-title")).toContainText("8 Trees (72 Nodes)");
   await expect(page.getByTestId("progression-subtitle")).toContainText(
-    "15 Renown · 36 Res (+4/t · 1 Scholar)"
+    "15 Renown · 36 Research (+4/t · 1 Scholar)"
   );
   await expect(page.getByTestId("progression-subtitle")).toContainText("0/72 Unlocked");
   await expect(page.getByTestId("prog-tab-tradition")).toHaveAttribute("aria-selected", "true");
@@ -223,7 +223,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.getByTestId("unlock-science-METAL_BOG_IRON").click();
   await expect(page.getByTestId("science-unlocked-METAL_BOG_IRON")).toBeVisible();
   await expect(page.getByTestId("progression-status")).toContainText("Bog Iron Smelting");
-  await expect(page.getByTestId("progression-subtitle")).toContainText("12 Res");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("12 Research");
   await expect(page.getByTestId("progression-subtitle")).toContainText("Gear T1");
   await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveText("1 Ready");
   await expect(page.getByTestId("progression-ready-count")).toHaveText("4");
@@ -236,7 +236,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("unlock-science-METAL_ORE_WASHING")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_ORE_WASHING").click();
   await expect(page.getByTestId("science-unlocked-METAL_ORE_WASHING")).toBeVisible();
-  await expect(page.getByTestId("progression-subtitle")).toContainText("0 Res");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("0 Research");
   await expect(page.getByTestId("progression-subtitle")).toContainText("5/72 Unlocked");
   await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveCount(0);
   await expect(page.getByTestId("prog-tab-science-ready")).toHaveCount(0);
@@ -264,8 +264,8 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Verify Hird regiment gear tier updated to T1 and Combat Rating increased
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  await expect(hirdReg1).toContainText("R1 · 0/850 XP · T1");
-  const upgradedCrMatch = ((await hirdReg1.textContent()) ?? "").match(/CR (\d+)/);
+  await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 1");
+  const upgradedCrMatch = ((await hirdReg1.textContent()) ?? "").match(/Combat rating (\d+)/);
   expect(upgradedCrMatch).not.toBeNull();
   expect(Number(upgradedCrMatch![1])).toBeGreaterThan(initialHirdCr);
 
@@ -313,7 +313,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await page.getByTestId("warband-btn-clan-bjorn-scout").click();
     await expect(page.getByTestId("toggle-drill-btn")).toContainText("Field Drill: On");
     await expect(page.getByTestId("warband-status")).toHaveText("Field Drilling (Locked)");
-    await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("T1");
+    await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("Gear tier 1");
     await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText(
       "110/850 XP"
     );

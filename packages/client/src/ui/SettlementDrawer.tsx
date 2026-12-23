@@ -250,7 +250,7 @@ export function SettlementDrawer({
           <div className="metric-card">
             <div className="metric-label">Turn Output</div>
             <div className="metric-val" data-testid="settlement-output">
-              +{yieldInfo.timber}T · +{yieldInfo.iron}I · +{yieldInfo.stone}St · +{yieldInfo.silver}Ag
+              +{yieldInfo.timber} timber · +{yieldInfo.iron} iron · +{yieldInfo.stone} stone · +{yieldInfo.silver} silver
             </div>
           </div>
         </div>

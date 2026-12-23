@@ -53,7 +53,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   // Capture initial Turn 1 view with 3-tier Fog of War active (Visible + Fog around Hrafnsvik, dark Shroud beyond)
   const initialFow = (await page.getByTestId("fow-counts").textContent())?.trim() ?? "";
-  expect(initialFow).toMatch(/^\d+ Vis · \d+ Fog · \d+ Shroud$/);
+  expect(initialFow).toMatch(/^\d+ Vis · \d+ Fog · \d+ Unexplored$/);
 
   // Center camera on Hrafnsvik so coastal fjord tile (3, 4) is clear of the side HUD panels,
   // then embark Clan Bjorn Hird directly onto (3, 4) via Right-Click
@@ -81,7 +81,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   expect(movedFow).not.toBe(initialFow);
 
   const parseShroud = (text: string): number => {
-    const m = text.match(/(\d+) Shroud/);
+    const m = text.match(/(\d+) Unexplored/);
     return m ? Number(m[1]) : -1;
   };
   expect(parseShroud(movedFow)).toBeLessThan(parseShroud(initialFow));

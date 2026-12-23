@@ -67,7 +67,7 @@ interface NormalizedNode {
   readonly label: string;
   readonly description: string;
   readonly cost: number;
-  readonly unitShort: "Ren" | "Res";
+  readonly unitShort: "Renown" | "Research";
   readonly isKeystone: boolean;
   readonly prereqs: readonly string[];
   readonly metPrereqCount: number;
@@ -343,7 +343,7 @@ export function ProgressionModal({
         label: spec.label,
         description: spec.description,
         cost,
-        unitShort: isTradition ? "Ren" : "Res",
+        unitShort: isTradition ? "Renown" : "Research",
         isKeystone: spec.isKeystone,
         prereqs: spec.prereqs,
         metPrereqCount: spec.prereqs.length - missing.length,
@@ -481,7 +481,7 @@ export function ProgressionModal({
               Clan Progression · 8 Trees ({totalNodes} Nodes)
             </div>
             <div className="hud-subtitle" data-testid="progression-subtitle">
-              {faction.renown} Renown · {faction.research} Res (+{researchPerTurn}/t · {scholars}{" "}
+              {faction.renown} Renown · {faction.research} Research (+{researchPerTurn}/t · {scholars}{" "}
               {scholars === 1 ? "Scholar" : "Scholars"}) · Gear T{faction.unlockedGearTier} · Ship{" "}
               {faction.unlockedShipClass} · {totalUnlocked}/{totalNodes} Unlocked
             </div>

@@ -183,7 +183,7 @@ test("M11 hover card shows the player's town and warband on their hex", async ({
   await expect(card).toContainText("Hrafnsvik");
   await expect(card).toContainText(/Garrison \d+/);
   await expect(card).toContainText("Clan Bjorn Hird");
-  await expect(card).toContainText(/CR \d+/);
+  await expect(card).toContainText(/Combat rating \d+/);
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

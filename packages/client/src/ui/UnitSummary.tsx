@@ -6,7 +6,7 @@ export function RegimentSummary({ summary }: { summary: RegimentStats }) {
       {summary.label} {summary.count}/{summary.maxCount}
       {summary.rank !== null && summary.xp !== null && summary.gearTier !== null && summary.combatRating !== null && (
         <>
-          {" "}· R{summary.rank} · {summary.xp} XP · T{summary.gearTier} · CR {summary.combatRating}
+          {" "}· Rank {summary.rank} · {summary.xp} XP · Gear tier {summary.gearTier} · Combat rating {summary.combatRating}
         </>
       )}
     </span>

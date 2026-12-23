@@ -116,6 +116,9 @@ import {
 } from "./storage/saveStorage";
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
+import { FirstTurnGuide } from "./ui/FirstTurnGuide";
+import { TurnReport } from "./ui/TurnReport";
+import { buildTurnReportLines } from "./ui/turnReportLines";
 import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { MapEditorModal } from "./ui/MapEditorModal";
 import { GameSetupScreen } from "./ui/GameSetupScreen";
@@ -135,6 +138,7 @@ import { RegimentSummary, WarbandSummary } from "./ui/UnitSummary";
 import {
   buildSettlementSummary,
   buildWarbandSummary,
+  formatCost,
   describeWarbandStatus
 } from "./ui/summaries";
 import { MultiplayerController, type MpControllerSnapshot } from "./net/mpController";
@@ -212,11 +216,11 @@ function formatMoveCost(cost: number | null): string {
 function formatVisibility(effect: string): string {
   switch (effect) {
     case "blocks_los_and_hides":
-      return "Blocks LoS · Hides Units";
+      return "Blocks line of sight · Hides units";
     case "vision_plus_1":
       return "+1 Vision Range";
     case "blocks_los":
-      return "Blocks LoS";
+      return "Blocks line of sight";
     case "clear_watchtower":
       return "Clear + Watchtower";
     case "clear":
@@ -319,6 +323,7 @@ export function App() {
     message: string;
   }>({ kind: "", message: "" });
   const [dilemmaModalOpen, setDilemmaModalOpen] = useState<boolean>(false);
+  const [turnReportLines, setTurnReportLines] = useState<readonly string[]>([]);
   const [dilemmaStatus, setDilemmaStatus] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -1342,6 +1347,11 @@ export function App() {
       );
       stateGenRef.current += 1;
       setGameState(res.state);
+      const treasuryBefore = snapshotState.factions.find((f) => f.id === activeFactionId)?.treasury;
+      const treasuryAfter = res.state.factions.find((f) => f.id === activeFactionId)?.treasury;
+      if (treasuryBefore && treasuryAfter) {
+        setTurnReportLines(buildTurnReportLines(treasuryBefore, treasuryAfter, res.events));
+      }
       setMoveFeedback("");
       setSiegeFeedback({ kind: "", message: "" });
       setExpeditionFeedback({
@@ -2928,6 +2938,10 @@ export function App() {
       />
       <div className="canvas-host" ref={canvasHostRef} data-testid="canvas-host" />
 
+      <FirstTurnGuide />
+      {turnReportLines.length > 0 && (
+        <TurnReport lines={turnReportLines} onDismiss={() => setTurnReportLines([])} />
+      )}
       <aside className="hud-panel hud-left">
         <div className="hud-header">
           <div className="hud-brand">
@@ -2957,13 +2971,6 @@ export function App() {
         </div>
 
         <div className="hud-row">
-          <span>WASM Parity</span>
-          <span className="hud-value" data-testid="wasm-details">
-            {wasmDetails}
-          </span>
-        </div>
-
-        <div className="hud-row">
           <span>WebGL 2.5D</span>
           <span
             className={`hud-value ${webglStatus === "ready" ? "ok" : webglStatus === "error" ? "err" : ""}`}
@@ -2979,16 +2986,24 @@ export function App() {
           </div>
         )}
 
-        <div className="hud-row">
-          <span>3-Tier FoW</span>
-          <span className="hud-value" data-testid="fow-counts">
-            {fowSummary.visible} Vis · {fowSummary.fog} Fog · {fowSummary.unexplored} Shroud
-          </span>
-        </div>
-
-        <div className="hud-hash" data-testid="state-hash">
-          {stateHash}
-        </div>
+        <details className="hud-debug" data-testid="debug-section">
+          <summary>Debug</summary>
+          <div className="hud-row">
+            <span>WASM Parity</span>
+            <span className="hud-value" data-testid="wasm-details">
+              {wasmDetails}
+            </span>
+          </div>
+          <div className="hud-row">
+            <span>3-Tier FoW</span>
+            <span className="hud-value" data-testid="fow-counts">
+              {fowSummary.visible} Vis · {fowSummary.fog} Fog · {fowSummary.unexplored} Unexplored
+            </span>
+          </div>
+          <div className="hud-hash" data-testid="state-hash">
+            {stateHash}
+          </div>
+        </details>
 
         <div className="hud-section-label">Clan Warbands (Click to Command)</div>
         <div className="hud-warband-list">
@@ -3124,7 +3139,7 @@ export function App() {
           title="Open the deterministic Rust/WASM land & naval battle simulator"
           onClick={openSandboxBattleModal}
         >
-          Tactical Battle Sim (WASM)
+          Tactical Battle Simulator
         </button>
 
         <div className="hud-chip-row">
@@ -3197,10 +3212,10 @@ export function App() {
                           disabled={
                             advancingTurn || !canBuildRam || (battleModalOpen && battleModalLocked)
                           }
-                          title={`Cost: ${ramSpec.cost.timber}T ${ramSpec.cost.iron}I ${ramSpec.cost.silver}Ag (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                          title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                         >
-                          +Ram ({ramSpec.cost.timber}T/{ramSpec.cost.silver}Ag)
+                          +Ram ({formatCost(ramSpec.cost)})
                         </button>
                         <button
                           type="button"
@@ -3211,10 +3226,10 @@ export function App() {
                             !canBuildTower ||
                             (battleModalOpen && battleModalLocked)
                           }
-                          title={`Cost: ${towerSpec.cost.timber}T ${towerSpec.cost.iron}I ${towerSpec.cost.silver}Ag (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                          title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                           onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                         >
-                          +Tower ({towerSpec.cost.timber}T/{towerSpec.cost.silver}Ag)
+                          +Tower ({formatCost(towerSpec.cost)})
                         </button>
                         <button
                           type="button"
@@ -3498,7 +3513,7 @@ export function App() {
               </span>
             </div>
             <div className="hud-row">
-              <span>LoS Effect</span>
+              <span>Line of sight effect</span>
               <span className="hud-value">{formatVisibility(selectedSpec.visibilityEffect)}</span>
             </div>
             {riverCount > 0 && (
@@ -3588,9 +3603,9 @@ export function App() {
                     </div>
                     <div className="hud-regiment-meta">
                       <span>
-                        R{rank} · {reg.xp}/{MAX_REGIMENT_XP} XP · T{reg.gearTier}
+                        Rank {rank} · {reg.xp}/{MAX_REGIMENT_XP} XP · Gear tier {reg.gearTier}
                       </span>
-                      <span>CR {combatRating}</span>
+                      <span>Combat rating {combatRating}</span>
                       {regStats?.trait && (
                         <Tooltip content={<span className="band-tip-meaning">{regStats.trait.effect}</span>}>
                           <span tabIndex={0} aria-label={`Trait ${regStats.trait.name}`}>
