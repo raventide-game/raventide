@@ -63,6 +63,19 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.
+- **Unit Types by Building (M14)**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
+
+| Unit | Required building (min tier) | Notes |
+| :--- | :--- | :--- |
+| Spearmen | Training Yard (1) | |
+| Archers | Archery Range (1) | Bowmen |
+| Huskarls | Huskarl Mead Hall (2) | |
+| Axemen | Bog Iron Pit (1) | Deep Iron Mine (2) recruits better armour |
+| Ship Crews | Shipyard (1) | Lower loss risk on voyages |
+
+- **Gear by Building Tier (M14)**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
+- **Thralls (M14)**: A hold stores thralls. Voyages and raids add thralls. Thralls add output and revolt risk as before. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
+- **Feasts (M14)**: A hold holds a feast once every 3 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
   - **Goods** (Timber, Iron/Ore, Stone).
@@ -117,6 +130,23 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
 - **Movement**: Slowest regiment sets warband MP; terrain costs scale across plains, forests, hills, rivers, mountains; coastal embarkation onto fleets.
 - **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
+- **Voyages (M14)**: An embarked warband beside a friendly hold with a harbour can sail off the map.
+  - Start a voyage from the warband panel. Provisions cost `20` food from the hold and `30` Silver.
+  - A voyaging warband is off the map. It cannot be attacked or seen, and it pays no upkeep.
+  - Trip length is the destination base plus the ship modifier, from `2` to `6` turns. Coastal `+1`, Karve `0`, Knarr `0`, Drakkar `-1`.
+  - Destinations:
+
+| Destination | Turns | Base loss | Main rewards |
+| :--- | :---: | :---: | :--- |
+| Frankish coast | 3 | 25% | Treasure, losses |
+| Irish monasteries | 2 | 10% | Treasure, thralls |
+| Eastern rivers and Miklagard | 6 | 8% | Goods |
+| The Unknown West | 5 | 30% | Renown |
+
+  - On return, one roll decides loss. Loss chance is base loss, plus 10 in Winter, minus ship safety (Coastal 0, Karve 5, Knarr 10, Drakkar 15), minus 5 with Ship Crews, minus up to 10 for crew strength.
+  - A warband that is not lost gets one outcome: treasure, goods, thralls, renown, or losses (30% strength). Ship loot scales Silver and goods by 80%, 100%, 120%, or 140%.
+  - A warband whose home hold is no longer friendly is lost.
+  - Events: `VOYAGE_DEPARTED`, `VOYAGE_RETURNED`, `VOYAGE_LOST`. The turn report lists them.
 - **Naval Expeditions**: An embarked warband can start an expedition from the warband panel.
   - *Raid* targets a settlement with a harbor (`hasHarbor`) that is in range over water. It yields loot and `1–3` thralls. A repelled raid costs `30%` regiment strength.
     - Sea range in hexes by ship: Coastal Boat `2`, Karve `3` (research *Karve Longboats*), Knarr `4`, Drakkar `5`. Winter cuts range by `2`, with a minimum of `1`.
@@ -139,6 +169,8 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
+- **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
+- **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only at peace. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it.
 
 ---
 
@@ -275,3 +307,4 @@ Every milestone has machine-verifiable **Acceptance Gates** checked autonomously
 | **M11: Game Flow & UI Overhaul** | Main menu with game setup (map, factions, bots, victory paths, multiplayer entry); top band with resources and buttons to open menus (save/load, progression, religion, diplomacy, settings); tooltips for resources (per-turn gain and loss, color-coded), traits, buildings, and selections; hover cards for towns and units, and unit names show current stats and strength; remove or merge windows that the top band and tooltips replace; undo control in the top band. | Unit tests verify per-turn resource delta computation used by tooltips; Playwright starts a game from the setup menu, hovers a resource, a town, and a unit and checks tooltip content, saves and loads from the top band menu; keyboard focus shows tooltips; 0 console errors; review-fix loop passes with 0 major findings. |
 | **M12: Art Direction v2, Animation & Audio** | Rework the stylized map toward *Humankind* with restrained comic accents: richer painterly terrain detail, stronger ink outlines, and updated lighting and props. Scope follows user reference images. Warband figures that read as warbands (banner, grouped warriors by unit type); movement animation along the path; looping background music from royalty-free Norse tracks (CC0 or CC-BY, sources and licenses in a credits file) with volume and mute in the Settings menu of the top band and on the main menu, started after the first user input. Roads between settlements: the engine derives them from the map (minimum spanning forest over settlement hexes per landmass, no water or mountain hexes), and a step from a road hex to an adjacent road hex costs half, rounded up. Roads are not stored in state, saves, or map JSON. Faction territory borders and settlement nameplates; the engine has no territory ownership, so the renderer assigns each hex within radius 1 (2 for a capital) of a visible settlement to the nearest one. Top band and camera bar use inline SVG symbols with accessible names and tooltips. | Playwright captures overview and close-up PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build and draw calls stay within the M1.5 budgets; movement animation ends on the target hex and does not change `stateHash`; audio respects mute setting; review-fix loop passes with 0 major findings. |
 | **M13: Online Multiplayer Connectivity** | Default public STUN servers passed to `RTCPeerConnection`, so manual SDP connects players behind home NAT; a WebSocket signaling relay (`packages/relay`: Cloudflare Worker with one Durable Object per room, deploy guide in `docs/relay-deploy.md`) so room codes work across the internet; default relay URL `wss://relay.raventi.de`, with the custom-relay field kept as override and a checkbox that turns the relay off. | Unit tests verify ICE server and default relay wiring; Playwright joins two browser contexts through the relay with a room code and plays 3 synchronized turns; relay rejects malformed, oversized, and disallowed-origin requests; the per-socket message budget survives room restarts; 0 console errors. |
+| **M14: Voyages, Thralls, Feasts, Unit Unlocks & Balance** | Off-map voyages with four destinations and ship and season risk; thralls sold or freed; hold feasts with cooldown; Axemen and Ship Crews unlocked by buildings with tier gear; capital slots 4/6/7/8/9; mirrored Twin Fjords starts with per-turn seat rotation; bots use the new systems. | Unit tests cover voyage departure, return timing, outcome weights, ship and season risk, save and wire validation, thrall and feast costs and cooldown, unit locks and gear tiers, slot table, map mirror symmetry; bot soak completes with no skipped commands; Playwright sends a voyage and reads its outcome in the turn report and recruits an Axemen after an Iron Mine; no personality above ~40% at 4 bots; no-capture 2-bot rate under 10%. |
