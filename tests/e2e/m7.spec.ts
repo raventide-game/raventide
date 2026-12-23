@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -218,6 +218,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await page.getByTestId("load-file-input").setInputFiles(stagedDiplomaticPath);
 
     // Verify SettlementDrawer gate sabotage badge
+    await openBandPanel(page, "holds");
     await page.getByTestId("open-settlement-btn").click();
     await expect(page.getByTestId("settlement-gate-sabotaged")).toBeVisible();
     await expect(page.getByTestId("settlement-gate-sabotaged")).toContainText(
@@ -241,6 +242,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     await page.keyboard.press("Escape");
 
     // Active NAP disables start-siege-btn & pillage-settlement-btn with treaty tooltip when adjacent to Ulfheim
+    await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").click();
     await expect(page.getByTestId("start-siege-btn")).toBeDisabled();
     await expect(page.getByTestId("start-siege-btn")).toHaveAttribute(
@@ -261,6 +263,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
 
     await expect(page.getByTestId("start-siege-btn")).toBeEnabled();
     await page.getByTestId("start-siege-btn").click();
+    await openBandPanel(page, "army");
     await expect(page.getByTestId(`siege-gate-sabotaged-siege-${ulfheim.id}-t1`)).toBeVisible();
     await expect(page.getByTestId(`siege-gate-sabotaged-siege-${ulfheim.id}-t1`)).toContainText(
       "Gates Sabotaged (-20% Fort until T3)"

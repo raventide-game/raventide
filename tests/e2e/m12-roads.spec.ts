@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 interface RoadsDebug {
   getRoadSegmentCount: () => number;
@@ -35,6 +35,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await startDefaultGame(page);
   const explored = await roadSegmentCount(page);
   expect(explored).toBeGreaterThan(0);
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-roads-fog.png" });
@@ -61,6 +62,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await page.getByTestId("cam-pan-left").click();
   await page.waitForTimeout(800);
 
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(page.getByTestId("warband-mp")).toHaveText("4.0 / 4.0 MP");
   const target = await page.evaluate(() =>

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 async function advanceOneTurn(page: import("@playwright/test").Page): Promise<string> {
   const before = await page.getByTestId("turn-label").innerText();
@@ -21,6 +21,7 @@ test("M14 embarked warband sails on a voyage and its outcome appears in the turn
   await startDefaultGame(page);
   await page.getByTestId("dismiss-first-turn-guide").click();
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const coastPos = await page.evaluate(
     () =>

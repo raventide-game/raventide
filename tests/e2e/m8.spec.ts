@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openNewGameFromBand, startDefaultGame } from "./helpers";
+import { openBandPanel, openNewGameFromBand, startDefaultGame, openBandSettings } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -50,6 +50,8 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await expect(page.getByTestId("map-label")).toContainText("Rivers of the Rus & Baltic · 816 Hexes");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await openBandPanel(page, "army");
+  await page.locator('[data-testid^="warband-btn-"]').first().click();
   await expect(page.getByTestId("preview-rival-route-btn")).toContainText("Plot Route to Gotland");
 
   // 2. Open New Game -> Procedural Realm tab, generate & launch a seeded realm
@@ -69,6 +71,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   // 3. Open Map Editor, load Twin Fjords template, edit map name + paint terrain + toggle river, export JSON
   await openBandMenu(page, "settings");
   const gridModeBefore = (await page.getByTestId("grid-mode-btn").textContent()) ?? "";
+  await openBandSettings(page);
   await page.getByTestId("open-map-editor-btn").click();
   await expect(page.getByTestId("map-editor-modal")).toBeVisible();
   await page.getByTestId("editor-template-twin-fjords").click();

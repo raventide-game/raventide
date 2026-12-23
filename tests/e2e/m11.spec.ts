@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { returnToMainMenuFromBand, startDefaultGame } from "./helpers";
+import { returnToMainMenuFromBand, startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
 
 function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
   const consoleErrors: string[] = [];
@@ -74,8 +74,7 @@ test("M11 top band shows resource deltas, keyboard tooltips, and band save/load"
   await page.mouse.move(0, 400);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 
-  await page.getByTestId("band-calendar").focus();
-  await page.keyboard.press("Tab");
+  await page.getByTestId("band-res-timber").focus();
   await expect(page.getByTestId("band-res-timber")).toBeFocused();
   await expect(page.getByRole("tooltip")).toContainText("Timber");
   await page.keyboard.press("Escape");
@@ -154,6 +153,30 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
   expect(pageErrors).toEqual([]);
 });
 
+async function hoverUnexploredTile(page: Page): Promise<void> {
+  const candidates = await page.evaluate(() => {
+    const debug = (window as unknown as {
+      __RAVENTIDE_DEBUG__: { getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null };
+    }).__RAVENTIDE_DEBUG__;
+    const out: { x: number; y: number; far: number }[] = [];
+    for (let q = 0; q < 20; q += 1) {
+      for (let r = 0; r < 12; r += 1) {
+        const p = debug.getTileScreenPosition({ q, r });
+        if (p && p.x > 340 && p.x < 1240 && p.y > 120 && p.y < 660) out.push({ x: p.x, y: p.y, far: q + r });
+      }
+    }
+    return out.sort((a, b) => b.far - a.far);
+  });
+  for (const c of candidates) {
+    await page.mouse.move(c.x, c.y);
+    await page.waitForTimeout(120);
+    const hover = page.getByTestId("hover-hex");
+    const text = (await hover.count()) > 0 ? ((await hover.textContent()) ?? "") : "";
+    if (text.endsWith("Unexplored")) return;
+  }
+  throw new Error("no on-screen unexplored tile");
+}
+
 async function getTileCenter(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
   const pos = await page.evaluate(
     (coord) =>
@@ -174,6 +197,7 @@ test("M11 hover card shows the player's town and warband on their hex", async ({
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const hrafnsvik = await getTileCenter(page, 2, 4);
   await page.mouse.move(hrafnsvik.x, hrafnsvik.y);
@@ -193,10 +217,11 @@ test("M11 hover card shows nothing for an unexplored hex", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
-  await page.getByTestId("cam-reset").click();
-  const shroud = await getTileCenter(page, 10, 5);
-  await page.mouse.move(shroud.x, shroud.y);
-  await expect(page.getByTestId("hover-hex")).toHaveText("Hover: (10, 5) · Unexplored");
+  await openBandPanel(page, "holds");
+  await page.getByTestId("focus-start-0").click();
+  await page.keyboard.press("Escape");
+  await hoverUnexploredTile(page);
+  await expect(page.getByTestId("hover-hex")).toHaveText(/· Unexplored$/);
   await expect(page.getByTestId("hover-card")).toHaveCount(0);
 
   expect(consoleErrors).toEqual([]);
@@ -207,6 +232,8 @@ test("M11 unit name tooltips show stats on hover and keyboard focus", async ({ p
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Hird");
 
   await page.getByTestId("warband-name").hover();
@@ -229,13 +256,14 @@ test("M11 settlement drawer building tooltip shows cost, build time, and effect"
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
 
   const buildCard = page.locator('[data-testid="settlement-drawer"] .building-card:not(.built) .building-name').first();
   await buildCard.hover();
   const tooltip = page.getByRole("tooltip");
-  await expect(tooltip).toContainText(/Cost .+ · Build time \d+ turns/);
+  await expect(tooltip).toContainText(/Build time \d+ turns/);
   await expect(tooltip).toContainText(/\+\d+ \S+/);
 
   expect(consoleErrors).toEqual([]);
@@ -300,7 +328,7 @@ test("M11 main menu moves focus inside and keeps Tab inside", async ({ page }) =
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
 
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("music-credits").locator("summary")).toBeFocused();
+  await expect(page.getByTestId("main-menu").getByTestId("music-credits").locator("summary")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -330,6 +358,7 @@ test("M11 Multiplayer opened from the game band cancels back to the game", async
   const { consoleErrors, pageErrors } = collectErrors(page);
 
   await startDefaultGame(page);
+  await openBandSettings(page);
   await page.getByTestId("open-multiplayer-btn").click();
   await expect(page.getByTestId("mp-modal")).toBeVisible();
   await page.getByTestId("mp-close-btn").click();

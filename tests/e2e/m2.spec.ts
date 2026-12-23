@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
   const pos = await page.evaluate(
@@ -46,6 +46,8 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: On");
 
   // Initial load automatically selects the human faction's starting Hird at Hrafnsvik (2, 4)
+  await openBandPanel(page, "holds");
+  await page.getByTestId("focus-start-0").click();
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
   await expect(page.getByTestId("warband-panel")).toBeVisible();
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Hird");
@@ -57,6 +59,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   // Center camera on Hrafnsvik so coastal fjord tile (3, 4) is clear of the side HUD panels,
   // then embark Clan Bjorn Hird directly onto (3, 4) via Right-Click
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const coastPos = await getTilePos(page, 3, 4);
   await page.mouse.click(coastPos.x, coastPos.y, { button: "right" });
@@ -65,6 +68,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await expect(page.getByTestId("warband-mp")).toHaveText("3.0 / 4.0 MP");
 
   // Select Clan Bjorn Scouts (fast 6.0 MP scout with +2 vision & stealth detection)
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Scouts");
   await expect(page.getByTestId("warband-mp")).toHaveText("6.0 / 6.0 MP");

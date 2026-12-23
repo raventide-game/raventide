@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -78,6 +78,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   await startDefaultGame(page);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   await page.getByTestId("cam-zoom-in").click();
   await page.getByTestId("cam-zoom-in").click();
@@ -141,7 +142,9 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   await page.clock.install();
   await startDefaultGame(page);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
   await expect(page.getByTestId("warband-name")).toHaveText("Clan Bjorn Scouts");
   const hashBefore = (await page.getByTestId("state-hash").textContent())?.trim();
@@ -178,6 +181,7 @@ test("M12 reduced motion snaps the warband to the target without animating", asy
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startDefaultGame(page);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
 
   const coast = await getTilePos(page, 3, 4);

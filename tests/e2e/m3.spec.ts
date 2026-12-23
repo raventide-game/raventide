@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
@@ -32,6 +32,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName("Timber 140");
 
   // Open Hrafnsvik Settlement Drawer, verify same-turn cancel-construction full refund flow, then queue Lumber Camp
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("settlement-drawer-title")).toHaveText("Hrafnsvik");
@@ -58,11 +59,13 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("load-autosave-btn")).toBeEnabled();
 
   // Verify seasonal HUD MP parity in Summer (Scout: 7.0/7.0 MP on both left chip and right panel)
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
   await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("7.0/7.0 MP");
   await expect(page.getByTestId("warband-mp")).toHaveText("7.0 / 7.0 MP");
 
   // Verify Lumber Camp completed inside Hrafnsvik
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("built-LUMBER_CAMP")).toBeVisible();
   await page.getByTestId("close-settlement-btn").click();
@@ -74,6 +77,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 10 · Early Winter, Year 793");
 
   // Verify seasonal HUD MP parity in Winter (Scout: 5.0/5.0 MP on both left chip and right panel)
+  await openBandPanel(page, "army");
   await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("5.0/5.0 MP");
   await expect(page.getByTestId("warband-mp")).toHaveText("5.0 / 5.0 MP");
 

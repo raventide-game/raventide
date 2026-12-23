@@ -59,6 +59,8 @@ const ICONS = {
       <path d="M3 11h18M12 11v4" />
     </>
   ),
+  army: <path d="M4 4l16 16M20 4L4 20M3 18l3 3M18 3l3 3" />,
+  holds: <path d="M3 21h18M5 21V11l7-7 7 7v10M9 21v-6h6v6" />,
   progression: <path d="M12 22V3M12 10L5 4M12 10l7-6M12 16l-6-5M12 16l6-5" />,
   faith: (
     <>

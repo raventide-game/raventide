@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 type KeyboardDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: { getKeyboardCursor(): { q: number; r: number } | null };
@@ -15,6 +15,7 @@ function readCameraLabel(page: Page) {
 
 test("arrow keys step a hex cursor for the selected warband and Escape cancels it", async ({ page }) => {
   await startDefaultGame(page);
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: 2, r: 4 });
 

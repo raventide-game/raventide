@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
 import {
   applyCommand,
   createInitialState,
@@ -33,6 +33,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
   // Open Tactical Battle Simulator modal
+  await openBandSettings(page);
   await page.getByTestId("open-battle-sim-btn").click();
   await expect(page.getByTestId("battle-modal")).toBeVisible();
   await expect(page.getByTestId("prebattle-land-panel")).toBeVisible();
@@ -147,9 +148,11 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await page.getByTestId("load-file-input").setInputFiles(savePath);
     // Loading save must close the previously open BattleModal
     await expect(page.getByTestId("battle-modal")).toHaveCount(0);
+    await openBandPanel(page, "army");
     await expect(page.getByTestId("active-sieges-list")).toBeVisible();
 
     // 1) Defender SettlementDrawer rationing & siege economy preview + live Sally Out flow
+    await openBandPanel(page, "holds");
     await page.getByTestId("open-settlement-btn").click();
     await expect(page.getByTestId("settlement-siege-banner")).toBeVisible();
     await expect(page.getByTestId("settlement-food")).toContainText("(-");
@@ -179,6 +182,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await expect(page.getByTestId(`siege-card-${astridSiege.id}`)).toHaveCount(0);
 
     // 2) Attacker Active Sieges panel: build Ram with cap/cost readout & inline feedback
+    await openBandPanel(page, "army");
     const siegeCard = page.getByTestId(`siege-card-${bjornSiege.id}`);
     await expect(siegeCard).toContainText("Rams 0/3 · Towers 0/2");
     await page.getByTestId(`build-ram-${bjornSiege.id}`).click();
@@ -198,6 +202,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     // Modal closes and Ulfheim is now owned by Clan Bjorn, while Ulfheim siege card is removed
     await expect(page.getByTestId("battle-modal")).toHaveCount(0);
     await expect(page.getByTestId(`siege-card-${bjornSiege.id}`)).toHaveCount(0);
+    await openBandPanel(page, "holds");
     await expect(page.getByTestId(`open-settlement-${ulfheim.id}`)).toBeVisible();
   } finally {
     unlinkSync(savePath);

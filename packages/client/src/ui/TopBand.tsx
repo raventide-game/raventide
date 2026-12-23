@@ -43,6 +43,8 @@ interface TopBandProps {
   researchPerTurn: number;
   undo: { disabled: boolean; tooltip: string; onClick: () => void };
   advance: { label: string; busy?: boolean; disabled: boolean; onClick: () => void } | null;
+  army: BandButton;
+  holds: BandButton;
   progression: BandButton;
   religion: BandButton;
   diplomacy: BandButton;
@@ -96,6 +98,8 @@ export function TopBand({
   researchPerTurn,
   undo,
   advance,
+  army,
+  holds,
   progression,
   religion,
   diplomacy,
@@ -261,6 +265,7 @@ export function TopBand({
       </div>
 
       <div className="band-center">
+        <div className="band-turn">
         <Tooltip
           content={
             seasonEffect ? (
@@ -284,6 +289,7 @@ export function TopBand({
             </span>
           </span>
         </Tooltip>
+        </div>
         {advance && (
           <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Ends the month. Bots take their turns, then the economy resolves.`}>
             <button
@@ -333,6 +339,8 @@ export function TopBand({
             </div>
           )}
         </div>
+        <BandNavButton testId="band-btn-army" icon="army" button={army} />
+        <BandNavButton testId="band-btn-holds" icon="holds" button={holds} />
         <BandNavButton testId="band-btn-progression" icon="progression" button={progression} />
         <BandNavButton testId="band-btn-religion" icon="faith" button={religion} />
         <BandNavButton testId="band-btn-diplomacy" icon="diplomacy" button={diplomacy} />
@@ -349,11 +357,9 @@ export function TopBand({
               <Icon name="settings" />
             </button>
           </Tooltip>
-          {openMenu === "settings" && (
-            <div className="band-menu" data-testid="band-menu-settings">
-              {settingsMenu}
-            </div>
-          )}
+          <div className="band-menu" data-testid="band-menu-settings" hidden={openMenu !== "settings"}>
+            {settingsMenu}
+          </div>
         </div>
       </div>
     </header>

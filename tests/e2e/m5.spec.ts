@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -39,6 +39,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("treasury-research")).toContainText("0 +4/t");
 
   // Record Turn 1 Hird regiment Combat Rating before Bog Iron T1 unlock
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   const hirdReg1 = page.getByTestId("warband-regiment-clan-bjorn-hird-r1");
   await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 0");
@@ -71,6 +72,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("warband-mp")).toContainText("0.0 /");
 
   // Queue Lumber Camp in Hrafnsvik so Workshop Mastery accumulates over upcoming turns
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await page.getByTestId("build-LUMBER_CAMP").click();
   await page.getByTestId("close-settlement-btn").click();
@@ -263,6 +265,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("toggle-drill-btn")).toHaveAttribute("title", /4 Silver\/season/);
 
   // Verify Hird regiment gear tier updated to T1 and Combat Rating increased
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 1");
   const upgradedCrMatch = ((await hirdReg1.textContent()) ?? "").match(/Combat rating (\d+)/);
@@ -270,6 +273,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   expect(Number(upgradedCrMatch![1])).toBeGreaterThan(initialHirdCr);
 
   // Verify sandbox BattleModal reflects Gear T1 progression
+  await openBandSettings(page);
   await page.getByTestId("open-battle-sim-btn").click();
   await expect(page.getByTestId("battle-clan-gear")).toContainText("T1");
   await page.getByTestId("close-battle-btn").click();
@@ -282,6 +286,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 16 · Early Summer, Year 794");
   await expect(page.getByTestId("treasury-research")).toContainText("+8/t");
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M2 · +5% Output · 60/400 XP");
   await expect(page.getByTestId("built-RUNESTONE")).toBeVisible();
@@ -310,6 +315,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await expect(page.getByTestId("treasury-research")).toContainText("+8/t");
 
     // Verify unlocked tradition, science, gear tier, Field Drill, Scout XP, and Workshop Mastery persisted
+    await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-scout").click();
     await expect(page.getByTestId("toggle-drill-btn")).toContainText("Field Drill: On");
     await expect(page.getByTestId("warband-status")).toHaveText("Field Drilling (Locked)");
@@ -318,6 +324,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
       "110/850 XP"
     );
 
+    await openBandPanel(page, "holds");
     await page.getByTestId("open-settlement-btn").click();
     await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M2 · +5% Output · 60/400 XP");
     await page.getByTestId("close-settlement-btn").click();
@@ -360,6 +367,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     writeFileSync(pillageSavePath, encodeSaveFile(sim, stagedPillageState, { mode: "sp" }));
 
     await page.getByTestId("load-file-input").setInputFiles(pillageSavePath);
+    await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").click();
     await expect(page.getByTestId("start-siege-btn")).toBeEnabled();
     await expect(page.getByTestId("pillage-settlement-btn")).toBeEnabled();

@@ -126,6 +126,7 @@ import {
 import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
 import { DilemmaModal } from "./ui/DilemmaModal";
 import { FirstTurnGuide } from "./ui/FirstTurnGuide";
+import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import {
@@ -149,6 +150,7 @@ import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
 import { buildVictoryProgressRows } from "./ui/victoryProgress";
 import { HoverCard } from "./ui/HoverCard";
+import { FactionBadge } from "./ui/FactionBadge";
 import { Tooltip } from "./ui/Tooltip";
 import { RegimentSummary, WarbandSummary } from "./ui/UnitSummary";
 import {
@@ -332,6 +334,7 @@ export function App() {
   const resumeGameFromMenu = useCallback(() => setScreen("game"), []);
   const [setupSession, setSetupSession] = useState<number>(0);
   const [mapEditorModalOpen, setMapEditorModalOpen] = useState<boolean>(false);
+  const [bandPanel, setBandPanel] = useState<"army" | "holds" | null>(null);
   const [editorInitialMap, setEditorInitialMap] = useState<MapDefinition>(() => TWIN_FJORDS_MAP);
   const [advancingTurn, setAdvancingTurn] = useState<boolean>(false);
   const [openSettlementId, setOpenSettlementId] = useState<string | null>(null);
@@ -400,18 +403,9 @@ export function App() {
   const [webglStatus, setWebglStatus] = useState<"loading" | "ready" | "error">("loading");
   const [webglDetails, setWebglDetails] = useState<string>("");
 
-  const [selectedTile, setSelectedTile] = useState<MapTile | null>(() => {
-    const start0 = TWIN_FJORDS_MAP.starts[0];
-    return start0 ? (hexMap.getTile(start0) ?? null) : null;
-  });
-  const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(() => {
-    const start0 = TWIN_FJORDS_MAP.starts[0];
-    if (!start0) return null;
-    const wb = initialState.warbands.find(
-      (w) => w.factionId === HUMAN_FACTION_ID && axialEquals(w.coord, start0)
-    );
-    return wb ? wb.id : null;
-  });
+  const [selectedTile, setSelectedTile] = useState<MapTile | null>(null);
+  const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
+  const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
   const [marchOrder, setMarchOrder] = useState<MarchOrder | null>(null);
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
@@ -891,13 +885,24 @@ export function App() {
   }, [marchOrder, gameState.turn, gameState.warbands, hexMap, executeWarbandMove]);
 
   // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
-  const selectHandlerRef = useRef<(tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean) => void>(
+  const selectHandlerRef = useRef<(tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean, isTouch?: boolean) => void>(
     () => {}
   );
-  selectHandlerRef.current = (tile, isPathClick, isRightClick = false) => {
+  selectHandlerRef.current = (tile, isPathClick, isRightClick = false, isTouch = false) => {
     if (isRightClick) {
       if (advancingTurnRef.current) return;
       if (tile && activeWarband && activeWarband.factionId === activeFactionId) {
+        setTargetTile(tile);
+        setMoveFeedback("");
+        return;
+      }
+    }
+    if (isTouch && !isPathClick && tile && activeWarband && activeWarband.factionId === activeFactionId) {
+      const ownWarbandHere = gameState.warbands.some(
+        (w) => w.factionId === activeFactionId && axialEquals(w.coord, tile)
+      );
+      if (!ownWarbandHere) {
+        if (advancingTurnRef.current) return;
         setTargetTile(tile);
         setMoveFeedback("");
         return;
@@ -908,6 +913,7 @@ export function App() {
       return;
     }
     setSelectedTile(tile);
+    setCursorTile(null);
     setTargetTile(null);
     setMoveFeedback("");
     if (tile) {
@@ -915,6 +921,10 @@ export function App() {
         (w) => w.factionId === activeFactionId && axialEquals(w.coord, tile)
       );
       setSelectedWarbandId(friendlyHere ? friendlyHere.id : null);
+      const ownSettlement = gameState.settlements.find(
+        (s) => s.factionId === activeFactionId && axialEquals(s.coord, tile)
+      );
+      if (ownSettlement) openSettlementDrawer(ownSettlement.id);
     } else {
       setSelectedWarbandId(null);
     }
@@ -1010,8 +1020,11 @@ export function App() {
         initialGridMode: initialGridModeRef.current,
         initialVisibility: initialVisibilityRef.current,
         initialSeasonIndex: initialSeasonIndexRef.current,
-        onSelectHex: (tile, isPathClick, isRightClick) => {
-          selectHandlerRef.current(tile, isPathClick, isRightClick);
+        onSelectHex: (tile, isPathClick, isRightClick, isTouch) => {
+          selectHandlerRef.current(tile, isPathClick, isRightClick, isTouch);
+        },
+        onKeyboardCursorChange: (tile) => {
+          setCursorTile(tile);
         },
         onHoverHex: (tile) => {
           setHoveredTile(tile);
@@ -1132,9 +1145,9 @@ export function App() {
         setActiveMapDef(TWIN_FJORDS_MAP);
         setGameState(resetState);
         const start0 = resetHexMap.starts[0];
-        setSelectedTile(start0 ? (resetHexMap.getTile(start0) ?? null) : null);
+        setSelectedTile(null);
         const firstUnit = resetState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
-        setSelectedWarbandId(firstUnit ? firstUnit.id : null);
+        setSelectedWarbandId(null);
         setTargetTile(null);
         setHoveredTile(null);
         setMoveFeedback("");
@@ -1213,8 +1226,8 @@ export function App() {
     if (enteringMatch || !currentSelectedStillOwned) {
       const firstUnit =
         session.state.warbands.find((w) => w.factionId === session.localFactionId) ?? null;
-      setSelectedWarbandId(firstUnit ? firstUnit.id : null);
-      setSelectedTile(firstUnit ? (effectiveHexMap.getTile(firstUnit.coord) ?? null) : null);
+      setSelectedWarbandId(null);
+      setSelectedTile(null);
       if (firstUnit) {
         if (mapChanged) {
           pendingFocusCoordRef.current = firstUnit.coord;
@@ -1581,9 +1594,9 @@ export function App() {
     setActiveMapDef(definition);
     setGameState(nextState);
     const start0 = nextHexMap.starts[0];
-    setSelectedTile(start0 ? (nextHexMap.getTile(start0) ?? null) : null);
+    setSelectedTile(null);
     const firstUnit = nextState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
-    setSelectedWarbandId(firstUnit ? firstUnit.id : null);
+    setSelectedWarbandId(null);
     setTargetTile(null);
     setMoveFeedback("");
     setSiegeFeedback({ kind: "", message: "" });
@@ -2594,8 +2607,8 @@ export function App() {
     setTargetTile(null);
     setMoveFeedback("");
     const firstUnit = loaded.warbands.find((w) => w.factionId === activeFactionId) ?? null;
-    setSelectedWarbandId(firstUnit ? firstUnit.id : null);
-    setSelectedTile(firstUnit ? (map.getTile(firstUnit.coord) ?? null) : null);
+    setSelectedWarbandId(null);
+    setSelectedTile(null);
     setSaveStatus({
       kind: "ok",
       message: `Loaded ${sourceLabel} (Turn ${loaded.turn} · ${formatCalendarLabel(
@@ -2799,16 +2812,17 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const selectedSpec = selectedTile ? TERRAIN_SPECS[selectedTile.terrain] : null;
-  const riverCount = selectedTile ? countRiverEdges(selectedTile.riverEdges) : 0;
+  const inspectedTile = cursorTile ?? selectedTile;
+  const selectedSpec = inspectedTile ? TERRAIN_SPECS[inspectedTile.terrain] : null;
+  const riverCount = inspectedTile ? countRiverEdges(inspectedTile.riverEdges) : 0;
   const effectivePathModeLabel = formatMovementModeLabel(effectivePathMode);
 
   const selectedVisibilityLabel = useMemo(() => {
-    if (!selectedTile) return null;
-    const idx = hexMap.getTileIndex(selectedTile.q, selectedTile.r);
+    if (!inspectedTile) return null;
+    const idx = hexMap.getTileIndex(inspectedTile.q, inspectedTile.r);
     if (idx === -1) return "UNEXPLORED";
     return visibilityTierLabel(playerVisibility.tiers[idx] ?? 0);
-  }, [selectedTile, hexMap, playerVisibility]);
+  }, [inspectedTile, hexMap, playerVisibility]);
 
   const isSelectedUnexplored = fogEnabled && selectedVisibilityLabel === "UNEXPLORED";
 
@@ -2959,6 +2973,32 @@ export function App() {
     : "";
   const navDisabled = advancingTurn || !humanFaction || (battleModalOpen && battleModalLocked);
 
+  const toggleBandPanel = (panel: "army" | "holds") => {
+    setBandPanel((prev) => (prev === panel ? null : panel));
+  };
+  const closeBandPanel = useCallback(() => {
+    const trigger = bandPanel ? document.querySelector<HTMLElement>(`[data-testid="band-btn-${bandPanel}"]`) : null;
+    setBandPanel(null);
+    trigger?.focus();
+  }, [bandPanel]);
+  useEffect(() => {
+    if (bandPanel === null) return;
+    document.querySelector<HTMLElement>('[data-testid="band-panel-heading"]')?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      const panel = document.querySelector('[data-testid="band-panel"]');
+      if (event.key === "Escape" && panel?.contains(document.activeElement)) closeBandPanel();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [bandPanel, closeBandPanel]);
+
+  const showHexInspector = inspectedTile !== null && openSettlementId === null;
+  const clearInspectorSelection = () => {
+    setSelectedTile(null);
+    setSelectedWarbandId(null);
+    setTargetTile(null);
+  };
+
   return (
     <div className="app-shell">
       <TopBand
@@ -2985,6 +3025,8 @@ export function App() {
                 onClick: () => void handleAdvanceSeason()
               }
         }
+        army={{ label: "Army", disabled: navDisabled, onClick: () => toggleBandPanel("army") }}
+        holds={{ label: "Holds", disabled: navDisabled, onClick: () => toggleBandPanel("holds") }}
         progression={{
           label: "Progression",
           status: totalReadyProgressions > 0 ? `${totalReadyProgressions} ready` : undefined,
@@ -3117,6 +3159,61 @@ export function App() {
             >
               Main Menu
             </button>
+            <DebugDetails
+              wasmStatus={wasmStatus}
+              wasmDetails={wasmDetails}
+              webglStatus={webglStatus}
+              webglDetails={webglDetails}
+              fowSummary={fowSummary}
+              stateHash={stateHash}
+            />
+            <button
+              type="button"
+              className="hud-btn-secondary hud-progression-btn"
+              data-testid="open-multiplayer-btn"
+              disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+              title="Host or join a peer-to-peer WebRTC simultaneous multiplayer match"
+              onClick={() => openMultiplayerModal()}
+            >
+              <span>Multiplayer</span>
+              {mpSnapshot.mode === "lobby" && (
+                <span className="hud-ready-badge" data-testid="mp-nav-badge">
+                  Lobby ({mpSnapshot.lobbyPeers.filter((p) => p.connected).length})
+                </span>
+              )}
+              {mpSnapshot.mode === "in_match" && mpSnapshot.session && (
+                <span className="hud-ready-badge" data-testid="mp-nav-badge">
+                  {mpSnapshot.session.phase === "DESYNCED"
+                    ? "DESYNC"
+                    : `T${mpSnapshot.session.turn}`}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="hud-btn-secondary"
+              data-testid="open-battle-sim-btn"
+              disabled={advancingTurn || wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
+              title="Open the deterministic Rust/WASM land & naval battle simulator"
+              onClick={openSandboxBattleModal}
+            >
+              Tactical Battle Simulator
+            </button>
+
+            <div className="hud-chip-row">
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                style={{ flex: 1 }}
+                data-testid="open-map-editor-btn"
+                disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+                title="Paint terrain, elevation, rivers, harbors, and start positions in the Map Editor"
+                onClick={() => openMapEditorModal(activeMapDef)}
+              >
+                Map Editor
+              </button>
+            </div>
             <MusicSettingsPanel />
           </>
         }
@@ -3161,352 +3258,287 @@ export function App() {
       {turnReportLines.length > 0 && (
         <TurnReport lines={turnReportLines} onDismiss={() => setTurnReportLines([])} />
       )}
-      <aside className="hud-panel hud-left">
-        <div className="hud-header">
-          <div className="hud-brand">
-            <img
-              src={`${import.meta.env.BASE_URL}logo.png`}
-              alt="Raventide crest"
-              className="hud-logo"
-              data-testid="brand-logo"
-            />
-            <div>
-              <div className="hud-title">Raventide</div>
-              <div className="hud-subtitle" data-testid="map-label">
-                {hexMap.name} · {hexMap.tiles.length} Hexes
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {webglStatus === "error" && webglDetails && (
-          <div className="hud-muted" data-testid="webgl-error">
-            {webglDetails}
-          </div>
-        )}
-
-        <details className="hud-debug" data-testid="debug-section">
-          <summary>Debug</summary>
-          <div className="hud-row">
-            <span>Rust/WASM Sim</span>
-            <span
-              className={`hud-value ${wasmStatus === "ready" ? "ok" : wasmStatus === "error" ? "err" : ""}`}
-              data-testid="wasm-status"
-            >
-              {wasmStatus}
+      {bandPanel !== null && (
+        <aside className="hud-panel hud-left" data-testid="band-panel">
+          <div className="band-panel-head">
+            <span className="hud-section-title" tabIndex={-1} data-testid="band-panel-heading">
+              {bandPanel === "army" ? "Army" : "Holds"}
             </span>
-          </div>
-
-          <div className="hud-row">
-            <span>WebGL 2.5D</span>
-            <span
-              className={`hud-value ${webglStatus === "ready" ? "ok" : webglStatus === "error" ? "err" : ""}`}
-              data-testid="webgl-status"
-              title={webglDetails || undefined}
-            >
-              {webglStatus}
-            </span>
-          </div>
-
-          <div className="hud-row">
-            <span>WASM Parity</span>
-            <span className="hud-value" data-testid="wasm-details">
-              {wasmDetails}
-            </span>
-          </div>
-          <div className="hud-row">
-            <span>3-Tier FoW</span>
-            <span className="hud-value" data-testid="fow-counts">
-              {fowSummary.visible} Vis · {fowSummary.fog} Fog · {fowSummary.unexplored} Unexplored
-            </span>
-          </div>
-          <div className="hud-hash" data-testid="state-hash">
-            {stateHash}
-          </div>
-        </details>
-
-        <div className="hud-section-label">Clan Warbands (Click to Command)</div>
-        <div className="hud-warband-list">
-          {friendlyWarbands.map((wb) => {
-            const stealthed = isWarbandStealthed(hexMap, wb);
-            const isActive = wb.id === selectedWarbandId;
-            const chipStats = buildWarbandSummary(wb, {
-              owner: ownerNameOf(wb.factionId),
-              viewerFactionId: activeFactionId,
-              visible: true,
-              stealthed,
-              season: gameState.season
-            });
-            return (
-              <Tooltip
-                key={wb.id}
-                content={chipStats ? <WarbandSummary summary={chipStats} /> : null}
-              >
-                <button
-                  type="button"
-                  className={`hud-warband-btn ${isActive ? "active" : ""}`}
-                  data-testid={`warband-btn-${wb.id}`}
-                  onClick={() => handleSelectWarbandChip(wb)}
-                >
-                  <span className="hud-wb-name">
-                    {wb.name}
-                    {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
-                  </span>
-                  <span className="hud-wb-mp">
-                    {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
-                    {(computeSeasonalWarbandMaxMp(wb, gameState.season) / MOVE_COST_SCALE).toFixed(1)}{" "}
-                    MP
-                  </span>
-                </button>
-              </Tooltip>
-            );
-          })}
-        </div>
-
-        {humanSettlements.length > 0 && (
-          <>
-            <div className="hud-section-label">Clan Settlements</div>
-            <div className="hud-warband-list">
-              {humanSettlements.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className="hud-warband-btn"
-                  data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
-                  disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-                  onClick={() => openSettlementDrawer(s.id)}
-                >
-                  <span className="hud-wb-name">
-                    Manage {s.name} (T{s.hallTier})
-                  </span>
-                  <span className="hud-wb-mp">
-                    {s.constructions.length > 0
-                      ? `Build ${Math.min(...s.constructions.map((c) => c.turnsRemaining))}t`
-                      : `${s.food} Food`}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        {!humanDefeated && (
-          <>
-            <div className="hud-section-label">Start Holds</div>
-            <div className="hud-chip-row">
-              {hexMap.starts.map((s) => (
-                <button
-                  key={s.slot}
-                  type="button"
-                  className="hud-chip"
-                  data-testid={`focus-start-${s.slot}`}
-                  onClick={() => handleFocusStart(s.slot)}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        {humanFaction &&
-          (humanFaction.pendingDilemmas.length > 0 ||
-            gameState.delayedConsequences.some((c) => c.factionId === humanFaction.id)) && (
             <button
               type="button"
-              className={`hud-btn-secondary hud-progression-btn ${humanFaction.pendingDilemmas.length > 0 ? "hud-dilemma-alert" : ""}`}
-              data-testid="open-dilemma-btn"
-              disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-              onClick={openDilemmaModal}
+              className="band-panel-close"
+              data-testid="band-panel-close"
+              aria-label="Close panel"
+              onClick={closeBandPanel}
             >
-              <span>
-                {humanFaction.pendingDilemmas.length > 0
-                  ? `Dilemma: ${DILEMMA_BY_ID[humanFaction.pendingDilemmas[0]!.dilemmaId]?.title ?? "Council Event"}`
-                  : "Realm Chronicle"}
-              </span>
-              {humanFaction.pendingDilemmas.length > 0 && (
-                <span className="hud-ready-badge" data-testid="dilemma-pending-count">
-                  {humanFaction.pendingDilemmas.length}
-                </span>
-              )}
-              {humanFaction.pendingDilemmas.length > 0 && (
-                <span data-testid="dilemma-deadline">
-                  {formatTurnsLeft(
-                    dilemmaTurnsRemaining(humanFaction.pendingDilemmas[0]!, gameState.turn)
-                  )}
-                </span>
-              )}
+              ×
             </button>
-          )}
+          </div>
+          {bandPanel === "army" && (
+            <>
+          <div className="hud-section-label">Clan Warbands (Click to Command)</div>
+          <div className="hud-warband-list">
+            {friendlyWarbands.map((wb) => {
+              const stealthed = isWarbandStealthed(hexMap, wb);
+              const isActive = wb.id === selectedWarbandId;
+              const chipStats = buildWarbandSummary(wb, {
+                owner: ownerNameOf(wb.factionId),
+                viewerFactionId: activeFactionId,
+                visible: true,
+                stealthed,
+                season: gameState.season
+              });
+              return (
+                <Tooltip
+                  key={wb.id}
+                  content={chipStats ? <WarbandSummary summary={chipStats} /> : null}
+                >
+                  <button
+                    type="button"
+                    className={`hud-warband-btn ${isActive ? "active" : ""}`}
+                    data-testid={`warband-btn-${wb.id}`}
+                    onClick={() => handleSelectWarbandChip(wb)}
+                  >
+                    <span className="hud-wb-name">
+                      {wb.name}
+                      {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
+                    </span>
+                    <span className="hud-wb-mp">
+                      {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
+                      {(computeSeasonalWarbandMaxMp(wb, gameState.season) / MOVE_COST_SCALE).toFixed(1)}{" "}
+                      MP
+                    </span>
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
 
-        <button
-          type="button"
-          className="hud-btn-secondary hud-progression-btn"
-          data-testid="open-multiplayer-btn"
-          disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-          title="Host or join a peer-to-peer WebRTC simultaneous multiplayer match"
-          onClick={() => openMultiplayerModal()}
-        >
-          <span>Multiplayer</span>
-          {mpSnapshot.mode === "lobby" && (
-            <span className="hud-ready-badge" data-testid="mp-nav-badge">
-              Lobby ({mpSnapshot.lobbyPeers.filter((p) => p.connected).length})
-            </span>
-          )}
-          {mpSnapshot.mode === "in_match" && mpSnapshot.session && (
-            <span className="hud-ready-badge" data-testid="mp-nav-badge">
-              {mpSnapshot.session.phase === "DESYNCED"
-                ? "DESYNC"
-                : `T${mpSnapshot.session.turn}`}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="hud-btn-secondary"
-          data-testid="open-battle-sim-btn"
-          disabled={advancingTurn || wasmStatus !== "ready" || (battleModalOpen && battleModalLocked)}
-          title="Open the deterministic Rust/WASM land & naval battle simulator"
-          onClick={openSandboxBattleModal}
-        >
-          Tactical Battle Simulator
-        </button>
-
-        <div className="hud-chip-row">
-          <button
-            type="button"
-            className="hud-btn-secondary"
-            style={{ flex: 1 }}
-            data-testid="open-map-editor-btn"
-            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-            title="Paint terrain, elevation, rivers, harbors, and start positions in the Map Editor"
-            onClick={() => openMapEditorModal(activeMapDef)}
-          >
-            Map Editor
-          </button>
-        </div>
-
-        {gameState.sieges.length > 0 && (
-          <>
-            <div className="hud-section-label">Active Sieges</div>
-            <div className="hud-warband-list" data-testid="active-sieges-list">
-              {gameState.sieges.map((sg) => {
-                const target = gameState.settlements.find((s) => s.id === sg.settlementId);
-                const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
-                const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
-                const siegeCraftBonus = humanFaction
-                  ? computeFactionSiegeRamBonus(humanFaction)
-                  : 0;
-                const canBuildRam =
-                  humanFaction !== null &&
-                  sg.rams < ramSpec.maxCount &&
-                  canAfford(humanFaction.treasury, ramSpec.cost);
-                const canBuildTower =
-                  humanFaction !== null &&
-                  sg.towers < towerSpec.maxCount &&
-                  canAfford(humanFaction.treasury, towerSpec.cost);
-                const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
-                const assaultedThisTurn =
-                  target !== undefined && target.lastAssaultedTurn === gameState.turn;
-                const targetHasDefenders = hasSiegeDefenders(gameState, sg);
-                const canAssault =
-                  (!targetHasDefenders || wasmStatus === "ready") &&
-                  !assaultedThisTurn &&
-                  besiegerWb !== undefined &&
-                  besiegerWb.remainingMp > 0;
-                return (
-                  <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
-                    <div className="building-name">
-                      Siege of {target?.name ?? sg.settlementId} (T{sg.turnsUnderSiege})
+          {gameState.voyages.some((v) => v.factionId === activeFactionId) && (
+            <>
+              <div className="hud-section-label">Voyages</div>
+              <div className="hud-warband-list" data-testid="voyage-list">
+                {gameState.voyages
+                  .filter((v) => v.factionId === activeFactionId)
+                  .map((voyage) => (
+                    <div key={voyage.id} className="hud-warband-btn" data-testid={`voyage-status-${voyage.id}`}>
+                      <span className="hud-wb-name">{voyage.warband.name} · Away</span>
+                      <span className="hud-wb-mp">
+                        {VOYAGE_DESTINATION_SPECS[voyage.destination].label},{" "}
+                        {Math.max(0, voyage.returnTurn - gameState.turn)} turns left
+                      </span>
                     </div>
-                    <div className="building-meta">
-                      Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
-                      {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
-                    </div>
-                    {target && target.gateSabotagedUntilTurn > gameState.turn && (
-                      <div
-                        className="drill-pill decay"
-                        data-testid={`siege-gate-sabotaged-${sg.id}`}
-                        style={{ marginTop: 4, textAlign: "left" }}
-                      >
-                        Gates Sabotaged (-{GATE_SABOTAGE_FORT_PENALTY_PCT}% Fort until T
-                        {target.gateSabotagedUntilTurn})
-                      </div>
-                    )}
-                    {sg.besiegerFactionId === activeFactionId && (
-                      <div className="hud-chip-row">
-                        <button
-                          type="button"
-                          className="hud-chip"
-                          data-testid={`build-ram-${sg.id}`}
-                          disabled={
-                            advancingTurn || !canBuildRam || (battleModalOpen && battleModalLocked)
-                          }
-                          title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
-                          onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
-                        >
-                          +Ram ({formatCost(ramSpec.cost)})
-                        </button>
-                        <button
-                          type="button"
-                          className="hud-chip"
-                          data-testid={`build-tower-${sg.id}`}
-                          disabled={
-                            advancingTurn ||
-                            !canBuildTower ||
-                            (battleModalOpen && battleModalLocked)
-                          }
-                          title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
-                          onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
-                        >
-                          +Tower ({formatCost(towerSpec.cost)})
-                        </button>
-                        <button
-                          type="button"
-                          className="hud-chip"
-                          data-testid={`assault-siege-${sg.id}`}
-                          disabled={
-                            advancingTurn || !canAssault || (battleModalOpen && battleModalLocked)
-                          }
-                          title={
-                            assaultedThisTurn
-                              ? "Already assaulted this turn"
-                              : !besiegerWb || besiegerWb.remainingMp <= 0
-                                ? "Besieger has no remaining MP"
-                                : undefined
-                          }
-                          onClick={() => handleOpenSiegeAssault(sg)}
-                        >
-                          {targetHasDefenders ? "Assault" : "Claim Undefended Hold"}
-                        </button>
-                        <button
-                          type="button"
-                          className="hud-chip"
-                          data-testid={`lift-siege-${sg.id}`}
-                          disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-                          onClick={() => handleLiftSiege(sg.id)}
-                        >
-                          Lift
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {siegeFeedback.message && (
-              <div
-                className={`hud-save-status ${siegeFeedback.kind}`}
-                data-testid="siege-feedback"
-              >
-                {siegeFeedback.message}
+                  ))}
               </div>
-            )}
-          </>
-        )}
+            </>
+          )}
+          {gameState.sieges.length > 0 && (
+            <>
+              <div className="hud-section-label">Active Sieges</div>
+              <div className="hud-warband-list" data-testid="active-sieges-list">
+                {gameState.sieges.map((sg) => {
+                  const target = gameState.settlements.find((s) => s.id === sg.settlementId);
+                  const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
+                  const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
+                  const siegeCraftBonus = humanFaction
+                    ? computeFactionSiegeRamBonus(humanFaction)
+                    : 0;
+                  const canBuildRam =
+                    humanFaction !== null &&
+                    sg.rams < ramSpec.maxCount &&
+                    canAfford(humanFaction.treasury, ramSpec.cost);
+                  const canBuildTower =
+                    humanFaction !== null &&
+                    sg.towers < towerSpec.maxCount &&
+                    canAfford(humanFaction.treasury, towerSpec.cost);
+                  const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
+                  const assaultedThisTurn =
+                    target !== undefined && target.lastAssaultedTurn === gameState.turn;
+                  const targetHasDefenders = hasSiegeDefenders(gameState, sg);
+                  const canAssault =
+                    (!targetHasDefenders || wasmStatus === "ready") &&
+                    !assaultedThisTurn &&
+                    besiegerWb !== undefined &&
+                    besiegerWb.remainingMp > 0;
+                  return (
+                    <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
+                      <div className="building-name">
+                        Siege of {target?.name ?? sg.settlementId} (T{sg.turnsUnderSiege})
+                      </div>
+                      <div className="building-meta">
+                        Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
+                        {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
+                      </div>
+                      {target && target.gateSabotagedUntilTurn > gameState.turn && (
+                        <div
+                          className="drill-pill decay"
+                          data-testid={`siege-gate-sabotaged-${sg.id}`}
+                          style={{ marginTop: 4, textAlign: "left" }}
+                        >
+                          Gates Sabotaged (-{GATE_SABOTAGE_FORT_PENALTY_PCT}% Fort until T
+                          {target.gateSabotagedUntilTurn})
+                        </div>
+                      )}
+                      {sg.besiegerFactionId === activeFactionId && (
+                        <div className="hud-chip-row">
+                          <button
+                            type="button"
+                            className="hud-chip"
+                            data-testid={`build-ram-${sg.id}`}
+                            disabled={
+                              advancingTurn || !canBuildRam || (battleModalOpen && battleModalLocked)
+                            }
+                            title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                            onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
+                          >
+                            +Ram ({formatCost(ramSpec.cost)})
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-chip"
+                            data-testid={`build-tower-${sg.id}`}
+                            disabled={
+                              advancingTurn ||
+                              !canBuildTower ||
+                              (battleModalOpen && battleModalLocked)
+                            }
+                            title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                            onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
+                          >
+                            +Tower ({formatCost(towerSpec.cost)})
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-chip"
+                            data-testid={`assault-siege-${sg.id}`}
+                            disabled={
+                              advancingTurn || !canAssault || (battleModalOpen && battleModalLocked)
+                            }
+                            title={
+                              assaultedThisTurn
+                                ? "Already assaulted this turn"
+                                : !besiegerWb || besiegerWb.remainingMp <= 0
+                                  ? "Besieger has no remaining MP"
+                                  : undefined
+                            }
+                            onClick={() => handleOpenSiegeAssault(sg)}
+                          >
+                            {targetHasDefenders ? "Assault" : "Claim Undefended Hold"}
+                          </button>
+                          <button
+                            type="button"
+                            className="hud-chip"
+                            data-testid={`lift-siege-${sg.id}`}
+                            disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+                            onClick={() => handleLiftSiege(sg.id)}
+                          >
+                            Lift
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {siegeFeedback.message && (
+                <div
+                  className={`hud-save-status ${siegeFeedback.kind}`}
+                  data-testid="siege-feedback"
+                >
+                  {siegeFeedback.message}
+                </div>
+              )}
+            </>
+          )}
 
-        {isMpMatch && mpSnapshot.session && (() => {
+            </>
+          )}
+          {bandPanel === "holds" && (
+            <>
+          {humanSettlements.length > 0 && (
+            <>
+              <div className="hud-section-label">Clan Settlements</div>
+              <div className="hud-warband-list">
+                {humanSettlements.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="hud-warband-btn"
+                    data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
+                    disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+                    onClick={() => openSettlementDrawer(s.id)}
+                  >
+                    <span className="hud-wb-name">
+                      Manage {s.name} (T{s.hallTier})
+                    </span>
+                    <span className="hud-wb-mp">
+                      {s.constructions.length > 0
+                        ? `Build ${Math.min(...s.constructions.map((c) => c.turnsRemaining))}t`
+                        : `${s.food} Food`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {!humanDefeated && (
+            <>
+              <div className="hud-section-label">Start Holds</div>
+              <div className="hud-chip-row">
+                {hexMap.starts.map((s) => (
+                  <button
+                    key={s.slot}
+                    type="button"
+                    className="hud-chip"
+                    data-testid={`focus-start-${s.slot}`}
+                    onClick={() => handleFocusStart(s.slot)}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {humanFaction &&
+            (humanFaction.pendingDilemmas.length > 0 ||
+              gameState.delayedConsequences.some((c) => c.factionId === humanFaction.id)) && (
+              <button
+                type="button"
+                className={`hud-btn-secondary hud-progression-btn ${humanFaction.pendingDilemmas.length > 0 ? "hud-dilemma-alert" : ""}`}
+                data-testid="open-dilemma-btn"
+                disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
+                onClick={openDilemmaModal}
+              >
+                <span>
+                  {humanFaction.pendingDilemmas.length > 0
+                    ? `Dilemma: ${DILEMMA_BY_ID[humanFaction.pendingDilemmas[0]!.dilemmaId]?.title ?? "Council Event"}`
+                    : "Realm Chronicle"}
+                </span>
+                {humanFaction.pendingDilemmas.length > 0 && (
+                  <span className="hud-ready-badge" data-testid="dilemma-pending-count">
+                    {humanFaction.pendingDilemmas.length}
+                  </span>
+                )}
+                {humanFaction.pendingDilemmas.length > 0 && (
+                  <span data-testid="dilemma-deadline">
+                    {formatTurnsLeft(
+                      dilemmaTurnsRemaining(humanFaction.pendingDilemmas[0]!, gameState.turn)
+                    )}
+                  </span>
+                )}
+              </button>
+            )}
+
+            </>
+          )}
+        </aside>
+      )}
+
+      {isMpMatch && mpSnapshot.session && (
+        <aside className="hud-panel hud-mp" data-testid="mp-hud-panel">
+          {(() => {
           const mpSession = mpSnapshot.session;
           const humanSlots = mpSession.slots.filter((s) => s.controller === "HUMAN");
           const totalHumanSlots = humanSlots.length;
@@ -3647,13 +3679,27 @@ export function App() {
               )}
             </div>
           );
-        })()}
+          })()}
+        </aside>
+      )}
 
-      </aside>
-
+      {(showHexInspector || activeWarband) && (
       <aside className="hud-panel hud-right" data-testid="hex-inspector">
-        <div className="hud-section-title">Hex Inspector</div>
-        {selectedTile && isSelectedUnexplored ? (
+        <div className="band-panel-head">
+          <span className="hud-section-title">{showHexInspector ? "Hex Inspector" : "Selected Warband"}</span>
+          <button
+            type="button"
+            className="band-panel-close"
+            data-testid="inspector-close-btn"
+            aria-label="Close inspector"
+            onClick={clearInspectorSelection}
+          >
+            ×
+          </button>
+        </div>
+        {showHexInspector && (
+        <>
+        {inspectedTile && isSelectedUnexplored ? (
           <>
             <div className="hud-row">
               <span>Location</span>
@@ -3664,7 +3710,7 @@ export function App() {
             <div className="hud-row">
               <span>Hex (q, r)</span>
               <span className="hud-value" data-testid="selected-hex-coords">
-                ({selectedTile.q}, {selectedTile.r})
+                ({inspectedTile.q}, {inspectedTile.r})
               </span>
             </div>
             <div className="hud-row">
@@ -3677,18 +3723,18 @@ export function App() {
               Shrouded territory — send a warband or scout to explore.
             </div>
           </>
-        ) : selectedTile && selectedSpec ? (
+        ) : inspectedTile && selectedSpec ? (
           <>
             <div className="hud-row">
               <span>Location</span>
               <span className="hud-value" data-testid="selected-hex-name">
-                {selectedTile.settlementName ?? selectedSpec.label}
+                {inspectedTile.settlementName ?? selectedSpec.label}
               </span>
             </div>
             <div className="hud-row">
               <span>Hex (q, r)</span>
               <span className="hud-value" data-testid="selected-hex-coords">
-                ({selectedTile.q}, {selectedTile.r})
+                ({inspectedTile.q}, {inspectedTile.r})
               </span>
             </div>
             <div className="hud-row">
@@ -3704,10 +3750,10 @@ export function App() {
               <span>Terrain</span>
               <span className="hud-value" data-testid="selected-hex-terrain">
                 {selectedSpec.label}
-                {selectedTile.isPass ? " (Pass)" : ""}
+                {inspectedTile.isPass ? " (Pass)" : ""}
               </span>
             </div>
-            {selectedTile.hasRoad && (
+            {inspectedTile.hasRoad && (
               <div className="hud-row">
                 <span>Road</span>
                 <span className="hud-value" data-testid="selected-hex-road">
@@ -3718,17 +3764,17 @@ export function App() {
             <div className="hud-row">
               <span>Elevation</span>
               <span className="hud-value" data-testid="selected-hex-elevation">
-                Tier {selectedTile.elevation}
+                Tier {inspectedTile.elevation}
               </span>
             </div>
             <div className="hud-row">
               <span>Land / Naval</span>
               <span className="hud-value">
-                {selectedTile.terrain === "MOUNTAINS" && !selectedTile.isPass
+                {inspectedTile.terrain === "MOUNTAINS" && !inspectedTile.isPass
                   ? "Impassable"
                   : formatMoveCost(selectedSpec.landMoveCost)}{" "}
                 /{" "}
-                {selectedTile.hasHarbor
+                {inspectedTile.hasHarbor
                   ? "Harbor"
                   : selectedSpec.oceanOnly && selectedSpec.navalMoveCost !== null
                     ? `${formatMoveCost(selectedSpec.navalMoveCost)} (Ocean)`
@@ -3758,6 +3804,9 @@ export function App() {
           <div className="hud-muted">Click any hex on the map to inspect terrain.</div>
         )}
 
+        </>
+        )}
+
         {activeWarband && (
           <div className="hud-warband-card" data-testid="warband-panel">
             <div className="hud-section-label">Selected Warband</div>
@@ -3775,6 +3824,12 @@ export function App() {
                   {activeWarband.name}
                 </span>
               </Tooltip>
+            </div>
+            <div className="hud-row">
+              <span>Clan</span>
+              <span className="hud-value">
+                <FactionBadge factionId={activeWarband.factionId} name={ownerNameOf(activeWarband.factionId)} />
+              </span>
             </div>
             <div className="hud-row">
               <span>Movement</span>
@@ -3889,7 +3944,7 @@ export function App() {
               );
             })()}
             <div className="hud-muted">
-              Right-click a highlighted hex to preview a march or embark. Press Enter or Confirm to go.
+              Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
               <br />
               Keys: with a warband selected, arrows move the cursor, Enter moves, Esc cancels. Otherwise arrows pan.
             </div>
@@ -4156,7 +4211,7 @@ export function App() {
                 disabled={advancingTurn}
                 onClick={handleMarchSelected}
               >
-                Confirm march (Enter)
+                Confirm march
               </button>
               <button
                 type="button"
@@ -4226,12 +4281,16 @@ export function App() {
           </div>
         )}
       </aside>
+      )}
 
       {hoverCardData && (
         <HoverCard settlement={hoverCardData.settlement} warbands={hoverCardData.warbands} />
       )}
 
       <div className="hud-bottom-bar">
+        <div className="hud-subtitle" data-testid="map-label">
+          {hexMap.name} · {hexMap.tiles.length} Hexes
+        </div>
         <div className="camera-controls">
           <button
             type="button"

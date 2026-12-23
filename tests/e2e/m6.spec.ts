@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -69,6 +69,8 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 36 · Late Winter, Year 795");
   await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
+  await openBandPanel(page, "holds");
+  await openBandPanel(page, "holds");
   await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
 
   // Open Dilemma Modal: The Coming of the White Christ crisis is at the front of the queue
@@ -120,6 +122,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.keyboard.press("Escape");
 
   // Verify Settlement Drawer faith building rules: CHURCH unlocked, SHRINE & THRALL_QUARTERS blocked, unrest shown
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-religious-unrest")).toBeVisible();
   await expect(page.getByTestId("build-CHURCH")).toBeEnabled();
@@ -243,7 +246,8 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await page.reload();
     await expect(page.getByTestId("wasm-status")).toHaveText("ready");
     await page.getByTestId("load-file-input").setInputFiles(roundtripSavePath);
-    await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
+    await openBandPanel(page, "holds");
+  await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
     await page.getByTestId("open-dilemma-btn").click();
     await expect(page.getByTestId("delayed-consequences-list")).toContainText(
       "Refugee Craftsmen Enrich the Hold"

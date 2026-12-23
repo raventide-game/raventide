@@ -23,6 +23,8 @@ function render(overrides: Partial<TopBandProps> = {}) {
     researchPerTurn: 0,
     undo: { disabled: true, tooltip: "Nothing to undo this turn", onClick: () => undefined },
     advance: null,
+    army: { label: "Army", disabled: false, onClick: () => undefined },
+    holds: { label: "Holds", disabled: false, onClick: () => undefined },
     progression: { label: "Progression", disabled: false, onClick: () => undefined },
     religion: { label: "Religion", disabled: false, onClick: () => undefined },
     diplomacy: { label: "Diplomacy", disabled: false, onClick: () => undefined },

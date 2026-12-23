@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openBandPanel } from "./helpers";
 
 test.use({
   launchOptions: {
@@ -169,6 +170,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     await expect(survivorA.getByTestId("religion-modal")).toHaveCount(0);
     await expect(survivorA.getByTestId("mp-hud-clear-queue-btn")).toContainText("1");
 
+    await openBandPanel(survivorB, "holds");
     await survivorB.getByTestId("open-settlement-btn").click();
     await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
     await survivorB.getByTestId("build-GRANARY").click();
@@ -213,6 +215,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
 
       if (nextTurn === 4) {
         // Verify survivorB's queued Timber Granary (3-turn build) actually completed in synchronized state
+        await openBandPanel(survivorB, "holds");
         await survivorB.getByTestId("open-settlement-btn").click();
         await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
         await expect(survivorB.getByTestId("built-GRANARY")).toBeVisible();

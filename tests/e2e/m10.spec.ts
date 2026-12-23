@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -30,6 +30,7 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
 
@@ -72,6 +73,7 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
   await page.getByTestId("close-settlement-btn").click();
 
+  await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(page.getByTestId("warband-panel")).toContainText("Fyrd Spearmen");
 
@@ -99,6 +101,7 @@ test("M10 embarked warband starts and cancels an explore expedition that resolve
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("expedition-section")).toHaveCount(0);
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const coastPos = await page.evaluate(
     () =>
@@ -157,6 +160,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
 
   const startTreasury = await page.getByTestId("treasury-bar").textContent();
 
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await page.getByTestId("build-FARMSTEAD").click();
   await expect(page.getByTestId("active-construction-banner")).toContainText("Farmstead");
@@ -268,6 +272,7 @@ test("M10 staged embarked warband starts a raid that resolves at end of turn", a
     await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
     await page.getByTestId("load-file-input").setInputFiles(stagedPath);
+    await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").click();
     await expect(page.getByTestId("expedition-section")).toBeVisible();
 

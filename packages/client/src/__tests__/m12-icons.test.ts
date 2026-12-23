@@ -31,6 +31,8 @@ describe("m12 band icons", () => {
         researchPerTurn: 4,
         undo: { disabled: true, tooltip: "Nothing to undo this turn", onClick: noop },
         advance: { label: "Advance Month", disabled: false, onClick: noop },
+        army: { label: "Army", disabled: false, onClick: noop },
+        holds: { label: "Holds", disabled: false, onClick: noop },
         progression: { label: "Progression", status: "8 ready", disabled: false, onClick: noop },
         religion: { label: "Faith: Cult of Odin", disabled: false, onClick: noop },
         diplomacy: { label: "Diplomacy", disabled: false, onClick: noop },

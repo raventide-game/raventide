@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -27,6 +27,8 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("map-label")).toHaveText("Twin Fjords · 432 Hexes");
+  await openBandPanel(page, "holds");
+  await page.getByTestId("focus-start-0").click();
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
   await expect(page.getByTestId("selected-hex-coords")).toHaveText("(2, 4)");
 
