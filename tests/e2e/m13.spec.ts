@@ -156,35 +156,45 @@ test("M13 two browser contexts join through the relay by room code and play 3 sy
 });
 
 test("M13 relay rejects malformed, binary, and oversized frames and fans out valid envelopes", async () => {
-  const sender = await openRelaySocket("M13-FRAMES");
-  const receiver = await openRelaySocket("M13-FRAMES");
-  const received = new Promise<string>((resolve) => {
-    receiver.onmessage = (ev) => resolve(String(ev.data));
-  });
-  const envelope = JSON.stringify({ roomId: "M13-FRAMES", kind: "PRESENCE", from: "jarl-pk-a" });
-  sender.send(envelope);
-  expect(await received).toBe(envelope);
+  const sockets: WebSocket[] = [];
+  const join = async (room: string): Promise<WebSocket> => {
+    const ws = await openRelaySocket(room);
+    sockets.push(ws);
+    return ws;
+  };
 
-  const wrongRoom = await openRelaySocket("M13-FRAMES");
-  const wrongRoomClosed = closeCodeOf(wrongRoom);
-  wrongRoom.send(JSON.stringify({ roomId: "OTHER", kind: "PRESENCE", from: "jarl-pk-c" }));
-  expect(await wrongRoomClosed).toBe(1008);
+  try {
+    const sender = await join("M13-FRAMES");
+    const receiver = await join("M13-FRAMES");
+    const received = new Promise<string>((resolve) => {
+      receiver.onmessage = (ev) => resolve(String(ev.data));
+    });
+    const envelope = JSON.stringify({ roomId: "M13-FRAMES", kind: "PRESENCE", from: "jarl-pk-a" });
+    sender.send(envelope);
+    expect(await received).toBe(envelope);
 
-  const malformed = await openRelaySocket("M13-FRAMES");
-  const malformedClosed = closeCodeOf(malformed);
-  malformed.send("{not json");
-  expect(await malformedClosed).toBe(1008);
+    const wrongRoom = await join("M13-FRAMES");
+    const wrongRoomClosed = closeCodeOf(wrongRoom);
+    wrongRoom.send(JSON.stringify({ roomId: "OTHER", kind: "PRESENCE", from: "jarl-pk-c" }));
+    expect(await wrongRoomClosed).toBe(1008);
 
-  const binary = await openRelaySocket("M13-FRAMES");
-  const binaryClosed = closeCodeOf(binary);
-  binary.send(new Uint8Array([1, 2, 3]));
-  expect(await binaryClosed).toBe(1003);
+    const malformed = await join("M13-FRAMES");
+    const malformedClosed = closeCodeOf(malformed);
+    malformed.send("{not json");
+    expect(await malformedClosed).toBe(1008);
 
-  const oversized = await openRelaySocket("M13-FRAMES");
-  const oversizedClosed = closeCodeOf(oversized);
-  oversized.send("x".repeat(64 * 1024 + 1));
-  expect(await oversizedClosed).toBe(1009);
+    const binary = await join("M13-FRAMES");
+    const binaryClosed = closeCodeOf(binary);
+    binary.send(new Uint8Array([1, 2, 3]));
+    expect(await binaryClosed).toBe(1003);
 
-  sender.close();
-  receiver.close();
+    const oversized = await join("M13-FRAMES");
+    const oversizedClosed = closeCodeOf(oversized);
+    oversized.send("x".repeat(64 * 1024 + 1));
+    expect(await oversizedClosed).toBe(1009);
+  } finally {
+    for (const ws of sockets) {
+      ws.close();
+    }
+  }
 });
