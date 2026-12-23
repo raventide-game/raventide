@@ -26,15 +26,19 @@ import {
 } from "@raventide/engine";
 import {
   DEFAULT_PLAYER_NAME,
+  DEFAULT_RENOWN_TARGET_TEXT,
   MAX_BOT_SLOTS,
   MAX_PLAYER_NAME_LENGTH,
+  MAX_RENOWN_TARGET,
+  MIN_RENOWN_TARGET,
   SEED_ERROR_MESSAGE,
   botCountRange,
   buildGameConfigFromSetup,
   defaultBotPersonality,
   parseSeedInput,
   type BotPersonalityChoice,
-  type GameSetupResult
+  type GameSetupResult,
+  type VictorySetupInput
 } from "../setup/gameSetup";
 
 export interface GameSetupScreenProps {
@@ -175,6 +179,12 @@ export function GameSetupScreen({
     Array.from({ length: MAX_BOT_SLOTS }, (_, i) => defaultBotPersonality(i + 1))
   );
   const [seedInput, setSeedInput] = useState<string>(() => String(rollRandomSeed()));
+  const [victoryInput, setVictoryInput] = useState<VictorySetupInput>({
+    highKing: true,
+    faithHegemony: true,
+    sagaOfRenown: true,
+    renownTargetText: DEFAULT_RENOWN_TARGET_TEXT
+  });
 
   const [procSize, setProcSize] = useState<MapSizePreset>("small");
   const [procClimate, setProcClimate] = useState<MapClimate>("fjord");
@@ -332,7 +342,8 @@ export function GameSetupScreen({
       map,
       playerName,
       seedText: seedInput,
-      botPersonalities: botPersonalities.slice(0, botTotal)
+      botPersonalities: botPersonalities.slice(0, botTotal),
+      victory: victoryInput
     });
 
   const handleSelectTab = (nextTab: SetupTab): void => {
@@ -822,9 +833,61 @@ export function GameSetupScreen({
 
         <section className="settlement-section">
           <div className="hud-section-title">Victory Paths</div>
-          <div className="hud-muted" data-testid="setup-victory-info">
-            No victory path is implemented in the engine yet, so no path ends a match. Planned:
-            High King, Saga of Renown, and Faith Hegemony.
+          <div className="dip-select-group">
+            <label className="metric-label">
+              <input
+                type="checkbox"
+                data-testid="setup-victory-high-king"
+                checked={victoryInput.highKing}
+                onChange={(ev) => {
+                  const checked = ev.target.checked;
+                  setVictoryInput((prev) => ({ ...prev, highKing: checked }));
+                }}
+              />{" "}
+              High King: hold a strict majority of all settlements, vassals included
+            </label>
+            <label className="metric-label">
+              <input
+                type="checkbox"
+                data-testid="setup-victory-faith-hegemony"
+                checked={victoryInput.faithHegemony}
+                onChange={(ev) => {
+                  const checked = ev.target.checked;
+                  setVictoryInput((prev) => ({ ...prev, faithHegemony: checked }));
+                }}
+              />{" "}
+              Faith Hegemony: your faith holds a strict majority and you hold the most of it
+            </label>
+            <label className="metric-label">
+              <input
+                type="checkbox"
+                data-testid="setup-victory-saga-of-renown"
+                checked={victoryInput.sagaOfRenown}
+                onChange={(ev) => {
+                  const checked = ev.target.checked;
+                  setVictoryInput((prev) => ({ ...prev, sagaOfRenown: checked }));
+                }}
+              />{" "}
+              Saga of Renown: reach the renown target, or lead at turn 480
+            </label>
+            <label htmlFor="setup-renown-target-input" className="metric-label">
+              Renown target
+            </label>
+            <input
+              id="setup-renown-target-input"
+              type="number"
+              className="dip-select map-select-input"
+              data-testid="setup-renown-target-input"
+              value={victoryInput.renownTargetText}
+              min={MIN_RENOWN_TARGET}
+              max={MAX_RENOWN_TARGET}
+              step={1}
+              disabled={!victoryInput.sagaOfRenown}
+              onChange={(ev) => {
+                const renownTargetText = ev.target.value;
+                setVictoryInput((prev) => ({ ...prev, renownTargetText }));
+              }}
+            />
           </div>
         </section>
 

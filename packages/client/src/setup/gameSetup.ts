@@ -1,5 +1,6 @@
 import {
   BOT_PERSONALITIES,
+  DEFAULT_RENOWN_TARGET,
   MAX_MAP_PLAYERS,
   Xoshiro128StarStar,
   type BotPersonality,
@@ -13,14 +14,27 @@ export const MAX_PLAYER_NAME_LENGTH = 40;
 export const MAX_BOT_SLOTS = MAX_MAP_PLAYERS - 1;
 export const MAX_SETUP_SEED = 4294967295;
 export const SEED_ERROR_MESSAGE = `Seed must be a whole number from 0 to ${MAX_SETUP_SEED}.`;
+export const MIN_RENOWN_TARGET = 500;
+export const MAX_RENOWN_TARGET = 10000;
+export const DEFAULT_RENOWN_TARGET_TEXT = String(DEFAULT_RENOWN_TARGET);
+export const RENOWN_TARGET_ERROR_MESSAGE = `Renown target must be a whole number from ${MIN_RENOWN_TARGET} to ${MAX_RENOWN_TARGET}.`;
+export const NO_VICTORY_PATH_MESSAGE = "Enable at least one victory path.";
 
 export type BotPersonalityChoice = BotPersonality | "RANDOM";
+
+export interface VictorySetupInput {
+  readonly highKing: boolean;
+  readonly faithHegemony: boolean;
+  readonly sagaOfRenown: boolean;
+  readonly renownTargetText: string;
+}
 
 export interface GameSetupInput {
   readonly map: MapDefinition;
   readonly playerName: string;
   readonly seedText: string;
   readonly botPersonalities: readonly BotPersonalityChoice[];
+  readonly victory: VictorySetupInput;
 }
 
 export type GameSetupResult =
@@ -58,6 +72,14 @@ export function parseSeedInput(text: string): number | null {
   if (!/^\d+$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   if (!Number.isSafeInteger(parsed) || parsed > MAX_SETUP_SEED) return null;
+  return parsed;
+}
+
+export function parseRenownTargetInput(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (parsed < MIN_RENOWN_TARGET || parsed > MAX_RENOWN_TARGET) return null;
   return parsed;
 }
 
@@ -113,6 +135,15 @@ export function buildGameConfigFromSetup(input: GameSetupInput): GameSetupResult
     };
   }
 
+  const { victory } = input;
+  if (!victory.highKing && !victory.faithHegemony && !victory.sagaOfRenown) {
+    return { ok: false, error: NO_VICTORY_PATH_MESSAGE };
+  }
+  const renownTarget = parseRenownTargetInput(victory.renownTargetText);
+  if (renownTarget === null) {
+    return { ok: false, error: RENOWN_TARGET_ERROR_MESSAGE };
+  }
+
   const rng = Xoshiro128StarStar.fromSeed(seed);
   const personalities = input.botPersonalities.map((choice) =>
     choice === "RANDOM"
@@ -121,6 +152,14 @@ export function buildGameConfigFromSetup(input: GameSetupInput): GameSetupResult
   );
   return {
     ok: true,
-    config: buildMatchConfig(input.map, seed, personalities, playerName)
+    config: {
+      ...buildMatchConfig(input.map, seed, personalities, playerName),
+      victory: {
+        highKing: victory.highKing,
+        faithHegemony: victory.faithHegemony,
+        sagaOfRenown: victory.sagaOfRenown,
+        renownTarget
+      }
+    }
   };
 }

@@ -14,9 +14,17 @@ import {
   type GameSetupInput
 } from "../setup/gameSetup.js";
 
+const ALL_VICTORY_PATHS = {
+  highKing: true,
+  faithHegemony: true,
+  sagaOfRenown: true,
+  renownTargetText: "3000"
+};
+
 const OLD_DEFAULT_CONFIG: NewGameConfig = {
   seed: 79301,
   mapId: "twin-fjords",
+  victory: { highKing: true, faithHegemony: true, sagaOfRenown: true, renownTarget: 3000 },
   factions: [
     { id: "clan-bjorn", name: "Clan Bjorn", isHuman: true },
     {
@@ -34,6 +42,7 @@ function input(overrides: Partial<GameSetupInput> = {}): GameSetupInput {
     playerName: "Clan Bjorn",
     seedText: "79301",
     botPersonalities: ["MERCHANT_JARL"],
+    victory: ALL_VICTORY_PATHS,
     ...overrides
   };
 }
@@ -71,6 +80,40 @@ describe("M11 game setup config", () => {
   it("rejects a non-numeric or out-of-range seed", () => {
     for (const seedText of ["", "abc", "1.5", "-1", "4294967296"]) {
       expect(buildGameConfigFromSetup(input({ seedText })).ok).toBe(false);
+    }
+  });
+
+  it("passes the enabled victory paths and renown target into the config", () => {
+    const result = buildGameConfigFromSetup(
+      input({
+        victory: { highKing: false, faithHegemony: true, sagaOfRenown: true, renownTargetText: " 1500 " }
+      })
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.victory).toEqual({
+      highKing: false,
+      faithHegemony: true,
+      sagaOfRenown: true,
+      renownTarget: 1500
+    });
+  });
+
+  it("rejects a setup with no victory path enabled", () => {
+    const result = buildGameConfigFromSetup(
+      input({
+        victory: { highKing: false, faithHegemony: false, sagaOfRenown: false, renownTargetText: "3000" }
+      })
+    );
+    expect(result).toEqual({ ok: false, error: "Enable at least one victory path." });
+  });
+
+  it("rejects a renown target that is not a whole number within the allowed range", () => {
+    for (const renownTargetText of ["", "abc", "1.5", "-300", "499", "10001"]) {
+      const result = buildGameConfigFromSetup(
+        input({ victory: { ...ALL_VICTORY_PATHS, renownTargetText } })
+      );
+      expect(result.ok).toBe(false);
     }
   });
 
