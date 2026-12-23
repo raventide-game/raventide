@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, openBandPanel } from "./helpers";
 
 test("M14 an Iron Mine unlocks Axemen in the recruit panel", async ({ page }) => {
   const pageErrors: string[] = [];
@@ -9,10 +9,11 @@ test("M14 an Iron Mine unlocks Axemen in the recruit panel", async ({ page }) =>
 
   await startDefaultGame(page);
   await page.getByTestId("dismiss-first-turn-guide").click();
+  await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
 
-  await expect(page.getByTestId("recruit-card-AXEMEN")).toContainText("Locked: requires Bog Iron Pit");
+  await expect(page.getByTestId("recruit-card-AXEMEN")).toContainText("Requires Bog Iron Pit");
   await expect(page.getByTestId("recruit-AXEMEN")).toBeDisabled();
 
   await page.getByTestId("build-IRON_MINE").click();

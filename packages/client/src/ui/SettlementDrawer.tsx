@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { Tooltip } from "./Tooltip";
 import { buildRegimentTypeSummary, describeBuildingTier, formatCost } from "./summaries";
 import {
@@ -51,6 +51,7 @@ import {
   type SiegeState
 } from "@raventide/engine";
 import { formatStarvationCountdown } from "./turnReportLines";
+import { BUILDING_FLAVOUR, BuildingTile, ChainArrow } from "./BuildingTile";
 
 function regimentTypeTip(kind: RecruitableRegimentKind) {
   const detail = buildRegimentTypeSummary(kind);
@@ -533,31 +534,52 @@ export function SettlementDrawer({
                     }
                     return (
                       <div key={kind} className="building-card">
-                        <Tooltip
-                          content={
-                            <>
-                              <span className="band-tip-meaning">
-                                {spec.label} · {TRACK_LABEL[track]} track
-                              </span>
-                              {describeBuildingTier(spec).map((line) => (
-                                <span key={line}>{line}</span>
-                              ))}
-                              <span>
-                                Cost {formatCost(spec.cost)} · Build time {spec.buildTurns} turns
-                              </span>
-                            </>
-                          }
-                        >
-                          <div className="building-name">{spec.label}</div>
-                        </Tooltip>
-                        <div className="building-meta">
-                          {chain.category} · {formatCost(spec.cost)} · {spec.buildTurns}t
+                        <div className="chain-row">
+                          {chain.tiers.map((tierSpec, index) => (
+                            <Fragment key={tierSpec.tier}>
+                              {index > 0 && <ChainArrow />}
+                              <Tooltip
+                                content={
+                                  <>
+                                    <span className="band-tip-title">{tierSpec.label}</span>
+                                    <span className="band-tip-meaning">
+                                      {chain.category} · {TRACK_LABEL[track]} track
+                                    </span>
+                                    <span className="band-tip-meaning">{BUILDING_FLAVOUR[kind]}</span>
+                                    {describeBuildingTier(tierSpec).map((line) => (
+                                      <span key={line}>{line}</span>
+                                    ))}
+                                    <span>Build time {tierSpec.buildTurns} turns</span>
+                                    {index === 0 && disabledReasons.length > 0 && (
+                                      <span className="building-requirement">{disabledReasons[0]}</span>
+                                    )}
+                                  </>
+                                }
+                              >
+                                <div className="building-tile-trigger">
+                                  <BuildingTile
+                                    kind={kind}
+                                    label={tierSpec.label}
+                                    tier={tierSpec.tier}
+                                    cost={tierSpec.cost}
+                                    locked={index > 0 || !faithCheck.allowed}
+                                    unavailable={index === 0 && faithCheck.allowed && disabledReasons.length > 0}
+                                    requirement={
+                                      index > 0
+                                        ? `Upgrade from ${chain.tiers[index - 1]!.label}`
+                                        : !faithCheck.allowed
+                                          ? faithCheck.reason
+                                          : disabledReasons[0]
+                                    }
+                                  />
+                                </div>
+                              </Tooltip>
+                            </Fragment>
+                          ))}
                         </div>
-                        {!faithCheck.allowed && faithCheck.reason && (
-                          <div className="building-meta" style={{ color: "#ff9c94" }}>
-                            {faithCheck.reason}
-                          </div>
-                        )}
+                        <div className="building-meta">
+                          {chain.category} · {spec.buildTurns}t
+                        </div>
                         <button
                           type="button"
                           className="hud-btn-secondary"
@@ -679,8 +701,8 @@ export function SettlementDrawer({
                     {spec.turns}t
                   </div>
                   {lock !== null && (
-                    <div className="hud-muted" data-testid={`recruit-locked-${kind}`}>
-                      Locked: requires {lock}
+                    <div className="building-requirement" data-testid={`recruit-locked-${kind}`}>
+                      Requires {lock}
                     </div>
                   )}
                   <button

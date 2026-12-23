@@ -68,14 +68,14 @@ function openingTag(markup: string, testId: string): string {
 describe("M14 settlement UI", () => {
   it("shows a locked unit with the building it requires and disables its recruit button", () => {
     const markup = render();
-    expect(markup).toContain("Locked: requires Bog Iron Pit");
+    expect(markup).toContain("Requires Bog Iron Pit");
     expect(openingTag(markup, "recruit-AXEMEN")).toContain("disabled");
     const withMine = render({
       settlement: settlement({
         buildings: [{ kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 }]
       })
     });
-    expect(withMine).not.toContain("Locked: requires Bog Iron Pit");
+    expect(withMine).not.toContain("Requires Bog Iron Pit");
     expect(openingTag(withMine, "recruit-AXEMEN")).not.toContain("disabled");
   });
 
