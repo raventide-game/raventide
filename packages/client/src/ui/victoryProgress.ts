@@ -24,14 +24,14 @@ export function buildVictoryProgressRows(state: GameState, factionId: string): V
   const owned = (id: string): number => state.settlements.filter((s) => s.factionId === id).length;
   const player = state.factions.find((f) => f.id === factionId);
   const rows: VictoryProgressRow[] = [];
+  let held = owned(factionId);
+  for (const rel of state.diplomaticRelations) {
+    if (rel.status !== "WAR" && rel.overlordId === factionId && rel.vassalId !== null) {
+      held += owned(rel.vassalId);
+    }
+  }
 
   if (rules.highKing) {
-    let held = owned(factionId);
-    for (const rel of state.diplomaticRelations) {
-      if (rel.status !== "WAR" && rel.overlordId === factionId && rel.vassalId !== null) {
-        held += owned(rel.vassalId);
-      }
-    }
     rows.push({
       path: "HIGH_KING",
       label: VICTORY_PATH_LABELS.HIGH_KING,
@@ -45,10 +45,7 @@ export function buildVictoryProgressRows(state: GameState, factionId: string): V
     if (faithPath === "NORSE_TRADITIONAL") {
       detail = "Choose a faith path to qualify";
     } else {
-      const members = state.factions.filter((f) => f.religion.faithPath === faithPath);
-      const held = members.reduce((sum, f) => sum + owned(f.id), 0);
-      const leads = members.every((m) => m.id === factionId || owned(m.id) < owned(factionId));
-      detail = `${held}/${needed} settlements of your faith, ${leads ? "you hold the most" : "you do not hold the most"}`;
+      detail = `${held}/${needed} settlements held by you and your vassals; your faith needs a majority and you must hold the most`;
     }
     rows.push({ path: "FAITH_HEGEMONY", label: VICTORY_PATH_LABELS.FAITH_HEGEMONY, detail });
   }

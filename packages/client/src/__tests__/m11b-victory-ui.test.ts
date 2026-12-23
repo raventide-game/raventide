@@ -59,6 +59,28 @@ describe("M11b victory progress rows", () => {
     expect(saga?.detail).toContain(`120/${DEFAULT_RENOWN_TARGET} renown`);
   });
 
+  it("keeps other factions' settlement counts and standing out of the saga progress", () => {
+    const rival = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === "p1" ? { ...f, renown: 120 } : { ...f, renown: 900 }
+      )
+    };
+    const saga = buildVictoryProgressRows(rival, "p1").find((r) => r.path === "SAGA_OF_RENOWN");
+    expect(saga?.detail).toBe(`120/${DEFAULT_RENOWN_TARGET} renown, or the most at turn 480`);
+  });
+
+  it("shows only the viewer's holdings in the faith progress", () => {
+    const sameFaith = {
+      ...base,
+      factions: base.factions.map((f) => ({ ...f, religion: { ...f.religion, faithPath: "CHRISTIAN" as const } }))
+    };
+    const faith = buildVictoryProgressRows(sameFaith, "p1").find((r) => r.path === "FAITH_HEGEMONY");
+    expect(faith?.detail).toBe(
+      "1/2 settlements held by you and your vassals; your faith needs a majority and you must hold the most"
+    );
+  });
+
   it("asks for a chosen faith path before showing faith progress", () => {
     const faith = buildVictoryProgressRows(base, "p1").find((r) => r.path === "FAITH_HEGEMONY");
     expect(faith?.detail).toContain("Choose a faith path");
