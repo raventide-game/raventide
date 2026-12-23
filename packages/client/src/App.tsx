@@ -3045,7 +3045,7 @@ export function App() {
           data-testid="open-multiplayer-btn"
           disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
           title="Host or join a peer-to-peer WebRTC simultaneous multiplayer match"
-          onClick={openMultiplayerModal}
+          onClick={() => openMultiplayerModal()}
         >
           <span>Multiplayer (P2P)</span>
           {mpSnapshot.mode === "lobby" && (

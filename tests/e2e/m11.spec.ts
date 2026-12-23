@@ -308,3 +308,19 @@ test("M11 Multiplayer cancelled from the main menu returns to the menu", async (
   expect(pageErrors).toEqual([]);
 });
 
+test("M11 Multiplayer opened from the game band cancels back to the game", async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+
+  await startDefaultGame(page);
+  await page.getByTestId("open-multiplayer-btn").click();
+  await expect(page.getByTestId("mp-modal")).toBeVisible();
+  await page.getByTestId("mp-close-btn").click();
+
+  await expect(page.getByTestId("mp-modal")).toHaveCount(0);
+  await expect(page.getByTestId("top-band")).toBeVisible();
+  await expect(page.getByTestId("main-menu")).toHaveCount(0);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
