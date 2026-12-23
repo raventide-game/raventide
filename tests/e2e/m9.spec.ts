@@ -96,6 +96,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
       await expect(page.getByTestId("mp-modal")).toBeVisible();
       await page.getByTestId("mp-room-code").fill(roomCode);
       await page.getByTestId("mp-player-name").fill(playerNames[i]!);
+      await page.getByTestId("mp-relay-enabled").uncheck();
       await page.getByTestId("mp-join-room-btn").click();
     }
 

@@ -16,12 +16,14 @@ import {
   MAX_P2P_MESSAGE_BYTES,
   MAX_PEER_ID_LENGTH,
   MAX_PEERS_PER_ROOM,
+  DEFAULT_RELAY_URL,
   MAX_SIGNAL_FRAME_BYTES,
   RTC_DATA_CHANNEL_LABEL,
   sanitizeRoomCode,
   type TransportStatus
 } from "../net/transport";
 import {
+  DEFAULT_ICE_SERVERS,
   hasForbiddenKeys,
   MAX_PENDING_SIG_VERIFICATIONS,
   REQUIRED_SELF_CERT_PEER_ID_RE,
@@ -921,14 +923,136 @@ describe("M9 WebRtcMeshTransport", () => {
     await flushAsync();
 
     expect(wsHub.urlsOpened).toEqual([
-      "wss://relay.example.test/signal",
-      "wss://relay.example.test/signal"
+      "wss://relay.example.test/signal/WS-ROOM",
+      "wss://relay.example.test/signal/WS-ROOM"
     ]);
     expect(wsPeerA.getConnectedPeers()).toEqual(["peer-b"]);
     expect(wsPeerB.getConnectedPeers()).toEqual(["peer-a"]);
 
     wsPeerA.disconnect();
     wsPeerB.disconnect();
+  });
+
+  it("passes the default public STUN servers to RTCPeerConnection on the manual SDP path", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const configs: RTCConfiguration[] = [];
+    const peer = new WebRtcMeshTransport({
+      roomId: "ICE-ROOM",
+      localPeerId: "peer-ice",
+      createPeerConnection: (config) => {
+        configs.push(config);
+        return rtcNet.createPeerConnection(config);
+      },
+      createBroadcastChannel: null
+    });
+    await peer.connect({});
+    await peer.createManualOffer();
+
+    expect(configs[0]?.iceServers).toEqual(DEFAULT_ICE_SERVERS);
+    peer.disconnect();
+  });
+
+  it("lists only public STUN servers in the defaults and no TURN server", () => {
+    expect(DEFAULT_ICE_SERVERS).toEqual([
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ]);
+  });
+
+  it("uses an explicit iceServers option instead of the defaults", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const configs: RTCConfiguration[] = [];
+    const peer = new WebRtcMeshTransport({
+      roomId: "ICE-OVERRIDE",
+      localPeerId: "peer-ice-override",
+      iceServers: [],
+      createPeerConnection: (config) => {
+        configs.push(config);
+        return rtcNet.createPeerConnection(config);
+      },
+      createBroadcastChannel: null
+    });
+    await peer.connect({});
+    await peer.createManualOffer();
+
+    expect(configs[0]?.iceServers).toEqual([]);
+    peer.disconnect();
+  });
+
+  it("appends the room code as the path of the relay URL", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const wsHub = new FakeWebSocketHub();
+    const peer = new WebRtcMeshTransport({
+      roomId: "PATH-ROOM",
+      localPeerId: "peer-path",
+      relayUrl: `${DEFAULT_RELAY_URL}/`,
+      createPeerConnection: rtcNet.createPeerConnection,
+      createBroadcastChannel: null,
+      createWebSocket: wsHub.createWebSocket
+    });
+    await peer.connect({});
+    peer.disconnect();
+
+    expect(wsHub.urlsOpened).toEqual([`${DEFAULT_RELAY_URL}/PATH-ROOM`]);
+  });
+
+  it("requires wss:// for remote relays and accepts ws:// only on loopback hosts", async () => {
+    const rtcNet = new FakeRtcNetwork();
+    const wsHub = new FakeWebSocketHub();
+    const errors: string[] = [];
+    for (const relayUrl of ["ws://relay.example.test", "ws://192.168.1.5:8787"]) {
+      const peer = new WebRtcMeshTransport({
+        roomId: "LOOP-ROOM",
+        localPeerId: "peer-loop",
+        relayUrl,
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: null,
+        createWebSocket: wsHub.createWebSocket
+      });
+      await peer.connect({ onError: (detail) => errors.push(detail) });
+      peer.disconnect();
+    }
+    expect(wsHub.urlsOpened).toEqual([]);
+    expect(errors).toHaveLength(2);
+
+    for (const relayUrl of ["ws://127.0.0.1:8787", "ws://localhost:8787"]) {
+      const peer = new WebRtcMeshTransport({
+        roomId: "LOOP-ROOM",
+        localPeerId: "peer-loop",
+        relayUrl,
+        createPeerConnection: rtcNet.createPeerConnection,
+        createBroadcastChannel: null,
+        createWebSocket: wsHub.createWebSocket
+      });
+      await peer.connect({});
+      peer.disconnect();
+    }
+    expect(wsHub.urlsOpened).toEqual([
+      "ws://127.0.0.1:8787/LOOP-ROOM",
+      "ws://localhost:8787/LOOP-ROOM"
+    ]);
+  });
+
+  it("joins the default relay unless the caller overrides it or turns the relay off", async () => {
+    const seenRelayUrls: (string | undefined)[] = [];
+    const controller = new MultiplayerController({
+      createTransport: (options) => {
+        seenRelayUrls.push(options.relayUrl);
+        throw new Error("stop after capturing options");
+      }
+    });
+    const base = { roomCode: "DEFAULT-RELAY", playerName: "Jarl" };
+    await controller.joinRoom(base);
+    await controller.joinRoom({ ...base, relayUrl: "ws://127.0.0.1:8787" });
+    await controller.joinRoom({ ...base, relayUrl: "   " });
+    await controller.joinRoom({ ...base, relayUrl: null });
+
+    expect(seenRelayUrls).toEqual([
+      DEFAULT_RELAY_URL,
+      "ws://127.0.0.1:8787",
+      DEFAULT_RELAY_URL,
+      undefined
+    ]);
   });
 
   it("buffers signed early ICE candidates until remoteDescription is set and handles polite peer glare before open", async () => {

@@ -4131,11 +4131,7 @@ export function App() {
         defaultSeed={gameState.seed}
         onClose={closeMultiplayerModal}
         onJoinRoom={async (roomCode, playerName, relayUrl) => {
-          await mpControllerRef.current?.joinRoom({
-            roomCode,
-            playerName,
-            ...(relayUrl ? { relayUrl } : {})
-          });
+          await mpControllerRef.current?.joinRoom({ roomCode, playerName, relayUrl });
         }}
         onStartMatch={(seed) => {
           mpControllerRef.current?.startMatch(activeMapDef, seed);

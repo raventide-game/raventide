@@ -29,6 +29,11 @@ export {
 };
 
 const SIGNAL_CHANNEL_PREFIX = "raventide-signal-v1:";
+export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" }
+];
+const LOOPBACK_RELAY_HOSTS = new Set<string>(["localhost", "127.0.0.1", "[::1]"]);
 const CHUNK_PAYLOAD_CHARS = 16_384;
 const MAX_CHUNKS_PER_MESSAGE = 512;
 const MAX_INFLIGHT_CHUNKS_PER_PEER = 32;
@@ -670,7 +675,24 @@ function parseManualSdpToken(rawToken: string, expectedKind: "offer" | "answer")
 }
 
 function isValidRelayUrl(url: string): boolean {
-  return /^wss?:\/\/\S+$/i.test(url);
+  if (!/^wss?:\/\/\S+$/i.test(url)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "wss:" ||
+      (parsed.protocol === "ws:" && LOOPBACK_RELAY_HOSTS.has(parsed.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function relayRoomUrl(relayUrl: string, roomId: string): string {
+  const url = new URL(relayUrl);
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/${roomId}`;
+  return url.toString();
 }
 
 export class WebRtcMeshTransport implements IPeerTransport {
@@ -759,7 +781,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     this.providedIdentity = options.identity;
     this.cryptoEnabled = hasWebCryptoSubtle();
     this.relayUrl = options.relayUrl?.trim() || undefined;
-    this.iceServers = options.iceServers ? [...options.iceServers] : [];
+    this.iceServers = options.iceServers ? [...options.iceServers] : [...DEFAULT_ICE_SERVERS];
     this.manualIceGatherTimeoutMs =
       options.manualIceGatherTimeoutMs ?? DEFAULT_MANUAL_ICE_GATHER_TIMEOUT_MS;
     this.manualOfferTimeoutMs =
@@ -883,9 +905,9 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
     if (this.relayUrl) {
       if (!isValidRelayUrl(this.relayUrl)) {
-        this.emitError(`Invalid relayUrl (must start with ws:// or wss://): ${this.relayUrl}`);
+        this.emitError(`Invalid relayUrl (must be wss://, or ws:// on localhost): ${this.relayUrl}`);
       } else {
-        this.openRelaySocket(this.relayUrl);
+        this.openRelaySocket(relayRoomUrl(this.relayUrl, this.roomId));
       }
     }
 

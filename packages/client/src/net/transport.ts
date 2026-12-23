@@ -5,6 +5,7 @@ export const MAX_SIGNAL_FRAME_BYTES = 64 * 1024;
 export const HANDSHAKE_TIMEOUT_MS = 15_000;
 export const ICE_DISCONNECT_GRACE_MS = 2_000;
 export const RTC_DATA_CHANNEL_LABEL = "raventide-p2p-v1";
+export const DEFAULT_RELAY_URL = "wss://relay.raventi.de";
 
 const SAFE_ASCII_ID_RE = /^[\x21-\x7e]{1,64}$/;
 const BASE64URL_RE = /^[A-Za-z0-9_-]{1,128}$/;

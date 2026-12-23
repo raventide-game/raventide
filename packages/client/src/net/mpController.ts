@@ -25,6 +25,7 @@ import {
   type TurnResult
 } from "@raventide/engine";
 import {
+  DEFAULT_RELAY_URL,
   MAX_SIGNAL_FRAME_BYTES,
   generatePeerId,
   generateTurnNonce,
@@ -67,7 +68,7 @@ export interface MpControllerSnapshot {
 export interface JoinRoomParams {
   readonly roomCode: string;
   readonly playerName: string;
-  readonly relayUrl?: string;
+  readonly relayUrl?: string | null | undefined;
   readonly preferredPeerId?: string;
 }
 
@@ -260,7 +261,8 @@ export class MultiplayerController {
 
     const cleanName = sanitizePlayerName(params.playerName);
     const trimmedPreferred = params.preferredPeerId?.trim() ?? "";
-    const cleanRelayUrl = params.relayUrl?.trim() || undefined;
+    const cleanRelayUrl =
+      params.relayUrl === null ? undefined : params.relayUrl?.trim() || DEFAULT_RELAY_URL;
     const epoch = ++this.connectionEpoch;
 
     let identity: PeerSigningIdentity | undefined;

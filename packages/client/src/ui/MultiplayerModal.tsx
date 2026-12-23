@@ -7,7 +7,11 @@ import {
 } from "react";
 import type { FactionId, MapDefinition } from "@raventide/engine";
 import type { MpControllerSnapshot } from "../net/mpController";
-import type { ManualSdpAnswerResult, ManualSdpOfferResult } from "../net/transport";
+import {
+  DEFAULT_RELAY_URL,
+  type ManualSdpAnswerResult,
+  type ManualSdpOfferResult
+} from "../net/transport";
 
 export interface MultiplayerModalProps {
   readonly open: boolean;
@@ -15,7 +19,11 @@ export interface MultiplayerModalProps {
   readonly activeMapDef: MapDefinition;
   readonly defaultSeed: number;
   readonly onClose: () => void;
-  readonly onJoinRoom: (roomCode: string, playerName: string, relayUrl?: string) => Promise<void>;
+  readonly onJoinRoom: (
+    roomCode: string,
+    playerName: string,
+    relayUrl: string | null | undefined
+  ) => Promise<void>;
   readonly onStartMatch: (seed: number) => void;
   readonly onCommitTurn: () => void;
   readonly onVoteBotTakeover: (factionId: FactionId) => void;
@@ -113,6 +121,7 @@ export function MultiplayerModal({
   const [roomCodeInput, setRoomCodeInput] = useState<string>(DEFAULT_ROOM_CODE);
   const [playerNameInput, setPlayerNameInput] = useState<string>(DEFAULT_PLAYER_NAME);
   const [relayUrlInput, setRelayUrlInput] = useState<string>("");
+  const [relayEnabled, setRelayEnabled] = useState<boolean>(true);
   const [matchSeedInput, setMatchSeedInput] = useState<string>(String(defaultSeed));
   const [isJoining, setIsJoining] = useState<boolean>(false);
 
@@ -304,7 +313,7 @@ export function MultiplayerModal({
     clearLocalFeedback();
     try {
       const relay = relayUrlInput.trim();
-      await onJoinRoom(roomCodeInput, playerNameInput, relay || undefined);
+      await onJoinRoom(roomCodeInput, playerNameInput, relayEnabled ? relay || undefined : null);
       if (!mountedRef.current || asyncEpochRef.current !== epoch) return;
     } catch (err) {
       if (mountedRef.current && asyncEpochRef.current === epoch) {
@@ -584,8 +593,18 @@ export function MultiplayerModal({
                   </div>
 
                   <div className="dip-select-group mp-form-span-full">
+                    <label htmlFor="mp-relay-enabled-input" className="metric-label">
+                      <input
+                        id="mp-relay-enabled-input"
+                        type="checkbox"
+                        data-testid="mp-relay-enabled"
+                        checked={relayEnabled}
+                        onChange={(ev) => setRelayEnabled(ev.target.checked)}
+                      />{" "}
+                      Use WebSocket signaling relay
+                    </label>
                     <label htmlFor="mp-relay-url-input" className="metric-label">
-                      WebSocket Signaling Relay (Optional)
+                      Relay URL override
                     </label>
                     <input
                       id="mp-relay-url-input"
@@ -593,8 +612,9 @@ export function MultiplayerModal({
                       className="dip-select map-select-input mp-input"
                       data-testid="mp-relay-url"
                       value={relayUrlInput}
+                      disabled={!relayEnabled}
                       onChange={(ev) => setRelayUrlInput(ev.target.value)}
-                      placeholder="Optional ws:// or wss:// signaling relay (blank = local/same-origin)"
+                      placeholder={`Blank = ${DEFAULT_RELAY_URL}`}
                     />
                   </div>
                 </div>
