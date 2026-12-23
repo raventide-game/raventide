@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeStateHash,
   createInitialState,
+  DEFAULT_RENOWN_TARGET,
   HexMap,
   MAX_MAP_PLAYERS,
   TWIN_FJORDS_MAP,
@@ -115,6 +116,22 @@ describe("M11 game setup config", () => {
       );
       expect(result.ok).toBe(false);
     }
+  });
+
+  it("ignores an invalid renown target when the Saga of Renown path is disabled", () => {
+    const result = buildGameConfigFromSetup(
+      input({
+        victory: { highKing: true, faithHegemony: false, sagaOfRenown: false, renownTargetText: "" }
+      })
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.victory).toEqual({
+      highKing: true,
+      faithHegemony: false,
+      sagaOfRenown: false,
+      renownTarget: DEFAULT_RENOWN_TARGET
+    });
   });
 
   it("rejects an empty player clan name", () => {

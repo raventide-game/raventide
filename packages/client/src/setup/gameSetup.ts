@@ -139,7 +139,9 @@ export function buildGameConfigFromSetup(input: GameSetupInput): GameSetupResult
   if (!victory.highKing && !victory.faithHegemony && !victory.sagaOfRenown) {
     return { ok: false, error: NO_VICTORY_PATH_MESSAGE };
   }
-  const renownTarget = parseRenownTargetInput(victory.renownTargetText);
+  const renownTarget = victory.sagaOfRenown
+    ? parseRenownTargetInput(victory.renownTargetText)
+    : DEFAULT_RENOWN_TARGET;
   if (renownTarget === null) {
     return { ok: false, error: RENOWN_TARGET_ERROR_MESSAGE };
   }
