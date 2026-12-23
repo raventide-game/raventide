@@ -171,6 +171,18 @@ describe("M11b victory: Faith Hegemony", () => {
     expect(result).toBeNull();
   });
 
+  it("does not let a faith bloc win when its leader holds half or less of the bloc", () => {
+    const result = evaluate(
+      factionsWith({
+        p1: { faith: "CHRISTIAN" },
+        p2: { faith: "CHRISTIAN" },
+        p3: { faith: "CHRISTIAN" }
+      }),
+      settlementsOwned({ p1: 3, p2: 2, p3: 1 })
+    );
+    expect(result).toBeNull();
+  });
+
   it("ignores the traditional Norse path because it is not a chosen faith", () => {
     const result = evaluate(
       factionsWith({ p1: { faith: "NORSE_TRADITIONAL" } }),

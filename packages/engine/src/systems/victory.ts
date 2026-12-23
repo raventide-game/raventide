@@ -101,7 +101,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
           tied = true;
         }
       }
-      if (leader !== null && !tied) {
+      if (leader !== null && !tied && 2 * (owned.get(leader.id) ?? 0) > held) {
         return { factionId: leader.id, path: "FAITH_HEGEMONY", turn };
       }
     }
