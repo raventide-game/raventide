@@ -4,7 +4,8 @@ import {
   type AxialCoord,
   type FactionId,
   type HexDirection,
-  type HexMap
+  type HexMap,
+  VISIBILITY_VISIBLE
 } from "@raventide/engine";
 
 export interface TerritorySeat {
@@ -68,8 +69,9 @@ export function computeTerritoryBorderEdges(
 
 export function isSettlementNameplateVisible(
   tileIndex: number,
-  visibilityTiers: Uint8Array | null
+  visibilityTiers: Uint8Array | null,
+  isOwn: boolean
 ): boolean {
   if (tileIndex < 0) return false;
-  return visibilityTiers === null || (visibilityTiers[tileIndex] ?? 0) > 0;
+  return isOwn || visibilityTiers === null || visibilityTiers[tileIndex] === VISIBILITY_VISIBLE;
 }

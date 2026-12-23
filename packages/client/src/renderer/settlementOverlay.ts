@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Settlement } from "@raventide/engine";
+import type { FactionId, Settlement } from "@raventide/engine";
 import { hexEdgeEndpoints, WATER_LEVEL, type TerrainField } from "./terrainMath";
 import {
   computeTerritoryBorderEdges,
@@ -10,7 +10,11 @@ import { factionPalette } from "./warbandRenderer";
 
 export interface SettlementOverlayBundle {
   readonly borderMesh: THREE.Mesh;
-  sync(settlements: readonly Settlement[], visibilityTiers: Uint8Array | null): void;
+  sync(
+    settlements: readonly Settlement[],
+    viewerFactionId: FactionId,
+    visibilityTiers: Uint8Array | null
+  ): void;
   setVisibility(visibilityTiers: Uint8Array | null): void;
   updateLabels(camera: THREE.Camera, width: number, height: number): void;
   dispose(): void;
@@ -23,9 +27,11 @@ const BORDER_SEGMENTS = 4;
 const NAMEPLATE_LIFT = 1.1;
 
 interface Nameplate {
-  readonly el: HTMLDivElement;
+  readonly settlement: Settlement;
+  readonly isOwn: boolean;
   readonly tileIndex: number;
   readonly anchor: THREE.Vector3;
+  el: HTMLDivElement | null;
 }
 
 function isUnobstructed(container: HTMLElement, x: number, y: number): boolean {
@@ -57,6 +63,7 @@ export function createSettlementOverlay(
   container.appendChild(layer);
 
   let settlements: readonly Settlement[] = [];
+  let viewer: FactionId | null = null;
   let tiers: Uint8Array | null = null;
   let plates: Nameplate[] = [];
   const projected = new THREE.Vector3();
@@ -112,29 +119,33 @@ export function createSettlementOverlay(
     borderMesh.visible = v > 0;
   };
 
+  const createPlateElement = (s: Settlement): HTMLDivElement => {
+    const el = document.createElement("div");
+    el.className = s.isCapital ? "settlement-nameplate is-capital" : "settlement-nameplate";
+    el.dataset.settlementId = s.id;
+    el.style.setProperty(
+      "--faction-color",
+      `#${factionPalette(s.factionId).primary.toString(16).padStart(6, "0")}`
+    );
+    el.style.setProperty(
+      "--faction-accent",
+      `#${factionPalette(s.factionId).accent.toString(16).padStart(6, "0")}`
+    );
+    const shield = document.createElement("span");
+    shield.className = "settlement-nameplate__shield";
+    shield.textContent = String(s.hallTier);
+    const name = document.createElement("span");
+    name.className = "settlement-nameplate__name";
+    name.textContent = s.name;
+    el.append(shield, name);
+    layer.appendChild(el);
+    return el;
+  };
+
   const rebuildPlates = (): void => {
     layer.replaceChildren();
     plates = settlements.map((s) => {
       const tileIndex = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
-      const el = document.createElement("div");
-      el.className = s.isCapital ? "settlement-nameplate is-capital" : "settlement-nameplate";
-      el.dataset.settlementId = s.id;
-      el.style.setProperty(
-        "--faction-color",
-        `#${factionPalette(s.factionId).primary.toString(16).padStart(6, "0")}`
-      );
-      el.style.setProperty(
-        "--faction-accent",
-        `#${factionPalette(s.factionId).accent.toString(16).padStart(6, "0")}`
-      );
-      const shield = document.createElement("span");
-      shield.className = "settlement-nameplate__shield";
-      shield.textContent = String(s.hallTier);
-      const name = document.createElement("span");
-      name.className = "settlement-nameplate__name";
-      name.textContent = s.name;
-      el.append(shield, name);
-      layer.appendChild(el);
       const anchor =
         tileIndex === -1
           ? new THREE.Vector3()
@@ -143,14 +154,19 @@ export function createSettlementOverlay(
               Math.max(WATER_LEVEL, field.tileCenters[tileIndex * 3 + 1]!) + NAMEPLATE_LIFT,
               field.tileCenters[tileIndex * 3 + 2]!
             );
-      return { el, tileIndex, anchor };
+      return { settlement: s, isOwn: s.factionId === viewer, tileIndex, anchor, el: null };
     });
   };
 
   return {
     borderMesh,
-    sync(next: readonly Settlement[], visibilityTiers: Uint8Array | null): void {
+    sync(
+      next: readonly Settlement[],
+      viewerFactionId: FactionId,
+      visibilityTiers: Uint8Array | null
+    ): void {
       const platesChanged =
+        viewerFactionId !== viewer ||
         next.length !== settlements.length ||
         next.some((s, i) => {
           const prev = settlements[i];
@@ -164,6 +180,7 @@ export function createSettlementOverlay(
           );
         });
       settlements = next;
+      viewer = viewerFactionId;
       tiers = visibilityTiers;
       if (platesChanged) rebuildPlates();
       rebuildBorders();
@@ -174,21 +191,23 @@ export function createSettlementOverlay(
     },
     updateLabels(camera: THREE.Camera, width: number, height: number): void {
       for (const plate of plates) {
-        let visible = isSettlementNameplateVisible(plate.tileIndex, tiers);
+        if (!isSettlementNameplateVisible(plate.tileIndex, tiers, plate.isOwn)) {
+          if (plate.el) plate.el.hidden = true;
+          continue;
+        }
+        plate.el ??= createPlateElement(plate.settlement);
+        projected.copy(plate.anchor).project(camera);
+        const visible = projected.z > -1 && projected.z < 1;
         if (visible) {
-          projected.copy(plate.anchor).project(camera);
-          visible = projected.z > -1 && projected.z < 1;
-          if (visible) {
-            const x = ((projected.x + 1) / 2) * width;
-            const y = ((1 - projected.y) / 2) * height;
-            plate.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-          }
+          const x = ((projected.x + 1) / 2) * width;
+          const y = ((1 - projected.y) / 2) * height;
+          plate.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         }
         plate.el.hidden = !visible;
       }
       if (typeof document.elementFromPoint !== "function") return;
       for (const plate of plates) {
-        if (plate.el.hidden) continue;
+        if (!plate.el || plate.el.hidden) continue;
         const rect = plate.el.getBoundingClientRect();
         plate.el.hidden = !(
           isUnobstructed(container, rect.left, rect.top) &&

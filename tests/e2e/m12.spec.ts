@@ -84,6 +84,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   await page.getByTestId("cam-zoom-in").click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-closeup.png" });
+  const foggedPlates = await page.locator(".settlement-nameplate").count();
 
   await openBandMenu(page, "settings");
   await page.getByTestId("fow-toggle-btn").click();
@@ -92,6 +93,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   await page.getByTestId("cam-reset").click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-overview.png" });
+  expect(await page.locator(".settlement-nameplate").count()).toBeGreaterThan(foggedPlates);
   const overviewStats = await renderStats(page);
   console.log(`M12 render stats: ${JSON.stringify(overviewStats)}`);
   expect(overviewStats.drawCalls).toBeLessThanOrEqual(60);

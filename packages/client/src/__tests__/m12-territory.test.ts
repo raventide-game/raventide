@@ -62,21 +62,30 @@ describe("M12 territory borders", () => {
     expect(edges).toContainEqual({ tileIndex: eastIdx, dir: 3, factionId: "clan-astrid" });
   });
 
-  it("hides borders and nameplates on unexplored hexes", () => {
+  it("hides borders on unexplored hexes", () => {
     const center = findInlandCenter(2);
-    const centerIdx = hexMap.getTileIndex(center.q, center.r);
     const owners = computeTerritoryOwners(hexMap, [
       { id: "s1", factionId: "clan-bjorn", coord: center, isCapital: false }
     ]);
     const tiers = new Uint8Array(hexMap.tiles.length);
     expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(0);
-    expect(isSettlementNameplateVisible(centerIdx, tiers)).toBe(false);
 
     for (const c of hexSpiral(center, 1)) tiers[hexMap.getTileIndex(c.q, c.r)] = 1;
     expect(computeTerritoryBorderEdges(hexMap, owners, tiers)).toHaveLength(18);
-    expect(isSettlementNameplateVisible(centerIdx, tiers)).toBe(true);
-    expect(isSettlementNameplateVisible(centerIdx, null)).toBe(true);
-    expect(isSettlementNameplateVisible(-1, null)).toBe(false);
+  });
+
+  it("shows own nameplates always and enemy nameplates only while their hex is visible", () => {
+    const center = findInlandCenter(2);
+    const centerIdx = hexMap.getTileIndex(center.q, center.r);
+    const tiers = new Uint8Array(hexMap.tiles.length);
+    expect(isSettlementNameplateVisible(centerIdx, tiers, true)).toBe(true);
+    expect(isSettlementNameplateVisible(centerIdx, tiers, false)).toBe(false);
+    tiers[centerIdx] = 1;
+    expect(isSettlementNameplateVisible(centerIdx, tiers, false)).toBe(false);
+    tiers[centerIdx] = 2;
+    expect(isSettlementNameplateVisible(centerIdx, tiers, false)).toBe(true);
+    expect(isSettlementNameplateVisible(centerIdx, null, false)).toBe(true);
+    expect(isSettlementNameplateVisible(-1, null, true)).toBe(false);
   });
 
   it("never claims deep sea", () => {

@@ -949,8 +949,8 @@ export function App() {
   }, [gameState.warbands, activeFactionId, playerVisibility, fogEnabled, selectedWarbandId]);
 
   useEffect(() => {
-    sceneRef.current?.syncSettlements(gameState.settlements);
-  }, [gameState.settlements]);
+    sceneRef.current?.syncSettlements(gameState.settlements, activeFactionId);
+  }, [gameState.settlements, activeFactionId]);
 
   useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;

@@ -66,7 +66,7 @@ export interface WorldSceneHandle {
     selectedWarbandId: string | null
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
-  syncSettlements(settlements: readonly Settlement[]): void;
+  syncSettlements(settlements: readonly Settlement[], viewerFactionId: FactionId): void;
   animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void;
   getWarbandRenderState(warbandId: string): { coord: AxialCoord; animating: boolean } | null;
   setHexGridMode(mode: HexGridMode): void;
@@ -954,9 +954,9 @@ export function mountWorldScene(
         if (disposed) return;
         warbandBundle.setReachableTiles(tiles, visibility);
       },
-      syncSettlements(settlements: readonly Settlement[]): void {
+      syncSettlements(settlements: readonly Settlement[], viewerFactionId: FactionId): void {
         if (disposed) return;
-        settlementOverlay.sync(settlements, currentVisibilityTiers);
+        settlementOverlay.sync(settlements, viewerFactionId, currentVisibilityTiers);
         wakeRenderLoop();
       },
       animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {
