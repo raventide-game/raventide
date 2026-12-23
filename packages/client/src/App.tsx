@@ -1397,7 +1397,11 @@ export function App() {
     const nextState = createInitialState(config, nextHexMap);
     stateGenRef.current += 1;
     autoSaveSeqRef.current += 1;
-    autoSaveChainRef.current = autoSaveChainRef.current.then(() => clearAutoSave());
+    autoSaveChainRef.current = autoSaveChainRef.current.then(async () => {
+      if (!(await clearAutoSave())) {
+        setSaveStatus({ kind: "err", message: "Previous auto-save could not be cleared and may still load" });
+      }
+    });
     setAutoSaveMeta(null);
     setMatchNonce((n) => n + 1);
     setHoveredTile(null);

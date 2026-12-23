@@ -121,11 +121,11 @@ export async function readAutoSave(): Promise<StoredAutoSave | null> {
   }
 }
 
-export async function clearAutoSave(): Promise<void> {
+export async function clearAutoSave(): Promise<boolean> {
   let db: IDBDatabase | null = null;
   try {
     db = await openSaveDb();
-    if (!db) return;
+    if (!db) return true;
     await new Promise<void>((resolve, reject) => {
       const tx = db!.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).delete(LATEST_KEY);
@@ -133,8 +133,9 @@ export async function clearAutoSave(): Promise<void> {
       tx.onerror = () => reject(tx.error ?? new Error("IndexedDB auto-save clear failed"));
       tx.onabort = () => reject(tx.error ?? new Error("IndexedDB auto-save clear aborted"));
     });
+    return true;
   } catch {
-    return;
+    return false;
   } finally {
     db?.close();
   }
