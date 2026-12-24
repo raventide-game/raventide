@@ -329,13 +329,13 @@ interface BatchShadow {
 
 const MAX_PATH_SEARCH_DISTANCE = 128;
 const BOT_WEAK_PEACE_RATIO = 0.8;
-const BOT_LEADER_THREAT_SCORE = 60;
 const BOT_LEADER_WAR_BONUS_PCT = 30;
 const BOT_LEADER_PEACE_RATIO = 0.5;
 const BOT_LONG_WAR_AGE = 30;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
-const BOT_ASSAULT_MIN_SIEGE_TURNS = 16;
+const BOT_ASSAULT_MIN_SIEGE_TURNS = 24;
+const BOT_ASSAULT_CONTESTED_SIEGE_TURNS = 72;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
 const BOT_MINOR_TARGET_PENALTY = 12;
@@ -775,6 +775,13 @@ function populateFuturePreQueuedConflicts(
       shadow.futureLiftedSiegeIds.add(cmd.siegeId);
     }
   }
+}
+
+function minSiegeTurns(state: GameState): number {
+  const full = state.settlements.filter((s) => s.kind === undefined);
+  return new Set(full.map((s) => s.factionId)).size < full.length
+    ? BOT_ASSAULT_CONTESTED_SIEGE_TURNS
+    : BOT_ASSAULT_MIN_SIEGE_TURNS;
 }
 
 function computeFactionStrengths(state: GameState): Map<FactionId, number> {
@@ -1262,9 +1269,7 @@ export class TsBotPlanner implements IBotPlanner {
     const coalitionLeader = getCoalitionLeader(state);
     const threat = coalitionLeader === factionId ? null : coalitionLeader;
     const warLimit =
-      threat !== null && !activeWarIds.has(threat)
-        ? Math.max(profile.maxSimultaneousWars, activeWarIds.size + 1)
-        : profile.maxSimultaneousWars;
+      threat === null ? profile.maxSimultaneousWars : Math.max(profile.maxSimultaneousWars, 1);
 
     if (
       state.turn >= BOT_WAR_GRACE_TURNS &&
@@ -1292,16 +1297,12 @@ export class TsBotPlanner implements IBotPlanner {
 
         const rivalSettlements = settlementsByFaction.get(rival.id) ?? [];
         if (rivalSettlements.length === 0) continue;
+        if (threat !== null && rival.id !== threat) continue;
 
         if (rival.id === threat) {
-          const score = BOT_LEADER_THREAT_SCORE + 100;
-          if (score > bestScore) {
-            bestScore = score;
-            bestTarget = rival.id;
-          }
+          bestTarget = rival.id;
           continue;
         }
-        if (activeWarIds.size >= profile.maxSimultaneousWars) continue;
 
         const rivalStrength = strengths.get(rival.id) ?? 0;
         const dist =
@@ -2284,7 +2285,7 @@ export class TsBotPlanner implements IBotPlanner {
       wb.fieldDrill ||
       wb.remainingMp <= 0 ||
       shadow.engagedWarbandIds.has(wb.id) ||
-      siege.turnsUnderSiege < BOT_ASSAULT_MIN_SIEGE_TURNS ||
+      siege.turnsUnderSiege < minSiegeTurns(state) ||
       !hasSiegeDefenders(state, siege)
     ) {
       return null;
