@@ -106,6 +106,7 @@ import {
   planUndo,
   type UndoLog,
   type TurnResult,
+  type Village,
   type VillageAction
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -273,6 +274,7 @@ declare global {
       getWarbandRenderState: (id: string) => { coord: AxialCoord; animating: boolean } | null;
       getRoadSegmentCount: () => number;
       getKeyboardCursor: () => AxialCoord | null;
+      getVillages: () => readonly { id: string; name: string; coord: AxialCoord }[];
     };
   }
 }
@@ -293,6 +295,7 @@ function isCoordExplored(map: HexMap, tiers: Uint8Array | null, coord: AxialCoor
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
+  const villagesRef = useRef<readonly Village[]>([]);
   const pendingTurnEventsRef = useRef<TurnResult["events"]>([]);
   const simRef = useRef<ISimEngine | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1054,7 +1057,8 @@ export function App() {
         getRenderStats: () => handle.getRenderStats(),
         getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id),
         getRoadSegmentCount: () => handle.getRoadSegmentCount(),
-        getKeyboardCursor: () => handle.getKeyboardCursor()
+        getKeyboardCursor: () => handle.getKeyboardCursor(),
+        getVillages: () => villagesRef.current
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {
@@ -1113,6 +1117,7 @@ export function App() {
   }, [gameState.settlements, activeFactionId]);
 
   useEffect(() => {
+    villagesRef.current = gameState.villages;
     sceneRef.current?.syncVillages(gameState.villages, gameState.ruins, gameState.turn);
   }, [gameState.villages, gameState.ruins, gameState.turn, hexMap]);
 

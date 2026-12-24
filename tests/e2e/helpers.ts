@@ -24,6 +24,14 @@ export const TWIN_FJORDS_TILE_COORDS: AxialCoord[] = HexMap.fromDefinition(TWIN_
   r: t.r
 }));
 export const TWIN_FJORDS_HEX_COUNT = HexMap.fromDefinition(TWIN_FJORDS_MAP).tiles.length;
+
+export function villageApproachTile(village: AxialCoord): AxialCoord {
+  const land = hexNeighbors(village).filter((n) => {
+    const tile = twinFjordsTiles.find((t) => t.q === n.q && t.r === n.r);
+    return tile !== undefined && !isWaterTerrain(tile.terrain) && tile.terrain !== "MOUNTAINS";
+  });
+  return land.sort((a, b) => hexDistance(a, TWIN_FJORDS_START) - hexDistance(b, TWIN_FJORDS_START))[0]!;
+}
 const twinFjordsTiles = HexMap.fromDefinition(TWIN_FJORDS_MAP).tiles;
 export const TWIN_FJORDS_EMBARK_TILE: AxialCoord = hexNeighbors(TWIN_FJORDS_START).find((n) =>
   twinFjordsTiles.some((t) => t.q === n.q && t.r === n.r && isWaterTerrain(t.terrain))
