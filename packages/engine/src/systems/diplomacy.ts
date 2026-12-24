@@ -43,7 +43,7 @@ export const BREAKABLE_TREATY_KINDS: readonly BreakableTreatyKind[] = [
 export const DIPLOMATIC_STATUSES = ["NEUTRAL", "WAR", "PEACE"] as const;
 export type DiplomaticStatus = (typeof DIPLOMATIC_STATUSES)[number];
 
-export const PEACE_TRUCE_TURNS = 30;
+export const PEACE_TRUCE_TURNS = 45;
 export const PROPOSAL_TTL_TURNS = 9;
 export const TRADE_PACT_BONUS_PCT = 8;
 export const MAX_TRADE_PACT_BONUS_PCT = 24;

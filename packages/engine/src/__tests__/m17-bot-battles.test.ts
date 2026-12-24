@@ -123,7 +123,7 @@ describe("M17 bot field battles", () => {
 });
 
 describe("M17 bot assaults", () => {
-  function siegeState(besiegers: number, turnsUnderSiege = 24): GameState {
+  function siegeState(besiegers: number, turnsUnderSiege = 21): GameState {
     const state = duel(besiegers, 1);
     const hold = state.settlements.find((s) => s.factionId === "b")!;
     const next = hexNeighbors(hold.coord).find((n) => {
@@ -154,7 +154,7 @@ describe("M17 bot assaults", () => {
   it("assaults only with a clear edge", () => {
     expect(assaults(siegeState(2000))).toHaveLength(1);
     expect(assaults(siegeState(20))).toHaveLength(0);
-    expect(assaults(siegeState(2000, 23))).toHaveLength(0);
+    expect(assaults(siegeState(2000, 20))).toHaveLength(0);
   });
 
   it("waits longer once any faction holds two full holds", () => {
@@ -163,8 +163,8 @@ describe("M17 bot assaults", () => {
       const hold = state.settlements.find((s) => s.factionId === "a")!;
       return { ...state, settlements: [...state.settlements, { ...hold, id: "a-second", coord: { q: 0, r: 0 } }] };
     };
-    expect(assaults(contested(35))).toHaveLength(0);
-    expect(assaults(contested(36))).toHaveLength(1);
+    expect(assaults(contested(55))).toHaveLength(0);
+    expect(assaults(contested(56))).toHaveLength(1);
   });
 
   it("captures the hold when the assault wins", () => {

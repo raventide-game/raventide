@@ -10,7 +10,8 @@ function declaresWarOnTurn(turn: number): boolean {
       mapId: map.id,
       factions: [
         { id: "a", name: "A", isHuman: false, botPersonality: "BERSERKER_RAIDER" },
-        { id: "b", name: "B", isHuman: false, botPersonality: "MERCHANT_JARL" }
+        { id: "b", name: "B", isHuman: false, botPersonality: "MERCHANT_JARL" },
+        { id: "c", name: "C", isHuman: false, botPersonality: "MERCHANT_JARL" }
       ]
     },
     map
@@ -21,7 +22,7 @@ function declaresWarOnTurn(turn: number): boolean {
 }
 
 describe("M14 bot war grace", () => {
-  it("holds back war declarations before turn 12", () => {
+  it("holds back war declarations before turn 12 with three factions", () => {
     expect(declaresWarOnTurn(11)).toBe(false);
     expect(declaresWarOnTurn(12)).toBe(true);
   });

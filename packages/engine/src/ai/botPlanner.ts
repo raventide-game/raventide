@@ -164,6 +164,8 @@ const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
 const BOT_EXPLORE_PCT = 20;
 const BOT_WAR_GRACE_TURNS = 12;
+const BOT_DUEL_WAR_GRACE_TURNS = 42;
+const BOT_STEADFAST_MARCH_STRENGTH = 420;
 const BOT_VOYAGE_PCT = 20;
 const BOT_BOARD_PCT = 40;
 const BOT_VOYAGE_SILVER_RESERVE = 60;
@@ -212,7 +214,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitSilverReserve: 0,
     covertMinSilver: 400,
     maxSimultaneousWars: 1,
-    attackRatio: 1.1
+    attackRatio: 1.0
   },
   CUNNING_OPPORTUNIST: {
     traditionPriority: ["THING", "AXE", "SEA", "HEARTH"],
@@ -333,8 +335,8 @@ const BOT_LEADER_PEACE_RATIO = 0.5;
 const BOT_LONG_WAR_AGE = 30;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
-const BOT_ASSAULT_MIN_SIEGE_TURNS = 24;
-const BOT_ASSAULT_CONTESTED_SIEGE_TURNS = 36;
+const BOT_ASSAULT_MIN_SIEGE_TURNS = 21;
+const BOT_ASSAULT_CONTESTED_SIEGE_TURNS = 56;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
 const BOT_MINOR_TARGET_PENALTY = 12;
@@ -785,6 +787,10 @@ function minSiegeTurns(state: GameState): number {
 
 function isMilitaryPact(treaty: ProposalTreatyKind): boolean {
   return treaty === "NAP" || treaty === "DEFENSIVE_PACT" || treaty === "ALLIANCE";
+}
+
+function isRefusedInDuel(treaty: ProposalTreatyKind): boolean {
+  return isMilitaryPact(treaty) || treaty === "VASSALAGE";
 }
 
 function computeFactionStrengths(state: GameState): Map<FactionId, number> {
@@ -1275,7 +1281,7 @@ export class TsBotPlanner implements IBotPlanner {
       threat === null ? profile.maxSimultaneousWars : Math.max(profile.maxSimultaneousWars, 1);
 
     if (
-      state.turn >= BOT_WAR_GRACE_TURNS &&
+      state.turn >= (otherFactions.length === 1 ? BOT_DUEL_WAR_GRACE_TURNS : BOT_WAR_GRACE_TURNS) &&
       activeWarIds.size < warLimit &&
       otherFactions.length > 0 &&
       ownedWarbands.some((w) => !isScoutWarband(w))
@@ -1578,7 +1584,7 @@ export class TsBotPlanner implements IBotPlanner {
         proposal.fromFactionId === getCoalitionLeader(state)
       );
 
-      if (otherFactions.length === 1 && isMilitaryPact(proposal.treaty)) {
+      if (otherFactions.length === 1 && isRefusedInDuel(proposal.treaty)) {
         accept = false;
       }
       if (accept && !canAcceptProposalNow(shadow.relations, proposal, factionId)) {
@@ -2001,11 +2007,13 @@ export class TsBotPlanner implements IBotPlanner {
       // Combat warband: offensive march vs defensive posture
       const shouldMarchToWar =
         enemySettlementsAtWar.length > 0 &&
-        (personality === "BERSERKER_RAIDER" ||
+        (otherFactions.length === 1 ||
+          personality === "BERSERKER_RAIDER" ||
           personality === "FAITH_ZEALOT" ||
           personality === "CUNNING_OPPORTUNIST" ||
           (personality === "MERCHANT_JARL" && myStrength >= 260) ||
-          (personality === "STEADFAST_BUILDER" && myHoldUnderSiege));
+          (personality === "STEADFAST_BUILDER" &&
+            (myHoldUnderSiege || myStrength >= BOT_STEADFAST_MARCH_STRENGTH)));
 
       if (shouldMarchToWar) {
         const marchPath = this.planMarchTowardEnemy(
@@ -2460,7 +2468,7 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (
         candidate !== null &&
-        !(otherFactions.length === 1 && isMilitaryPact(candidate)) &&
+        !(otherFactions.length === 1 && isRefusedInDuel(candidate)) &&
         canProposeTreatyNow(shadow.relations, shadow.proposals, factionId, target.id, candidate)
       ) {
         planned.push({ targetFactionId: target.id, treaty: candidate });

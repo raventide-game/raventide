@@ -31,8 +31,8 @@ const patch = (
 ): DiplomaticRelation[] => relations.map((r) => (r.pairKey === pairKey ? { ...r, ...over } : r));
 
 describe("M17 peace truce", () => {
-  it("lasts 30 turns", () => {
-    expect(PEACE_TRUCE_TURNS).toBe(30);
+  it("lasts 45 turns", () => {
+    expect(PEACE_TRUCE_TURNS).toBe(45);
   });
 
   it("forbids war declaration by either side until it ends", () => {
