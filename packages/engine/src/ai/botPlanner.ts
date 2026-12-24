@@ -25,7 +25,7 @@ import { autoResolveLandBattle, computeBattleStrengths } from "../combat/autoRes
 import type { LandBattleResult } from "../combat/types.js";
 import { getCoalitionLeader } from "../systems/victory.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
-import { VOYAGE_PROVISIONS, VOYAGE_DESTINATIONS, type VoyageDestination } from "../systems/voyages.js";
+import { VOYAGE_PROVISIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
 import { turnFactionRank } from "../state/turnOrder.js";
 import type {
@@ -72,10 +72,8 @@ import {
   FEAST_CONSTANTS,
   getBuildingTrack,
   HALL_TIER_SPECS,
-  THRALL_CONSTANTS,
   type BuildingKind,
   type ConstructionTrack,
-  type FactionTreasury,
   type HallTier,
   type ResourceBundle,
   type Settlement

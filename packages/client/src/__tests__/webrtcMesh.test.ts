@@ -9241,7 +9241,6 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       const mASess = (mA as unknown as { session: P2PTurnSyncSession }).session;
       const mBSess = (mB as unknown as { session: P2PTurnSyncSession }).session;
       const mCSess = (mC as unknown as { session: P2PTurnSyncSession }).session;
-      const mDSess = (mD as unknown as { session: P2PTurnSyncSession }).session;
       // Advance main cluster to Turn 2 (S2_main with alpha deed)
       mA.commitTurn([{ type: "RECORD_DEED", factionId: mASess.getSnapshot().localFactionId, renownDelta: 5 }]);
       mB.commitTurn([]);

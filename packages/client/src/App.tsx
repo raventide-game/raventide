@@ -1196,7 +1196,6 @@ export function App() {
         setGameState(resetState);
         const start0 = resetHexMap.starts[0];
         setSelectedTile(null);
-        const firstUnit = resetState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
         setSelectedWarbandId(null);
         setTargetTile(null);
         setHoveredTile(null);
@@ -1243,7 +1242,6 @@ export function App() {
     if (mapChanged) {
       setActiveMapDef(targetMapDef);
     }
-    const effectiveHexMap = mapChanged ? HexMap.fromDefinition(targetMapDef) : hexMap;
 
     stateGenRef.current += 1;
     setGameState(session.state);
@@ -1693,9 +1691,7 @@ export function App() {
     setScreen("game");
     setActiveMapDef(definition);
     setGameState(nextState);
-    const start0 = nextHexMap.starts[0];
     setSelectedTile(null);
-    const firstUnit = nextState.warbands.find((w) => w.factionId === HUMAN_FACTION_ID) ?? null;
     setSelectedWarbandId(null);
     setTargetTile(null);
     setMoveFeedback("");
@@ -2760,7 +2756,6 @@ export function App() {
     setGameState(loaded);
     setTargetTile(null);
     setMoveFeedback("");
-    const firstUnit = loaded.warbands.find((w) => w.factionId === activeFactionId) ?? null;
     setSelectedWarbandId(null);
     setSelectedTile(null);
     setSaveStatus({

@@ -1,4 +1,4 @@
-import { hexDistance, type AxialCoord } from "../hex/coords.js";
+import { hexDistance } from "../hex/coords.js";
 import type { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, Season, TurnEvent, UnlockedShipClass } from "../state/types.js";
 import { canAfford, type ResourceBundle, type Settlement } from "./economy.js";

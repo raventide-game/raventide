@@ -17,8 +17,7 @@ import {
   type ConstructionTrack,
   type GameCommand,
   type GameState,
-  type Settlement,
-  type Warband
+  type Settlement
 } from "../index.js";
 
 const twinFjords = HexMap.fromDefinition(TWIN_FJORDS_MAP);

@@ -26,7 +26,6 @@ function createSeededRng(seed: number): () => number {
  * tile seamlessly across world-space UVs with zero visible borders.
  */
 function drawWrapped(
-  ctx: CanvasRenderingContext2D,
   size: number,
   x: number,
   y: number,
@@ -81,7 +80,7 @@ function buildMeadowPattern(size = 256): THREE.CanvasTexture {
     const rot = rand() * Math.PI;
     ctx.fillStyle = patchColors[Math.floor(rand() * patchColors.length)]!;
     ctx.globalAlpha = 0.34;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(rot);
@@ -99,7 +98,7 @@ function buildMeadowPattern(size = 256): THREE.CanvasTexture {
     const w = 42 + rand() * 52;
     const h = 28 + rand() * 38;
     const angle = (Math.floor(rand() * 4) * Math.PI) / 4 + (rand() - 0.5) * 0.16;
-    drawWrapped(ctx, size, px, py, (ox, oy) => {
+    drawWrapped(size, px, py, (ox, oy) => {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(angle);
@@ -134,7 +133,7 @@ function buildMeadowPattern(size = 256): THREE.CanvasTexture {
     ctx.strokeStyle = rand() > 0.45 ? "#4a6633" : "#a8b86a";
     ctx.lineWidth = 1.1;
     ctx.globalAlpha = 0.32;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.lineTo(ox + tilt * len, oy - len);
@@ -163,7 +162,7 @@ function buildWoodlandPattern(size = 256): THREE.CanvasTexture {
     const r = 12 + rand() * 32;
     ctx.fillStyle = blotches[Math.floor(rand() * blotches.length)]!;
     ctx.globalAlpha = 0.36;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.arc(ox, oy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -179,7 +178,7 @@ function buildWoodlandPattern(size = 256): THREE.CanvasTexture {
     ctx.strokeStyle = rand() > 0.38 ? "#203624" : "#62824d";
     ctx.lineWidth = 1.25;
     ctx.globalAlpha = 0.38;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.lineTo(ox + Math.cos(angle) * len, oy + Math.sin(angle) * len);
@@ -210,7 +209,7 @@ function buildHighlandPattern(size = 256): THREE.CanvasTexture {
     const rot = rand() * Math.PI;
     ctx.fillStyle = patches[Math.floor(rand() * patches.length)]!;
     ctx.globalAlpha = 0.36;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(rot);
@@ -228,7 +227,7 @@ function buildHighlandPattern(size = 256): THREE.CanvasTexture {
     const rx = 2.5 + rand() * 5.5;
     const ry = 1.8 + rand() * 3.8;
     const rot = rand() * Math.PI;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(rot);
@@ -254,7 +253,7 @@ function buildHighlandPattern(size = 256): THREE.CanvasTexture {
     ctx.strokeStyle = "#3f463d";
     ctx.lineWidth = 1.0;
     ctx.globalAlpha = 0.26;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.lineTo(ox + len, oy + len * 0.35);
@@ -293,7 +292,7 @@ function buildCliffStrataPattern(size = 256): THREE.CanvasTexture {
     const h = 8 + rand() * 16;
     ctx.fillStyle = rand() > 0.5 ? "#7a8289" : "#444c54";
     ctx.globalAlpha = 0.36;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.fillRect(ox, oy, w, h);
     });
   }
@@ -307,7 +306,7 @@ function buildCliffStrataPattern(size = 256): THREE.CanvasTexture {
     const len = horiz ? 16 + rand() * 38 : 8 + rand() * 20;
     ctx.lineWidth = horiz ? 1.5 : 1.1;
     ctx.globalAlpha = 0.42;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       if (horiz) {
@@ -341,7 +340,7 @@ function buildEarthCoastPattern(size = 256): THREE.CanvasTexture {
     const r = 10 + rand() * 28;
     ctx.fillStyle = washes[Math.floor(rand() * washes.length)]!;
     ctx.globalAlpha = 0.36;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.arc(ox, oy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -355,7 +354,7 @@ function buildEarthCoastPattern(size = 256): THREE.CanvasTexture {
     const rx = 2.2 + rand() * 4.5;
     const ry = 1.6 + rand() * 3.5;
     const rot = rand() * Math.PI;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.save();
       ctx.translate(ox, oy);
       ctx.rotate(rot);
@@ -393,7 +392,7 @@ function buildMacroWashPattern(size = 256): THREE.CanvasTexture {
     const light = rand() > 0.5;
     ctx.fillStyle = light ? "#9e9888" : "#626a74";
     ctx.globalAlpha = 0.18;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.arc(ox, oy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -408,7 +407,7 @@ function buildMacroWashPattern(size = 256): THREE.CanvasTexture {
     ctx.strokeStyle = rand() > 0.5 ? "#929292" : "#6d6d6d";
     ctx.lineWidth = 1.0;
     ctx.globalAlpha = 0.14;
-    drawWrapped(ctx, size, x, y, (ox, oy) => {
+    drawWrapped(size, x, y, (ox, oy) => {
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.lineTo(ox + len, oy + (rand() - 0.5) * 5);

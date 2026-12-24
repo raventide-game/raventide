@@ -9555,10 +9555,8 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     // Part B (NECESSARY #2): Strict unattested extension safety
     {
       const { sessions, slots } = make4PeerSessions(79967);
-      const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
       const charlie = sessions.get("peer-charlie")!;
-      const delta = sessions.get("peer-delta")!;
 
       // Advance {alpha, bravo, delta} Turn 1 -> Turn 2 -> Turn 3 while charlie stays at Turn 1
       for (const turn of [1, 2] as const) {
@@ -9938,7 +9936,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const aNonce2 = deterministicNonce("peer-alpha", 2);
     const bNonce2 = deterministicNonce("peer-bravo", 2);
     const cNonce2 = deterministicNonce("peer-charlie", 2);
-    const aCommit2 = alpha.submitLocalTurn([], aNonce2).outbound[0] as TurnCommitMessage;
+    alpha.submitLocalTurn([], aNonce2);
     const bCommit2 = bravo.submitLocalTurn([], bNonce2).outbound[0] as TurnCommitMessage;
     const cCommit2 = charlie.submitLocalTurn([], cNonce2).outbound[0] as TurnCommitMessage;
     const bReveal2: TurnRevealMessage = {
@@ -11042,7 +11040,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     {
       const { sessions } = make4PeerSessions(79996);
       const alpha = sessions.get("peer-alpha")!;
-      const bravo = sessions.get("peer-bravo")!;
       const charlie = sessions.get("peer-charlie")!;
       const delta = sessions.get("peer-delta")!;
 
@@ -11434,7 +11431,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const alpha = sessions.get("peer-alpha")!;
     const bravo = sessions.get("peer-bravo")!;
     const charlie = sessions.get("peer-charlie")!;
-    const delta = sessions.get("peer-delta")!;
 
     // Advance {alpha, bravo, delta} to Turn 2 while charlie stays at Turn 1 with awaitingReconnectSync = true
     const abd = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta"]);
@@ -11594,7 +11590,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       const { sessions } = make4PeerSessions(80011);
       const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
-      const charlie = sessions.get("peer-charlie")!;
       const delta = sessions.get("peer-delta")!;
 
       // Advance {alpha, bravo, charlie} to Turn 2 while delta lags at Turn 1
@@ -11678,7 +11673,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       const { sessions } = make4PeerSessions(80012);
       const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
-      const charlie = sessions.get("peer-charlie")!;
       const delta = sessions.get("peer-delta")!;
 
       const abc = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-charlie"]);
@@ -11751,7 +11745,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
       const { sessions } = make4PeerSessions(80013);
       const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
-      const charlie = sessions.get("peer-charlie")!;
       const delta = sessions.get("peer-delta")!;
 
       const req = delta.requestReconnect().outbound[0]!;
@@ -12185,7 +12178,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   it("Carbon Pass 18 NECESSARY #2: caches same-turn relayed TURN_REVEAL during DESYNCED and promotes it on commit/SNAPSHOT_SYNC", () => {
     const { sessions } = make4PeerSessions(80019);
     const alpha = sessions.get("peer-alpha")!;
-    const bravo = sessions.get("peer-bravo")!;
     const charlie = sessions.get("peer-charlie")!;
     const delta = sessions.get("peer-delta")!;
 
@@ -17300,34 +17292,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
         );
       }
       return { sessions, slots5 };
-    };
-
-    const make3Sessions = (seed: number) => {
-      const slots3 = make4PeerSlots().slice(0, 3);
-      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-      const initialState = createInitialState(
-        {
-          seed,
-          mapId: TWIN_FJORDS_MAP.id,
-          factions: slots3.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
-        },
-        hexMap
-      );
-      const sessions = new Map<PeerId, P2PTurnSyncSession>();
-      for (const s of slots3) {
-        sessions.set(
-          s.peerId!,
-          new P2PTurnSyncSession({
-            roomId: ROOM_ID,
-            localPeerId: s.peerId!,
-            mapDefinition: TWIN_FJORDS_MAP,
-            hexMap,
-            slots: slots3,
-            initialState
-          })
-        );
-      }
-      return { sessions, slots3 };
     };
 
     // Repro A1: N=5, f=2 unattested same-turn snapshot on Turn 2 MUST preserve prev-turn evictees so 2 Byzantine peers cannot form a Turn 3 majority!
