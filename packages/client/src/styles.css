@@ -566,7 +566,9 @@ body,
 
 .settlement-header {
   position: sticky;
-  top: 0;
+  top: -18px;
+  margin-top: -18px;
+  padding-top: 18px;
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
