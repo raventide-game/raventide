@@ -77,6 +77,10 @@ pub struct CombatRegimentInput {
     pub xp: u32,
     pub gear_tier: u8,
     pub order: GroupOrder,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +116,33 @@ pub struct ReplayFrame {
     pub attacker_losses: u32,
     pub defender_losses: u32,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub units: Vec<UnitFrame>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum UnitAction {
+    Idle,
+    Move,
+    Shoot,
+    Melee,
+    Flee,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitFrame {
+    pub id: String,
+    pub x: u8,
+    pub y: u8,
+    pub count: u32,
+    pub routed: bool,
+    pub fled: bool,
+    pub hidden: bool,
+    pub action: UnitAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

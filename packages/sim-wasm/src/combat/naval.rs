@@ -413,6 +413,7 @@ pub fn simulate_naval_battle(input: &NavalBattleInput) -> Result<NavalBattleResu
             summary: format!(
                 "Tick {tick} [{phase}]: Attacker -{atk_losses} crew ({atk_crew_after}), Defender -{def_losses} crew ({def_crew_after})"
             ),
+            units: Vec::new(),
         });
     }
 

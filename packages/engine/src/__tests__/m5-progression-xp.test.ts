@@ -377,7 +377,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
         attackerDoctrine: "SHIELD_WALL",
         defenderDoctrine: "SHIELD_WALL",
         attackers: [
-          { id: "a1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 0, gearTier, order: "HOLD" }
+          { id: "a1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 0, gearTier, order: "FLANK" }
         ],
         defenders: [
           { id: "d1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 0, gearTier: 0, order: "HOLD" }

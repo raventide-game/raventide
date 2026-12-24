@@ -28,6 +28,8 @@ export interface CombatRegimentInput {
   readonly xp: number;
   readonly gearTier: number;
   readonly order: GroupOrder;
+  readonly x?: number;
+  readonly y?: number;
 }
 
 export interface LandBattleInput {
@@ -59,6 +61,21 @@ export interface ReplayFrame {
   readonly attackerLosses: number;
   readonly defenderLosses: number;
   readonly summary: string;
+  readonly units?: readonly UnitFrame[];
+}
+
+export type UnitAction = "IDLE" | "MOVE" | "SHOOT" | "MELEE" | "FLEE";
+
+export interface UnitFrame {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly count: number;
+  readonly routed: boolean;
+  readonly fled: boolean;
+  readonly hidden: boolean;
+  readonly action: UnitAction;
+  readonly target?: string;
 }
 
 export interface RegimentOutcome {

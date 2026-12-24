@@ -46,7 +46,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
   it("proves Hit-and-Run fast archers outperform static stand-and-fight vs slow heavy infantry via WASM", async () => {
     const sim = await loadSimWasm(readFileSync(wasmPath));
 
-    const makeReq = (doctrine: BattleDoctrine, order: "SKIRMISH" | "HOLD"): LandBattleInput => ({
+    const makeReq = (doctrine: BattleDoctrine, order: "SKIRMISH" | "FLANK"): LandBattleInput => ({
       seed: 1337,
       terrain: "FARMLAND",
       season: "Summer",
@@ -67,7 +67,7 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     });
 
     const hitAndRun = sim.simulateLandBattle(makeReq("HIT_AND_RUN", "SKIRMISH"));
-    const standAndFight = sim.simulateLandBattle(makeReq("SHIELD_WALL", "HOLD"));
+    const standAndFight = sim.simulateLandBattle(makeReq("SHIELD_WALL", "FLANK"));
 
     expect(hitAndRun.winner).toBe("ATTACKER");
     expect(hitAndRun.attackerCasualties).toBeLessThan(standAndFight.attackerCasualties);
