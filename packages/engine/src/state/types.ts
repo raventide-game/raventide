@@ -227,6 +227,19 @@ export type GameCommand =
       readonly nodeId: ScienceId;
     }
   | {
+      readonly type: "SPLIT_WARBAND";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly regimentIds: readonly string[];
+    }
+  | {
+      readonly type: "TRANSFER_REGIMENTS";
+      readonly factionId: FactionId;
+      readonly fromWarbandId: string;
+      readonly toWarbandId: string;
+      readonly regimentIds: readonly string[];
+    }
+  | {
       readonly type: "SET_WARBAND_DRILL";
       readonly factionId: FactionId;
       readonly warbandId: string;
@@ -377,6 +390,8 @@ export interface TurnEvent {
     | "TRADITION_UNLOCKED"
     | "SCIENCE_UNLOCKED"
     | "WARBAND_DRILL_CHANGED"
+    | "WARBAND_SPLIT"
+    | "REGIMENTS_TRANSFERRED"
     | "TRAINING_HALTED"
     | "XP_DECAY"
     | "SETTLEMENT_PILLAGED"

@@ -17,7 +17,7 @@ import {
 } from "../state/types.js";
 import { isValidGameState } from "../storage/saveCodec.js";
 import { BUILDING_SPECS } from "../systems/economy.js";
-import { REGIMENT_RECRUIT_SPECS } from "../systems/warbands.js";
+import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_RECRUIT_SPECS } from "../systems/warbands.js";
 import {
   computeChainEntryHash,
   GENESIS_HASH,
@@ -101,6 +101,8 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   UNLOCK_TRADITION: new Set(["type", "factionId", "nodeId"]),
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
+  SPLIT_WARBAND: new Set(["type", "factionId", "warbandId", "regimentIds"]),
+  TRANSFER_REGIMENTS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId", "regimentIds"]),
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   RAID_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
   CAPTURE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
@@ -287,6 +289,15 @@ function isKnownVoyageDestination(value: unknown): value is string {
 
 function isKnownRegimentKind(value: unknown): value is string {
   return isSafeString(value, 64) && Object.hasOwn(REGIMENT_RECRUIT_SPECS, value);
+}
+
+function isValidRegimentIdList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= MAX_REGIMENTS_PER_WARBAND &&
+    value.every((id) => isSafeString(id, 128))
+  );
 }
 
 function isSafeString(value: unknown, maxLen: number): value is string {
@@ -678,6 +689,14 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
       return isSafeString(raw.nodeId, 64);
     case "SET_WARBAND_DRILL":
       return isSafeString(raw.warbandId, 128) && typeof raw.enabled === "boolean";
+    case "SPLIT_WARBAND":
+      return isSafeString(raw.warbandId, 128) && isValidRegimentIdList(raw.regimentIds);
+    case "TRANSFER_REGIMENTS":
+      return (
+        isSafeString(raw.fromWarbandId, 128) &&
+        isSafeString(raw.toWarbandId, 128) &&
+        isValidRegimentIdList(raw.regimentIds)
+      );
     case "PILLAGE_SETTLEMENT":
     case "FOUND_SETTLEMENT":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);

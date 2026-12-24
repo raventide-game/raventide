@@ -48,6 +48,8 @@ const EXPECTED_UNDOABLE: Record<GameCommand["type"], boolean> = {
   UNLOCK_TRADITION: true,
   UNLOCK_SCIENCE: true,
   SET_WARBAND_DRILL: true,
+  SPLIT_WARBAND: false,
+  TRANSFER_REGIMENTS: true,
   PILLAGE_SETTLEMENT: false,
   RAID_VILLAGE: false,
   CAPTURE_VILLAGE: false,

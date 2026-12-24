@@ -1,7 +1,7 @@
 import { createRenownLedger, type RenownSource } from "./renownLedger.js";
 import { canonicalStringify, computeStateHash, compareCodeUnits } from "../hash.js";
-import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
-import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
+import { axialEquals, compareAxial, hexDistance, hexNeighbors, type AxialCoord, type HexDirection } from "../hex/coords.js";
+import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
 import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
@@ -131,6 +131,7 @@ import {
   computeWarbandObserver,
   findAdjacentSpawnTile,
   getFactionObservers,
+  MAX_REGIMENTS_PER_WARBAND,
   REGIMENT_SPECS,
   resolveWarbandMove,
   type Regiment,
@@ -425,6 +426,9 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
 }
 
 function commandPhase(cmd: GameCommand): number {
+  if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS") {
+    return 1;
+  }
   if (cmd.type === "SET_WARBAND_DRILL") {
     return cmd.enabled ? 4 : 0;
   }
@@ -1604,6 +1608,150 @@ function executeCommandInPlace(
     return false;
   }
 
+  if (cmd.type === "SPLIT_WARBAND") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const source = warbandList[wbIdx]!;
+    assertCanReorganise(source, siegeList);
+    const { moved, kept } = partitionRegiments(source, cmd.regimentIds);
+    if (kept.length === 0) {
+      throw new Error("At least one regiment must stay with the warband");
+    }
+    if (!map) {
+      throw new Error("SPLIT_WARBAND requires a map");
+    }
+    const spawn = hexNeighbors(source.coord).find((coord) => {
+      const cost = reorganiseStepCost(map, source.coord, coord);
+      return (
+        cost !== null &&
+        cost <= source.remainingMp &&
+        !warbandList.some((w) => axialEquals(w.coord, coord)) &&
+        !settlementList.some((s) => s.factionId !== cmd.factionId && axialEquals(s.coord, coord))
+      );
+    });
+    if (!spawn) {
+      throw new Error(`No free land tile next to ${source.name} within its remaining movement points`);
+    }
+    const spawnCost = reorganiseStepCost(map, source.coord, spawn)!;
+    let n = 1;
+    while (
+      warbandList.some(
+        (w) =>
+          w.id === `${cmd.factionId}-band-t${state.turn}-${n}` ||
+          voyageList.some((v) => v.warband.id === `${cmd.factionId}-band-t${state.turn}-${n}`) ||
+          (w.factionId === cmd.factionId && w.name === `${faction.name} Band ${n}`)
+      )
+    ) {
+      n += 1;
+    }
+    const mpBonus = computeFactionWarbandMpBonus(faction, false);
+    const sourceMaxMp = computeWarbandMaxMp(kept, source.commander, mpBonus);
+    const newMaxMp = computeWarbandMaxMp(moved, undefined, mpBonus);
+    const created: Warband = {
+      id: `${cmd.factionId}-band-t${state.turn}-${n}`,
+      factionId: cmd.factionId,
+      name: `${faction.name} Band ${n}`,
+      coord: { q: spawn.q, r: spawn.r },
+      regiments: moved,
+      maxMp: newMaxMp,
+      remainingMp: Math.min(
+        source.remainingMp - spawnCost,
+        computeSeasonalWarbandMaxMp({ maxMp: newMaxMp }, state.season)
+      ),
+      embarked: false,
+      fleetMode: source.fleetMode,
+      fieldDrill: false
+    };
+    warbandList[wbIdx] = {
+      ...source,
+      regiments: kept,
+      maxMp: sourceMaxMp,
+      remainingMp: Math.min(
+        source.remainingMp,
+        computeSeasonalWarbandMaxMp({ maxMp: sourceMaxMp }, state.season)
+      )
+    };
+    warbandList.push(created);
+    const observer = computeWarbandObserver(map, created);
+    if (observer) {
+      exploredMap[cmd.factionId] = computeFactionVisibility(
+        map,
+        Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [],
+        [observer]
+      ).exploredIndices;
+    }
+    events.push({
+      turn: state.turn,
+      kind: "WARBAND_SPLIT",
+      message: `${created.name} split off from ${source.name}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "TRANSFER_REGIMENTS") {
+    if (cmd.fromWarbandId === cmd.toWarbandId) {
+      throw new Error("Cannot transfer regiments to the same warband");
+    }
+    const fromIdx = findOwnWarbandIndex(warbandList, cmd.fromWarbandId, cmd.factionId);
+    const toIdx = findOwnWarbandIndex(warbandList, cmd.toWarbandId, cmd.factionId);
+    const from = warbandList[fromIdx]!;
+    const to = warbandList[toIdx]!;
+    assertCanReorganise(from, siegeList);
+    assertCanReorganise(to, siegeList);
+    if (hexDistance(from.coord, to.coord) > 1) {
+      throw new Error(`${from.name} and ${to.name} must stand on the same or adjacent tiles`);
+    }
+    const stepCost = map ? reorganiseStepCost(map, from.coord, to.coord) : null;
+    if (stepCost === null || stepCost > from.remainingMp) {
+      throw new Error(`${from.name} lacks the movement points to reach ${to.name}`);
+    }
+    const { moved, kept } = partitionRegiments(from, cmd.regimentIds);
+    const regiments = [...to.regiments, ...moved];
+    if (regiments.length > MAX_REGIMENTS_PER_WARBAND) {
+      throw new Error(`${to.name} can hold at most ${MAX_REGIMENTS_PER_WARBAND} regiments`);
+    }
+    const merged = kept.length === 0;
+    if (merged && from.commander && to.commander) {
+      throw new Error(`Both warbands have a commander; keep one regiment with ${from.name}`);
+    }
+    const mpBonus = computeFactionWarbandMpBonus(faction, false);
+    const commander = to.commander ?? (merged ? from.commander : undefined);
+    const toMaxMp = computeWarbandMaxMp(regiments, commander, mpBonus);
+    const nextTo: Warband = {
+      ...to,
+      regiments,
+      ...(commander ? { commander } : {}),
+      maxMp: toMaxMp,
+      remainingMp: Math.min(
+        to.remainingMp,
+        from.remainingMp - stepCost,
+        computeSeasonalWarbandMaxMp({ maxMp: toMaxMp }, state.season)
+      )
+    };
+    warbandList[toIdx] = nextTo;
+    if (merged) {
+      warbandList.splice(fromIdx, 1);
+    } else {
+      const fromMaxMp = computeWarbandMaxMp(kept, from.commander, mpBonus);
+      warbandList[fromIdx] = {
+        ...from,
+        regiments: kept,
+        maxMp: fromMaxMp,
+        remainingMp: Math.min(
+          from.remainingMp,
+          computeSeasonalWarbandMaxMp({ maxMp: fromMaxMp }, state.season)
+        )
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "REGIMENTS_TRANSFERRED",
+      message: merged
+        ? `${from.name} merged into ${to.name}`
+        : `${moved.length} regiment(s) moved from ${from.name} to ${to.name}`
+    });
+    return false;
+  }
+
   if (cmd.type === "PILLAGE_SETTLEMENT") {
     const wbIdx = warbandList.findIndex((w) => w.id === cmd.warbandId);
     const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
@@ -2299,6 +2447,64 @@ function executeCommandInPlace(
  * Applies a single deterministic command within the current turn without advancing
  * the season (used for live single-player movement, construction & FoW exploration).
  */
+function reorganiseStepCost(map: HexMap, from: AxialCoord, to: AxialCoord): number | null {
+  const fromTile = map.getTile(from);
+  const toTile = map.getTile(to);
+  if (!fromTile || !toTile || !isLandPassable(toTile)) {
+    return null;
+  }
+  if (axialEquals(from, to)) {
+    return 0;
+  }
+  const dir = hexNeighbors(from).findIndex((c) => axialEquals(c, to));
+  return dir === -1 ? null : computeStepCost(fromTile, toTile, dir as HexDirection, "land");
+}
+
+export function orderTurnCommands(commands: readonly GameCommand[]): GameCommand[] {
+  return [...commands].sort((a, b) => compareCommands(a, b, new Map()));
+}
+
+function findOwnWarbandIndex(warbands: readonly Warband[], warbandId: string, factionId: FactionId): number {
+  const idx = warbands.findIndex((w) => w.id === warbandId);
+  if (idx === -1) {
+    throw new Error(`Unknown warbandId: ${warbandId}`);
+  }
+  if (warbands[idx]!.factionId !== factionId) {
+    throw new Error(`Faction ${factionId} does not own warband ${warbandId}`);
+  }
+  return idx;
+}
+
+function assertCanReorganise(warband: Warband, sieges: readonly SiegeState[]): void {
+  if (warband.embarked) {
+    throw new Error(`${warband.name} is at sea and cannot reorganise`);
+  }
+  if (warband.expedition) {
+    throw new Error(`${warband.name} is on an expedition and cannot reorganise`);
+  }
+  if (warband.fieldDrill) {
+    throw new Error(`${warband.name} is in Field Drill and cannot reorganise`);
+  }
+  if (sieges.some((s) => s.besiegerWarbandId === warband.id)) {
+    throw new Error(`${warband.name} is besieging and cannot reorganise`);
+  }
+}
+
+function partitionRegiments(
+  warband: Warband,
+  regimentIds: readonly string[]
+): { moved: Regiment[]; kept: Regiment[] } {
+  const ids = new Set(regimentIds);
+  if (ids.size === 0 || ids.size !== regimentIds.length) {
+    throw new Error("Select at least one regiment, each only once");
+  }
+  const moved = warband.regiments.filter((r) => ids.has(r.id));
+  if (moved.length !== ids.size) {
+    throw new Error(`Unknown regiment for warband ${warband.name}`);
+  }
+  return { moved, kept: warband.regiments.filter((r) => !ids.has(r.id)) };
+}
+
 export function applyCommand(
   state: GameState,
   command: GameCommand,
