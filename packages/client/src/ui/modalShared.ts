@@ -1,4 +1,18 @@
+import type { MapClimate, MapSizePreset } from "@raventide/engine";
+
 export const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
+
+export const SIZE_LABELS: Readonly<Record<MapSizePreset, string>> = {
+  small: "Small",
+  medium: "Medium",
+  large: "Large"
+};
+
+export const CLIMATE_LABELS: Readonly<Record<MapClimate, string>> = {
+  fjord: "Fjordlands",
+  north_sea: "North Sea Rim",
+  riverlands: "Riverlands"
+};
 
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled]):not([tabindex="-1"])',

@@ -40,7 +40,7 @@ import {
   type GameSetupResult,
   type VictorySetupInput
 } from "../setup/gameSetup";
-import { CAMERA_BLOCKED_KEYS, MAX_MAP_IMPORT_BYTES, getFocusableElements } from "./modalShared";
+import { CAMERA_BLOCKED_KEYS, CLIMATE_LABELS, MAX_MAP_IMPORT_BYTES, SIZE_LABELS, getFocusableElements } from "./modalShared";
 
 export interface GameSetupScreenProps {
   readonly open: boolean;
@@ -57,18 +57,6 @@ const SETUP_TABS: readonly SetupTab[] = ["handcrafted", "procedural"];
 const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
 
 const PROC_SEED_DEBOUNCE_MS = 160;
-
-const SIZE_LABELS: Readonly<Record<MapSizePreset, string>> = {
-  small: "Small",
-  medium: "Medium",
-  large: "Large"
-};
-
-const CLIMATE_LABELS: Readonly<Record<MapClimate, string>> = {
-  fjord: "Fjordlands",
-  north_sea: "North Sea",
-  riverlands: "Riverlands"
-};
 
 const CLIMATE_DESCRIPTIONS: Readonly<Record<MapClimate, string>> = {
   fjord: "Highland cliffs and incised southern fjords",

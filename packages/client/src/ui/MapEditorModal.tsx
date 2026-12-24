@@ -40,7 +40,7 @@ import {
   type StartPosition,
   type TerrainType
 } from "@raventide/engine";
-import { CAMERA_BLOCKED_KEYS, MAX_MAP_IMPORT_BYTES, getFocusableElements } from "./modalShared";
+import { CAMERA_BLOCKED_KEYS, CLIMATE_LABELS, MAX_MAP_IMPORT_BYTES, SIZE_LABELS, getFocusableElements } from "./modalShared";
 
 export interface MapEditorModalProps {
   readonly open: boolean;
@@ -100,18 +100,6 @@ const TERRAIN_COLORS: Readonly<Record<TerrainType, string>> = {
 };
 
 const MOUNTAIN_PASS_COLOR = "#7c7464";
-
-const CLIMATE_LABELS: Readonly<Record<MapClimate, string>> = {
-  fjord: "Fjordlands",
-  north_sea: "North Sea Rim",
-  riverlands: "Riverlands"
-};
-
-const SIZE_LABELS: Readonly<Record<MapSizePreset, string>> = {
-  small: "Small (22x16)",
-  medium: "Medium (28x20)",
-  large: "Large (34x24)"
-};
 
 const DEFAULT_HOLD_NAMES: readonly string[] = [
   "Hrafnsvik",
@@ -1783,7 +1771,7 @@ export function MapEditorModal({
                   >
                     {(Object.keys(MAP_SIZE_PRESETS) as MapSizePreset[]).map((preset) => (
                       <option key={preset} value={preset}>
-                        {SIZE_LABELS[preset]}
+                        {SIZE_LABELS[preset]} ({MAP_SIZE_PRESETS[preset].width}×{MAP_SIZE_PRESETS[preset].height})
                       </option>
                     ))}
                   </select>
