@@ -1768,9 +1768,10 @@ export function App() {
     if (!pending || gameState.victory !== null || pending.instanceId === autoOpenedDilemmaRef.current) return;
     if (battleModalOpen && battleModalLocked) return;
     autoOpenedDilemmaRef.current = pending.instanceId;
+    if (dilemmaModalOpen) return;
     setTurnReportLines([]);
     openDilemmaModal();
-  }, [humanFaction, gameState.victory, battleModalOpen, battleModalLocked]);
+  }, [humanFaction, gameState.victory, battleModalOpen, battleModalLocked, dilemmaModalOpen]);
 
   const openDiplomacyModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
