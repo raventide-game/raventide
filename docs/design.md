@@ -279,6 +279,10 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
   - Another own warband moves into the hold.
   - An own settlement next to the hold falls in the same turn.
   - The bot resolves a dilemma in the same turn.
+  - The besieger has a queued assault on the hold.
+  - A queued order lifts the siege in the same turn.
+
+  If a sally fails, the bot predicts a capture only if the besieger survives and no defender is left. The defenders include regiments that stay home because of the 12-regiment limit.
 - **Bot Assaults**: A bot assaults a besieged hold if its ratio exceeds the battle ratio by 0.2. The siege must be 21 turns old. The age is 56 turns after any faction holds 2 full holds.
 - **Bot Coalition**: While a coalition exists, a bot declares war only on the leader. A bot that has no war slot gets one slot. A bot accepts peace with the leader only below 50% of the leader's strength.
 - **Bot Lone Rival**: If a bot has only one rival, it does not propose or accept a military pact. A Zealot then ignores the faith condition for war.
