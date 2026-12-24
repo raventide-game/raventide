@@ -7,6 +7,7 @@ import {
   type Village,
   type VillageInteraction
 } from "../systems/villages.js";
+import { isSeaIced } from "../systems/winter.js";
 import {
   axialEquals,
   HEX_DIRECTIONS,
@@ -2644,6 +2645,7 @@ export class TsBotPlanner implements IBotPlanner {
     rng: Xoshiro128StarStar,
     shadow: BatchShadow
   ): GameCommand | undefined {
+    if (isSeaIced(state)) return undefined;
     const base = { type: "START_EXPEDITION" as const, factionId: wb.factionId, warbandId: wb.id };
     const voyage = (): GameCommand | undefined => this.planBotVoyage(state, wb, personality, rng, shadow);
     if (personality !== "BERSERKER_RAIDER") {

@@ -626,3 +626,13 @@ export {
   type VillageInteraction,
   type VillageOutcome
 } from "./systems/villages.js";
+export {
+  WINTER_CONSTANTS,
+  WINTER_DISASTERS,
+  AUTUMN_START_MONTH,
+  getWinterDisaster,
+  getWinterSeverity,
+  isSeaIced,
+  type WinterDisaster,
+  type WinterSeverity
+} from "./systems/winter.js";

@@ -162,6 +162,7 @@ import {
   resolveVillageAction,
   type Village
 } from "../systems/villages.js";
+import { announceWinter, applyWinterDisaster, isSeaIced } from "../systems/winter.js";
 
 const DEFAULT_START_YEAR = 793;
 
@@ -992,6 +993,10 @@ function executeCommandInPlace(
       message: `${faction.name} founded ${result.name}`
     });
     return true;
+  }
+
+  if ((cmd.type === "START_EXPEDITION" || cmd.type === "START_VOYAGE") && isSeaIced(state)) {
+    throw new Error("Sea ice blocks every departure this month");
   }
 
   if (cmd.type === "START_EXPEDITION") {
@@ -2563,6 +2568,8 @@ export function applyTurnBatch(
   const nextMonthInSeason = monthInSeasonFor(nextMonthIndex);
   const nextLabel = formatCalendarLabel(nextSeason, nextMonthInSeason, nextYear);
 
+  applyWinterDisaster(state, factionMap, settlementList, warbandList, siegeList, events);
+
   const siegesBySettlement = computeSiegeYieldModifiers(
     state.season,
     map,
@@ -2714,6 +2721,7 @@ export function applyTurnBatch(
     });
   }
   const tributeVillages = collectTribute(land.villages, factionMap, mutableSettlements, siegeResult.sieges);
+  announceWinter(state.seed, nextYear, nextMonthIndex, nextTurn, events);
   const nextCovertCooldowns = pruneExpiredCovertCooldowns(m7.covertCooldowns, nextTurn);
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));

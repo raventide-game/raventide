@@ -219,6 +219,13 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
     - Sea range in hexes by ship: Coastal Boat `2`, Karve `3` (research *Karve Longboats*), Knarr `4`, Drakkar `5`. Winter cuts range by `2`, with a minimum of `1`.
   - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (a dilemma with a choice), nothing, or a storm (`20%` regiment loss). A bot explores only while unexplored sea is in expedition range.
   - Storms and winter months add risk.
+#### Winter Disasters
+- The engine sets a winter severity (mild or harsh) from the seed and the year. An event announces it at the start of Autumn.
+- A harsh winter has two disasters in different months. A mild winter has one disaster with a 60% chance.
+- Blizzard: warbands more than 2 hexes from an own settlement lose 8% of their men.
+- Sea ice: no voyage and no expedition can depart that month.
+- Hard frost: each settlement without a Granary loses 15% of its food. Besieged settlements keep their food.
+
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)
   2. `FOG` (terrain & static settlements dimmed; armies hidden)

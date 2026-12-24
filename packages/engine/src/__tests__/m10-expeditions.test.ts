@@ -13,6 +13,7 @@ import {
   nextExpeditionShipClass,
   listRaidOptions,
   TsBotPlanner,
+  isSeaIced,
   TWIN_FJORDS_MAP,
   validateWireMessage,
   type AxialCoord,
@@ -392,6 +393,7 @@ describe("M10 naval expeditions: explore", () => {
       for (let seed = 1; seed <= 200; seed++) {
         const base = raidSetup(seed).state;
         const state = season === "Winter" ? winter(base) : base;
+        if (isSeaIced(state)) continue;
         const before = totalRegimentCount(warbandOf(state, BJORN_HIRD));
         const after = totalRegimentCount(warbandOf(resolveTurn(startExplore(state)).state, BJORN_HIRD));
         if (after < before) storms++;
