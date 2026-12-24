@@ -48,18 +48,7 @@ const ICONS = {
       <ellipse cx="18" cy="16" rx="4" ry="1.6" fill={P.wood} />
     </>
   ),
-  renown: (
-    <>
-      <path d="M5 9C4 12 4 16 7 19M19 9C20 12 20 16 17 19" fill="none" />
-      <circle cx="5" cy="10" r="2" fill={P.ironLight} />
-      <circle cx="4.5" cy="14.5" r="2" fill={P.ironLight} />
-      <circle cx="7.5" cy="18.5" r="2" fill={P.ironLight} />
-      <circle cx="19" cy="10" r="2" fill={P.ironLight} />
-      <circle cx="19.5" cy="14.5" r="2" fill={P.ironLight} />
-      <circle cx="16.5" cy="18.5" r="2" fill={P.ironLight} />
-      <path d="M12 5.5L13.7 9.6L18 9.9L14.7 12.6L15.8 16.8L12 14.4L8.2 16.8L9.3 12.6L6 9.9L10.3 9.6Z" fill={P.wood} />
-    </>
-  ),
+  renown: <path d="M12.0 1.0 L14.94 8.45 L22.94 8.95 L16.76 14.05 L18.76 21.8 L12.0 17.5 L5.24 21.8 L7.24 14.05 L1.06 8.95 L9.06 8.45Z" fill={P.wood} />,
   victory: (
     <>
       <path d="M3 18L2.5 7L8 11.5L12 4L16 11.5L21.5 7L21 18Z" fill={P.wood} />
