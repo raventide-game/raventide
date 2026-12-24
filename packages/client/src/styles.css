@@ -3401,3 +3401,140 @@ body,
   white-space: nowrap;
   pointer-events: none;
 }
+
+.battle-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  grid-template-rows: repeat(12, 1fr);
+  aspect-ratio: 2 / 1;
+  width: min(100%, 100vh);
+  margin: 0 auto;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #2c3a26;
+  border: 1px solid rgba(135, 180, 219, 0.28);
+}
+
+.board-cell {
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.board-cell.zone {
+  background: rgba(120, 170, 220, 0.16);
+  cursor: pointer;
+}
+
+.board-cell.bow {
+  background-image: linear-gradient(rgba(240, 200, 90, 0.14), rgba(240, 200, 90, 0.14));
+}
+
+.board-cell.move {
+  background-image: linear-gradient(rgba(120, 230, 140, 0.24), rgba(120, 230, 140, 0.24));
+}
+
+.board-cell:focus-visible {
+  outline: 2px solid #f4d27a;
+  outline-offset: -2px;
+}
+
+.board-cell.drop {
+  outline: 2px solid #f4d27a;
+  outline-offset: -2px;
+}
+
+.board-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.board-lines line {
+  stroke-width: 0.08;
+}
+
+.board-lines line.shot {
+  stroke: #f4d27a;
+  stroke-dasharray: 0.25 0.2;
+}
+
+.board-lines line.clash {
+  stroke: #ff6b5b;
+  stroke-width: 0.14;
+}
+
+.board-marker {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.55);
+  font-size: clamp(0.5rem, 1.1vw, 0.72rem);
+  font-weight: 700;
+  color: #fff;
+  transition: left 0.25s linear, top 0.25s linear;
+}
+
+.board-marker.own {
+  background: #3a6fb0;
+}
+
+.board-marker.enemy {
+  background: #b8433a;
+  border-radius: 4px;
+}
+
+.board-marker:not(:disabled) {
+  cursor: grab;
+}
+
+.board-marker:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.board-marker.selected {
+  border-color: #f4d27a;
+  box-shadow: 0 0 0 2px rgba(244, 210, 122, 0.6);
+}
+
+.board-marker.act-MELEE {
+  border-color: #ff6b5b;
+}
+
+.board-marker.act-SHOOT {
+  border-color: #f4d27a;
+}
+
+.board-marker.routed {
+  text-decoration: line-through;
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.board-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.74rem;
+  color: #b7cadb;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.legend-swatch.own { background: #3a6fb0; border-radius: 50%; }
+.legend-swatch.enemy { background: #b8433a; }
+.legend-swatch.zone { background: rgba(120, 170, 220, 0.5); }
+.legend-swatch.move { background: rgba(120, 230, 140, 0.6); }
+.legend-swatch.bow { background: rgba(240, 200, 90, 0.5); }

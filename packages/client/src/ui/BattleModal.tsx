@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BattleBoard, describeUnit, type BoardMarker } from "./BattleBoard";
 import { Tooltip } from "./Tooltip";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
@@ -7,6 +8,11 @@ import {
   GROUP_ORDERS,
   NAVAL_TACTICS,
   REGIMENT_SPECS,
+  deployLandBattle,
+  inDeployZone,
+  isAmbushing,
+  startsHidden,
+  visibleBoardUnits,
   type BattleDoctrine,
   type CombatRegimentInput,
   type CombatTerrainKind,
@@ -49,19 +55,49 @@ export interface BattleModalProps {
 }
 
 const DOCTRINE_LABELS: Readonly<Record<BattleDoctrine, { readonly name: string; readonly hint: string }>> = {
-  SHIELD_WALL: { name: "Shield Wall", hint: "+Armor & Morale, slow closing speed" },
-  HIT_AND_RUN: { name: "Hit-and-Run Skirmish", hint: "High kiting speed & ranged efficiency, opens gap" },
-  WEDGE_CHARGE: { name: "Wedge Charge", hint: "Fast closing & heavy shock charge into melee" },
-  FOREST_AMBUSH: { name: "Forest Ambush", hint: "Skips opening volley in forest & starts in melee" },
-  FEIGNED_RETREAT: { name: "Feigned Retreat", hint: "Draws pursuers, then counter-flanks at close range" }
+  SHIELD_WALL: {
+    name: "Shield Wall",
+    hint: "Higher morale that drops slower, fewer losses to arrows and melee. Moves 22% slower."
+  },
+  HIT_AND_RUN: {
+    name: "Hit-and-Run Skirmish",
+    hint: "Bows hit 20% harder. Archers and scouts back away when an enemy comes within 3 cells."
+  },
+  WEDGE_CHARGE: {
+    name: "Wedge Charge",
+    hint: "Moves 15% faster. The first melee blow of each regiment hits 35% harder."
+  },
+  FOREST_AMBUSH: {
+    name: "Forest Ambush",
+    hint: "Dense forest only: deploy almost up to the enemy line, stay hidden from foes without scouts, skip the opening volley, strike 45% harder."
+  },
+  FEIGNED_RETREAT: {
+    name: "Feigned Retreat",
+    hint: "Fall back 4 steps to lure the enemy, bows hit 10% harder, then the first melee blow hits 22% harder."
+  }
 };
 
-const ORDER_LABELS: Readonly<Record<GroupOrder, string>> = {
-  SKIRMISH: "Skirmish",
-  FOCUS_RANGED: "Focus Ranged",
-  HOLD: "Hold",
-  FLANK: "Flank"
+const ORDER_LABELS: Readonly<Record<GroupOrder, { readonly name: string; readonly hint: string }>> = {
+  SKIRMISH: { name: "Skirmish", hint: "Shoot 8% harder and take fewer arrow losses while out of melee. Backs away faster." },
+  FOCUS_RANGED: { name: "Focus Ranged", hint: "Targets enemy archers and scouts first." },
+  HOLD: { name: "Hold", hint: "Stays in place until hit by arrows it cannot answer. Takes fewer losses, moves slower." },
+  FLANK: { name: "Flank", hint: "Advances on the nearest enemy and hits 16% harder in melee." }
 };
+
+const PHASE_HELP: Readonly<Record<string, string>> = {
+  Advance: "Both sides march toward each other.",
+  OpeningVolley: "The first arrows fly before the lines meet.",
+  SkirmishKite: "Bowmen shoot and back away to keep their distance.",
+  Charge: "Regiments crash into melee. Charging doctrines hit hardest now.",
+  MeleeClash: "Lines fight hand to hand. Morale breaks routed regiments.",
+  ForestAmbush: "Hidden troops strike from the trees with no warning volley.",
+  Pursuit: "The winners cut down fleeing enemies close to them."
+};
+
+function unpinned(r: CombatRegimentInput): CombatRegimentInput {
+  const { x: _x, y: _y, ...rest } = r;
+  return rest;
+}
 
 const NAVAL_TACTIC_LABELS: Readonly<Record<NavalTactic, { readonly name: string; readonly hint: string }>> = {
   ARROW_EXCHANGE: { name: "Arrow Exchange", hint: "Extended ranged volleys across water" },
@@ -269,6 +305,7 @@ export function BattleModal({
   const [defenders, setDefenders] = useState<readonly CombatRegimentInput[]>(
     initialLandInput?.defenders ?? LAND_PRESETS[0]!.defenders
   );
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
 
   // Naval state
   const [navalEnv, setNavalEnv] = useState<NavalEnvironment>("COASTAL_FJORD");
@@ -450,24 +487,83 @@ export function BattleModal({
     setAttackers((prev) => prev.map((r) => (r.id === regId ? { ...r, order } : r)));
   };
 
+  const landInput: LandBattleInput = {
+    seed: battleContext.seed >>> 0,
+    terrain,
+    season,
+    attackerElevation: battleContext.attackerElevation,
+    defenderElevation: battleContext.defenderElevation,
+    riverCrossing: battleContext.riverCrossing,
+    fortificationPct,
+    defenderRationPenaltyPct,
+    attackerDoctrine,
+    defenderDoctrine,
+    attackers,
+    defenders
+  };
+  let deployed: LandBattleInput | null = null;
+  let deployError = "";
+  try {
+    deployed = deployLandBattle(landInput);
+  } catch (err) {
+    deployError = err instanceof Error ? err.message : String(err);
+  }
+  const attackerAmbush = isAmbushing(terrain, attackerDoctrine);
+  const enemyHidden = startsHidden(landInput, 1);
+  const kindById = new Map<string, Pick<BoardMarker, "side" | "kind">>([
+    ...attackers.map((r) => [r.id, { side: 0, kind: r.kind }] as const),
+    ...defenders.map((r) => [r.id, { side: 1, kind: r.kind }] as const)
+  ]);
+  const deployMarkers: readonly BoardMarker[] = deployed
+    ? [
+        ...deployed.attackers.map((r) => ({ id: r.id, side: 0 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count })),
+        ...(enemyHidden
+          ? []
+          : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count })))
+      ]
+    : [];
+  const replayMarkers: readonly BoardMarker[] = visibleBoardUnits(
+    currentFrame && tab === "land" ? currentFrame.units ?? [] : [],
+    new Set(attackers.map((r) => r.id))
+  ).flatMap((u) => {
+    const info = kindById.get(u.id);
+    return info
+      ? [{ id: u.id, side: info.side, kind: info.kind, x: u.x, y: u.y, count: u.count, action: u.action, target: u.target, routed: u.routed }]
+      : [];
+  });
+  const selectedMarker = deployMarkers.find((m) => m.id === selectedUnitId) ?? null;
+
+  const chooseAttackerDoctrine = (doc: BattleDoctrine): void => {
+    setAttackerDoctrine(doc);
+    const ambush = isAmbushing(terrain, doc);
+    setAttackers((prev) =>
+      prev.map((r) =>
+        r.x !== undefined && r.y !== undefined && !inDeployZone(0, ambush, r.x, r.y) ? unpinned(r) : r
+      )
+    );
+  };
+
+  const placeSelectedUnit = (x: number, y: number): void => {
+    if (!deployed || !selectedUnitId || mustCommitLiveResult) return;
+    const from = deployed.attackers.find((r) => r.id === selectedUnitId);
+    if (from?.x === undefined || from.y === undefined) return;
+    const back = { x: from.x, y: from.y };
+    const occupant = deployed.attackers.find((r) => r.id !== selectedUnitId && r.x === x && r.y === y);
+    setAttackers((prev) =>
+      prev.map((r) =>
+        r.id === selectedUnitId
+          ? { ...r, x, y }
+          : r.id === occupant?.id
+            ? { ...r, ...back }
+            : r
+      )
+    );
+  };
+
   const handleFightLandBattle = (): void => {
     setErrorMsg("");
     try {
-      const req: LandBattleInput = {
-        seed: battleContext.seed >>> 0,
-        terrain,
-        season,
-        attackerElevation: battleContext.attackerElevation,
-        defenderElevation: battleContext.defenderElevation,
-        riverCrossing: battleContext.riverCrossing,
-        fortificationPct,
-        defenderRationPenaltyPct,
-        attackerDoctrine,
-        defenderDoctrine,
-        attackers,
-        defenders
-      };
-      const res = sim.simulateLandBattle(req);
+      const res = sim.simulateLandBattle(landInput);
       setLandResult(res);
       setCommittedOutcome(false);
       setFrameIndex(0);
@@ -532,20 +628,20 @@ export function BattleModal({
             >
               Land &amp; Siege
             </button>
-            <button
-              type="button"
-              className={`hud-chip ${tab === "naval" ? "active" : ""}`}
-              data-testid="battle-tab-naval"
-              disabled={mustCommitLiveResult}
-              onClick={() => {
-                if (mustCommitLiveResult) return;
-                setTab("naval");
-                setFrameIndex(0);
-                setIsPlaying(false);
-              }}
-            >
-              Naval Engagement
-            </button>
+            {!battleContext.isLiveSiege && (
+              <button
+                type="button"
+                className={`hud-chip ${tab === "naval" ? "active" : ""}`}
+                data-testid="battle-tab-naval"
+                onClick={() => {
+                  setTab("naval");
+                  setFrameIndex(0);
+                  setIsPlaying(false);
+                }}
+              >
+                Naval Engagement
+              </button>
+            )}
             <button
               type="button"
               className="cam-btn"
@@ -578,12 +674,17 @@ export function BattleModal({
               <div className="settlement-section">
                 <div className="hud-section-label">Battlefield Scenario</div>
                 <div className="hud-chip-row">
+                  {battleContext.isLiveSiege ? (
+                    <span className="hud-chip active" data-testid="live-battle-label">
+                      {liveSiegeMeta?.label ?? "Live Siege Battle"}
+                    </span>
+                  ) : (
+                    <>
                   {initialLandInput && (
                     <button
                       type="button"
                       className={`hud-chip ${presetId === "custom-siege" ? "active" : ""}`}
                       data-testid="preset-live-siege"
-                      disabled={mustCommitLiveResult}
                       onClick={applyLiveSiegeScenario}
                     >
                       {liveSiegeMeta?.label ?? "Live Siege Battle"}
@@ -614,6 +715,8 @@ export function BattleModal({
                         Your Warband: {playerWarband.name}
                       </button>
                     )}
+                    </>
+                  )}
                 </div>
                 <div className="battle-env-strip">
                   <span>Terrain: <strong>{terrain}</strong></span>
@@ -638,7 +741,7 @@ export function BattleModal({
                         type="button"
                         className={`doctrine-btn ${attackerDoctrine === doc ? "active" : ""}`}
                         data-testid={`atk-doctrine-${doc}`}
-                        onClick={() => setAttackerDoctrine(doc)}
+                        onClick={() => chooseAttackerDoctrine(doc)}
                       >
                         <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
                         <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
@@ -667,11 +770,15 @@ export function BattleModal({
                               type="button"
                               className={`hud-chip ${reg.order === ord ? "active" : ""}`}
                               data-testid={`order-${reg.id}-${ord}`}
+                              title={ORDER_LABELS[ord].hint}
                               onClick={() => updateRegimentOrder(reg.id, ord)}
                             >
-                              {ORDER_LABELS[ord]}
+                              {ORDER_LABELS[ord].name}
                             </button>
                           ))}
+                        </div>
+                        <div className="building-meta" data-testid={`order-hint-${reg.id}`}>
+                          {ORDER_LABELS[reg.order].hint}
                         </div>
                       </div>
                     ))}
@@ -679,33 +786,33 @@ export function BattleModal({
                 </div>
 
                 <div className="battle-side-card">
-                  <div className="hud-section-label">
-                    Enemy Doctrine (Scouted{battleContext.isLiveSiege ? " · Locked" : ""})
-                  </div>
-                  <div className="doctrine-grid">
-                    {BATTLE_DOCTRINES.map((doc) => (
-                      <button
-                        key={doc}
-                        type="button"
-                        className={`doctrine-btn ${defenderDoctrine === doc ? "active" : ""}`}
-                        data-testid={`def-doctrine-${doc}`}
-                        disabled={battleContext.isLiveSiege}
-                        title={
-                          battleContext.isLiveSiege
-                            ? "Enemy doctrine is locked in live campaign battles"
-                            : undefined
-                        }
-                        onClick={() => {
-                          if (!battleContext.isLiveSiege) {
-                            setDefenderDoctrine(doc);
-                          }
-                        }}
-                      >
-                        <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
-                        <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
-                      </button>
-                    ))}
-                  </div>
+                  {battleContext.isLiveSiege ? (
+                    <>
+                      <div className="hud-section-label">Enemy Doctrine (Scouted)</div>
+                      <div className="doctrine-btn active" data-testid="enemy-doctrine-card">
+                        <div className="doctrine-name">{DOCTRINE_LABELS[defenderDoctrine].name}</div>
+                        <div className="doctrine-hint">{DOCTRINE_LABELS[defenderDoctrine].hint}</div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="hud-section-label">Enemy Doctrine</div>
+                      <div className="doctrine-grid">
+                        {BATTLE_DOCTRINES.map((doc) => (
+                          <button
+                            key={doc}
+                            type="button"
+                            className={`doctrine-btn ${defenderDoctrine === doc ? "active" : ""}`}
+                            data-testid={`def-doctrine-${doc}`}
+                            onClick={() => setDefenderDoctrine(doc)}
+                          >
+                            <div className="doctrine-name">{DOCTRINE_LABELS[doc].name}</div>
+                            <div className="doctrine-hint">{DOCTRINE_LABELS[doc].hint}</div>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
 
                   <div className="hud-section-label">Scouted Enemy Garrison / Warband</div>
                   <div className="regiment-order-list">
@@ -716,7 +823,7 @@ export function BattleModal({
                             {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
                           </div>
                           <div className="building-meta">
-                            Order: {ORDER_LABELS[reg.order]}
+                            Order: {ORDER_LABELS[reg.order].name}
                           </div>
                         </div>
                       </div>
@@ -725,11 +832,51 @@ export function BattleModal({
                 </div>
               </div>
 
+              <div className="settlement-section" data-testid="deploy-board-section">
+                <div className="hud-section-label">Battlefield · Deploy Your Regiments</div>
+                <BattleBoard
+                  markers={deployMarkers}
+                  selectedId={selectedUnitId}
+                  {...(mustCommitLiveResult
+                    ? {}
+                    : {
+                        canPlace: (x: number, y: number) =>
+                          inDeployZone(0, attackerAmbush, x, y) &&
+                          !deployMarkers.some((m) => m.side === 1 && m.x === x && m.y === y),
+                        onSelect: setSelectedUnitId,
+                        onPlace: placeSelectedUnit
+                      })}
+                />
+                <div className="board-legend">
+                  <span><i className="legend-swatch own" /> Yours</span>
+                  <span><i className="legend-swatch enemy" /> Enemy (scouted)</span>
+                  <span><i className="legend-swatch zone" /> Your deploy zone</span>
+                  <span><i className="legend-swatch move" /> One tick of movement</span>
+                  <span><i className="legend-swatch bow" /> Bow range</span>
+                </div>
+                <div className="building-meta" data-testid="board-unit-info">
+                  {selectedMarker
+                    ? describeUnit(deployMarkers, selectedMarker)
+                    : "Tap or drag one of your regiments, then tap a shaded cell to place it."}
+                </div>
+                {enemyHidden && (
+                  <div className="building-meta" data-testid="enemy-hidden-note">
+                    The enemy hides in the forest. Its markers appear on contact.
+                  </div>
+                )}
+                {deployError && (
+                  <div className="hud-save-status err" data-testid="deploy-error">
+                    {deployError}
+                  </div>
+                )}
+              </div>
+
               <div className="battle-launch-row">
                 <button
                   type="button"
                   className="hud-btn"
                   data-testid="fight-land-battle-btn"
+                  disabled={!deployed}
                   onClick={handleFightLandBattle}
                 >
                   Sound the War Horn · Fight Battle (Rust/WASM)
@@ -902,18 +1049,12 @@ export function BattleModal({
                       {committedOutcome ? "Outcome Committed" : "Commit Battle Outcome to Campaign"}
                     </button>
                   )}
+                {!(tab === "land" && battleContext.isLiveSiege) && (
                 <button
                   type="button"
                   className="hud-btn-secondary"
                   data-testid="refight-battle-btn"
-                  disabled={tab === "land" && battleContext.isLiveSiege}
-                  title={
-                    tab === "land" && battleContext.isLiveSiege
-                      ? "Live campaign battle outcomes cannot be rerolled"
-                      : undefined
-                  }
                   onClick={() => {
-                    if (tab === "land" && battleContext.isLiveSiege) return;
                     if (tab === "land") setLandResult(null);
                     else setNavalResult(null);
                     setCommittedOutcome(false);
@@ -923,6 +1064,7 @@ export function BattleModal({
                 >
                   Change Orders &amp; Refight
                 </button>
+                )}
               </div>
             </div>
 
@@ -1007,6 +1149,14 @@ export function BattleModal({
                     {currentFrame.summary}
                   </span>
                 </div>
+
+                {PHASE_HELP[currentFrame.phase] && (
+                  <div className="building-meta" data-testid="replay-phase-help">
+                    {PHASE_HELP[currentFrame.phase]}
+                  </div>
+                )}
+
+                {tab === "land" && <BattleBoard markers={replayMarkers} selectedId={null} />}
 
                 <div className="battle-two-col">
                   <div className="metric-card">

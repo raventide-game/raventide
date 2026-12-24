@@ -41,6 +41,18 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   // Default preset: Skirmish Archers vs Huskarls with Hit-and-Run doctrine + Skirmish order
   await expect(page.getByTestId("atk-doctrine-HIT_AND_RUN")).toHaveClass(/active/);
   await page.getByTestId("order-atk-arch-1-SKIRMISH").click();
+  await expect(page.getByTestId("order-hint-atk-arch-1")).toContainText("Shoot 8% harder");
+
+  // Deploy the archers on the 2D board: select, read range info, place on a deploy-zone cell
+  const archers = page.getByTestId("board-unit-atk-arch-1");
+  await archers.click();
+  await expect(page.getByTestId("board-unit-info")).toContainText("bow range");
+  await expect(page.getByTestId("board-unit-info")).toContainText("nearest enemy");
+  await page.getByTestId("board-cell-1-1").click();
+  await expect(archers).toHaveAttribute("data-x", "1");
+  await expect(archers).toHaveAttribute("data-y", "1");
+  await page.getByTestId("board-cell-1-2").press("Enter");
+  await expect(archers).toHaveAttribute("data-y", "2");
   await page.screenshot({ path: "test-results/m4-prebattle.png" });
 
   // Fight Land Battle via Rust/WASM and verify Hit-and-Run victory + phase-by-phase Replay UI
@@ -53,6 +65,8 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   // Step through replay ticks and inspect distance band / phase updates
   await page.getByTestId("replay-next-btn").click();
   await expect(page.getByTestId("replay-tick-label")).toContainText("Tick 2 /");
+  await expect(page.getByTestId("replay-phase-help")).not.toBeEmpty();
+  await expect(page.getByTestId("battle-replay-panel").getByTestId("board-unit-atk-arch-1")).toBeVisible();
   await page.screenshot({ path: "test-results/m4-replay.png" });
 
   await page.getByTestId("replay-prev-btn").click();
@@ -166,11 +180,14 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     // Launch live Sally Out from SettlementDrawer, verify locked enemy doctrine, fight & commit
     await page.getByTestId("sally-out-btn").click();
     await expect(page.getByTestId("battle-modal")).toBeVisible();
-    await expect(page.getByTestId("preset-live-siege")).toHaveClass(/active/);
-    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toBeDisabled();
+    await expect(page.getByTestId("live-battle-label")).toBeVisible();
+    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Shield Wall");
+    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toHaveCount(0);
+    await expect(page.getByTestId("battle-tab-naval")).toHaveCount(0);
+    await expect(page.getByTestId("battle-board")).toBeVisible();
     await page.getByTestId("fight-land-battle-btn").click();
     await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
-    await expect(page.getByTestId("refight-battle-btn")).toBeDisabled();
+    await expect(page.getByTestId("refight-battle-btn")).toHaveCount(0);
     // Uncommitted live battle cannot be dismissed via Close or Escape
     await expect(page.getByTestId("close-battle-btn")).toBeDisabled();
     await page.keyboard.press("Escape");
@@ -192,11 +209,14 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     // 3) Launch live Siege Assault, verify locked enemy doctrine & no refight, fight & commit capture
     await page.getByTestId(`assault-siege-${bjornSiege.id}`).click();
     await expect(page.getByTestId("battle-modal")).toBeVisible();
-    await expect(page.getByTestId("preset-live-siege")).toHaveClass(/active/);
-    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toBeDisabled();
+    await expect(page.getByTestId("live-battle-label")).toBeVisible();
+    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Shield Wall");
+    await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toHaveCount(0);
+    await expect(page.getByTestId("battle-tab-naval")).toHaveCount(0);
+    await expect(page.getByTestId("battle-board")).toBeVisible();
     await page.getByTestId("fight-land-battle-btn").click();
     await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
-    await expect(page.getByTestId("refight-battle-btn")).toBeDisabled();
+    await expect(page.getByTestId("refight-battle-btn")).toHaveCount(0);
     await page.getByTestId("commit-battle-outcome-btn").click();
 
     // Modal closes and Ulfheim is now owned by Clan Bjorn, while Ulfheim siege card is removed

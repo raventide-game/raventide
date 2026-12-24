@@ -1,6 +1,6 @@
 # Raventide — Design, Architecture & Implementation Plan
 
-Status: **Living plan.** Milestones M0–M14 are done. M20–M22 rework land battles. The alpha is deployed at https://raventi.de (latest tag `v0.4.0-alpha`). The M13 relay still needs its first deploy (see `docs/relay-deploy.md`).
+Status: **Living plan.** Milestones M0–M14, M20 and M21 are done. M22 adds field attacks to the reworked land battles. The alpha is deployed at https://raventi.de (latest tag `v0.4.0-alpha`). The M13 relay still needs its first deploy (see `docs/relay-deploy.md`).
 
 ---
 
