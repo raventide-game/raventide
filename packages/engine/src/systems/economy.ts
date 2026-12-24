@@ -2068,6 +2068,7 @@ export function resolveEconomyAndSeasonTurn(
   // Apply winter attrition to warbands stationed outside friendly settlements & replenish seasonal MP
   const resolvingMod = SEASON_MODIFIERS[resolvingSeason];
   const nextWarbands: Warband[] = [];
+  const winterLosses = new Map<string, { men: number; warbands: number }>();
 
   for (const wb of warbands) {
     const wbFaction = factionMap.get(wb.factionId);
@@ -2086,20 +2087,17 @@ export function resolveEconomyAndSeasonTurn(
 
     let nextRegiments = wb.regiments;
     if (scaledBp > 0 && !sheltered) {
-      let sufferedLoss = false;
+      let lost = 0;
       nextRegiments = wb.regiments.map((reg) => {
         if (reg.count <= 10) return reg;
         const loss = Math.max(1, Math.floor((reg.count * scaledBp) / 10_000));
         const nextCount = Math.max(10, reg.count - loss);
-        if (nextCount < reg.count) sufferedLoss = true;
+        lost += reg.count - nextCount;
         return { ...reg, count: nextCount };
       });
-      if (sufferedLoss) {
-        events.push({
-          turn,
-          kind: "WINTER_ATTRITION",
-          message: `${wb.name} suffered winter attrition outside friendly shelter`
-        });
+      if (lost > 0) {
+        const total = winterLosses.get(wb.factionId) ?? { men: 0, warbands: 0 };
+        winterLosses.set(wb.factionId, { men: total.men + lost, warbands: total.warbands + 1 });
       }
     }
 
@@ -2111,6 +2109,16 @@ export function resolveEconomyAndSeasonTurn(
       maxMp: recomputedMaxMp,
       regiments: nextRegiments,
       remainingMp: seasonalMp
+    });
+  }
+
+  for (const [factionId, faction] of factionMap) {
+    const loss = winterLosses.get(factionId);
+    if (!loss) continue;
+    events.push({
+      turn,
+      kind: "WINTER_ATTRITION",
+      message: `${faction.name} lost ${loss.men} men to winter attrition (${loss.warbands} ${loss.warbands === 1 ? "warband" : "warbands"})`
     });
   }
 
