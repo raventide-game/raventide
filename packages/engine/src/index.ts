@@ -537,7 +537,7 @@ export {
   type StartPosition
 } from "./maps/schema.js";
 export { HexMap } from "./maps/grid.js";
-export { MAX_MAP_PLAYERS, MAX_MAP_TILES, validateMap } from "./maps/validator.js";
+export { MAX_FAITH_HOLDS, MAX_MAP_PLAYERS, MAX_MAP_TILES, validateMap } from "./maps/validator.js";
 export { TWIN_FJORDS_MAP } from "./maps/twinFjords.js";
 export { NORTH_SEA_RIM_MAP } from "./maps/northSeaRim.js";
 export { NORTHERN_EUROPE_MAP } from "./maps/northernEurope.js";

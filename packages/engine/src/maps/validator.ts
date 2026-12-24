@@ -37,6 +37,8 @@ const MAX_START_NAME_LENGTH = 96;
 const VALID_TERRAIN_SET = new Set<string>(TERRAIN_TYPES);
 const FORBIDDEN_PROTOTYPE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const REALM_FORBIDDEN_RE = /[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+export const MAX_FAITH_HOLDS = 256;
 
 export function isFaith(value: unknown): value is Faith {
   return value === "CHRISTIAN";
@@ -47,7 +49,7 @@ export function isRealmName(value: unknown): value is string {
     typeof value === "string" &&
     value.trim().length > 0 &&
     value.length <= MAX_REALM_NAME_LENGTH &&
-    !CONTROL_CHAR_RE.test(value)
+    !REALM_FORBIDDEN_RE.test(value)
   );
 }
 
@@ -155,6 +157,7 @@ export function validateMap(definition: unknown): MapValidationResult {
   }
 
   const tileByKey = new Map<string, MapTile>();
+  const faithKeys = new Set<string>();
 
   for (let i = 0; i < tilesRaw.length; i++) {
     const rawTile = tilesRaw[i];
@@ -271,6 +274,10 @@ export function validateMap(definition: unknown): MapValidationResult {
         errors.push(`Invalid ${key} at (${normQ}, ${normR})`);
       }
     }
+    if (rawTile.realm !== undefined && rawTile.faith === undefined) {
+      errors.push(`realm requires faith at (${normQ}, ${normR})`);
+    }
+    if (rawTile.faith !== undefined) faithKeys.add(key);
 
     const sanitizedTile: {
       q: number;
@@ -304,6 +311,10 @@ export function validateMap(definition: unknown): MapValidationResult {
       sanitizedTile.settlementName = rawTile.settlementName.trim();
     }
     tileByKey.set(key, sanitizedTile);
+  }
+
+  if (faithKeys.size > MAX_FAITH_HOLDS) {
+    errors.push(`Map has ${faithKeys.size} faith holds; the maximum is ${MAX_FAITH_HOLDS}`);
   }
 
   // Validate river edge symmetry and harbor adjacency.
@@ -424,6 +435,8 @@ export function validateMap(definition: unknown): MapValidationResult {
       errors.push(
         `Start "${startLabel}" at (${normSq}, ${normSr}) is on impassable terrain ${tile.terrain}`
       );
+    } else if (faithKeys.has(key)) {
+      errors.push(`Start "${startLabel}" at (${normSq}, ${normSr}) cannot be a faith hold`);
     } else {
       validStarts.push({
         slot: slotValid ? normalizeZero(slot as number) : i,

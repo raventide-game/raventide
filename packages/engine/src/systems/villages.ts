@@ -1,5 +1,5 @@
 import { hexDistance, hexNeighbors, type AxialCoord } from "../hex/coords.js";
-import { isLandPassable } from "../hex/terrain.js";
+import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import type { Faith, MapTile } from "../maps/schema.js";
 import { Xoshiro128StarStar } from "../prng.js";
@@ -115,6 +115,22 @@ function uniqueName(base: string, used: Set<string>): string {
   return name;
 }
 
+function faithLandKeys(map: HexMap, villages: readonly Village[]): Set<string> {
+  const seen = new Set<string>();
+  const stack: AxialCoord[] = villages.filter((v) => v.faith !== undefined).map((v) => v.coord);
+  for (const c of stack) seen.add(`${c.q},${c.r}`);
+  while (stack.length > 0) {
+    for (const n of hexNeighbors(stack.pop()!)) {
+      const key = `${n.q},${n.r}`;
+      const tile = map.getTile(n);
+      if (seen.has(key) || tile === undefined || isWaterTerrain(tile.terrain)) continue;
+      seen.add(key);
+      stack.push(n);
+    }
+  }
+  return seen;
+}
+
 export function placeVillages(
   map: HexMap,
   seed: number,
@@ -152,9 +168,10 @@ export function placeVillages(
   for (const tile of land) {
     if (tile.faith !== undefined && starts.every((s) => hexDistance(tile, s) > 0)) add(tile);
   }
+  const faithLand = faithLandKeys(map, villages);
   for (const tile of pool) {
     if (villages.length >= target) break;
-    if (tile.faith !== undefined) continue;
+    if (tile.faith !== undefined || faithLand.has(`${tile.q},${tile.r}`)) continue;
     if (villages.some((v) => hexDistance(v.coord, tile) < VILLAGE_CONSTANTS.minSpacing)) continue;
     add(tile);
   }

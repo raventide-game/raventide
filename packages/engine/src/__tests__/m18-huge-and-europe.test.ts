@@ -9,6 +9,7 @@ import {
   MAP_SIZE_PRESETS,
   MAX_MAP_JSON_BYTES,
   MAX_MAP_TILES,
+  MAX_FAITH_HOLDS,
   NORTHERN_EUROPE_MAP,
   parseMapJson,
   placeVillages,
@@ -102,9 +103,41 @@ describe("Christian holds", () => {
     ["unknown faith", hold({ faith: "PAGAN" as "CHRISTIAN" })],
     ["empty realm", hold({ realm: "  " })],
     ["overlong realm", hold({ realm: "x".repeat(97) })],
-    ["control characters in realm", hold({ realm: "Mer\u0007cia" })]
+    ["control characters in realm", hold({ realm: "Mer\u0007cia" })],
+    ["realm without faith", hold({ realm: "Mercia" })],
+    ["a C1 control character in realm", hold({ faith: "CHRISTIAN", realm: "Mer\u0085cia" })],
+    ["a bidi override in realm", hold({ faith: "CHRISTIAN", realm: "Mer\u202ecia" })],
+    ["a line separator in realm", hold({ faith: "CHRISTIAN", realm: "Mer\u2028cia" })]
   ])("are rejected with %s", (_label, patch) => {
     expect(validateMap(plainMap((i) => (i === 1 ? patch : {}))).valid).toBe(false);
+  });
+
+  it("are rejected on a start tile", () => {
+    const result = validateMap(plainMap((i) => (i === 0 ? hold({ faith: "CHRISTIAN" }) : {})));
+    expect(result.errors.some((e) => e.includes("cannot be a faith hold"))).toBe(true);
+  });
+
+  it("are capped so a map cannot flood the game state with villages", () => {
+    const side = 20;
+    const crowded: MapDefinition = {
+      ...plainMap(() => ({})),
+      tiles: Array.from({ length: side * side }, (_, i) => {
+        const r = Math.floor(i / side);
+        const q = (i % side) - Math.floor(r / 2);
+        const isStart = (q === 0 && r === 0) || (q === 5 && r === 9);
+        return {
+          q,
+          r,
+          terrain: "SETTLEMENT" as const,
+          elevation: 1 as const,
+          riverEdges: 0,
+          settlementName: `Hold ${i}`,
+          ...(isStart ? {} : { faith: "CHRISTIAN" as const })
+        };
+      })
+    };
+    const result = validateMap(crowded);
+    expect(result.errors.some((e) => e.includes(`maximum is ${MAX_FAITH_HOLDS}`))).toBe(true);
   });
 
   it("always become villages, next to each other and next to a start", () => {
@@ -194,5 +227,23 @@ describe("Northern Europe map", () => {
       });
     }
     expect(isValidGameState(state)).toBe(true);
+  });
+
+  it.each([
+    [1, 8],
+    [5, 8],
+    [1, 2],
+    [777, 2]
+  ])("places no secular village in Britain or Ireland (seed %i, %i players)", (seed, players) => {
+    const state = createInitialState(
+      {
+        seed,
+        mapId: def.id,
+        factions: def.starts.slice(0, players).map((s) => ({ id: `f${s.slot}`, name: s.name, isHuman: true }))
+      },
+      HexMap.fromDefinition(def)
+    );
+    expect(state.villages.filter((v) => inBritishIsles(v.coord) && v.faith !== "CHRISTIAN")).toEqual([]);
+    expect(state.villages.filter((v) => !inBritishIsles(v.coord)).length).toBeGreaterThan(0);
   });
 });
