@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openBandPanel, startDefaultGame } from "./helpers";
+import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
 
 async function tileScreenPoint(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
   const point = await page.evaluate(
@@ -43,7 +43,7 @@ test("only one band panel is open and its close button is visible", async ({ pag
 
 test("own settlement click opens the build menu and hides the hex inspector", async ({ page }) => {
   await startDefaultGame(page);
-  const capital = await tileScreenPoint(page, 2, 4);
+  const capital = await tileScreenPoint(page, TWIN_FJORDS_START.q, TWIN_FJORDS_START.r);
   await page.mouse.click(capital.x, capital.y);
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("selected-hex-coords")).toHaveCount(0);
@@ -56,8 +56,8 @@ test("the hex inspector follows the keyboard cursor after arrow steps and Enter"
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("selected-hex-coords")).toHaveText("(3, 4)");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText(`(${TWIN_FJORDS_START.q + 1}, ${TWIN_FJORDS_START.r})`);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("selected-hex-coords")).toHaveText("(4, 4)");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText(`(${TWIN_FJORDS_START.q + 2}, ${TWIN_FJORDS_START.r})`);
 });

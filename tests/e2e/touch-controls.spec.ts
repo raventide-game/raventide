@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openBandPanel, startDefaultGame } from "./helpers";
+import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
 
 type Point = { x: number; y: number };
 
@@ -24,7 +24,7 @@ test.describe("tablet touch at 1024x768", () => {
     await startDefaultGame(page);
     await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").tap();
-    const target = await tileScreenPoint(page, 3, 4);
+    const target = await tileScreenPoint(page, TWIN_FJORDS_START.q + 1, TWIN_FJORDS_START.r);
     await page.touchscreen.tap(target.x, target.y);
     await expect(page.getByTestId("march-plan-summary")).toBeVisible();
     const mpBefore = await page.getByTestId("warband-mp").textContent();
