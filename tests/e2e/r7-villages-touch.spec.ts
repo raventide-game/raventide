@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hexDistance, type AxialCoord } from "@raventide/engine";
-import { openBandPanel, startDefaultGame, TWIN_FJORDS_START, villageApproachTile } from "./helpers";
+import { openBandPanel, openBandSettings, startDefaultGame, TWIN_FJORDS_START, villageApproachTile } from "./helpers";
 
 type VillageDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: {
@@ -66,5 +66,20 @@ test.describe("phone touch", () => {
     const hold = await tileCenter(page, TWIN_FJORDS_START);
     await page.touchscreen.tap(hold.x, hold.y);
     await expect(page.getByTestId("settlement-drawer")).toHaveCount(0);
+  });
+
+  test("the March to picker plans a route to a village without tapping hexes", async ({ page }) => {
+    await startDefaultGame(page);
+    const village = await nearestVillage(page);
+    await openBandSettings(page);
+    await page.getByTestId("fow-toggle-btn").click();
+    await page.getByTestId("band-btn-settings").click();
+    await openBandPanel(page, "army");
+    await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+    await page.getByTestId("band-panel-close").click();
+    await page.getByTestId("march-destination-select").selectOption(`village:${village.id}`);
+    await expect(page.getByTestId("march-warband-btn")).toBeVisible();
+    await page.getByTestId("march-warband-btn").click();
+    await expect(page.getByTestId("move-feedback")).not.toBeEmpty();
   });
 });

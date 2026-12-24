@@ -133,6 +133,7 @@ import { FirstTurnGuide } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
+import { listMarchDestinations, marchTargetFor } from "./ui/marchDestinations";
 import {
   buildNextHint,
   buildProvisionLines,
@@ -1378,6 +1379,39 @@ export function App() {
       ) ?? null
     );
   }, [activeWarband, gameState.villages, hexMap, playerVisibility, fogEnabled]);
+
+  const marchDestinations = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
+    const tiers = fogEnabled ? playerVisibility.tiers : null;
+    const explored = (p: { coord: AxialCoord }) => isCoordExplored(hexMap, tiers, p.coord);
+    return listMarchDestinations(
+      activeWarband.coord,
+      gameState.settlements.filter((s) => s.factionId === activeFactionId),
+      gameState.villages.filter(explored),
+      hostileSettlements.filter(explored)
+    );
+  }, [activeWarband, activeFactionId, gameState.settlements, gameState.villages, hostileSettlements, hexMap, playerVisibility, fogEnabled]);
+
+  const handleMarchToDestination = (key: string) => {
+    const dest = marchDestinations.find((d) => d.key === key);
+    if (!dest || !activeWarband) return;
+    const target = marchTargetFor(dest, (to) =>
+      visibleWarbands.some((wb) => wb.id !== activeWarband.id && axialEquals(wb.coord, to))
+        ? null
+        : findMarchRoute(activeWarband, activeWarband.coord, to)
+    );
+    if (!target) {
+      setMoveFeedback(`No route to ${dest.label}`);
+      return;
+    }
+    if (axialEquals(target, activeWarband.coord)) {
+      setMoveFeedback(`${activeWarband.name} is already at ${dest.label}`);
+      return;
+    }
+    setSelectedTile(hexMap.getTile(activeWarband.coord) ?? null);
+    setTargetTile(hexMap.getTile(target) ?? null);
+    setMoveFeedback("");
+  };
 
   const activeFactionState = useMemo(
     () => gameState.factions.find((f) => f.id === activeFactionId) ?? null,
@@ -4100,6 +4134,23 @@ export function App() {
                 </button>
               );
             })()}
+            {marchDestinations.length > 0 && !activeWarband.fieldDrill && (
+              <select
+                className="hud-select"
+                data-testid="march-destination-select"
+                aria-label="March to"
+                value=""
+                disabled={advancingTurn}
+                onChange={(e) => handleMarchToDestination(e.target.value)}
+              >
+                <option value="">March to…</option>
+                {marchDestinations.map((d) => (
+                  <option key={d.key} value={d.key}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="hud-muted">
               Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
               <br />
