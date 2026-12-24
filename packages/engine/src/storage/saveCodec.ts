@@ -836,6 +836,12 @@ export function isValidGameState(state: unknown): state is GameState {
     }
     if (!isSafeInt(dc.triggerTurn) || dc.triggerTurn <= state.turn) return false;
     if (!isNonEmptyString(dc.headline)) return false;
+    if (
+      dc.followUpDilemmaId !== undefined &&
+      !(isNonEmptyString(dc.followUpDilemmaId) && Object.hasOwn(DILEMMA_BY_ID, dc.followUpDilemmaId))
+    ) {
+      return false;
+    }
     if (!isValidDilemmaEffectBundle(dc.effects, { allowSetFaithPath: false })) return false;
     seenDelayedIds.add(dc.id);
   }

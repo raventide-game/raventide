@@ -400,6 +400,7 @@ export {
 } from "./systems/religion.js";
 export {
   DILEMMA_BY_ID,
+  DISCOVERY_DILEMMA_IDS,
   DILEMMA_CATALOG,
   DILEMMA_CATEGORIES,
   DILEMMA_IDS,
@@ -416,6 +417,8 @@ export {
   dilemmaTurnsRemaining,
   DILEMMA_TRIGGER_CHANCE_PCT,
   applyDilemmaEffectBundle,
+  queueDilemma,
+  DISCOVERY_REVEAL_RADIUS,
   computeDilemmaWeight,
   isValidDilemmaEffectBundle,
   resolveDelayedConsequencesForTurn,

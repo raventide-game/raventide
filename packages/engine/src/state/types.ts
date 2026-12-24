@@ -366,6 +366,7 @@ export interface TurnEvent {
     | "VILLAGE_CAPTURED"
     | "VILLAGE_RAZED"
     | "VILLAGE_TRIBUTARY"
+    | "DILEMMA_CHAINED"
     | "SETTLEMENT_FOUNDED"
     | "BATTLE_RESOLVED"
     | "TRADITION_UNLOCKED"

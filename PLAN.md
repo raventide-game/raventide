@@ -188,6 +188,10 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 
 ### 3.6 Dynamic Events & Dilemmas
 - Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player resolves it or six turns pass. An unanswered dilemma lapses with no effect and frees the inbox. No new dilemma rolls while one is pending.
+- A choice can queue a follow-up dilemma after a fixed number of turns. This forms a chain of two or three steps.
+- A follow-up dilemma never rolls at random. The engine skips it if the faction holds no settlement.
+- The catalog has three chains: the grey stranger, the barrow hoard and the blood feud.
+- A discovery dilemma comes from an *Explore* expedition. Its choices give renown, Silver, thralls or a map reveal.
 - Transparent immediate impacts + visible systemic consequences (e.g., welcoming refugees adds food load + cultural tension; enslaving adds thralls + raises slave-revolt probability; rejecting hurts renown/risks retaliation).
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
@@ -213,7 +217,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Naval Expeditions**: An embarked warband can start an expedition from the warband panel.
   - *Raid* targets a settlement with a harbor (`hasHarbor`) that is in range over water. It yields loot and `1–3` thralls. A repelled raid costs `30%` regiment strength.
     - Sea range in hexes by ship: Coastal Boat `2`, Karve `3` (research *Karve Longboats*), Knarr `4`, Drakkar `5`. Winter cuts range by `2`, with a minimum of `1`.
-  - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (log event only, no dilemma), nothing, or a storm (`20%` regiment loss). A bot explores only while unexplored sea is in expedition range.
+  - *Explore* reveals sea and coast. Outcomes: treasure (`40` Silver and `2` renown), a discovery (a dilemma with a choice), nothing, or a storm (`20%` regiment loss). A bot explores only while unexplored sea is in expedition range.
   - Storms and winter months add risk.
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)

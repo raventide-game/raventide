@@ -318,6 +318,8 @@ const BOT_FOUNDING_SILVER_RESERVE = 800;
 const BOT_FOUNDING_MAX_SETTLEMENTS = 4;
 
 const BOT_TRIBUTE_AFTER_HOLDS = 2;
+const BOT_REVEAL_SCORE = 10;
+const BOT_CHAIN_SCORE = 5;
 
 const BOT_TRIBUTE_TARGET: Readonly<Record<BotPersonality, number>> = {
   BERSERKER_RAIDER: 0,
@@ -1000,6 +1002,8 @@ function chooseDilemmaOption(
         score += scoreDilemmaEffects(delayed.effects, personality, desiredFaith, 0.5);
       }
     }
+    if (opt.reveal) score += BOT_REVEAL_SCORE;
+    if (opt.followUp) score += BOT_CHAIN_SCORE;
     if (opt.immediate.setFaithPath === desiredFaith) {
       score += 500;
     }

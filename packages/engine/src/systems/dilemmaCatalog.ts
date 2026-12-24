@@ -50,6 +50,10 @@ export interface DilemmaOptionSpec {
   readonly requiresNonChristian?: boolean;
   readonly immediate: DilemmaEffectBundle;
   readonly delayed?: readonly DelayedEffectSpec[];
+  /** Raises this dilemma after `delayTurns`; the chain target has `baseWeight` 0. */
+  readonly followUp?: { readonly dilemmaId: string; readonly delayTurns: number };
+  /** Reveals the map around the nearest unexplored site. */
+  readonly reveal?: boolean;
 }
 
 export interface DilemmaPrerequisites {
@@ -1467,6 +1471,377 @@ export const DILEMMA_CATALOG: readonly DilemmaSpec[] = [
         immediate: { stone: 26, timber: 8, food: -4 }
       }
     ]
+  },
+  {
+    id: "GREY_STRANGER",
+    title: "A Grey Stranger at the Door",
+    category: "CULTURE",
+    prompt:
+      "A one-eyed wanderer in a grey cloak asks for bread and a place by the fire. Your house-folk mutter that two ravens followed him up the fjord.",
+    baseWeight: 20,
+    cooldownTurns: 48,
+    prereqs: { minTurn: 6 },
+    options: [
+      {
+        id: "GIVE_HIGH_SEAT",
+        label: "Give him the high seat",
+        summary: "-15 Food, +4 Norse Standing. The matter is not finished.",
+        followUp: { dilemmaId: "STRANGER_RIDDLE", delayTurns: 4 },
+        immediate: { food: -15, norseStanding: 4 }
+      },
+      {
+        id: "GIVE_BENCH",
+        label: "Give him a bench by the door",
+        summary: "-5 Food. The matter is not finished.",
+        followUp: { dilemmaId: "STRANGER_RIDDLE", delayTurns: 4 },
+        immediate: { food: -5 }
+      },
+      {
+        id: "BAR_DOOR",
+        label: "Bar the door",
+        summary: "-3 Cohesion, -3 Renown.",
+        immediate: { cohesion: -3, renown: -3 }
+      }
+    ]
+  },
+  {
+    id: "STRANGER_RIDDLE",
+    title: "The Stranger's Riddle",
+    category: "CULTURE",
+    prompt:
+      "Before he leaves, the grey wanderer lays a riddle on the hall: what is given away and grows the richer?",
+    baseWeight: 0,
+    cooldownTurns: 48,
+    options: [
+      {
+        id: "ANSWER_GIFTS",
+        label: "Answer: a jarl's gifts",
+        summary: "-20 Silver, +8 Renown. The matter is not finished.",
+        followUp: { dilemmaId: "STRANGER_GIFT", delayTurns: 5 },
+        immediate: { silver: -20, renown: 8 }
+      },
+      {
+        id: "ANSWER_LORE",
+        label: "Answer: a skald's lore",
+        summary: "+8 Research. The matter is not finished.",
+        followUp: { dilemmaId: "STRANGER_GIFT", delayTurns: 5 },
+        immediate: { research: 8 }
+      },
+      {
+        id: "LAUGH_IT_OFF",
+        label: "Laugh it off",
+        summary: "+3 Cohesion.",
+        immediate: { cohesion: 3 }
+      }
+    ]
+  },
+  {
+    id: "STRANGER_GIFT",
+    title: "The Ravens Return",
+    category: "CULTURE",
+    prompt:
+      "Two ravens settle on your ridgepole. Below them, under a flat stone, lies a gift the wanderer left behind.",
+    baseWeight: 0,
+    cooldownTurns: 48,
+    options: [
+      {
+        id: "RAISE_STONE",
+        label: "Raise a runestone to the Grey One",
+        summary: "+35 Renown, +10 Norse Standing.",
+        immediate: { renown: 35, norseStanding: 10 }
+      },
+      {
+        id: "SHARE_GIFT",
+        label: "Share the hoard among the karls",
+        summary: "+30 Silver, +10 Cohesion.",
+        immediate: { silver: 30, cohesion: 10 }
+      },
+      {
+        id: "KEEP_GIFT",
+        label: "Lock the hoard away",
+        summary: "+80 Silver, -4 Cohesion.",
+        immediate: { silver: 80, cohesion: -4 }
+      }
+    ]
+  },
+  {
+    id: "BARROW_HOARD",
+    title: "The Barrow of the Old King",
+    category: "WARFARE",
+    prompt:
+      "Ploughmen break into a barrow. Gold rings glint beside dry bones, and the air turns cold.",
+    baseWeight: 18,
+    cooldownTurns: 60,
+    prereqs: { minTurn: 9 },
+    options: [
+      {
+        id: "OPEN_BARROW",
+        label: "Take the rings",
+        summary: "+45 Silver. The matter is not finished.",
+        followUp: { dilemmaId: "BARROW_WIGHT", delayTurns: 4 },
+        immediate: { silver: 45 }
+      },
+      {
+        id: "OFFER_AND_TAKE",
+        label: "Offer meat first, then take",
+        summary: "-20 Food, +25 Silver. The matter is not finished.",
+        followUp: { dilemmaId: "BARROW_WIGHT", delayTurns: 4 },
+        immediate: { food: -20, silver: 25 }
+      },
+      {
+        id: "SEAL_BARROW",
+        label: "Seal the mound",
+        summary: "+5 Norse Standing, +3 Cohesion.",
+        immediate: { norseStanding: 5, cohesion: 3 }
+      }
+    ]
+  },
+  {
+    id: "BARROW_WIGHT",
+    title: "The Wight Walks",
+    category: "WARFARE",
+    prompt:
+      "Cattle lie dead by the mound. The thralls swear the old king walks at night and counts his rings.",
+    baseWeight: 0,
+    cooldownTurns: 60,
+    options: [
+      {
+        id: "FIGHT_WIGHT",
+        label: "Send your best to fight it",
+        summary: "4 Garrison casualties, +12 Renown. The matter is not finished.",
+        followUp: { dilemmaId: "BARROW_OATH", delayTurns: 5 },
+        immediate: { garrisonCasualties: 4, renown: 12 }
+      },
+      {
+        id: "RETURN_RINGS",
+        label: "Carry silver back to the mound",
+        summary: "Cost 30 Silver: -30 Silver, +4 Cohesion. The matter is not finished.",
+        costSilver: 30,
+        followUp: { dilemmaId: "BARROW_OATH", delayTurns: 5 },
+        immediate: { silver: -30, cohesion: 4 }
+      },
+      {
+        id: "BURN_MOUND",
+        label: "Burn the mound",
+        summary: "-8 Norse Standing, -4 Cohesion.",
+        immediate: { norseStanding: -8, cohesion: -4 }
+      }
+    ]
+  },
+  {
+    id: "BARROW_OATH",
+    title: "The King's Sword",
+    category: "WARFARE",
+    prompt:
+      "The mound falls quiet. In its mouth lies a pattern-welded sword, hilt towards your hall.",
+    baseWeight: 0,
+    cooldownTurns: 60,
+    options: [
+      {
+        id: "BEAR_SWORD",
+        label: "Bear the sword at the Thing",
+        summary: "+40 Renown.",
+        immediate: { renown: 40 }
+      },
+      {
+        id: "BURY_SWORD",
+        label: "Return it with full rites",
+        summary: "+10 Norse Standing, +10 Cohesion, +10 Renown.",
+        immediate: { norseStanding: 10, cohesion: 10, renown: 10 }
+      },
+      {
+        id: "SELL_SWORD",
+        label: "Sell it to a southern lord",
+        summary: "+100 Silver, -5 Renown, +1 Foreign Contact.",
+        immediate: { silver: 100, renown: -5, foreignContactDelta: 1 }
+      }
+    ]
+  },
+  {
+    id: "BLOOD_FEUD",
+    title: "A Killing at the Ford",
+    category: "WARFARE",
+    prompt:
+      "A karl lies dead at the ford. His kin and the slayer's kin both reach for their axes and wait for your word.",
+    baseWeight: 18,
+    cooldownTurns: 36,
+    prereqs: { minTurn: 6 },
+    options: [
+      {
+        id: "PROMISE_THING",
+        label: "Promise judgement at the Thing",
+        summary: "-2 Cohesion. The matter is not finished.",
+        followUp: { dilemmaId: "FEUD_JUDGEMENT", delayTurns: 3 },
+        immediate: { cohesion: -2 }
+      },
+      {
+        id: "PAY_WERGILD",
+        label: "Pay the wergild yourself",
+        summary: "Cost 30 Silver: -30 Silver, +5 Cohesion, +4 Renown.",
+        costSilver: 30,
+        immediate: { silver: -30, cohesion: 5, renown: 4 }
+      },
+      {
+        id: "LET_THEM_FIGHT",
+        label: "Let the kin settle it",
+        summary: "-6 Karls, -6 Cohesion. The matter is not finished.",
+        followUp: { dilemmaId: "FEUD_JUDGEMENT", delayTurns: 3 },
+        immediate: { karls: -6, cohesion: -6 }
+      }
+    ]
+  },
+  {
+    id: "FEUD_JUDGEMENT",
+    title: "The Judgement at the Thing",
+    category: "WARFARE",
+    prompt:
+      "The whole district gathers at the Thing-field. Your judgement will be remembered.",
+    baseWeight: 0,
+    cooldownTurns: 36,
+    options: [
+      {
+        id: "OUTLAW_SLAYER",
+        label: "Outlaw the slayer",
+        summary: "-2 Karls, +10 Renown, +4 Cohesion.",
+        immediate: { karls: -2, renown: 10, cohesion: 4 }
+      },
+      {
+        id: "BIND_AS_THRALL",
+        label: "Bind the slayer as a thrall",
+        summary: "+1 Thralls, -3 Cohesion, +20 Silver.",
+        requiresNonChristian: true,
+        immediate: { thralls: 1, cohesion: -3, silver: 20 }
+      },
+      {
+        id: "MARRY_THE_KIN",
+        label: "Seal peace with a wedding",
+        summary: "-20 Food, +12 Cohesion, +6 Renown.",
+        immediate: { food: -20, cohesion: 12, renown: 6 }
+      }
+    ]
+  },
+  {
+    id: "DISCOVERY_RUMOURED_HOLD",
+    title: "A Rumoured Hold",
+    category: "ECONOMY",
+    prompt:
+      "Fishermen speak of a rich steading beyond the last headland. Your crew could follow the rumour.",
+    baseWeight: 0,
+    cooldownTurns: 6,
+    options: [
+      {
+        id: "FOLLOW_RUMOUR",
+        label: "Follow the rumour",
+        summary: "-10 Food, reveals the map around an unknown site.",
+        reveal: true,
+        immediate: { food: -10 }
+      },
+      {
+        id: "BUY_CHART",
+        label: "Buy the fisherman's chart",
+        summary: "Cost 20 Silver: -20 Silver, +4 Renown, reveals the map around an unknown site.",
+        costSilver: 20,
+        reveal: true,
+        immediate: { silver: -20, renown: 4 }
+      },
+      {
+        id: "SAIL_HOME",
+        label: "Sail home",
+        summary: "+2 Cohesion.",
+        immediate: { cohesion: 2 }
+      }
+    ]
+  },
+  {
+    id: "DISCOVERY_SHIPWRECK",
+    title: "Wreck on the Skerries",
+    category: "ECONOMY",
+    prompt:
+      "A broken trader hangs on the skerries. Men cling to the mast, and casks bob in the surf.",
+    baseWeight: 0,
+    cooldownTurns: 6,
+    options: [
+      {
+        id: "TAKE_THRALLS",
+        label: "Take the survivors as thralls",
+        summary: "+6 Thralls, +2 Renown.",
+        requiresNonChristian: true,
+        immediate: { thralls: 6, renown: 2 }
+      },
+      {
+        id: "SAVE_SAILORS",
+        label: "Save them and let them go",
+        summary: "+10 Renown, +4 Christian Standing.",
+        immediate: { renown: 10, christianStanding: 4 }
+      },
+      {
+        id: "TAKE_CARGO",
+        label: "Take the cargo",
+        summary: "+35 Silver, -3 Renown.",
+        immediate: { silver: 35, renown: -3 }
+      }
+    ]
+  },
+  {
+    id: "DISCOVERY_STORM",
+    title: "A Storm Rising",
+    category: "SEASONAL",
+    prompt:
+      "Black cloud piles up in the west. Your crew looks to you: shelter, or run before the wind for the far shore.",
+    baseWeight: 0,
+    cooldownTurns: 6,
+    options: [
+      {
+        id: "SHELTER",
+        label: "Pay for a safe harbour",
+        summary: "Cost 15 Silver: -15 Silver, +3 Cohesion.",
+        costSilver: 15,
+        immediate: { silver: -15, cohesion: 3 }
+      },
+      {
+        id: "RUN_BEFORE_WIND",
+        label: "Run before the wind",
+        summary: "-5 Karls, +30 Silver, +8 Renown.",
+        immediate: { karls: -5, silver: 30, renown: 8 }
+      },
+      {
+        id: "TURN_BACK",
+        label: "Turn back empty-handed",
+        summary: "-2 Cohesion.",
+        immediate: { cohesion: -2 }
+      }
+    ]
+  },
+  {
+    id: "DISCOVERY_TRADER",
+    title: "A Foreign Trader",
+    category: "ECONOMY",
+    prompt:
+      "A broad-beamed ship from the south hails you with a white shield on its mast.",
+    baseWeight: 0,
+    cooldownTurns: 6,
+    options: [
+      {
+        id: "TRADE_FURS",
+        label: "Trade stores for silver",
+        summary: "-20 Food, +35 Silver, +1 Foreign Contact.",
+        immediate: { food: -20, silver: 35, foreignContactDelta: 1 }
+      },
+      {
+        id: "BUY_CAPTIVES",
+        label: "Buy his captives",
+        summary: "Cost 30 Silver: -30 Silver, +8 Thralls.",
+        costSilver: 30,
+        requiresNonChristian: true,
+        immediate: { silver: -30, thralls: 8 }
+      },
+      {
+        id: "HEAR_TALES",
+        label: "Hear his tales",
+        summary: "+6 Renown, +6 Research, +1 Foreign Contact.",
+        immediate: { renown: 6, research: 6, foreignContactDelta: 1 }
+      }
+    ]
   }
 ];
 
@@ -1479,3 +1854,10 @@ export const DILEMMA_BY_ID: Readonly<Record<string, DilemmaSpec>> = _dilemmaById
 export const DILEMMA_IDS: readonly string[] = DILEMMA_CATALOG.map(
   (spec) => spec.id
 );
+
+export const DISCOVERY_DILEMMA_IDS = [
+  "DISCOVERY_RUMOURED_HOLD",
+  "DISCOVERY_SHIPWRECK",
+  "DISCOVERY_STORM",
+  "DISCOVERY_TRADER"
+] as const;

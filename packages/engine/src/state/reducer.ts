@@ -44,6 +44,7 @@ import { DILEMMA_BY_ID } from "../systems/dilemmaCatalog.js";
 import {
   resolveDelayedConsequencesForTurn,
   resolveDilemmaChoice,
+  revealUnexploredSite,
   resolveReligionAndDilemmasForTurn,
   type ScheduledConsequence
 } from "../systems/dilemmas.js";
@@ -1499,6 +1500,17 @@ function executeCommandInPlace(
       events
     );
     factionMap.set(cmd.factionId, nextFaction);
+    const chosen = faction.pendingDilemmas.find((p) => p.instanceId === cmd.instanceId)!;
+    const reveals = DILEMMA_BY_ID[chosen.dilemmaId]?.options.find((o) => o.id === cmd.optionId)?.reveal;
+    const origin = settlementList.find((s) => s.id === chosen.settlementId);
+    if (reveals && map && origin) {
+      exploredMap[cmd.factionId] = revealUnexploredSite(
+        map,
+        exploredMap[cmd.factionId] ?? [],
+        origin.coord,
+        [...land.villages, ...settlementList.filter((s) => s.factionId !== cmd.factionId)].map((s) => s.coord)
+      );
+    }
     if (nextFaction.religion.cultFocus !== faction.religion.cultFocus) {
       for (let wi = 0; wi < warbandList.length; wi++) {
         const wb = warbandList[wi]!;

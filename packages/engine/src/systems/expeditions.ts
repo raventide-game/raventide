@@ -11,6 +11,8 @@ import type {
   TurnEvent,
   UnlockedShipClass
 } from "../state/types.js";
+import { DILEMMA_BY_ID, DISCOVERY_DILEMMA_IDS } from "./dilemmaCatalog.js";
+import { queueDilemma } from "./dilemmas.js";
 import { applyPillageLoot, computePillageBaseLoot, type Settlement } from "./economy.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
 import { computeIntrinsicGarrisonBase, type SiegeState } from "./siege.js";
@@ -401,10 +403,18 @@ export function resolveExpeditionsForTurn(input: {
         message: `${warband.name} returned with treasure: ${EXPLORE_TREASURE_SILVER} Silver and ${EXPLORE_TREASURE_RENOWN} renown`
       });
     } else if (outcome === "DISCOVERY") {
+      const dilemmaId = DISCOVERY_DILEMMA_IDS[rng.nextInt(DISCOVERY_DILEMMA_IDS.length)]!;
+      const hold =
+        settlements.find((s) => s.factionId === faction.id && s.isCapital) ??
+        settlements.find((s) => s.factionId === faction.id);
+      const queued = hold && queueDilemma(factionMap.get(faction.id)!, dilemmaId, hold.id, input.turn + 1);
+      if (queued) factionMap.set(faction.id, queued);
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_DISCOVERY",
-        message: `${warband.name} sighted an uncharted coast`
+        message: queued
+          ? `${warband.name} made a discovery: ${DILEMMA_BY_ID[dilemmaId]!.title}`
+          : `${warband.name} sighted an uncharted coast`
       });
     } else if (outcome === "STORM") {
       moved = applyRegimentLosses(moved, STORM_LOSS_PCT);

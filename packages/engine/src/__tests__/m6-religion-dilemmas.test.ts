@@ -93,9 +93,9 @@ function withFaction(
 }
 
 describe("M6 Religion & Dynamic Event Dilemmas", () => {
-  it("provides 28 well-formed dilemmas across all categories with transparent costs and delayed consequences", () => {
+  it("provides 40 well-formed dilemmas across all categories with transparent costs and delayed consequences", () => {
     expect(DILEMMA_CATALOG.length).toBeGreaterThanOrEqual(25);
-    expect(DILEMMA_CATALOG).toHaveLength(28);
+    expect(DILEMMA_CATALOG).toHaveLength(40);
     expect(DILEMMA_BY_ID.CHRISTIAN_ARRIVAL?.isCrisis).toBe(true);
     expect(DILEMMA_BY_ID.REFUGEE_BOATS?.options).toHaveLength(3);
     expect(DILEMMA_BY_ID.THRALL_UPRISING?.isCrisis).toBe(true);

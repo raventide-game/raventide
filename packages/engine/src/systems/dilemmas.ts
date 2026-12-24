@@ -1,3 +1,5 @@
+import { hexDistance, type AxialCoord } from "../hex/coords.js";
+import type { HexMap } from "../maps/grid.js";
 import type { Xoshiro128StarStar } from "../prng.js";
 import { seasonalShare } from "../state/calendar.js";
 import type { FactionId, FactionState, GameState, Season, TurnEvent } from "../state/types.js";
@@ -37,6 +39,7 @@ export interface ScheduledConsequence {
   readonly triggerTurn: number;
   readonly headline: string;
   readonly effects: DilemmaEffectBundle;
+  readonly followUpDilemmaId?: string;
 }
 
 export interface DilemmaHistoryEntry {
@@ -378,6 +381,19 @@ export function resolveDilemmaChoice(
     }
   }
 
+  if (option.followUp) {
+    delayedConsequences.push({
+      id: `c-${currentTurn}-${pending.instanceId}-next`,
+      factionId: faction.id,
+      settlementId: pending.settlementId,
+      sourceDilemmaId: spec.id,
+      followUpDilemmaId: option.followUp.dilemmaId,
+      triggerTurn: currentTurn + option.followUp.delayTurns,
+      headline: DILEMMA_BY_ID[option.followUp.dilemmaId]!.title,
+      effects: {}
+    });
+  }
+
   const remainingPending = nextFaction.pendingDilemmas.filter((p) => p.instanceId !== instanceId);
 
   events.push({
@@ -414,6 +430,18 @@ export function resolveDelayedConsequencesForTurn(
   for (const c of due) {
     const faction = factionMap.get(c.factionId);
     if (!faction) continue;
+    if (c.followUpDilemmaId !== undefined) {
+      const hold =
+        settlements.find((s) => s.id === c.settlementId && s.factionId === faction.id) ??
+        settlements.find((s) => s.factionId === faction.id && s.isCapital) ??
+        settlements.find((s) => s.factionId === faction.id);
+      const queued = hold && queueDilemma(faction, c.followUpDilemmaId, hold.id, nextTurn);
+      if (queued) {
+        factionMap.set(c.factionId, queued);
+        events.push({ turn: nextTurn, kind: "DILEMMA_CHAINED", message: `${faction.name}: ${c.headline}` });
+      }
+      continue;
+    }
     const updated = applyDilemmaEffectBundle(
       faction,
       settlements,
@@ -444,6 +472,44 @@ function recordHistory(
   filtered.push({ dilemmaId, lastTriggeredTurn: turn });
   filtered.sort((a, b) => compareCodeUnits(a.dilemmaId, b.dilemmaId));
   return filtered;
+}
+
+/** Returns null when the faction already has this dilemma open. */
+export function queueDilemma(
+  faction: FactionState,
+  dilemmaId: string,
+  settlementId: string,
+  turn: number
+): FactionState | null {
+  if (faction.pendingDilemmas.some((p) => p.dilemmaId === dilemmaId)) return null;
+  return {
+    ...faction,
+    pendingDilemmas: [
+      ...faction.pendingDilemmas,
+      { instanceId: `d-${turn}-${faction.id}-${dilemmaId}`, dilemmaId, factionId: faction.id, settlementId, createdTurn: turn }
+    ],
+    dilemmaHistory: recordHistory(faction.dilemmaHistory, dilemmaId, turn)
+  };
+}
+
+export const DISCOVERY_REVEAL_RADIUS = 5;
+
+export function revealUnexploredSite(
+  map: HexMap,
+  explored: readonly number[],
+  origin: AxialCoord,
+  sites: readonly AxialCoord[]
+): readonly number[] {
+  const known = new Set(explored);
+  const unknown = (c: AxialCoord): boolean => !known.has(map.getTileIndex(c.q, c.r));
+  const nearest = (list: readonly AxialCoord[]): AxialCoord | undefined =>
+    list.filter(unknown).sort((a, b) => hexDistance(origin, a) - hexDistance(origin, b) || a.q - b.q || a.r - b.r)[0];
+  const target = nearest(sites) ?? nearest(map.tiles);
+  if (!target) return explored;
+  for (const tile of map.tiles) {
+    if (hexDistance(tile, target) <= DISCOVERY_REVEAL_RADIUS) known.add(map.getTileIndex(tile.q, tile.r));
+  }
+  return [...known].sort((a, b) => a - b);
 }
 
 export function resolveReligionAndDilemmasForTurn(
