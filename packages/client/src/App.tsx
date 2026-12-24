@@ -206,6 +206,16 @@ const CHRISTIAN_ARRIVAL_OPTION_BY_FAITH: Readonly<Record<ChosenFaithPath, string
   SYNCRETIC: "SYNCRETIC"
 };
 
+const CAMERA_CONTROLS_KEY = "raventide.cameraControls.visible";
+
+function readCameraControlsVisible(): boolean {
+  try {
+    return localStorage.getItem(CAMERA_CONTROLS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 const INITIAL_CONFIG = {
   seed: 79301,
   mapId: "twin-fjords",
@@ -467,6 +477,16 @@ export function App() {
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
   const [fogEnabled, setFogEnabled] = useState<boolean>(true);
   const [moveFeedback, setMoveFeedback] = useState<string>("");
+  const [showCameraControls, setShowCameraControls] = useState<boolean>(readCameraControlsVisible);
+  const toggleCameraControls = () => {
+    const next = !showCameraControls;
+    setShowCameraControls(next);
+    try {
+      localStorage.setItem(CAMERA_CONTROLS_KEY, next ? "1" : "0");
+    } catch {
+      return;
+    }
+  };
   const [cameraState, setCameraState] = useState<CameraViewState>({
     targetX: 0,
     targetZ: 0,
@@ -3484,6 +3504,15 @@ export function App() {
                 Map Editor
               </button>
             </div>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="camera-controls-toggle"
+              aria-pressed={showCameraControls}
+              onClick={toggleCameraControls}
+            >
+              Camera buttons
+            </button>
             <MusicSettingsPanel />
           </>
         }
@@ -4759,100 +4788,102 @@ export function App() {
         <div className="hud-subtitle" data-testid="map-label">
           {hexMap.name} · {hexMap.tiles.length} Hexes
         </div>
-        <div className="camera-controls">
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-pan-left"
-            onClick={() => sceneRef.current?.panBy(-3, 0)}
-            title="Pan West"
-            aria-label="Pan West"
-          >
-            <Icon name="panLeft" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-pan-up"
-            onClick={() => sceneRef.current?.panBy(0, 3)}
-            title="Pan North"
-            aria-label="Pan North"
-          >
-            <Icon name="panUp" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-pan-down"
-            onClick={() => sceneRef.current?.panBy(0, -3)}
-            title="Pan South"
-            aria-label="Pan South"
-          >
-            <Icon name="panDown" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-pan-right"
-            onClick={() => sceneRef.current?.panBy(3, 0)}
-            title="Pan East"
-            aria-label="Pan East"
-          >
-            <Icon name="panRight" />
-          </button>
-          <span className="cam-sep" />
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-zoom-in"
-            onClick={() => sceneRef.current?.zoomBy(-4)}
-            title="Zoom In"
-            aria-label="Zoom In"
-          >
-            <Icon name="zoomIn" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-zoom-out"
-            onClick={() => sceneRef.current?.zoomBy(4)}
-            title="Zoom Out"
-            aria-label="Zoom Out"
-          >
-            <Icon name="zoomOut" />
-          </button>
-          <span className="cam-sep" />
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-rotate-left"
-            onClick={() => sceneRef.current?.rotateBy(-0.35)}
-            title="Rotate Left (Q)"
-            aria-label="Rotate Left (Q)"
-          >
-            <Icon name="rotateLeft" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-rotate-right"
-            onClick={() => sceneRef.current?.rotateBy(0.35)}
-            title="Rotate Right (E)"
-            aria-label="Rotate Right (E)"
-          >
-            <Icon name="rotateRight" />
-          </button>
-          <button
-            type="button"
-            className="cam-btn"
-            data-testid="cam-reset"
-            onClick={() => sceneRef.current?.resetView()}
-            title="Reset Camera"
-            aria-label="Reset Camera"
-          >
-            <Icon name="resetView" />
-          </button>
-        </div>
+        {showCameraControls && (
+          <div className="camera-controls">
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-pan-left"
+              onClick={() => sceneRef.current?.panBy(-3, 0)}
+              title="Pan West"
+              aria-label="Pan West"
+            >
+              <Icon name="panLeft" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-pan-up"
+              onClick={() => sceneRef.current?.panBy(0, 3)}
+              title="Pan North"
+              aria-label="Pan North"
+            >
+              <Icon name="panUp" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-pan-down"
+              onClick={() => sceneRef.current?.panBy(0, -3)}
+              title="Pan South"
+              aria-label="Pan South"
+            >
+              <Icon name="panDown" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-pan-right"
+              onClick={() => sceneRef.current?.panBy(3, 0)}
+              title="Pan East"
+              aria-label="Pan East"
+            >
+              <Icon name="panRight" />
+            </button>
+            <span className="cam-sep" />
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-zoom-in"
+              onClick={() => sceneRef.current?.zoomBy(-4)}
+              title="Zoom In"
+              aria-label="Zoom In"
+            >
+              <Icon name="zoomIn" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-zoom-out"
+              onClick={() => sceneRef.current?.zoomBy(4)}
+              title="Zoom Out"
+              aria-label="Zoom Out"
+            >
+              <Icon name="zoomOut" />
+            </button>
+            <span className="cam-sep" />
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-rotate-left"
+              onClick={() => sceneRef.current?.rotateBy(-0.35)}
+              title="Rotate Left (Q)"
+              aria-label="Rotate Left (Q)"
+            >
+              <Icon name="rotateLeft" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-rotate-right"
+              onClick={() => sceneRef.current?.rotateBy(0.35)}
+              title="Rotate Right (E)"
+              aria-label="Rotate Right (E)"
+            >
+              <Icon name="rotateRight" />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              data-testid="cam-reset"
+              onClick={() => sceneRef.current?.resetView()}
+              title="Reset Camera"
+              aria-label="Reset Camera"
+            >
+              <Icon name="resetView" />
+            </button>
+          </div>
+        )}
         <div className="camera-readout" data-testid="camera-state">
           Cam ({cameraState.targetX.toFixed(1)}, {cameraState.targetZ.toFixed(1)}) · Zoom{" "}
           {cameraState.distance.toFixed(1)} · Yaw {cameraState.yaw.toFixed(2)}

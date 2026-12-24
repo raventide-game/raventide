@@ -4,7 +4,8 @@ import {
   openBandPanel,
   startDefaultGame,
   TWIN_FJORDS_START,
-  TWIN_FJORDS_TILE_COORDS
+  TWIN_FJORDS_TILE_COORDS,
+  showCameraControls
 } from "./helpers";
 
 interface RoadsDebug {
@@ -56,6 +57,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
   page.on("pageerror", (err) => errors.push(err.message));
 
   await startDefaultGame(page);
+  await showCameraControls(page);
   const explored = await roadSegmentCount(page);
   expect(explored).toBeGreaterThan(0);
   await openBandPanel(page, "holds");

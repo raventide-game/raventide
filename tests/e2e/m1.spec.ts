@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TWIN_FJORDS_LABEL, TWIN_FJORDS_START, openBandPanel, startDefaultGame, openBandMenu } from "./helpers";
+import { TWIN_FJORDS_LABEL, TWIN_FJORDS_START, openBandPanel, startDefaultGame, openBandMenu, showCameraControls } from "./helpers";
 
 test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and previews paths", async ({
   page
@@ -70,7 +70,9 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await page.keyboard.up("Shift");
   await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · /);
 
-  // Verify camera pan, zoom, and rotate controls
+  // Camera buttons are hidden until the player enables them in Settings
+  await expect(page.locator(".camera-controls")).toHaveCount(0);
+  await showCameraControls(page);
   const initialCam = (await page.getByTestId("camera-state").textContent())?.trim() ?? "";
   await page.getByTestId("cam-pan-right").click();
   await page.getByTestId("cam-zoom-in").click();

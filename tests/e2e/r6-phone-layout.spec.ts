@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, showCameraControls } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 test("phone keeps the turn label and camera row inside the viewport", async ({ page }) => {
   await startDefaultGame(page);
+  await showCameraControls(page);
   const layout = await page.evaluate(() => {
     const band = document.querySelector<HTMLElement>('[data-testid="top-band"]')!;
     const turn = document.querySelector<HTMLElement>(".band-turn")!;

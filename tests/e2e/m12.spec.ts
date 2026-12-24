@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint, showCameraControls } from "./helpers";
 
 interface RenderStats {
   initMs: number;
@@ -54,6 +54,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await startDefaultGame(page);
+  await showCameraControls(page);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
   await openBandPanel(page, "holds");

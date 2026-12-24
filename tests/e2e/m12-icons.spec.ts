@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, showCameraControls } from "./helpers";
 
 const CHIPS: [string, string | RegExp, string][] = [
   ["band-res-timber", "Timber 140", "Timber"],
@@ -39,6 +39,7 @@ test("M12 top band uses named symbols and fits one row at 1280x720", async ({ pa
   });
   page.on("pageerror", (err) => errors.push(err.message));
   await startDefaultGame(page);
+  await showCameraControls(page);
 
   for (const [testId, name, title] of CHIPS) {
     const chip = page.getByTestId(testId);

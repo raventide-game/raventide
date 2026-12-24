@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { startDefaultGame, showCameraControls } from "./helpers";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -25,6 +25,7 @@ for (const vp of VIEWPORTS) {
 
     test("band, camera bar and turn report stay inside the viewport without overlap", async ({ page }) => {
       await startDefaultGame(page);
+      await showCameraControls(page);
       await page.getByTestId("advance-season-btn").click();
       await expect(page.getByTestId("turn-report")).toBeVisible();
 

@@ -63,6 +63,15 @@ export async function startDefaultGame(page: Page): Promise<void> {
   await expect(page.getByTestId("map-label")).toContainText(TWIN_FJORDS_LABEL);
 }
 
+export async function showCameraControls(page: Page): Promise<void> {
+  await page.getByTestId("band-btn-settings").click();
+  await expect(page.getByTestId("band-menu-settings")).toBeVisible();
+  await page.getByTestId("camera-controls-toggle").click();
+  await expect(page.getByTestId("camera-controls-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("band-menu-settings-close").click();
+  await expect(page.locator(".camera-controls")).toBeVisible();
+}
+
 export async function returnToMainMenuFromBand(page: Page): Promise<void> {
   await page.getByTestId("band-btn-settings").click();
   await expect(page.getByTestId("band-menu-settings")).toBeVisible();
