@@ -104,6 +104,7 @@ import {
 import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
+  previewSiegeAssaultOutcome,
   buildWarbandBattleInput,
   hasSiegeDefenders,
   SIEGE_EQUIPMENT_SPECS,
@@ -726,7 +727,8 @@ function populateFuturePreQueuedConflicts(
   shadow: BatchShadow,
   state: GameState,
   preQueuedCommands: readonly GameCommand[],
-  currentFactionId: FactionId
+  currentFactionId: FactionId,
+  factionRank: ReadonlyMap<FactionId, number>
 ): void {
   shadow.futureWarPairs = new Set<string>();
   shadow.futurePeacePairs = new Set<string>();
@@ -734,7 +736,7 @@ function populateFuturePreQueuedConflicts(
   shadow.futureLiftedSiegeIds = new Set<string>();
 
   for (const cmd of preQueuedCommands) {
-    if (compareCodeUnits(cmd.factionId, currentFactionId) <= 0) continue;
+    if ((factionRank.get(cmd.factionId) ?? 0) <= (factionRank.get(currentFactionId) ?? 0)) continue;
     if (cmd.type === "DECLARE_WAR" && cmd.factionId !== cmd.targetFactionId) {
       shadow.futureWarPairs.add(diplomacyPairKey(cmd.factionId, cmd.targetFactionId));
     } else if (cmd.type === "RESPOND_TREATY" && cmd.accept) {
@@ -1145,7 +1147,7 @@ export class TsBotPlanner implements IBotPlanner {
       const botFaction = botById.get(fId);
       if (botFaction) {
         if (preQueuedCommands && preQueuedCommands.length > 0) {
-          populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId);
+          populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId, factionRank);
         }
         const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths);
         for (const cmd of cmds) {
@@ -2319,6 +2321,7 @@ export class TsBotPlanner implements IBotPlanner {
     if (
       !siege ||
       !state.sieges.some((sg) => sg.id === siege.id) ||
+      shadow.futureLiftedSiegeIds.has(siege.id) ||
       hold.lastSalliedTurn === state.turn ||
       ordered(siege.besiegerWarbandId) ||
       state.settlements.some(
@@ -2338,12 +2341,9 @@ export class TsBotPlanner implements IBotPlanner {
     const result = autoResolveLandBattle(input);
     shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
     for (const w of garrison) shadow.engagedWarbandIds.add(w.id);
-    const garrisonAlive = result.attackers.some((o) => o.remainingCount > 0);
-    const besiegerAlive = result.defenders.some((o) => o.remainingCount > 0);
-    if (besiegerAlive && !garrisonAlive) shadow.fallenSettlementIds.add(hold.id);
-    if (result.winner === "ATTACKER" || !besiegerAlive || !garrisonAlive) {
-      shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
-    }
+    const outcome = previewSiegeAssaultOutcome(state, map, hold.factionId, siege.id, result, true);
+    if (outcome.captured) shadow.fallenSettlementIds.add(hold.id);
+    if (outcome.lifted) shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
     return {
       type: "RESOLVE_SIEGE_ASSAULT",
       factionId: hold.factionId,
@@ -2390,11 +2390,12 @@ export class TsBotPlanner implements IBotPlanner {
     }
     const result = autoResolveLandBattle(input);
     shadow.engagedWarbandIds.add(wb.id);
-    if (result.winner === "ATTACKER") {
+    const outcome = previewSiegeAssaultOutcome(state, map, wb.factionId, siege.id, result, false);
+    if (outcome.captured) {
       shadow.fallenSettlementIds.add(siege.settlementId);
       shadow.targetedEnemySettlementIds.add(siege.settlementId);
-      shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
     }
+    if (outcome.lifted) shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
     return {
       type: "RESOLVE_SIEGE_ASSAULT",
       factionId: wb.factionId,

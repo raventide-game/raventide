@@ -537,6 +537,25 @@ export function hasSiegeDefenders(state: GameState, siege: SiegeState): boolean 
   return hasSettlementDefenders(settlement, state.warbands);
 }
 
+export function previewSiegeAssaultOutcome(
+  state: GameState,
+  map: HexMap,
+  factionId: FactionId,
+  siegeId: string,
+  result: LandBattleResult,
+  isSallyOut: boolean
+): { readonly captured: boolean; readonly lifted: boolean } {
+  const settlements = [...state.settlements];
+  const sieges = [...state.sieges];
+  const settlementId = sieges.find((sg) => sg.id === siegeId)?.settlementId;
+  const owner = settlements.find((s) => s.id === settlementId)?.factionId;
+  applySiegeAssaultOutcome(state.turn, settlements, [...state.warbands], sieges, map, factionId, siegeId, result, isSallyOut, []);
+  return {
+    captured: settlements.find((s) => s.id === settlementId)?.factionId !== owner,
+    lifted: !sieges.some((sg) => sg.id === siegeId)
+  };
+}
+
 export function buildSiegeAssaultInput(
   state: GameState,
   siege: SiegeState,

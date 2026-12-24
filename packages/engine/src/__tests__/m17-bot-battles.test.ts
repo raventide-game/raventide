@@ -3,6 +3,7 @@ import {
   applyTurnBatch,
   autoResolveLandBattle,
   buildSiegeAssaultInput,
+  buildSiegeSallyOutInput,
   buildWarbandBattleInput,
   computeBattleStrengths,
   computeStateHash,
@@ -11,6 +12,7 @@ import {
   HexMap,
   hexNeighbors,
   isLandPassable,
+  previewSiegeAssaultOutcome,
   proposeTreaty,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -36,13 +38,13 @@ function openPair(): [{ q: number; r: number }, { q: number; r: number }] {
   throw new Error("no open tile pair");
 }
 
-function baseState(personality: BotPersonality): GameState {
+function baseState(personality: BotPersonality, bot = "a"): GameState {
   return createInitialState(
     {
       seed: 7,
       mapId: map.id,
       factions: [
-        { id: "a", name: "A", isHuman: false, botPersonality: personality },
+        { id: bot, name: "A", isHuman: false, botPersonality: personality },
         { id: "b", name: "B", isHuman: true }
       ]
     },
@@ -67,14 +69,14 @@ function soldiers(id: string, factionId: string, coord: { q: number; r: number }
   } as Warband;
 }
 
-function duel(mine: number, theirs: number, personality: BotPersonality = "CUNNING_OPPORTUNIST"): GameState {
-  const state = baseState(personality);
+function duel(mine: number, theirs: number, personality: BotPersonality = "CUNNING_OPPORTUNIST", bot = "a"): GameState {
+  const state = baseState(personality, bot);
   const [x, y] = openPair();
-  const war = declareWar(state.diplomaticRelations, [], "a", "b", state.turn, { push: () => 0 });
+  const war = declareWar(state.diplomaticRelations, [], bot, "b", state.turn, { push: () => 0 });
   return {
     ...state,
     diplomaticRelations: war.relations,
-    warbands: [soldiers("wa", "a", x, mine), soldiers("wb", "b", y, theirs)]
+    warbands: [soldiers("wa", bot, x, mine), soldiers("wb", "b", y, theirs)]
   };
 }
 
@@ -178,9 +180,9 @@ describe("M17 bot assaults", () => {
 });
 
 describe("M23 bot sallies", () => {
-  function besiegedState(personality: BotPersonality, besiegers: number): GameState {
-    const state = duel(1, 1, personality);
-    const hold = state.settlements.find((s) => s.factionId === "a")!;
+  function besiegedState(personality: BotPersonality, besiegers: number, bot = "a"): GameState {
+    const state = duel(1, 1, personality, bot);
+    const hold = state.settlements.find((s) => s.factionId === bot)!;
     const next = hexNeighbors(hold.coord).find((n) => {
       const t = map.getTile(n);
       return t !== undefined && isLandPassable(t) && !state.settlements.some((s) => s.coord.q === n.q && s.coord.r === n.r);
@@ -274,6 +276,55 @@ describe("M23 bot sallies", () => {
       const cmds = new TsBotPlanner().planAllBotsTurn(state, map, pre);
       expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toBe(false);
     }
+  });
+
+  it("does not sally against a siege that a queued order lifts in the same turn", () => {
+    for (const turnOffset of [0, 1, 2, 3]) {
+      const base = besiegedState("BERSERKER_RAIDER", 5);
+      const state = { ...base, turn: base.turn + turnOffset };
+      const pre: GameCommand[] = [{ type: "LIFT_SIEGE", factionId: "b", siegeId: state.sieges[0]!.id }];
+      const cmds = new TsBotPlanner().planAllBotsTurn(state, map, pre);
+      expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toBe(false);
+    }
+  });
+
+  it("orders a queued lift by turn rank, not by faction id", () => {
+    for (const turnOffset of [0, 1, 2, 3]) {
+      const base = besiegedState("BERSERKER_RAIDER", 5, "c");
+      const state = { ...base, turn: base.turn + turnOffset };
+      const pre: GameCommand[] = [{ type: "LIFT_SIEGE", factionId: "b", siegeId: state.sieges[0]!.id }];
+      const cmds = new TsBotPlanner().planAllBotsTurn(state, map, pre);
+      expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toBe(false);
+    }
+  });
+
+  it("previews a lost sally like the reducer when levies stay home", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 500);
+    const hold = base.settlements.find((s) => s.factionId === "a")!;
+    const guards = soldiers("wa", "a", hold.coord, 5);
+    const garrison: Warband = {
+      ...guards,
+      regiments: Array.from({ length: 12 }, (_, i) => ({ ...guards.regiments[0]!, id: `wa-r${i}` }))
+    };
+    const state: GameState = { ...base, warbands: [...base.warbands, garrison] };
+    const siege = state.sieges[0]!;
+    const result = {
+      ...autoResolveLandBattle(buildSiegeSallyOutInput(state, siege, map, "WEDGE_CHARGE", "SHIELD_WALL")),
+      winner: "DEFENDER" as const
+    };
+    const lost = {
+      ...result,
+      attackers: result.attackers.map((o) => ({ ...o, remainingCount: 0 })),
+      defenders: result.defenders.map((o) => ({ ...o, remainingCount: Math.max(1, o.remainingCount) }))
+    };
+    const cmd = { type: "RESOLVE_SIEGE_ASSAULT" as const, factionId: "a", siegeId: siege.id, result: lost, isSallyOut: true };
+    const applied = applyTurnBatch(state, { turn: state.turn, commands: [cmd] }, map).state;
+    const preview = previewSiegeAssaultOutcome(state, map, "a", siege.id, lost, true);
+    expect(preview).toEqual({
+      captured: applied.settlements.find((s) => s.id === hold.id)!.factionId !== "a",
+      lifted: !applied.sieges.some((sg) => sg.id === siege.id)
+    });
+    expect(preview.captured).toBe(false);
   });
 
   it("does not sally against a besieger whose peace offer the bot accepts", () => {
