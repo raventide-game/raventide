@@ -1,3 +1,4 @@
+import { compareCodeUnits, hashString32 } from "../hash.js";
 import { getMaxHallTier } from "../systems/economy.js";
 import {
   getFoundingBlock,
@@ -388,19 +389,6 @@ function chooseVillageAction(
       : "RAID";
   }
   return personality === "FAITH_ZEALOT" ? "RAZE" : "RAID";
-}
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function hashString32(value: string): number {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < value.length; i++) {
-    h ^= value.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h >>> 0;
 }
 
 function createBotTurnRng(seed: number, turn: number, factionId: FactionId): Xoshiro128StarStar {

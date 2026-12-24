@@ -42,9 +42,7 @@ export function compareAxial(a: AxialCoord, b: AxialCoord): number {
 }
 
 export function hexDistance(a: AxialCoord, b: AxialCoord): number {
-  const dq = a.q - b.q;
-  const dr = a.r - b.r;
-  return (Math.abs(dq) + Math.abs(dq + dr) + Math.abs(dr)) / 2;
+  return hexDistanceCoords(a.q, a.r, b.q, b.r);
 }
 
 export function hexDistanceCoords(aq: number, ar: number, bq: number, br: number): number {

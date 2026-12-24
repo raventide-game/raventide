@@ -1,3 +1,4 @@
+import { hashString32 } from "../hash.js";
 import {
   hasRiverOnEdge,
   hexDistance,
@@ -420,15 +421,6 @@ export function buildSiegeEquipment(
       towers: equipment === "TOWER" ? siege.towers + 1 : siege.towers
     }
   };
-}
-
-function hashString32(value: string): number {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < value.length; i++) {
-    h ^= value.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h >>> 0;
 }
 
 function hasRiverBetween(map: HexMap, from: AxialCoord, to: AxialCoord): boolean {

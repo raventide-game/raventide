@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "../hash.js";
 import { hexDistance, type AxialCoord } from "../hex/coords.js";
 import type { HexMap } from "../maps/grid.js";
 import type { Xoshiro128StarStar } from "../prng.js";
@@ -49,10 +50,6 @@ export interface DilemmaHistoryEntry {
 
 export const DILEMMA_TRIGGER_CHANCE_PCT = 14;
 export const DILEMMA_DEADLINE_TURNS = 6;
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 function assertSafeInt(val: number, label: string): number {
   if (!Number.isSafeInteger(val)) {

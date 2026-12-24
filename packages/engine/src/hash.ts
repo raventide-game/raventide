@@ -146,3 +146,16 @@ export function canonicalStringify(value: unknown): string {
 export function computeStateHash(state: unknown): string {
   return sha256Hex(canonicalStringify(state));
 }
+
+export function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function hashString32(value: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}

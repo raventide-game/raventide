@@ -1,5 +1,5 @@
 import { createRenownLedger, type RenownSource } from "./renownLedger.js";
-import { canonicalStringify, computeStateHash } from "../hash.js";
+import { canonicalStringify, computeStateHash, compareCodeUnits } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
@@ -190,10 +190,6 @@ function resolveMap(mapId: string, provided?: HexMap): HexMap | null {
   const built = HexMap.fromDefinition(def);
   builtinMapCache.set(mapId, built);
   return built;
-}
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function assertSafeInt(val: number, label: string): number {

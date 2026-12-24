@@ -1,5 +1,5 @@
 import { TsBotPlanner } from "../ai/botPlanner.js";
-import { canonicalStringify, computeStateHash, sha256Hex } from "../hash.js";
+import { canonicalStringify, computeStateHash, sha256Hex, compareCodeUnits } from "../hash.js";
 import { HexMap } from "../maps/grid.js";
 import { VOYAGE_DESTINATIONS } from "../systems/voyages.js";
 import { getBuiltinMap, parseMapJson, serializeMapJson } from "../maps/registry.js";
@@ -210,10 +210,6 @@ const WIRE_MESSAGE_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
     "pendingReveals"
   ])
 };
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

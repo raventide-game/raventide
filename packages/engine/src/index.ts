@@ -1,5 +1,5 @@
 export { Xoshiro128StarStar, type PrngState } from "./prng.js";
-export { MAX_CANONICAL_DEPTH, canonicalStringify, computeStateHash, sha256Hex } from "./hash.js";
+export { MAX_CANONICAL_DEPTH, canonicalStringify, compareCodeUnits, computeStateHash, sha256Hex } from "./hash.js";
 export {
   BOT_PERSONALITIES,
   SEASONS,

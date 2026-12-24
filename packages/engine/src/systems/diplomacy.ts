@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "../hash.js";
 import type { FactionId, TurnEvent } from "../state/types.js";
 import { seasonalShare } from "../state/calendar.js";
 
@@ -195,10 +196,6 @@ export interface ResolveDiplomacyTurnResult {
   readonly relations: DiplomaticRelation[];
   readonly proposals: DiplomaticProposal[];
   readonly tributeTransfers: readonly TributeTransfer[];
-}
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

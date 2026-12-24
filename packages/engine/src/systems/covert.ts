@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "../hash.js";
 import type { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId } from "../state/types.js";
 import { computeReligionSpyBonusPct, type FactionReligionState } from "./religion.js";
@@ -110,10 +111,6 @@ export interface CovertOpReport {
 export interface CovertOutcome {
   readonly succeeded: boolean;
   readonly detected: boolean;
-}
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function compareCovertCooldowns(a: CovertCooldownEntry, b: CovertCooldownEntry): number {

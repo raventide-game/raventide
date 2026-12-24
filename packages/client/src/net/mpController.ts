@@ -5,6 +5,7 @@ import {
   MP_PROTOCOL_VERSION,
   P2PTurnSyncSession,
   buildLobbyStartMessage,
+  compareCodeUnits,
   electCoordinatorExcluding,
   electLowestPeerId,
   getBuiltinMap,
@@ -112,10 +113,6 @@ const MP_FACTION_IDS: readonly FactionId[] = [
   "clan-15",
   "clan-16"
 ];
-
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 
 function sanitizePlayerName(raw: string): string {
   const cleaned = raw
