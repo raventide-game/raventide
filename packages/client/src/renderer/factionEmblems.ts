@@ -10,11 +10,7 @@ function serpentOutline(): EmblemPoint[] {
   const steps = 24;
   const left: EmblemPoint[] = [];
   const right: EmblemPoint[] = [];
-  const centre = (t: number): EmblemPoint => {
-    const angle = -Math.PI / 2 + 2.5 * Math.PI * t;
-    const radius = 8 - 6 * t;
-    return [12 + radius * Math.cos(angle), 12 + radius * Math.sin(angle)];
-  };
+  const centre = (t: number): EmblemPoint => [12 + 5 * Math.sin(2 * Math.PI * t), 3 + 18 * t];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const [x, y] = centre(t);
@@ -23,37 +19,22 @@ function serpentOutline(): EmblemPoint[] {
     const dx = nx - px;
     const dy = ny - py;
     const length = Math.hypot(dx, dy) || 1;
-    const half = 1.8 - 0.8 * t;
+    const half = 1.7 - 0.8 * t;
     const ox = (-dy / length) * half;
     const oy = (dx / length) * half;
     left.push([x + ox, y + oy]);
     right.push([x - ox, y - oy]);
   }
   const [hx, hy] = centre(0);
-  const [ax, ay] = centre(0.01);
-  const headLength = 2.4;
-  const headDx = hx - ax;
-  const headDy = hy - ay;
-  const headLen = Math.hypot(headDx, headDy) || 1;
-  const nose: EmblemPoint = [hx + (headDx / headLen) * headLength, hy + (headDy / headLen) * headLength];
-  return [...left, ...right.reverse(), nose];
-}
-
-function circleOutline(): EmblemPoint[] {
-  const points: EmblemPoint[] = [];
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    points.push([12 + Math.cos(angle) * 8, 12 + Math.sin(angle) * 8]);
-  }
-  return points;
+  return [...left, ...right.reverse(), [hx, hy - 2.5]];
 }
 
 export const EMBLEM_OUTLINES: Readonly<Record<FactionEmblem, readonly EmblemPoint[]>> = {
-  raven: [[12, 7], [16, 3], [21, 4], [14, 9], [23, 7], [18, 11], [22, 16], [15, 14], [17, 20], [12, 17], [7, 20], [9, 14], [2, 16], [6, 11], [1, 7], [10, 9], [5, 4], [8, 3]],
-  wolf: [[1, 16], [5, 11], [8, 9], [9, 2], [12, 6], [15, 2], [16, 9], [19, 11], [23, 14], [19, 21], [14, 19], [12, 22], [10, 19], [5, 21]],
+  raven: [[2, 9], [7, 6], [10, 4], [13, 5], [19, 1], [21, 9], [17, 10], [22, 13], [23, 20], [19, 18], [15, 15], [12, 19], [9, 13], [7, 11]],
+  wolf: [[1, 12], [5, 9], [9, 8], [9, 3], [12, 7], [14, 2], [16, 8], [21, 9], [23, 15], [20, 22], [14, 20], [9, 18], [5, 15]],
   serpent: serpentOutline(),
-  axe: [[11, 22], [13, 22], [13, 14], [19, 15], [22, 12], [22, 5], [19, 2], [13, 6], [11, 6], [5, 2], [2, 5], [2, 12], [5, 15], [11, 14]],
-  neutral: circleOutline()
+  axe: [[10, 23], [13, 23], [13, 13], [21, 17], [23, 10], [23, 4], [18, 2], [13, 6], [11, 6], [11, 2], [9, 2], [9, 6], [7, 6], [7, 2], [10, 2], [10, 6]],
+  neutral: [[4, 3], [20, 3], [20, 12], [17, 18], [12, 22], [7, 18], [4, 12]]
 };
 
 function round(value: number): string {

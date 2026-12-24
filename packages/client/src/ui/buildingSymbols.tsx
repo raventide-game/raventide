@@ -22,28 +22,26 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
   ),
   WHARF: (
     <>
-      <path d="M4 17H28V21H4Z" fill={P.wood} />
-      <path d="M8 21V28M16 21V28M24 21V28" fill="none" />
-      <path d="M5 13H15L13 16H7Z" fill={P.iron} />
-      <path d="M10 13V5" fill="none" />
-      <path d="M10 5L16 11H10Z" fill={P.parchment} />
-      <path d="M2 30H30" fill="none" />
+      <path d="M3 15H29V21H3Z" fill={P.wood} />
+      <path d="M3 18H29" fill="none" />
+      <path d="M7 21V28M16 21V28M25 21V28" fill="none" stroke={P.woodDark} strokeWidth={3} />
+      <path d="M2 27H30V31H2Z" fill={P.iron} />
     </>
   ),
   LUMBER_CAMP: (
     <>
-      <rect x="3" y="20" width="19" height="7" rx="2" fill={P.woodDark} />
-      <circle cx="22" cy="24" r="3.5" fill={P.wood} />
-      <circle cx="12" cy="11" r="7" fill={P.iron} />
-      <circle cx="12" cy="11" r="2" fill={P.night} />
+      <path d="M6 18H22V28H6Z" fill={P.woodDark} />
+      <ellipse cx="14" cy="18" rx="8" ry="3.5" fill={P.wood} />
+      <path d="M20 6L14 19" fill="none" stroke={P.woodDark} strokeWidth={3} />
+      <path d="M19 4C24 0 30 2 29 8C27 12 23 13 18 11Z" fill={P.iron} />
     </>
   ),
   IRON_MINE: (
     <>
-      <path d="M4 28L9 17H23L28 28Z" fill={P.stone} />
-      <path d="M12 28V23Q16 20 20 23V28Z" fill={P.night} />
-      <path d="M4 9Q14 1 28 8Q20 7 17 12Q10 9 4 9Z" fill={P.iron} />
-      <path d="M16 12L9 26" fill="none" />
+      <path d="M2 29L10 13L16 7L22 13L30 29Z" fill={P.stone} />
+      <path d="M11 29V22Q11 17 16 17Q21 17 21 22V29Z" fill={P.night} />
+      <path d="M4 12Q10 2 22 4Q14 6 12 10Z" fill={P.iron} />
+      <path d="M8 9L26 27" fill="none" stroke={P.woodDark} strokeWidth={3} />
     </>
   ),
   TRADING_POST: (
@@ -74,10 +72,11 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
   ),
   ARCHERY_RANGE: (
     <>
-      <path d="M9 4Q0 16 9 28" fill="none" />
-      <path d="M9 4V28" fill="none" stroke={P.stone} />
-      <path d="M9 16H28" fill="none" />
-      <path d="M28 16L23 12.5V19.5Z" fill={P.ironLight} />
+      <path d="M8 3C-1 10 -1 22 8 29L10 27C3 21 3 11 10 5Z" fill={P.wood} />
+      <path d="M9 5V27" fill="none" />
+      <path d="M8 16H28" fill="none" />
+      <path d="M28 16L22 11V21Z" fill={P.ironLight} />
+      <path d="M8 16L4 12M8 16L4 20" fill="none" stroke={P.blood} />
     </>
   ),
   SHIPYARD: (
@@ -121,20 +120,19 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
   ),
   THING_ASSEMBLY: (
     <>
-      <circle cx="16" cy="16" r="11" fill="none" />
-      {[0, 60, 120, 180, 240, 300].map((angle) => (
+      {[0, 90, 180, 270].map((angle) => (
         <ellipse
           key={angle}
           cx={16 + 11 * Math.cos((angle * Math.PI) / 180)}
           cy={16 + 11 * Math.sin((angle * Math.PI) / 180)}
-          rx="3"
-          ry="3"
+          rx="4"
+          ry="4"
           fill={P.stone}
         />
       ))}
-      <circle cx="16" cy="16" r="4" fill={P.wood} />
+      <circle cx="16" cy="16" r="5" fill={P.blood} />
     </>
-  )
+  ),
 };
 
 export const BUILDING_SYMBOL_KINDS = Object.keys(SYMBOL_PARTS) as BuildingKind[];
