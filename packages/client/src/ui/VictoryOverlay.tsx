@@ -6,8 +6,8 @@ import {
 } from "@raventide/engine";
 
 const VICTORY_CAUSES: Readonly<Record<VictoryPath, string>> = {
-  HIGH_KING: "Cause: held more than half of all holds.",
-  FAITH_HEGEMONY: "Cause: led one faith bloc with a majority of holds.",
+  HIGH_KING: "Cause: held a strict majority of holds, and at least 3 (or all, if fewer exist).",
+  FAITH_HEGEMONY: "Cause: led one faith bloc with a strict majority of holds, and at least 3 (or all, if fewer exist).",
   SAGA_OF_RENOWN: "Cause: most renown when the renown target or the turn limit was reached."
 };
 

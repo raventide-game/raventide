@@ -38,7 +38,7 @@ export function FirstTurnGuide({ turn, holdName, renownTarget }: FirstTurnGuideP
         <li>Press End turn to finish the turn.</li>
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">
-        Ways to win: High King (over half of all holds), Faith Hegemony (a faith group holds over half of all holds), or Saga of Renown ({renownTarget} renown, or the most renown at turn 480).
+        Ways to win: High King (strict majority of holds, at least 3 or all if fewer), Faith Hegemony (same rule for one faith group), or Saga of Renown ({renownTarget} renown, or the most renown at turn 480).
       </p>
       <button
         type="button"

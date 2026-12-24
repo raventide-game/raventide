@@ -16,7 +16,6 @@ export const MAX_SETUP_SEED = 4294967295;
 export const SEED_ERROR_MESSAGE = `Seed must be a whole number from 0 to ${MAX_SETUP_SEED}.`;
 export const MIN_RENOWN_TARGET = 500;
 export const MAX_RENOWN_TARGET = 10000;
-export const DEFAULT_RENOWN_TARGET_TEXT = String(DEFAULT_RENOWN_TARGET);
 export const RENOWN_TARGET_ERROR_MESSAGE = `Renown target must be a whole number from ${MIN_RENOWN_TARGET} to ${MAX_RENOWN_TARGET}.`;
 export const NO_VICTORY_PATH_MESSAGE = "Enable at least one victory path.";
 

@@ -144,7 +144,7 @@ describe("victory overlay cause and defeat actions", () => {
         onMainMenu: vi.fn()
       })
     );
-    expect(markup).toContain("Cause: held more than half of all holds.");
+    expect(markup).toContain("Cause: held a strict majority of holds, and at least 3 (or all, if fewer exist).");
     expect(markup).toContain("Keep playing");
   });
 

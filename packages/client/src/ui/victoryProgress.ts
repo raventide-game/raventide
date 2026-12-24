@@ -21,7 +21,7 @@ export function buildVictoryProgressRows(state: GameState, factionId: string): V
   const { victoryRules: rules } = state;
   const holds = state.settlements.filter((s) => s.kind === undefined);
   const total = holds.length;
-  const needed = Math.floor(total / 2) + 1;
+  const needed = Math.max(Math.floor(total / 2) + 1, Math.min(3, total));
   const owned = (id: string): number => holds.filter((s) => s.factionId === id).length;
   const player = state.factions.find((f) => f.id === factionId);
   const rows: VictoryProgressRow[] = [];

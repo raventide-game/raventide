@@ -6,7 +6,7 @@ test("first-turn guide lists three steps and stays dismissed after a reload", as
   const guide = page.getByTestId("first-turn-guide");
   await expect(guide).toBeVisible();
   await expect(guide.getByRole("listitem")).toHaveCount(3);
-  await expect(page.getByTestId("first-turn-goal")).toContainText("over half of all holds");
+  await expect(page.getByTestId("first-turn-goal")).toContainText("strict majority of holds");
 
   await page.getByTestId("dismiss-first-turn-guide").click();
   await expect(guide).toHaveCount(0);
