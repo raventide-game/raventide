@@ -1619,19 +1619,24 @@ function executeCommandInPlace(
     if (!map) {
       throw new Error("SPLIT_WARBAND requires a map");
     }
-    const spawn = hexNeighbors(source.coord).find((coord) => {
-      const cost = reorganiseStepCost(map, source.coord, coord);
-      return (
-        cost !== null &&
-        cost <= source.remainingMp &&
-        !warbandList.some((w) => axialEquals(w.coord, coord)) &&
-        !settlementList.some((s) => s.factionId !== cmd.factionId && axialEquals(s.coord, coord))
-      );
-    });
-    if (!spawn) {
-      throw new Error(`No free land tile next to ${source.name} within its remaining movement points`);
+    const spawn = cmd.to;
+    const spawnCost = reorganiseStepCost(map, source.coord, spawn);
+    if (spawnCost === null) {
+      throw new Error(`(${spawn.q}, ${spawn.r}) is not a passable land tile next to ${source.name}`);
     }
-    const spawnCost = reorganiseStepCost(map, source.coord, spawn)!;
+    if (spawnCost > source.remainingMp) {
+      throw new Error(`${source.name} lacks the movement points to split onto (${spawn.q}, ${spawn.r})`);
+    }
+    if (settlementList.some((s) => s.factionId !== cmd.factionId && axialEquals(s.coord, spawn))) {
+      throw new Error(`Cannot split onto a foreign settlement at (${spawn.q}, ${spawn.r})`);
+    }
+    const occupant = warbandList.find((w) => axialEquals(w.coord, spawn));
+    if (occupant?.factionId === cmd.factionId) {
+      throw new Error(`${occupant.name} holds (${spawn.q}, ${spawn.r}); transfer regiments instead`);
+    }
+    if (occupant) {
+      throw new Error(`Blocked by a warband at (${spawn.q}, ${spawn.r})`);
+    }
     let n = 1;
     while (
       warbandList.some(

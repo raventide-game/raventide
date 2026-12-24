@@ -203,7 +203,9 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
 - **Movement**: Slowest regiment sets warband MP; terrain costs scale across plains, forests, hills, rivers, mountains; coastal embarkation onto fleets.
 - **Reorganise Warbands**: A player can have any number of warbands. Use the warband panel to select regiments.
-  - *Split* moves the selected regiments into a new warband on a free adjacent land tile. At least one regiment stays. The commander stays with the old warband.
+  - *Split* moves the selected regiments into a new warband on an adjacent land tile. Pick the tile with one of the six direction buttons. At least one regiment stays. The commander stays with the old warband.
+  - The split tile must be free. An own warband on the tile blocks the split: use *Transfer* instead. A foreign settlement also blocks the split.
+  - A hidden enemy warband on the chosen tile blocks the split, like a move. The engine never picks a tile, so hidden units cannot change the result.
   - *Transfer* moves the selected regiments to an own warband on the same or an adjacent tile. The target holds at most `8` regiments. If no regiment stays, the old warband merges into the target.
   - A merge is not possible if both warbands have a commander.
   - A split or a transfer to an adjacent tile costs the MP of that step. Without enough MP, the regiments cannot move.

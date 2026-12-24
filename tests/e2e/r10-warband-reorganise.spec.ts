@@ -7,8 +7,9 @@ test("regiments split off a warband and merge back into it", async ({ page }) =>
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(page.getByTestId("warband-reorganise")).toBeVisible();
 
+  await expect(page.locator("[data-testid^='split-dir-']:enabled")).toHaveCount(0);
   await page.locator("[data-testid^='regiment-select-']").last().check();
-  await page.getByTestId("split-warband-btn").click();
+  await page.locator("[data-testid^='split-dir-']:enabled").first().click();
 
   const transfer = page.locator("[data-testid^='transfer-to-clan-bjorn-band-']");
   await expect(transfer).toHaveCount(1);

@@ -2,6 +2,7 @@ import {
   applyCommand,
   applyTurnBatch,
   axialEquals,
+  computeStepCost,
   BUILDING_SPECS,
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
@@ -39,6 +40,7 @@ import {
   hasSiegeDefenders,
   hexDistance,
   HexMap,
+  hexNeighbors,
   isHostileActionBlockedByTreaty,
   isLandPassable,
   isTileValidForMode,
@@ -73,6 +75,7 @@ import {
   visibilityTierLabel,
   Xoshiro128StarStar,
   type AxialCoord,
+  type HexDirection,
   type BreakableTreatyKind,
   type BuildingKind,
   type ChosenFaithPath,
@@ -282,6 +285,15 @@ declare global {
     };
   }
 }
+
+const SPLIT_DIRECTIONS = [
+  { name: "east", arrow: "→" },
+  { name: "south-east", arrow: "↘" },
+  { name: "south-west", arrow: "↙" },
+  { name: "west", arrow: "←" },
+  { name: "north-west", arrow: "↖" },
+  { name: "north-east", arrow: "↗" }
+] as const;
 
 function warbandReorganiseBlock(state: GameState, warband: Warband): string | undefined {
   if (warband.embarked) return "Embarked warbands cannot reorganise";
@@ -2237,9 +2249,9 @@ export function App() {
     }
   };
 
-  const handleSplitWarband = (warband: Warband, regimentIds: readonly string[]) => {
+  const handleSplitWarband = (warband: Warband, regimentIds: readonly string[], to: AxialCoord) => {
     handleReorganiseCommand(
-      { type: "SPLIT_WARBAND", factionId: activeFactionId, warbandId: warband.id, regimentIds },
+      { type: "SPLIT_WARBAND", factionId: activeFactionId, warbandId: warband.id, regimentIds, to },
       (res) => setMoveFeedback(res.events[0]?.message ?? "Warband split")
     );
   };
@@ -4211,25 +4223,53 @@ export function App() {
                   </div>
                 ) : (
                   <div className="hud-reorganise-actions">
-                    <button
-                      type="button"
-                      className="band-btn band-btn-icon"
-                      data-testid="split-warband-btn"
-                      aria-label="Split off selected regiments"
-                      title={
-                        reorganiseIds.length === 0
-                          ? "Select regiments to split off"
-                          : "Split off selected regiments into a new warband"
-                      }
-                      disabled={
-                        advancingTurn ||
-                        reorganiseIds.length === 0 ||
-                        reorganiseIds.length >= activeWarband.regiments.length
-                      }
-                      onClick={() => handleSplitWarband(activeWarband, reorganiseIds)}
-                    >
+                    <div className="hud-split-dirs" role="group" aria-label="Split off selected regiments">
                       <Icon name="split" />
-                    </button>
+                      {hexNeighbors(activeWarband.coord).map((to, dir) => {
+                        const fromTile = hexMap.getTile(activeWarband.coord);
+                        const toTile = hexMap.getTile(to);
+                        const cost =
+                          fromTile && toTile && isLandPassable(toTile)
+                            ? computeStepCost(fromTile, toTile, dir as HexDirection, "land")
+                            : null;
+                        const block =
+                          reorganiseIds.length === 0
+                            ? "Select regiments to split off"
+                            : reorganiseIds.length >= activeWarband.regiments.length
+                              ? "At least one regiment must stay"
+                              : cost === null
+                                ? "No passable land"
+                                : cost > activeWarband.remainingMp
+                                  ? "Not enough movement points"
+                                  : visibleWarbands.some((w) => axialEquals(w.coord, to))
+                                    ? "A warband holds this tile"
+                                    : gameState.settlements.some(
+                                          (st) => st.factionId !== activeFactionId && axialEquals(st.coord, to)
+                                        )
+                                      ? "Foreign settlement"
+                                      : undefined;
+                        const label = `Split off selected regiments to the ${SPLIT_DIRECTIONS[dir]!.name}`;
+                        return (
+                          <button
+                            key={dir}
+                            type="button"
+                            className="band-btn band-btn-icon"
+                            data-testid={`split-dir-${dir}`}
+                            aria-label={label}
+                            title={block ?? label}
+                            disabled={advancingTurn || block !== undefined}
+                            onClick={() => handleSplitWarband(activeWarband, reorganiseIds, to)}
+                          >
+                            <span
+                              className="hud-split-arrow"
+                              style={{ transform: `rotate(${cameraState.yaw}rad)` }}
+                            >
+                              {SPLIT_DIRECTIONS[dir]!.arrow}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                     {gameState.warbands
                       .filter(
                         (w) =>

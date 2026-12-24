@@ -12,6 +12,7 @@ import {
   orderTurnCommands,
   TWIN_FJORDS_MAP,
   validateWireMessage,
+  type AxialCoord,
   type GameCommand,
   type GameState,
   type Warband
@@ -49,8 +50,22 @@ function patch(state: GameState, id: string, changes: Partial<Warband>): GameSta
   return { ...state, warbands: state.warbands.map((w) => (w.id === id ? { ...w, ...changes } : w)) };
 }
 
-function split(regimentIds: string[], warbandId = HIRD): GameCommand {
-  return { type: "SPLIT_WARBAND", factionId: BJORN, warbandId, regimentIds };
+function freeNeighbors(state: GameState, warbandId = HIRD): AxialCoord[] {
+  return hexNeighbors(wb(state, warbandId).coord).filter((c) => {
+    const tile = twinFjords.getTile(c);
+    return (
+      tile !== undefined &&
+      isLandPassable(tile) &&
+      !state.warbands.some((w) => hexDistance(w.coord, c) === 0) &&
+      !state.settlements.some((s) => hexDistance(s.coord, c) === 0)
+    );
+  });
+}
+
+function split(state: GameState, regimentIds: string[], to?: AxialCoord, warbandId = HIRD): GameCommand {
+  const target = to ?? freeNeighbors(state, warbandId)[0];
+  if (!target) throw new Error(`No free neighbour around ${warbandId}`);
+  return { type: "SPLIT_WARBAND", factionId: BJORN, warbandId, regimentIds, to: target };
 }
 
 function transfer(fromWarbandId: string, toWarbandId: string, regimentIds: string[]): GameCommand {
@@ -60,7 +75,7 @@ function transfer(fromWarbandId: string, toWarbandId: string, regimentIds: strin
 describe("warband reorganisation", () => {
   it("splits regiments into a new warband on a free adjacent land tile", () => {
     const base = newState();
-    const result = applyCommand(base, split([`${HIRD}-r3`]), twinFjords);
+    const result = applyCommand(base, split(base, [`${HIRD}-r3`]), twinFjords);
     const after = result.state;
     const hird = wb(after, HIRD);
     const created = after.warbands.filter(
@@ -79,13 +94,14 @@ describe("warband reorganisation", () => {
     expect(fresh.remainingMp).toBeLessThan(wb(base, HIRD).remainingMp);
     expect(fresh.remainingMp).toBeLessThanOrEqual(fresh.maxMp);
     expect(result.events.some((e) => e.kind === "WARBAND_SPLIT")).toBe(true);
-    expect(isUndoableCommand(split([`${HIRD}-r3`]))).toBe(false);
+    expect(isUndoableCommand(split(base, [`${HIRD}-r3`]))).toBe(false);
     expect(isUndoableCommand(transfer(SCOUT, HIRD, [`${BJORN}-scout-r1`]))).toBe(true);
   });
 
   it("gives repeated splits distinct ids", () => {
-    const once = apply(newState(), split([`${HIRD}-r3`]));
-    const twice = apply(once, split([`${HIRD}-r2`]));
+    const first = newState();
+    const once = apply(first, split(first, [`${HIRD}-r3`]));
+    const twice = apply(once, split(once, [`${HIRD}-r2`]));
     const ids = twice.warbands.map((w) => w.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(twice.warbands.filter((w) => w.factionId === BJORN)).toHaveLength(4);
@@ -93,7 +109,7 @@ describe("warband reorganisation", () => {
 
   it("does not move regiments without movement points", () => {
     const tired = patch(newState(), HIRD, { remainingMp: 0 });
-    expect(() => apply(tired, split([`${HIRD}-r3`]))).toThrow();
+    expect(() => apply(tired, split(tired, [`${HIRD}-r3`]))).toThrow(/movement points/);
     expect(() => apply(tired, transfer(HIRD, SCOUT, [`${HIRD}-r3`]))).toThrow();
 
     let state = newState();
@@ -102,7 +118,7 @@ describe("warband reorganisation", () => {
     for (let i = 0; i < 6; i++) {
       const before = new Set(state.warbands.map((w) => w.id));
       try {
-        state = apply(state, split([`${HIRD}-r3`]));
+        state = apply(state, split(state, [`${HIRD}-r3`]));
       } catch {
         break;
       }
@@ -117,7 +133,7 @@ describe("warband reorganisation", () => {
 
   it("applies reorganisation before moves in a turn batch", () => {
     const base = newState();
-    const afterSplit = apply(base, split([`${HIRD}-r3`]));
+    const afterSplit = apply(base, split(base, [`${HIRD}-r3`]));
     const fresh = afterSplit.warbands.find((w) => !base.warbands.some((b) => b.id === w.id))!;
     const target = hexNeighbors(fresh.coord).find((c) => {
       const tile = twinFjords.getTile(c);
@@ -126,24 +142,24 @@ describe("warband reorganisation", () => {
     const move: GameCommand = { type: "MOVE_WARBAND", factionId: BJORN, warbandId: fresh.id, path: [fresh.coord, target] };
     expect(apply(afterSplit, move).warbands.find((w) => w.id === fresh.id)!.coord).toEqual(target);
 
-    expect(orderTurnCommands([move, split([`${HIRD}-r3`])]).map((c) => c.type)).toEqual(["SPLIT_WARBAND", "MOVE_WARBAND"]);
-    const batch = applyTurnBatch(base, { turn: base.turn, commands: [move, split([`${HIRD}-r3`])] }, twinFjords);
+    expect(orderTurnCommands([move, split(base, [`${HIRD}-r3`])]).map((c) => c.type)).toEqual(["SPLIT_WARBAND", "MOVE_WARBAND"]);
+    const batch = applyTurnBatch(base, { turn: base.turn, commands: [move, split(base, [`${HIRD}-r3`])] }, twinFjords);
     expect(batch.state.warbands.find((w) => w.id === fresh.id)!.coord).toEqual(target);
   });
 
   it("rejects invalid splits", () => {
     const base = newState();
-    expect(() => apply(base, split([]))).toThrow();
-    expect(() => apply(base, split([`${HIRD}-r1`, `${HIRD}-r2`, `${HIRD}-r3`]))).toThrow();
-    expect(() => apply(base, split([`${HIRD}-r3`, `${HIRD}-r3`]))).toThrow();
-    expect(() => apply(base, split(["missing"]))).toThrow();
+    expect(() => apply(base, split(base, []))).toThrow();
+    expect(() => apply(base, split(base, [`${HIRD}-r1`, `${HIRD}-r2`, `${HIRD}-r3`]))).toThrow();
+    expect(() => apply(base, split(base, [`${HIRD}-r3`, `${HIRD}-r3`]))).toThrow();
+    expect(() => apply(base, split(base, ["missing"]))).toThrow();
     expect(() =>
-      apply(base, { type: "SPLIT_WARBAND", factionId: ASTRID, warbandId: HIRD, regimentIds: [`${HIRD}-r3`] })
+      apply(base, { ...split(base, [`${HIRD}-r3`]), factionId: ASTRID })
     ).toThrow();
-    expect(() => apply(patch(base, HIRD, { embarked: true }), split([`${HIRD}-r3`]))).toThrow();
-    expect(() => apply(patch(base, HIRD, { fieldDrill: true }), split([`${HIRD}-r3`]))).toThrow();
+    expect(() => apply(patch(base, HIRD, { embarked: true }), split(base, [`${HIRD}-r3`]))).toThrow();
+    expect(() => apply(patch(base, HIRD, { fieldDrill: true }), split(base, [`${HIRD}-r3`]))).toThrow();
     expect(() =>
-      apply(patch(base, HIRD, { expedition: { kind: "EXPLORE", startedTurn: 1 } }), split([`${HIRD}-r3`]))
+      apply(patch(base, HIRD, { expedition: { kind: "EXPLORE", startedTurn: 1 } }), split(base, [`${HIRD}-r3`]))
     ).toThrow();
   });
 
@@ -194,6 +210,7 @@ describe("warband reorganisation", () => {
   });
 
   it("accepts reorganisation commands on the wire and rejects malformed ones", () => {
+    const base = newState();
     const reveal = (command: unknown): unknown => ({
       protocolVersion: 1,
       roomId: "ROOM01",
@@ -204,14 +221,63 @@ describe("warband reorganisation", () => {
       commands: [command],
       nonce: "nonce-0123456789abcdef"
     });
-    expect(validateWireMessage(reveal(split([`${HIRD}-r3`])))).not.toBeNull();
+    expect(validateWireMessage(reveal(split(base, [`${HIRD}-r3`])))).not.toBeNull();
     expect(validateWireMessage(reveal(transfer(SCOUT, HIRD, [`${BJORN}-scout-r1`])))).not.toBeNull();
-    expect(validateWireMessage(reveal(split([])))).toBeNull();
-    expect(validateWireMessage(reveal({ ...split([`${HIRD}-r3`]), extra: 1 }))).toBeNull();
-    expect(validateWireMessage(reveal(split([1 as unknown as string])))).toBeNull();
+    expect(validateWireMessage(reveal(split(base, [])))).toBeNull();
+    expect(validateWireMessage(reveal({ ...split(base, [`${HIRD}-r3`]), extra: 1 }))).toBeNull();
+    expect(validateWireMessage(reveal(split(base, [1 as unknown as string])))).toBeNull();
     expect(
-      validateWireMessage(reveal(split(Array.from({ length: MAX_REGIMENTS_PER_WARBAND + 1 }, (_, i) => `r${i}`))))
+      validateWireMessage(reveal(split(base, Array.from({ length: MAX_REGIMENTS_PER_WARBAND + 1 }, (_, i) => `r${i}`))))
     ).toBeNull();
     expect(validateWireMessage(reveal({ ...transfer(SCOUT, HIRD, ["x"]), toWarbandId: undefined }))).toBeNull();
+    expect(validateWireMessage(reveal({ ...split(base, [`${HIRD}-r3`]), to: undefined }))).toBeNull();
+    expect(validateWireMessage(reveal({ ...split(base, [`${HIRD}-r3`]), to: { q: 1.5, r: 0 } }))).toBeNull();
+    expect(validateWireMessage(reveal({ ...split(base, [`${HIRD}-r3`]), to: { q: 1, r: 0, s: -1 } }))).toBeNull();
+  });
+
+  it("places the new warband on the tile the player chooses", () => {
+    const base = newState();
+    expect(freeNeighbors(base).length).toBeGreaterThanOrEqual(2);
+    for (const to of freeNeighbors(base)) {
+      const fresh = apply(base, split(base, [`${HIRD}-r3`], to)).warbands.find(
+        (w) => !base.warbands.some((b) => b.id === w.id)
+      )!;
+      expect(fresh.coord).toEqual(to);
+    }
+  });
+
+  it("rejects split tiles that are not free adjacent land", () => {
+    const base = newState();
+    const hird = wb(base, HIRD).coord;
+    const sea = hexNeighbors(hird).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile === undefined || !isLandPassable(tile);
+    });
+    expect(sea).toBeDefined();
+    expect(() => apply(base, split(base, [`${HIRD}-r3`], sea))).toThrow(/not a passable land tile/);
+    expect(() => apply(base, split(base, [`${HIRD}-r3`], { q: hird.q + 2, r: hird.r }))).toThrow(/not a passable land tile/);
+    expect(() => apply(base, split(base, [`${HIRD}-r3`], hird))).toThrow(/transfer/);
+    expect(() => apply(base, split(base, [`${HIRD}-r3`], wb(base, SCOUT).coord))).toThrow(/transfer/);
+    const enemyHold = base.settlements.find((s) => s.factionId !== BJORN)!;
+    const nearHold = patch(base, HIRD, {
+      coord: hexNeighbors(enemyHold.coord).find((c) => {
+        const tile = twinFjords.getTile(c);
+        return tile !== undefined && isLandPassable(tile) && !base.warbands.some((w) => hexDistance(w.coord, c) === 0);
+      })!
+    });
+    expect(() => apply(nearHold, split(nearHold, [`${HIRD}-r3`], enemyHold.coord))).toThrow(/foreign settlement/);
+  });
+
+  it("does not let other warbands change where a split lands", () => {
+    const base = newState();
+    const [hiddenAt, chosen] = freeNeighbors(base) as [AxialCoord, AxialCoord];
+    const enemy = base.warbands.find((w) => w.factionId === ASTRID)!;
+    const ambushed = patch(base, enemy.id, { coord: hiddenAt });
+
+    const clear = apply(base, split(base, [`${HIRD}-r3`], chosen));
+    const withHidden = apply(ambushed, split(ambushed, [`${HIRD}-r3`], chosen));
+    const created = (s: GameState) => s.warbands.find((w) => !base.warbands.some((b) => b.id === w.id))!;
+    expect(created(withHidden)).toEqual(created(clear));
+    expect(() => apply(ambushed, split(ambushed, [`${HIRD}-r3`], hiddenAt))).toThrow(/Blocked by a warband/);
   });
 });

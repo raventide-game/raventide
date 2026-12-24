@@ -101,7 +101,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   UNLOCK_TRADITION: new Set(["type", "factionId", "nodeId"]),
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
-  SPLIT_WARBAND: new Set(["type", "factionId", "warbandId", "regimentIds"]),
+  SPLIT_WARBAND: new Set(["type", "factionId", "warbandId", "regimentIds", "to"]),
   TRANSFER_REGIMENTS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId", "regimentIds"]),
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   RAID_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
@@ -690,7 +690,11 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
     case "SET_WARBAND_DRILL":
       return isSafeString(raw.warbandId, 128) && typeof raw.enabled === "boolean";
     case "SPLIT_WARBAND":
-      return isSafeString(raw.warbandId, 128) && isValidRegimentIdList(raw.regimentIds);
+      return (
+        isSafeString(raw.warbandId, 128) &&
+        isValidRegimentIdList(raw.regimentIds) &&
+        isValidCoord(raw.to)
+      );
     case "TRANSFER_REGIMENTS":
       return (
         isSafeString(raw.fromWarbandId, 128) &&

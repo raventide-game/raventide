@@ -496,6 +496,16 @@ body,
   align-items: center;
 }
 
+.hud-split-dirs {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.hud-split-arrow {
+  display: inline-block;
+}
+
 .hud-regiment-top {
   display: flex;
   justify-content: space-between;

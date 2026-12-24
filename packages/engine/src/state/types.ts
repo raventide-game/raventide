@@ -231,6 +231,7 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly warbandId: string;
       readonly regimentIds: readonly string[];
+      readonly to: AxialCoord;
     }
   | {
       readonly type: "TRANSFER_REGIMENTS";
