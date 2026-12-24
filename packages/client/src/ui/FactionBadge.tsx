@@ -10,7 +10,7 @@ export function FactionBadge({ factionId, name }: { factionId: FactionId; name: 
     <span className="faction-badge" data-testid="faction-badge" data-emblem={emblem}>
       <span className="faction-swatch" style={{ background: colour }} aria-hidden="true" />
       <svg className="faction-emblem" viewBox="0 0 24 24" aria-hidden="true" focusable="false" style={{ color: colour }}>
-        <path d={emblemPathData(emblem)} fill="currentColor" />
+        <path d={emblemPathData(emblem)} fill="currentColor" stroke="#1c1510" strokeWidth={1.5} strokeLinejoin="round" />
       </svg>
       <span>{name}</span>
     </span>

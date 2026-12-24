@@ -172,7 +172,7 @@ export function createSettlementOverlay(
     );
     const emblem = document.createElement("span");
     emblem.className = "settlement-nameplate__emblem";
-    emblem.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${emblemPathData(factionEmblem(s.factionId))}" fill="currentColor" /></svg>`;
+    emblem.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${emblemPathData(factionEmblem(s.factionId))}" fill="currentColor" stroke="#1c1510" stroke-width="1.5" stroke-linejoin="round" /></svg>`;
     el.dataset.emblem = factionEmblem(s.factionId);
     const shield = document.createElement("span");
     shield.className = "settlement-nameplate__shield";
