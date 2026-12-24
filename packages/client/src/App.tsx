@@ -293,6 +293,7 @@ function isCoordExplored(map: HexMap, tiers: Uint8Array | null, coord: AxialCoor
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<WorldSceneHandle | null>(null);
+  const pendingTurnEventsRef = useRef<TurnResult["events"]>([]);
   const simRef = useRef<ISimEngine | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoSaveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -1521,9 +1522,11 @@ export function App() {
       setGameState(res.state);
       const treasuryBefore = snapshotState.factions.find((f) => f.id === activeFactionId)?.treasury;
       const treasuryAfter = res.state.factions.find((f) => f.id === activeFactionId)?.treasury;
+      const reportEvents = [...pendingTurnEventsRef.current, ...res.events];
+      pendingTurnEventsRef.current = [];
       if (treasuryBefore && treasuryAfter) {
         setTurnReportLines([
-          ...buildTurnReportLines(treasuryBefore, treasuryAfter, res.events),
+          ...buildTurnReportLines(treasuryBefore, treasuryAfter, reportEvents),
           ...buildProvisionLines(res.state, activeFactionId),
           ...buildVoyageLines(res.state, activeFactionId),
           ...[buildNextHint(res.state, activeFactionId)].filter((hint) => hint !== "")
@@ -1977,6 +1980,7 @@ export function App() {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
+      pendingTurnEventsRef.current = [...pendingTurnEventsRef.current, ...res.events];
       const msg = res.events.map((e) => e.message).join(" · ") || "Done";
       setMoveFeedback(msg);
       setSiegeFeedback({ kind: "ok", message: msg });
