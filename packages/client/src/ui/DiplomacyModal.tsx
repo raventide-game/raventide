@@ -20,6 +20,7 @@ import {
   type ProposalTreatyKind,
   type Settlement
 } from "@raventide/engine";
+import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements } from "./modalShared";
 
 export interface DiplomacyModalProps {
   readonly state: GameState;
@@ -53,43 +54,6 @@ const PEACE_PROPOSAL_BUTTONS: ReadonlyArray<{
   { treaty: "ALLIANCE", label: "Alliance" },
   { treaty: "VASSALAGE", label: "Demand Vassalage" }
 ];
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
-
-function formatSigned(val: number): string {
-  return val > 0 ? `+${val}` : `${val}`;
-}
 
 function trustTone(val: number): string {
   if (val > 0) return "ok";

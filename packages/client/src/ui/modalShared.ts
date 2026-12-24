@@ -1,0 +1,38 @@
+export const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled]):not([tabindex="-1"])',
+  'a[href]:not([tabindex="-1"])',
+  'input:not([disabled]):not([tabindex="-1"])',
+  'select:not([disabled]):not([tabindex="-1"])',
+  'textarea:not([disabled]):not([tabindex="-1"])',
+  '[tabindex]:not([tabindex="-1"]):not([disabled])'
+].join(", ");
+
+export const CAMERA_BLOCKED_KEYS = new Set([
+  "arrowleft",
+  "arrowright",
+  "arrowup",
+  "arrowdown",
+  "w",
+  "a",
+  "s",
+  "d",
+  "q",
+  "e",
+  "+",
+  "=",
+  "-",
+  "_",
+  "g"
+]);
+
+export function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.offsetParent !== null
+  );
+}
+
+export function formatSigned(val: number): string {
+  return val > 0 ? `+${val}` : `${val}`;
+}

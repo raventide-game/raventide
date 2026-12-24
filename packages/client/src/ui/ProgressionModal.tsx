@@ -25,6 +25,7 @@ import {
   type TraditionBranch,
   type TraditionId
 } from "@raventide/engine";
+import { CAMERA_BLOCKED_KEYS, getFocusableElements } from "./modalShared";
 
 export interface ProgressionModalProps {
   readonly faction: FactionState;
@@ -111,39 +112,6 @@ const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
 };
 
 const CATEGORY_TABS: readonly ("tradition" | "science")[] = ["tradition", "science"];
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
 
 function nodePos(tier: ProgressionTier, row: ProgressionRow): { x: number; y: number } {
   return {

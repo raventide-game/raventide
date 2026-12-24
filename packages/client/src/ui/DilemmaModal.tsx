@@ -10,6 +10,7 @@ import {
   type ScheduledConsequence,
   type Settlement
 } from "@raventide/engine";
+import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements } from "./modalShared";
 
 export interface DilemmaModalProps {
   readonly faction: FactionState;
@@ -36,43 +37,6 @@ const CATEGORY_LABELS: Readonly<Record<DilemmaCategory, string>> = {
   SEASONAL: "Seasonal",
   CULTURE: "Culture"
 };
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
-
-function formatSigned(value: number): string {
-  return value > 0 ? `+${value}` : `${value}`;
-}
 
 const SIGNED_EFFECT_METRICS: ReadonlyArray<{
   readonly key: keyof Omit<DilemmaEffectBundle, "setFaithPath" | "garrisonCasualties">;

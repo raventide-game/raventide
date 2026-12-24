@@ -40,6 +40,7 @@ import {
   type StartPosition,
   type TerrainType
 } from "@raventide/engine";
+import { CAMERA_BLOCKED_KEYS, MAX_MAP_IMPORT_BYTES, getFocusableElements } from "./modalShared";
 
 export interface MapEditorModalProps {
   readonly open: boolean;
@@ -64,7 +65,6 @@ interface StatusMessage {
 const HEX_SIZE = 22;
 const MAX_STARTS = 8;
 const MIN_STARTS = 2;
-const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 const MAX_MAP_ID_LENGTH = 128;
 const MAX_MAP_NAME_LENGTH = 128;
 const MAX_MAP_DESCRIPTION_LENGTH = 1024;
@@ -174,39 +174,6 @@ const TERRAIN_BRUSHES: readonly ToolSpec[] = [
     swatch: TERRAIN_COLORS.SETTLEMENT
   }
 ];
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
 
 function clearRiverOnEdge(riverEdges: number, dir: HexDirection): number {
   return (riverEdges & ~(1 << dir)) & 0x3f;

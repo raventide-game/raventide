@@ -13,6 +13,7 @@ import {
   type ManualSdpAnswerResult,
   type ManualSdpOfferResult
 } from "../net/transport";
+import { CAMERA_BLOCKED_KEYS, getFocusableElements } from "./modalShared";
 
 export interface MultiplayerModalProps {
   readonly open: boolean;
@@ -47,39 +48,6 @@ type MpModalTab = "room" | "manual-sdp";
 const MP_MODAL_TABS: readonly MpModalTab[] = ["room", "manual-sdp"];
 
 const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
 
 const MAX_SEED = 0xffffffff;
 

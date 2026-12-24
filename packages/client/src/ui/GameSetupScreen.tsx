@@ -40,6 +40,7 @@ import {
   type GameSetupResult,
   type VictorySetupInput
 } from "../setup/gameSetup";
+import { CAMERA_BLOCKED_KEYS, MAX_MAP_IMPORT_BYTES, getFocusableElements } from "./modalShared";
 
 export interface GameSetupScreenProps {
   readonly open: boolean;
@@ -55,7 +56,6 @@ type SetupTab = "handcrafted" | "procedural";
 const SETUP_TABS: readonly SetupTab[] = ["handcrafted", "procedural"];
 const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
 
-const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 const PROC_SEED_DEBOUNCE_MS = 160;
 
 const SIZE_LABELS: Readonly<Record<MapSizePreset, string>> = {
@@ -83,39 +83,6 @@ const PERSONALITY_LABELS: Readonly<Record<BotPersonality, string>> = {
   STEADFAST_BUILDER: "Steadfast Builder",
   FAITH_ZEALOT: "Faith Zealot"
 };
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled]):not([tabindex="-1"])',
-  'a[href]:not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
-  'select:not([disabled]):not([tabindex="-1"])',
-  'textarea:not([disabled]):not([tabindex="-1"])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])'
-].join(", ");
-
-const CAMERA_BLOCKED_KEYS = new Set([
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "w",
-  "a",
-  "s",
-  "d",
-  "q",
-  "e",
-  "+",
-  "=",
-  "-",
-  "_",
-  "g"
-]);
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null
-  );
-}
 
 function defaultBotCount(map: MapDefinition): number {
   return Math.min(map.maxPlayers, Math.max(2, map.minPlayers)) - 1;
