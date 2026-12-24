@@ -147,9 +147,42 @@ describe("turn report siege, deadline, and next-step lines", () => {
     );
   });
 
-  it("suggests a free build slot when no dilemma or siege needs attention", () => {
+  it("suggests a free build slot once a hold has sat idle for three turns", () => {
     const hold = base.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!;
-    expect(buildNextHint(base, "clan-bjorn")).toBe(`Next: Start a building at ${hold.name}.`);
+    const idle = (turn: number): GameState => ({
+      ...base,
+      turn,
+      settlements: base.settlements.map((s) =>
+        s.id === hold.id ? { ...s, lastCivilStartTurn: base.turn, lastMilitaryStartTurn: base.turn } : s
+      )
+    });
+    expect(buildNextHint(idle(base.turn + 2), "clan-bjorn")).toBe("Next: Move a warband or end the turn.");
+    expect(buildNextHint(idle(base.turn + 3), "clan-bjorn")).toBe(`Next: Start a building at ${hold.name}.`);
+  });
+
+  it("does not repeat the build suggestion while the hold has a construction queued", () => {
+    const hold = base.settlements.find((s) => s.factionId === "clan-bjorn" && s.isCapital)!;
+    const queued: GameState = {
+      ...base,
+      turn: 10,
+      settlements: base.settlements.map((s) =>
+        s.id === hold.id
+          ? {
+              ...s,
+              constructions: [
+                {
+                  action: "BUILD",
+                  targetTier: 1,
+                  turnsRemaining: 2,
+                  costPaid: { timber: 0, iron: 0, stone: 0, silver: 0 },
+                  startedTurn: 9
+                }
+              ]
+            }
+          : s
+      )
+    };
+    expect(buildNextHint(queued, "clan-bjorn")).not.toContain("Start a building");
   });
 
   it("does not suggest a build when every construction track already started this turn", () => {

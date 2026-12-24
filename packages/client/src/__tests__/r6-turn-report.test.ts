@@ -35,8 +35,15 @@ describe("turn report events", () => {
       }
     ];
     const lines = buildTurnReportLines(flat, flat, events, "p1");
-    expect(lines).toContain("Renown +7: holdings +4, villages +3");
+    expect(lines).toContain("Renown +7 from holdings +4, villages +3");
     expect(lines.some((line) => line.includes("Clan Two"))).toBe(false);
+  });
+
+  it("names the single renown source in the turn report", () => {
+    const lines = buildTurnReportLines(flat, flat, [
+      { kind: "RENOWN_GAINED", message: "x", factionId: "p1", amount: 5, sources: { DEEDS: 5 } }
+    ]);
+    expect(lines).toContain("Renown +5 from deeds");
   });
 
   it("drops another faction's events and keeps battles and coalition changes", () => {

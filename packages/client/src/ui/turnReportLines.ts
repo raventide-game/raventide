@@ -2,11 +2,9 @@ import {
   computeSettlementCapacity,
   computeSiegeStarvationTurns,
   computeSiegeSurvivalTurns,
-  countPendingBuilds,
   DILEMMA_BY_ID,
   dilemmaTurnsRemaining,
   type GameState,
-  hasTrackStartedThisTurn,
   MONTHS_PER_SEASON,
   monthInSeasonFor,
   VOYAGE_DESTINATION_SPECS
@@ -79,12 +77,14 @@ const RENOWN_SOURCE_LABEL: Record<string, string> = {
 };
 
 function formatRenownGain(event: TurnReportEvent): string {
+  const gain = signed(event.amount ?? 0);
   const parts = Object.entries(event.sources ?? {})
     .filter(([, value]) => (value ?? 0) > 0)
-    .map(([key, value]) => `${RENOWN_SOURCE_LABEL[key] ?? key.toLowerCase()} ${signed(value ?? 0)}`);
-  return `Renown ${signed(event.amount ?? 0)}${parts.length > 0 ? `: ${parts.join(", ")}` : ""}`;
+    .map(([key, value]) => ({ label: RENOWN_SOURCE_LABEL[key] ?? key.toLowerCase(), value: value ?? 0 }));
+  if (parts.length === 0) return `Renown ${gain}`;
+  if (parts.length === 1) return `Renown ${gain} from ${parts[0]!.label}`;
+  return `Renown ${gain} from ${parts.map((p) => `${p.label} ${signed(p.value)}`).join(", ")}`;
 }
-
 
 const RESOURCE_KEYS = ["timber", "iron", "stone", "silver"] as const;
 
@@ -152,6 +152,8 @@ export function buildProvisionLines(state: GameState, factionId: string): string
   });
 }
 
+const IDLE_TURNS_BEFORE_NUDGE = 3;
+
 export function buildNextHint(state: GameState, factionId: string): string {
   if (state.victory !== null) return "";
   const faction = state.factions.find((f) => f.id === factionId);
@@ -167,10 +169,9 @@ export function buildNextHint(state: GameState, factionId: string): string {
   }
   const open = holds.find(
     (s) =>
-      computeSettlementCapacity(s, faction).maxSlots >
-        s.buildings.length + countPendingBuilds(s) &&
-      (!hasTrackStartedThisTurn(s, "CIVIL", state.turn) ||
-        !hasTrackStartedThisTurn(s, "MILITARY", state.turn))
+      computeSettlementCapacity(s, faction).maxSlots > s.buildings.length &&
+      s.constructions.length === 0 &&
+      state.turn - Math.max(s.lastCivilStartTurn, s.lastMilitaryStartTurn) >= IDLE_TURNS_BEFORE_NUDGE
   );
   if (open) {
     return `Next: Start a building at ${open.name}.`;
