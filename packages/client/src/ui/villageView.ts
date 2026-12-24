@@ -1,4 +1,4 @@
-import { VILLAGE_CONSTANTS, type Village, type VillageAction } from "@raventide/engine";
+import { VILLAGE_CONSTANTS, type Village, type VillageActionPreview } from "@raventide/engine";
 
 export interface VillageSummary {
   readonly name: string;
@@ -21,13 +21,15 @@ export function isVillageRaided(village: Village, turn: number): boolean {
   return village.lastRaidedTurn > 0 && turn - village.lastRaidedTurn < VILLAGE_CONSTANTS.raidCooldownTurns;
 }
 
-export function villageActionPreview(action: VillageAction, village: Village): string {
-  const c = VILLAGE_CONSTANTS;
-  if (action === "RAID") {
-    return `About ${c.raidSilver + Math.floor(village.population / 4)} Silver, ${c.raidFood + Math.floor(village.population / 4)} food, ${c.raidRenown} renown, up to ${c.raidThrallsMax} thralls (${c.raidThrallChancePct}% chance). Village keeps ${village.population - c.raidPopulationLoss} people.`;
-  }
-  if (action === "RAZE") {
-    return `About ${c.razeSilver + village.population} Silver, ${c.razeFood + Math.floor(village.population / 2)} food, ${c.razeRenown} renown, ${Math.floor(village.population / 8)} thralls. The village becomes ruins.`;
-  }
-  return `Holds ${village.name} with at least ${c.captureMinKarls} karls, ${c.captureFood} food and ${c.captureCohesion} cohesion. +${c.captureRenown} renown.`;
+export function formatVillagePreview(preview: VillageActionPreview): string {
+  if (preview.block !== null) return preview.block;
+  const signed = (value: number): string => (value < 0 ? `\u2212${Math.abs(value)}` : `+${value}`);
+  const parts: string[] = [];
+  if (preview.silver !== 0) parts.push(`Silver ${signed(preview.silver)}`);
+  if (preview.food !== 0) parts.push(`food ${signed(preview.food)}`);
+  if (preview.thralls !== 0) parts.push(`thralls ${signed(preview.thralls)}`);
+  if (preview.renown !== 0) parts.push(`renown ${signed(preview.renown)}`);
+  if (preview.menLost !== 0) parts.push(`men lost ${preview.menLost}`);
+  if (preview.karls !== 0) parts.push(`karls ${signed(preview.karls)}`);
+  return parts.join(", ");
 }

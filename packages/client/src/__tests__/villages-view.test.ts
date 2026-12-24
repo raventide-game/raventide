@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { VILLAGE_CONSTANTS, type Village } from "@raventide/engine";
-import { buildVillageSummary, isVillageRaided, villageActionPreview } from "../ui/villageView.js";
+import { buildVillageSummary, isVillageRaided } from "../ui/villageView.js";
 
 const village: Village = {
   id: "village-1_2",
@@ -27,11 +27,5 @@ describe("village view", () => {
     expect(buildVillageSummary(raided, 12).raidReadyInTurns).toBe(VILLAGE_CONSTANTS.raidCooldownTurns - 2);
     expect(isVillageRaided(raided, 12)).toBe(true);
     expect(isVillageRaided(raided, 10 + VILLAGE_CONSTANTS.raidCooldownTurns)).toBe(false);
-  });
-
-  it("names the ruins outcome of a raze in its preview", () => {
-    expect(villageActionPreview("RAZE", village)).toContain("ruins");
-    expect(villageActionPreview("RAID", village)).toContain("up to");
-    expect(villageActionPreview("CAPTURE", village)).toContain(String(VILLAGE_CONSTANTS.captureMinKarls));
   });
 });

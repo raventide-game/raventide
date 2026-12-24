@@ -107,7 +107,7 @@ import {
   type UndoLog,
   type TurnResult,
   type Village,
-  type VillageAction
+  type VillageInteraction
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -1996,15 +1996,17 @@ export function App() {
     }
   };
 
-  const handleVillageAction = (action: VillageAction, warbandId: string, villageId: string) => {
+  const handleVillageAction = (action: VillageInteraction, warbandId: string, villageId: string) => {
     const base = { factionId: activeFactionId, warbandId, villageId };
-    runVillageCommand(
+    const command: GameCommand =
       action === "RAID"
         ? { type: "RAID_VILLAGE", ...base }
         : action === "CAPTURE"
           ? { type: "CAPTURE_VILLAGE", ...base }
-          : { type: "RAZE_VILLAGE", ...base }
-    );
+          : action === "RAZE"
+            ? { type: "RAZE_VILLAGE", ...base }
+            : { type: "DEMAND_TRIBUTE", ...base };
+    runVillageCommand(command);
   };
 
   const handleFoundSettlement = (warbandId: string, settlementId: string) => {

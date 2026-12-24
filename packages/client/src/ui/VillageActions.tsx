@@ -2,52 +2,59 @@ import {
   FOUNDING_CONSTANTS,
   getFoundingBlock,
   getFoundingCost,
-  getVillageActionBlock,
+  getVillageActionPreview,
   type FactionState,
   type GameState,
   type HexMap,
   type Settlement,
   type Village,
-  type VillageAction,
+  type VillageInteraction,
   type Warband
 } from "@raventide/engine";
 import { Icon } from "./icons";
-import { isVillageRaided, villageActionPreview } from "./villageView";
+import { formatVillagePreview, isVillageRaided } from "./villageView";
 
-const ACTION_LABEL: Record<VillageAction, string> = {
+const ACTION_LABEL: Record<VillageInteraction, string> = {
   RAID: "Raid",
   CAPTURE: "Capture",
-  RAZE: "Raze"
+  RAZE: "Raze",
+  TRIBUTE: "Demand tribute"
 };
-const ACTIONS: readonly VillageAction[] = ["RAID", "CAPTURE", "RAZE"];
+const ACTIONS: readonly VillageInteraction[] = ["RAID", "CAPTURE", "RAZE", "TRIBUTE"];
 
 interface VillageActionsProps {
   readonly state: GameState;
   readonly warband: Warband;
   readonly village: Village;
   readonly busy: boolean;
-  readonly onAction: (action: VillageAction) => void;
+  readonly onAction: (action: VillageInteraction) => void;
 }
 
 export function VillageActions({ state, warband, village, busy, onAction }: VillageActionsProps) {
   const raided = isVillageRaided(village, state.turn);
+  const tributaryOf = village.tributaryOf
+    ? (state.factions.find((f) => f.id === village.tributaryOf)?.name ?? village.tributaryOf)
+    : null;
   return (
     <div className="hud-muted" data-testid="village-actions">
       <div className="hud-section-label">
         {village.name} · population {village.population} · militia {village.militia}
         {raided ? " · raided recently" : ""}
+        {tributaryOf !== null ? ` · tributary of ${tributaryOf}` : ""}
       </div>
       {ACTIONS.map((action) => {
-        const reason = getVillageActionBlock(state, warband, village, action);
+        const preview = getVillageActionPreview(state, warband.factionId, warband.id, village.id, action);
         const reasonId = `village-${action.toLowerCase()}-reason`;
         return (
           <div key={action} className="building-row">
             <div>
               <div className="building-name">{ACTION_LABEL[action]}</div>
-              <div className="building-meta">{villageActionPreview(action, village)}</div>
-              {reason !== null && (
+              <div className="building-meta" data-testid={`village-${action.toLowerCase()}-preview`}>
+                {formatVillagePreview(preview)}
+              </div>
+              {preview.block !== null && (
                 <div className="building-meta" id={reasonId} data-testid={reasonId}>
-                  {reason}
+                  {preview.block}
                 </div>
               )}
             </div>
@@ -55,8 +62,8 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
               type="button"
               className="hud-btn-secondary"
               data-testid={`village-${action.toLowerCase()}-btn`}
-              disabled={busy || reason !== null}
-              aria-describedby={reason !== null ? reasonId : undefined}
+              disabled={busy || preview.block !== null}
+              aria-describedby={preview.block !== null ? reasonId : undefined}
               onClick={() => onAction(action)}
             >
               {ACTION_LABEL[action]} {village.name}
