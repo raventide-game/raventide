@@ -84,7 +84,10 @@ const NORSE_HOLD_NAMES: readonly string[] = [
   "Steinmark",
   "Haldorvik",
   "Runestead",
-  "Myrhold",
+  "Myrhold"
+];
+
+const HUGE_EXTRA_HOLD_NAMES: readonly string[] = [
   "Kettilsby",
   "Hvitsand",
   "Orrahaug",
@@ -1659,8 +1662,8 @@ export function ensureConnectivity(grid: MutableGrid, importantIndices: readonly
 // Public Generator Entrypoints
 // ---------------------------------------------------------------------------
 
-function shuffleNames(rng: Xoshiro128StarStar): string[] {
-  const pool = [...NORSE_HOLD_NAMES];
+function shuffleNames(rng: Xoshiro128StarStar, size: MapSizePreset): string[] {
+  const pool = size === "huge" ? [...NORSE_HOLD_NAMES, ...HUGE_EXTRA_HOLD_NAMES] : [...NORSE_HOLD_NAMES];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = rng.nextInt(i + 1);
     const tmp = pool[i]!;
@@ -1754,7 +1757,7 @@ export function generateProceduralMap(config: ProceduralMapConfig): MapDefinitio
   generateRivers(grid, climate, size, rng);
 
   // 3. Greedy max-min spaced start positions
-  const namePool = shuffleNames(rng);
+  const namePool = shuffleNames(rng, size);
   const usedNames = new Set<string>();
   const startIndices = pickStartIndices(grid, playerCount, climate, rng);
 
