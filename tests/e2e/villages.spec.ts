@@ -17,6 +17,7 @@ type VillageDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: {
     getVillages(): { id: string; name: string; coord: AxialCoord }[];
     getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
+    grantFoundingResources(factionId: string): void;
   };
 };
 
@@ -145,4 +146,24 @@ test("a warband on open land shows the founding cost and the reason founding is 
   );
   await expect(page.getByTestId("found-settlement-reason")).toContainText("Founding needs");
   await expect(page.getByTestId("found-settlement-btn")).toBeDisabled();
+});
+
+test("a warband on open land founds a settlement and the turn report names it", async ({ page }) => {
+  await startDefaultGame(page);
+  const site = foundingSiteAwayFrom((await listVillages(page)).map((v) => v.coord));
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  const target = await tileCenter(page, site);
+  await page.mouse.click(target.x, target.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
+  for (let turn = 0; turn < 4 && (await page.getByTestId("found-settlement").count()) === 0; turn++) {
+    await advanceTurn(page);
+  }
+  await expect(page.getByTestId("found-settlement")).toBeVisible();
+  await advanceTurn(page);
+  await page.evaluate(() => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.grantFoundingResources("clan-bjorn"));
+  await expect(page.getByTestId("found-settlement-btn")).toBeEnabled();
+  await page.getByTestId("found-settlement-btn").click();
+  await advanceTurn(page);
+  await expect(page.getByTestId("turn-report")).toContainText("founded");
 });
