@@ -78,6 +78,7 @@ import {
   Xoshiro128StarStar,
   type AxialCoord,
   type HexDirection,
+  type BotPersonality,
   type BreakableTreatyKind,
   type BuildingKind,
   type ChosenFaithPath,
@@ -2753,7 +2754,7 @@ export function App() {
         "SHIELD_WALL"
       );
       closeAllOverlays();
-      setBattleModalLandInput(recallDeployment(input));
+      setBattleModalLandInput(applyBotBattlePlan(recallDeployment(input), 1, botPersonalityOf(target?.factionId)));
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Assault: ${target?.name ?? siege.settlementId}`,
@@ -2768,6 +2769,9 @@ export function App() {
       setSiegeFeedback({ kind: "err", message: msg });
     }
   };
+
+  const botPersonalityOf = (factionId: string | undefined): BotPersonality =>
+    gameState.factions.find((f) => f.id === factionId)?.botPersonality ?? "STEADFAST_BUILDER";
 
   const handleOpenSiegeSallyOut = (siege: SiegeState) => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
@@ -2787,7 +2791,7 @@ export function App() {
         "SHIELD_WALL"
       );
       closeAllOverlays();
-      setBattleModalLandInput(recallDeployment(input));
+      setBattleModalLandInput(applyBotBattlePlan(recallDeployment(input), 1, botPersonalityOf(siege.besiegerFactionId)));
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Sally Out: ${target?.name ?? siege.settlementId}`,
@@ -2817,12 +2821,10 @@ export function App() {
         setMoveFeedback(outcome.ok ? `Attack on ${enemyName} queued. It resolves when the turn ends.` : outcome.message);
         return;
       }
-      const personality =
-        gameState.factions.find((f) => f.id === defender.factionId)?.botPersonality ?? "STEADFAST_BUILDER";
       const input = applyBotBattlePlan(
         recallDeployment(buildWarbandBattleInput(gameState, attacker.id, defender.id, hexMap)),
         1,
-        personality
+        botPersonalityOf(defender.factionId)
       );
       closeAllOverlays();
       setBattleModalLandInput(input);

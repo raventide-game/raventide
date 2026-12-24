@@ -181,7 +181,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await page.getByTestId("sally-out-btn").click();
     await expect(page.getByTestId("battle-modal")).toBeVisible();
     await expect(page.getByTestId("live-battle-label")).toBeVisible();
-    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Shield Wall");
+    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Wedge Charge");
     await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toHaveCount(0);
     await expect(page.getByTestId("battle-tab-naval")).toHaveCount(0);
     await expect(page.getByTestId("battle-board")).toBeVisible();
@@ -210,7 +210,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     await page.getByTestId(`assault-siege-${bjornSiege.id}`).click();
     await expect(page.getByTestId("battle-modal")).toBeVisible();
     await expect(page.getByTestId("live-battle-label")).toBeVisible();
-    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Shield Wall");
+    await expect(page.getByTestId("enemy-doctrine-card")).toContainText("Wedge Charge");
     await expect(page.getByTestId("def-doctrine-SHIELD_WALL")).toHaveCount(0);
     await expect(page.getByTestId("battle-tab-naval")).toHaveCount(0);
     await expect(page.getByTestId("battle-board")).toBeVisible();
