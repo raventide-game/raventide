@@ -1694,6 +1694,14 @@ mod tests {
     }
 
     #[test]
+    fn axemen_and_ship_crews_fight_as_hird_warriors() {
+        for kind in ["AXEMEN", "SHIP_CREW"] {
+            let parsed: RegimentArchetype = serde_json::from_str(&format!("\"{kind}\"")).unwrap();
+            assert_eq!(parsed, RegimentArchetype::HirdWarriors);
+        }
+    }
+
+    #[test]
     fn duplicate_regiment_ids_are_rejected() {
         let dup_within = LandBattleInput {
             seed: 1,

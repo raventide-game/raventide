@@ -24,6 +24,7 @@ pub enum SeasonKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RegimentArchetype {
+    #[serde(alias = "AXEMEN", alias = "SHIP_CREW")]
     HirdWarriors,
     Spearmen,
     Archers,
