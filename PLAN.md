@@ -92,6 +92,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 | Huge | 120 x 84 | 2–10 | 40 |
 
   - **Size limit**: The validator accepts at most 16384 tiles.
+  - **Christian holds**: The validator accepts at most 256 Christian holds. A Christian hold cannot be a start. A realm name needs a Christian hold.
   - **Extensibility**: Procedural seeded map generator + in-browser Map Editor + JSON import/export using the identical schema.
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
@@ -127,6 +128,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - A Christian hold always becomes a village. Density, village spacing and start distance do not remove it. These villages count toward the village number.
 - A Christian village has a militia of 60. A raid or a raze gives 50% more Silver. The village panel and the hover card show "Christian" and the realm.
 - Villages keep 3 hexes distance to each other and 4 hexes to faction starts. Christian holds are the exception.
+- No secular village is placed on a landmass that has a Christian hold.
 - A village has a population (60, maximum 80) and a militia (40). Population grows 2 per month. Militia grows 3 per month.
 - A warband acts on a village from the same hex or an adjacent hex. The warband must be stronger than the militia. The action uses all movement points and costs some men.
 
