@@ -333,6 +333,7 @@ const BOT_WEAK_PEACE_RATIO = 0.8;
 const BOT_LEADER_WAR_BONUS_PCT = 30;
 const BOT_LEADER_PEACE_RATIO = 0.5;
 const BOT_LONG_WAR_AGE = 30;
+const BOT_TRUCE_COOLDOWN_TURNS = 20;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
 const BOT_ASSAULT_MIN_SIEGE_TURNS = 21;
@@ -1294,7 +1295,7 @@ export class TsBotPlanner implements IBotPlanner {
         if (shadow.futureWarPairs.has(pairKey) || shadow.futurePeacePairs.has(pairKey)) continue;
         const rel = findRelation(shadow.relations, factionId, rival.id);
         if (!rel || rel.status === "WAR") continue;
-        if (rel.status === "PEACE" && state.turn < rel.peaceUntilTurn) continue;
+        if (rel.peaceUntilTurn > 0 && state.turn < rel.peaceUntilTurn + BOT_TRUCE_COOLDOWN_TURNS) continue;
         if (rel.treaties.includes("ALLIANCE") || rel.vassalId !== null) continue;
         if (
           personality !== "CUNNING_OPPORTUNIST" &&

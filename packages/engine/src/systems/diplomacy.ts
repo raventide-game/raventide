@@ -1036,13 +1036,7 @@ export function resolveDiplomacyTurn(
   const tributeTransfers: TributeTransfer[] = [];
 
   for (const rel of sortedRelations) {
-    let status = rel.status;
-    let peaceUntilTurn = rel.peaceUntilTurn;
-
-    if (status === "PEACE" && nextTurn >= peaceUntilTurn) {
-      status = "NEUTRAL";
-      peaceUntilTurn = 0;
-    }
+    const status = rel.status === "PEACE" && nextTurn >= rel.peaceUntilTurn ? "NEUTRAL" : rel.status;
 
     let trustDelta = 0;
     if (status === "WAR") {
@@ -1090,8 +1084,7 @@ export function resolveDiplomacyTurn(
     nextRelations.push({
       ...rel,
       status,
-      trust: nextTrust,
-      peaceUntilTurn
+      trust: nextTrust
     });
   }
 
@@ -1224,7 +1217,7 @@ export function isValidDiplomaticRelation(
       return false;
     }
   } else {
-    if (warStartedTurn !== 0 || peaceUntilTurn !== 0) return false;
+    if (warStartedTurn !== 0 || peaceUntilTurn > currentTurn) return false;
   }
 
   return true;
