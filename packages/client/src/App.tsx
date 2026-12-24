@@ -944,9 +944,11 @@ export function App() {
       const ownSettlement = gameState.settlements.find(
         (s) => s.factionId === activeFactionId && axialEquals(s.coord, tile)
       );
-      if (ownSettlement) openSettlementDrawer(ownSettlement.id);
+      if (ownSettlement && !friendlyHere) openSettlementDrawer(ownSettlement.id);
+      else closeSettlementDrawer();
     } else {
       setSelectedWarbandId(null);
+      closeSettlementDrawer();
     }
   };
 
