@@ -562,31 +562,32 @@ fn allocate_capped_kills(
     }
 }
 
-fn credit_pursuit_kills(victors: &mut [SimRegiment], total_deaths: u32) {
-    if total_deaths == 0 {
-        return;
+fn pursue(regs: &mut [SimRegiment], victors: std::ops::Range<usize>, losers: std::ops::Range<usize>) -> u32 {
+    let mut total = 0u32;
+    for l in losers {
+        if !regs[l].on_board() {
+            continue;
+        }
+        let catchers: Vec<usize> = victors
+            .clone()
+            .filter(|&v| regs[v].is_active() && regs[v].on_board() && regs[v].dist(&regs[l]) <= PURSUIT_CELLS)
+            .collect();
+        let power: u64 = catchers.iter().map(|&v| regs[v].count as u64).sum();
+        if power == 0 {
+            continue;
+        }
+        let loss = (regs[l].count / 4).min((power / 3 + 4).min(u32::MAX as u64) as u32);
+        regs[l].count -= loss;
+        total = total.saturating_add(loss);
+        let mut credited = 0u32;
+        for &v in &catchers {
+            let share = (regs[v].count as u64 * loss as u64 / power) as u32;
+            regs[v].kills = regs[v].kills.saturating_add(share);
+            credited += share;
+        }
+        regs[catchers[0]].kills = regs[catchers[0]].kills.saturating_add(loss - credited);
     }
-    let active_indices: Vec<usize> = victors
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.is_active())
-        .map(|(i, _)| i)
-        .collect();
-    let total_power: u64 = active_indices.iter().map(|&i| victors[i].count as u64).sum();
-    if total_power == 0 {
-        return;
-    }
-    let mut credited = 0u32;
-    for &i in &active_indices {
-        let share = ((victors[i].count as u64) * (total_deaths as u64) / total_power) as u32;
-        victors[i].kills = victors[i].kills.saturating_add(share);
-        credited = credited.saturating_add(share);
-    }
-    let rem = total_deaths.saturating_sub(credited);
-    if rem > 0 {
-        let first = active_indices[0];
-        victors[first].kills = victors[first].kills.saturating_add(rem);
-    }
+    total
 }
 
 fn cheb(ax: u8, ay: u8, bx: u8, by: u8) -> u8 {
@@ -1024,10 +1025,15 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
     let mut ticks_elapsed: u16 = 0;
     let mut volley_done = false;
     let mut idle_ticks: u8 = 0;
-    let movement_order: Vec<usize> = (0..na.max(n - na))
-        .flat_map(|k| [(k < na).then_some(k), (na + k < n).then_some(na + k)])
-        .flatten()
-        .collect();
+    let movement_orders: [Vec<usize>; 2] = [0, 1].map(|first| {
+        (0..na.max(n - na))
+            .flat_map(|k| {
+                let pair = [(k < na).then_some(k), (na + k < n).then_some(na + k)];
+                if first == 0 { pair } else { [pair[1], pair[0]] }
+            })
+            .flatten()
+            .collect()
+    });
 
     for tick in 1..=MAX_TICKS {
         if !side_active(&regs[..na]) || !side_active(&regs[na..]) {
@@ -1044,7 +1050,7 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
             regs[i].target = if regs[i].is_active() && regs[i].on_board() { nearest_enemy(&regs, i) } else { None };
         }
 
-        for &i in &movement_order {
+        for &i in &movement_orders[((tick + 1) % 2) as usize] {
             let doctrine = doctrines[regs[i].side];
             move_unit(&mut regs, &mut occ, i, doctrine, input.terrain);
         }
@@ -1220,20 +1226,7 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
 
     if atk_active != def_active {
         let (victors, losers) = if atk_active { (0..na, na..n) } else { (na..n, 0..na) };
-        let pursuer_power: u32 = regs[victors.clone()].iter().filter(|r| r.is_active()).map(|r| r.count).sum();
-        let mut pursuit_losses = 0u32;
-        for l in losers {
-            let caught = regs[l].on_board()
-                && regs[victors.clone()]
-                    .iter()
-                    .any(|v| v.is_active() && v.on_board() && v.dist(&regs[l]) <= PURSUIT_CELLS);
-            if caught {
-                let loss = (regs[l].count / 4).min(pursuer_power / 3 + 4).min(regs[l].count);
-                regs[l].count -= loss;
-                pursuit_losses = pursuit_losses.saturating_add(loss);
-            }
-        }
-        credit_pursuit_kills(&mut regs[victors], pursuit_losses);
+        let pursuit_losses = pursue(&mut regs, victors, losers);
         if pursuit_losses > 0 {
             ticks_elapsed = ticks_elapsed.saturating_add(1);
             let (atk_l, def_l) = if atk_active { (0, pursuit_losses) } else { (pursuit_losses, 0) };
@@ -1978,6 +1971,22 @@ mod tests {
         assert_eq!(regs[2].morale_bp, before[2]);
         assert_eq!(regs[3].morale_bp, before[3]);
         assert!(regs[0].spread_done);
+    }
+
+    #[test]
+    fn only_victors_near_a_loser_pursue_it() {
+        let mut regs = vec![
+            sim_reg("a1", 0, 6, 5, (1, 0)),
+            sim_reg("a2", 0, 20, 5, (1, 0)),
+            sim_reg("d1", 1, 7, 5, (-1, 0)),
+        ];
+        regs[0].count = 10;
+        regs[1].count = 300;
+        regs[2].count = 100;
+        regs[2].routed = true;
+        assert_eq!(pursue(&mut regs, 0..2, 2..3), 7);
+        assert_eq!(regs[2].count, 93);
+        assert_eq!((regs[0].kills, regs[1].kills), (7, 0));
     }
 
     #[test]
