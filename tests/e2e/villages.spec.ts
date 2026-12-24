@@ -17,7 +17,7 @@ type VillageDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: {
     getVillages(): { id: string; name: string; coord: AxialCoord }[];
     getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
-    grantFoundingResources(factionId: string): void;
+    grantFoundingResources?(factionId: string): void;
   };
 };
 
@@ -161,7 +161,12 @@ test("a warband on open land founds a settlement and the turn report names it", 
   }
   await expect(page.getByTestId("found-settlement")).toBeVisible();
   await advanceTurn(page);
-  await page.evaluate(() => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.grantFoundingResources("clan-bjorn"));
+  const granted = await page.evaluate(() => {
+    const grant = (window as VillageDebugWindow).__RAVENTIDE_DEBUG__?.grantFoundingResources;
+    grant?.("clan-bjorn");
+    return grant !== undefined;
+  });
+  expect(granted, "build the client with VITE_E2E=1 to expose grantFoundingResources").toBe(true);
   await expect(page.getByTestId("found-settlement-btn")).toBeEnabled();
   await page.getByTestId("found-settlement-btn").click();
   await advanceTurn(page);

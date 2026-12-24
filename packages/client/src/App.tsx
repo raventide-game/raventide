@@ -278,7 +278,7 @@ declare global {
       getRoadSegmentCount: () => number;
       getKeyboardCursor: () => AxialCoord | null;
       getVillages: () => readonly { id: string; name: string; coord: AxialCoord }[];
-      grantFoundingResources: (factionId: string) => void;
+      grantFoundingResources?: (factionId: string) => void;
     };
   }
 }
@@ -1065,25 +1065,27 @@ export function App() {
         getRoadSegmentCount: () => handle.getRoadSegmentCount(),
         getKeyboardCursor: () => handle.getKeyboardCursor(),
         getVillages: () => villagesRef.current,
-        grantFoundingResources: (factionId: string) =>
-          setGameState((prev) => ({
-            ...prev,
-            factions: prev.factions.map((f) =>
-              f.id === factionId
-                ? {
-                    ...f,
-                    treasury: {
-                      ...f.treasury,
-                      silver: Math.max(f.treasury.silver, 1000),
-                      timber: Math.max(f.treasury.timber, 1000)
+        ...(import.meta.env.VITE_E2E === "1" && {
+          grantFoundingResources: (factionId: string) =>
+            setGameState((prev) => ({
+              ...prev,
+              factions: prev.factions.map((f) =>
+                f.id === factionId
+                  ? {
+                      ...f,
+                      treasury: {
+                        ...f.treasury,
+                        silver: Math.max(f.treasury.silver, 1000),
+                        timber: Math.max(f.treasury.timber, 1000)
+                      }
                     }
-                  }
-                : f
-            ),
-            settlements: prev.settlements.map((s) =>
-              s.factionId === factionId ? { ...s, food: Math.max(s.food, 500), karls: Math.max(s.karls, 200) } : s
-            )
-          }))
+                  : f
+              ),
+              settlements: prev.settlements.map((s) =>
+                s.factionId === factionId ? { ...s, food: Math.max(s.food, 500), karls: Math.max(s.karls, 200) } : s
+              )
+            }))
+        })
       };
       const pendingFocus = pendingFocusCoordRef.current;
       if (pendingFocus) {

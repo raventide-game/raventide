@@ -96,6 +96,8 @@ jobs:
 
       - name: Build WASM, engine, client, and relay
         run: npm run build
+        env:
+          VITE_E2E: "1"
 
       # No --with-deps: the runner image already has Chromium's libraries, and apt costs ~20s.
       - name: Install Playwright Chromium
