@@ -1,19 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
-
-async function tileScreenPoint(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
-  const point = await page.evaluate(
-    (coord) =>
-      (
-        window as unknown as {
-          __RAVENTIDE_DEBUG__: { getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null };
-        }
-      ).__RAVENTIDE_DEBUG__.getTileScreenPosition(coord),
-    { q, r }
-  );
-  expect(point).not.toBeNull();
-  return point!;
-}
+import { expect, test } from "@playwright/test";
+import { TWIN_FJORDS_START, openBandPanel, startDefaultGame, tileScreenPoint } from "./helpers";
 
 test("nothing selected at start leaves the map free of panels", async ({ page }) => {
   await startDefaultGame(page);
@@ -43,7 +29,7 @@ test("only one band panel is open and its close button is visible", async ({ pag
 
 test("own settlement click opens the build menu and hides the hex inspector", async ({ page }) => {
   await startDefaultGame(page);
-  const capital = await tileScreenPoint(page, TWIN_FJORDS_START.q, TWIN_FJORDS_START.r);
+  const capital = await tileScreenPoint(page, TWIN_FJORDS_START);
   await page.mouse.click(capital.x, capital.y);
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("selected-hex-coords")).toHaveCount(0);

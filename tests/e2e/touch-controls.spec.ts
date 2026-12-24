@@ -1,21 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
-
-type Point = { x: number; y: number };
-
-async function tileScreenPoint(page: Page, q: number, r: number): Promise<Point> {
-  const point = await page.evaluate(
-    (coord) =>
-      (
-        window as unknown as {
-          __RAVENTIDE_DEBUG__: { getTileScreenPosition: (c: { q: number; r: number }) => Point | null };
-        }
-      ).__RAVENTIDE_DEBUG__.getTileScreenPosition(coord),
-    { q, r }
-  );
-  expect(point).not.toBeNull();
-  return point!;
-}
+import { expect, test } from "@playwright/test";
+import { TWIN_FJORDS_START, openBandPanel, startDefaultGame, tileScreenPoint } from "./helpers";
 
 test.describe("tablet touch at 1024x768", () => {
   test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
@@ -24,7 +8,7 @@ test.describe("tablet touch at 1024x768", () => {
     await startDefaultGame(page);
     await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").tap();
-    const target = await tileScreenPoint(page, TWIN_FJORDS_START.q + 1, TWIN_FJORDS_START.r);
+    const target = await tileScreenPoint(page, { q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
     await page.touchscreen.tap(target.x, target.y);
     await expect(page.getByTestId("march-plan-summary")).toBeVisible();
     const mpBefore = await page.getByTestId("warband-mp").textContent();

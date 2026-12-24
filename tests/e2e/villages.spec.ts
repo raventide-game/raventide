@@ -6,20 +6,7 @@ import {
   TWIN_FJORDS_MAP,
   type AxialCoord
 } from "@raventide/engine";
-import {
-  openBandPanel,
-  startDefaultGame,
-  TWIN_FJORDS_START,
-  villageApproachTile
-} from "./helpers";
-
-type VillageDebugWindow = Window & {
-  __RAVENTIDE_DEBUG__?: {
-    getVillages(): { id: string; name: string; coord: AxialCoord }[];
-    getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
-    grantFoundingResources?(factionId: string): void;
-  };
-};
+import { openBandPanel, startDefaultGame, TWIN_FJORDS_START, villageApproachTile, tileScreenPoint, type VillageDebugWindow } from "./helpers";
 
 async function listVillages(page: Page): Promise<{ id: string; name: string; coord: AxialCoord }[]> {
   return page.evaluate(() => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.getVillages());
@@ -32,18 +19,9 @@ async function nearestVillage(page: Page): Promise<{ id: string; name: string; c
   );
 }
 
-async function tileCenter(page: Page, coord: AxialCoord): Promise<{ x: number; y: number }> {
-  const pos = await page.evaluate(
-    (c) => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition(c),
-    coord
-  );
-  expect(pos).not.toBeNull();
-  return pos!;
-}
-
 async function marchHirdNextToNearestVillage(page: Page): Promise<{ id: string; name: string; coord: AxialCoord }> {
   const village = await nearestVillage(page);
-  const approach = await tileCenter(page, villageApproachTile(village.coord));
+  const approach = await tileScreenPoint(page, villageApproachTile(village.coord));
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await page.mouse.click(approach.x, approach.y, { button: "right" });
@@ -108,7 +86,7 @@ test("hovering a village shows its population, militia and raid state", async ({
   await page.getByTestId("fow-toggle-btn").click();
   await page.getByTestId("band-btn-settings").click();
   const village = await nearestVillage(page);
-  const pos = await tileCenter(page, village.coord);
+  const pos = await tileScreenPoint(page, village.coord);
   await page.mouse.move(pos.x, pos.y);
   await expect(page.getByTestId("hover-village")).toContainText(village.name);
   await expect(page.getByTestId("hover-village")).toContainText(/population \d+ · militia \d+/);
@@ -131,7 +109,7 @@ test("a warband on open land shows the founding cost and the reason founding is 
   const site = foundingSiteAwayFrom((await listVillages(page)).map((v) => v.coord));
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  const target = await tileCenter(page, site);
+  const target = await tileScreenPoint(page, site);
   await page.mouse.click(target.x, target.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   for (let turn = 0; turn < 4 && (await page.getByTestId("found-settlement").count()) === 0; turn++) {
@@ -153,7 +131,7 @@ test("a warband on open land founds a settlement and the turn report names it", 
   const site = foundingSiteAwayFrom((await listVillages(page)).map((v) => v.coord));
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  const target = await tileCenter(page, site);
+  const target = await tileScreenPoint(page, site);
   await page.mouse.click(target.x, target.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   for (let turn = 0; turn < 4 && (await page.getByTestId("found-settlement").count()) === 0; turn++) {

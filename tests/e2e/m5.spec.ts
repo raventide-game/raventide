@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { startDefaultGame, openBandPanel, openBandSettings, openBandMenu } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -10,12 +10,6 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
 
 test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field Drill XP, Workshop Mastery, Runestone Scholars, Save/Load, and Pillage", async ({
   page

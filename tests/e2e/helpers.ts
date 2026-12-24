@@ -11,7 +11,7 @@ import {
   type MapDefinition
 } from "@raventide/engine";
 
-export function mapLabel(definition: MapDefinition): string {
+function mapLabel(definition: MapDefinition): string {
   return `${definition.name} · ${HexMap.fromDefinition(definition).tiles.length} Hexes`;
 }
 
@@ -127,4 +127,27 @@ export async function openBandSettings(page: Page): Promise<void> {
     await page.getByTestId("band-btn-settings").click();
   }
   await expect(menu).toBeVisible();
+}
+
+export async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
+  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
+    await page.getByTestId(`band-btn-${menu}`).click();
+  }
+}
+
+export type VillageDebugWindow = Window & {
+  __RAVENTIDE_DEBUG__?: {
+    getVillages(): { id: string; name: string; coord: AxialCoord }[];
+    getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
+    grantFoundingResources?(factionId: string): void;
+  };
+};
+
+export async function tileScreenPoint(page: Page, coord: AxialCoord): Promise<{ x: number; y: number }> {
+  const pos = await page.evaluate(
+    (c) => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__?.getTileScreenPosition(c) ?? null,
+    coord
+  );
+  expect(pos).not.toBeNull();
+  return pos!;
 }

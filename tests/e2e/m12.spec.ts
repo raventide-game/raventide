@@ -1,11 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame } from "./helpers";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
 
 interface RenderStats {
   initMs: number;
@@ -43,22 +37,6 @@ async function warbandRenderState(page: Page, id: string): Promise<WarbandRender
       ).__RAVENTIDE_DEBUG__?.getWarbandRenderState(warbandId) ?? null,
     id
   );
-}
-
-async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
-  const pos = await page.evaluate(
-    (coord) =>
-      (
-        window as unknown as {
-          __RAVENTIDE_DEBUG__?: {
-            getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
-          };
-        }
-      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null,
-    { q, r }
-  );
-  expect(pos).not.toBeNull();
-  return pos!;
 }
 
 async function closeBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
@@ -151,7 +129,7 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
 
   const start = await warbandRenderState(page, "clan-bjorn-scout");
   expect(start).not.toBeNull();
-  const target = await getTilePos(page, TWIN_FJORDS_LAND_TARGET.q, TWIN_FJORDS_LAND_TARGET.r);
+  const target = await tileScreenPoint(page, TWIN_FJORDS_LAND_TARGET);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.mouse.click(target.x, target.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
@@ -184,7 +162,7 @@ test("M12 reduced motion snaps the warband to the target without animating", asy
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
 
-  const coast = await getTilePos(page, TWIN_FJORDS_EMBARK_TILE.q, TWIN_FJORDS_EMBARK_TILE.r);
+  const coast = await tileScreenPoint(page, TWIN_FJORDS_EMBARK_TILE);
   await page.mouse.click(coast.x, coast.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");

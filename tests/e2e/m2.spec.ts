@@ -1,27 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, startDefaultGame } from "./helpers";
-
-async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
-  const pos = await page.evaluate(
-    (coord) =>
-      (
-        window as unknown as {
-          __RAVENTIDE_DEBUG__?: {
-            getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
-          };
-        }
-      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null,
-    { q, r }
-  );
-  expect(pos).not.toBeNull();
-  return pos!;
-}
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
+import { expect, test } from "@playwright/test";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
 
 test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud, and replenish MP on season advance", async ({
   page
@@ -61,7 +39,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   // then embark Clan Bjorn Hird directly onto that tile via Right-Click
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
-  const coastPos = await getTilePos(page, TWIN_FJORDS_EMBARK_TILE.q, TWIN_FJORDS_EMBARK_TILE.r);
+  const coastPos = await tileScreenPoint(page, TWIN_FJORDS_EMBARK_TILE);
   await page.mouse.click(coastPos.x, coastPos.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
@@ -77,7 +55,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await page.screenshot({ path: "test-results/m2-fow-initial-scout.png" });
 
   // Right-click the inland land target to march scout and push back Fog of War
-  const inlandPos = await getTilePos(page, TWIN_FJORDS_LAND_TARGET.q, TWIN_FJORDS_LAND_TARGET.r);
+  const inlandPos = await tileScreenPoint(page, TWIN_FJORDS_LAND_TARGET);
   await page.mouse.click(inlandPos.x, inlandPos.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
 
@@ -97,7 +75,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   // Reset camera to full overview so the central unexplored tile is cleanly visible on screen
   await page.getByTestId("cam-reset").click();
-  const shroudPos = await getTilePos(page, TWIN_FJORDS_SHROUD_TILE.q, TWIN_FJORDS_SHROUD_TILE.r);
+  const shroudPos = await tileScreenPoint(page, TWIN_FJORDS_SHROUD_TILE);
   await page.mouse.move(shroudPos.x, shroudPos.y);
   await expect(page.getByTestId("hover-hex")).toHaveText(`Hover: (${TWIN_FJORDS_SHROUD_TILE.q}, ${TWIN_FJORDS_SHROUD_TILE.r}) · Unexplored`);
   await page.mouse.click(shroudPos.x, shroudPos.y);

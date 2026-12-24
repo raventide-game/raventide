@@ -1,14 +1,8 @@
 import { MAP_SIZE_PRESETS } from "@raventide/engine";
 import { readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { NORTH_SEA_RIM_LABEL, RIVERS_OF_THE_RUS_LABEL, TWIN_FJORDS_HEX_COUNT, TWIN_FJORDS_LABEL, openBandPanel, openBandSettings, openNewGameFromBand, startDefaultGame } from "./helpers";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
+import { expect, test } from "@playwright/test";
+import { NORTH_SEA_RIM_LABEL, RIVERS_OF_THE_RUS_LABEL, TWIN_FJORDS_HEX_COUNT, TWIN_FJORDS_LABEL, openBandPanel, openBandSettings, openNewGameFromBand, startDefaultGame, openBandMenu } from "./helpers";
 
 test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live Play", async ({
   page

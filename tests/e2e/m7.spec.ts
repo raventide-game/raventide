@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { startDefaultGame, openBandPanel, openBandMenu } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -10,12 +10,6 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
 
 test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encrypted Save Persistence", async ({
   page

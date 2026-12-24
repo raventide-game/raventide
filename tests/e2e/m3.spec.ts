@@ -1,14 +1,8 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { startDefaultGame, openBandPanel, openBandMenu } from "./helpers";
 import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
 
 test("M3 settlements build structures, cycle 4 seasons with winter snow, save/load encrypted .raventide files, and reject tampered saves", async ({
   page

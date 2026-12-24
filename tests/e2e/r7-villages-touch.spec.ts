@@ -1,22 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hexDistance, type AxialCoord } from "@raventide/engine";
-import { openBandPanel, openBandSettings, startDefaultGame, TWIN_FJORDS_START, villageApproachTile } from "./helpers";
-
-type VillageDebugWindow = Window & {
-  __RAVENTIDE_DEBUG__?: {
-    getVillages(): { id: string; name: string; coord: AxialCoord }[];
-    getTileScreenPosition(coord: AxialCoord): { x: number; y: number } | null;
-  };
-};
-
-async function tileCenter(page: Page, coord: AxialCoord): Promise<{ x: number; y: number }> {
-  const pos = await page.evaluate(
-    (c) => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition(c),
-    coord
-  );
-  expect(pos).not.toBeNull();
-  return pos!;
-}
+import { openBandPanel, openBandSettings, startDefaultGame, TWIN_FJORDS_START, villageApproachTile, tileScreenPoint, type VillageDebugWindow } from "./helpers";
 
 async function nearestVillage(page: Page): Promise<{ id: string; name: string; coord: AxialCoord }> {
   const villages = await page.evaluate(() => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.getVillages());
@@ -28,7 +12,7 @@ async function nearestVillage(page: Page): Promise<{ id: string; name: string; c
 test("the Holds panel lists explored villages and the tribute demand makes one a tributary", async ({ page }) => {
   await startDefaultGame(page);
   const village = await nearestVillage(page);
-  const approach = await tileCenter(page, villageApproachTile(village.coord));
+  const approach = await tileScreenPoint(page, villageApproachTile(village.coord));
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await page.mouse.click(approach.x, approach.y, { button: "right" });
@@ -63,7 +47,7 @@ test.describe("phone touch", () => {
     await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").click();
     await page.getByTestId("band-panel-close").click();
-    const hold = await tileCenter(page, TWIN_FJORDS_START);
+    const hold = await tileScreenPoint(page, TWIN_FJORDS_START);
     await page.touchscreen.tap(hold.x, hold.y);
     await expect(page.getByTestId("settlement-drawer")).toHaveCount(0);
   });

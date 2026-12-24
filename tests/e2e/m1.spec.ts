@@ -1,11 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_LABEL, TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
-
-async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
+import { expect, test } from "@playwright/test";
+import { TWIN_FJORDS_LABEL, TWIN_FJORDS_START, openBandPanel, startDefaultGame, openBandMenu } from "./helpers";
 
 test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and previews paths", async ({
   page
