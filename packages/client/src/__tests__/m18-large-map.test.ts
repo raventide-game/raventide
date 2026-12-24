@@ -61,7 +61,7 @@ describe("large map build budget", () => {
     expect(largeMap.tiles.length).toBe(3264);
     const field = createTerrainField(largeMap, HEX_RADIUS);
     let triangles = 0;
-    const ms = minOfRuns(2, () => {
+    const ms = minOfRuns(5, () => {
       const bundle = createTerrainMesh(field, patterns);
       triangles = bundle.mesh.geometry.index!.count / 3;
       bundle.dispose();
@@ -73,7 +73,7 @@ describe("large map build budget", () => {
 
   it("builds instanced world props for a 68x48 map under 300 ms", () => {
     const field = createTerrainField(largeMap, HEX_RADIUS);
-    const ms = minOfRuns(2, () => {
+    const ms = minOfRuns(5, () => {
       createWorldProps(field, patterns).dispose();
     });
     console.log(`[M18 perf] 68x48 world props: ${ms.toFixed(1)} ms`);

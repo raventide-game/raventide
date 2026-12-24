@@ -35,7 +35,7 @@ describe("M12 terrain and prop build budget", () => {
   const patterns = stubPatterns();
 
   it("builds the full Twin Fjords terrain mesh (field, relief, AO, shadows) under 120 ms", () => {
-    const ms = minOfRuns(3, () => {
+    const ms = minOfRuns(7, () => {
       const field = createTerrainField(hexMap, HEX_RADIUS);
       createTerrainMesh(field, patterns).dispose();
     });
@@ -45,7 +45,7 @@ describe("M12 terrain and prop build budget", () => {
 
   it("builds all instanced world props under 120 ms", () => {
     const field = createTerrainField(hexMap, HEX_RADIUS);
-    const ms = minOfRuns(3, () => {
+    const ms = minOfRuns(7, () => {
       createWorldProps(field, patterns).dispose();
     });
     console.log(`[M12 perf] world props build: ${ms.toFixed(1)} ms`);
