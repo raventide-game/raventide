@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame } from "./helpers";
+import { TWIN_FJORDS_START, startDefaultGame } from "./helpers";
 
 const LEFT_PANEL_EDGE_PX = 344;
 const RIGHT_PANEL_EDGE_PX = 336;
-const START_HOLD = { q: 2, r: 4 };
+const START_HOLD = TWIN_FJORDS_START;
 
 type StartDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: {

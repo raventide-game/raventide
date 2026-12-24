@@ -1,4 +1,44 @@
 import { expect, type BrowserContext, type Page } from "@playwright/test";
+import {
+  hexDistance,
+  hexNeighbors,
+  HexMap,
+  isWaterTerrain,
+  NORTH_SEA_RIM_MAP,
+  RIVERS_OF_THE_RUS_MAP,
+  TWIN_FJORDS_MAP,
+  type AxialCoord,
+  type MapDefinition
+} from "@raventide/engine";
+
+export function mapLabel(definition: MapDefinition): string {
+  return `${definition.name} · ${HexMap.fromDefinition(definition).tiles.length} Hexes`;
+}
+
+export const TWIN_FJORDS_LABEL = mapLabel(TWIN_FJORDS_MAP);
+export const NORTH_SEA_RIM_LABEL = mapLabel(NORTH_SEA_RIM_MAP);
+export const RIVERS_OF_THE_RUS_LABEL = mapLabel(RIVERS_OF_THE_RUS_MAP);
+export const TWIN_FJORDS_START: AxialCoord = { q: TWIN_FJORDS_MAP.starts[0]!.q, r: TWIN_FJORDS_MAP.starts[0]!.r };
+export const TWIN_FJORDS_TILE_COORDS: AxialCoord[] = HexMap.fromDefinition(TWIN_FJORDS_MAP).tiles.map((t) => ({
+  q: t.q,
+  r: t.r
+}));
+export const TWIN_FJORDS_HEX_COUNT = HexMap.fromDefinition(TWIN_FJORDS_MAP).tiles.length;
+const twinFjordsTiles = HexMap.fromDefinition(TWIN_FJORDS_MAP).tiles;
+export const TWIN_FJORDS_EMBARK_TILE: AxialCoord = hexNeighbors(TWIN_FJORDS_START).find((n) =>
+  twinFjordsTiles.some((t) => t.q === n.q && t.r === n.r && isWaterTerrain(t.terrain))
+)!;
+export const TWIN_FJORDS_LAND_TARGET: AxialCoord = twinFjordsTiles
+  .filter((t) => hexDistance(t, TWIN_FJORDS_START) === 3 && t.terrain === "FARMLAND")
+  .map((t) => ({ q: t.q, r: t.r }))[0]!;
+const centreQ = twinFjordsTiles.reduce((sum, t) => sum + t.q, 0) / twinFjordsTiles.length;
+const centreR = twinFjordsTiles.reduce((sum, t) => sum + t.r, 0) / twinFjordsTiles.length;
+export const TWIN_FJORDS_SHROUD_TILE: AxialCoord = twinFjordsTiles
+  .filter((t) => hexDistance(t, TWIN_FJORDS_START) >= 8)
+  .map((t) => ({ q: t.q, r: t.r }))
+  .reduce((best, t) =>
+    Math.hypot(t.q - centreQ, t.r - centreR) < Math.hypot(best.q - centreQ, best.r - centreR) ? t : best
+  );
 
 export const DEFAULT_GAME_SEED = "79301";
 
@@ -12,7 +52,7 @@ export async function startDefaultGame(page: Page): Promise<void> {
   await page.getByTestId("setup-start-btn").click();
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await expect(page.getByTestId("top-band")).toBeVisible();
-  await expect(page.getByTestId("map-label")).toContainText("Twin Fjords · 432 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(TWIN_FJORDS_LABEL);
 }
 
 export async function returnToMainMenuFromBand(page: Page): Promise<void> {

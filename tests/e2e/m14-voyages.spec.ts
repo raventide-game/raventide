@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, openBandPanel, startDefaultGame } from "./helpers";
 
 async function advanceOneTurn(page: import("@playwright/test").Page): Promise<string> {
   const before = await page.getByTestId("turn-label").innerText();
@@ -24,15 +24,15 @@ test("M14 embarked warband sails on a voyage and its outcome appears in the turn
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const coastPos = await page.evaluate(
-    () =>
+    (coord) =>
       (
         window as unknown as {
           __RAVENTIDE_DEBUG__?: {
             getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
           };
         }
-      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition({ q: 3, r: 4 }) ?? null
-  );
+      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null
+  , TWIN_FJORDS_EMBARK_TILE);
   expect(coastPos).not.toBeNull();
   await page.mouse.click(coastPos!.x, coastPos!.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();

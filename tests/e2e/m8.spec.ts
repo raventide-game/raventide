@@ -1,7 +1,8 @@
+import { MAP_SIZE_PRESETS } from "@raventide/engine";
 import { readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openBandPanel, openNewGameFromBand, startDefaultGame, openBandSettings } from "./helpers";
+import { NORTH_SEA_RIM_LABEL, RIVERS_OF_THE_RUS_LABEL, TWIN_FJORDS_HEX_COUNT, TWIN_FJORDS_LABEL, openBandPanel, openBandSettings, openNewGameFromBand, startDefaultGame } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -27,7 +28,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await startDefaultGame(page);
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("map-label")).toContainText("Twin Fjords · 432 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(TWIN_FJORDS_LABEL);
 
   // 1. Open New Game from the band, verify all 3 handcrafted maps, launch North Sea Rim (660 hexes)
   await openNewGameFromBand(page);
@@ -39,7 +40,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await page.getByTestId("setup-bot-count").selectOption("3");
   await page.getByTestId("setup-start-btn").click();
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
-  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(NORTH_SEA_RIM_LABEL);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.screenshot({ path: "test-results/m8-north-sea-rim.png" });
 
@@ -48,7 +49,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await page.getByTestId("map-card-rivers-of-the-rus").click();
   await page.getByTestId("setup-start-btn").click();
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
-  await expect(page.getByTestId("map-label")).toContainText("Rivers of the Rus & Baltic · 816 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(RIVERS_OF_THE_RUS_LABEL);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await openBandPanel(page, "army");
   await page.locator('[data-testid^="warband-btn-"]').first().click();
@@ -65,7 +66,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await openBandMenu(page, "save");
   await expect(page.getByTestId("save-status")).toContainText("Seed 88123");
-  await expect(page.getByTestId("map-label")).toContainText("352 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(`${MAP_SIZE_PRESETS.small.width * MAP_SIZE_PRESETS.small.height} Hexes`);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 
   // 3. Open Map Editor, load Twin Fjords template, edit map name + paint terrain + toggle river, export JSON
@@ -150,7 +151,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("map-editor-modal")).toHaveCount(0);
   await openBandMenu(page, "settings");
   await expect(page.getByTestId("grid-mode-btn")).toHaveText(gridModeBefore);
-  await expect(page.getByTestId("map-label")).toContainText("Custom Fjord Saga · 432 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(`Custom Fjord Saga · ${TWIN_FJORDS_HEX_COUNT} Hexes`);
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 1 · Early Spring, Year 793");
 

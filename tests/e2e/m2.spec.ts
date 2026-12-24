@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, startDefaultGame } from "./helpers";
 
 async function getTilePos(page: Page, q: number, r: number): Promise<{ x: number; y: number }> {
   const pos = await page.evaluate(
@@ -57,11 +57,11 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   const initialFow = (await page.getByTestId("fow-counts").textContent())?.trim() ?? "";
   expect(initialFow).toMatch(/^\d+ Vis · \d+ Fog · \d+ Unexplored$/);
 
-  // Center camera on Hrafnsvik so coastal fjord tile (3, 4) is clear of the side HUD panels,
-  // then embark Clan Bjorn Hird directly onto (3, 4) via Right-Click
+  // Center camera on Hrafnsvik so the coastal fjord tile is clear of the side HUD panels,
+  // then embark Clan Bjorn Hird directly onto that tile via Right-Click
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
-  const coastPos = await getTilePos(page, 3, 4);
+  const coastPos = await getTilePos(page, TWIN_FJORDS_EMBARK_TILE.q, TWIN_FJORDS_EMBARK_TILE.r);
   await page.mouse.click(coastPos.x, coastPos.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
@@ -76,8 +76,8 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   await page.screenshot({ path: "test-results/m2-fow-initial-scout.png" });
 
-  // Right-click inland east tile (4, 4) to march scout and push back Fog of War
-  const inlandPos = await getTilePos(page, 4, 4);
+  // Right-click the inland land target to march scout and push back Fog of War
+  const inlandPos = await getTilePos(page, TWIN_FJORDS_LAND_TARGET.q, TWIN_FJORDS_LAND_TARGET.r);
   await page.mouse.click(inlandPos.x, inlandPos.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
 
@@ -95,14 +95,14 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   // Capture post-movement screenshot showing embarked longship, twilight FOG props, and black shroud
   await page.screenshot({ path: "test-results/m2-fow-after-move.png" });
 
-  // Reset camera to full overview so central unexplored tile (10, 5) is cleanly visible on screen
+  // Reset camera to full overview so the central unexplored tile is cleanly visible on screen
   await page.getByTestId("cam-reset").click();
-  const shroudPos = await getTilePos(page, 10, 5);
+  const shroudPos = await getTilePos(page, TWIN_FJORDS_SHROUD_TILE.q, TWIN_FJORDS_SHROUD_TILE.r);
   await page.mouse.move(shroudPos.x, shroudPos.y);
-  await expect(page.getByTestId("hover-hex")).toHaveText("Hover: (10, 5) · Unexplored");
+  await expect(page.getByTestId("hover-hex")).toHaveText(`Hover: (${TWIN_FJORDS_SHROUD_TILE.q}, ${TWIN_FJORDS_SHROUD_TILE.r}) · Unexplored`);
   await page.mouse.click(shroudPos.x, shroudPos.y);
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Unexplored");
-  await expect(page.getByTestId("selected-hex-coords")).toHaveText("(10, 5)");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText(`(${TWIN_FJORDS_SHROUD_TILE.q}, ${TWIN_FJORDS_SHROUD_TILE.r})`);
   await expect(page.getByTestId("selected-hex-visibility")).toHaveText("UNEXPLORED");
   await expect(page.getByTestId("selected-hex-terrain")).toHaveCount(0);
   await expect(page.getByTestId("selected-hex-elevation")).toHaveCount(0);

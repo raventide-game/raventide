@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, openBandPanel, startDefaultGame } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -104,15 +104,15 @@ test("M10 embarked warband starts and cancels an explore expedition that resolve
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   const coastPos = await page.evaluate(
-    () =>
+    (coord) =>
       (
         window as unknown as {
           __RAVENTIDE_DEBUG__?: {
             getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null;
           };
         }
-      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition({ q: 3, r: 4 }) ?? null
-  );
+      ).__RAVENTIDE_DEBUG__?.getTileScreenPosition(coord) ?? null
+  , TWIN_FJORDS_EMBARK_TILE);
   expect(coastPos).not.toBeNull();
   await page.mouse.click(coastPos!.x, coastPos!.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();

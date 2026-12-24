@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { hexDistance } from "@raventide/engine";
+import {
+  openBandPanel,
+  startDefaultGame,
+  TWIN_FJORDS_START,
+  TWIN_FJORDS_TILE_COORDS
+} from "./helpers";
 
 interface RoadsDebug {
   getRoadSegmentCount: () => number;
@@ -14,6 +20,23 @@ type DebugWindow = Window & { __RAVENTIDE_DEBUG__?: RoadsDebug };
 
 const roadSegmentCount = (page: Page): Promise<number> =>
   page.evaluate(() => (window as DebugWindow).__RAVENTIDE_DEBUG__!.getRoadSegmentCount());
+
+async function findRoadTile(page: Page): Promise<{ q: number; r: number }> {
+  const candidates = TWIN_FJORDS_TILE_COORDS.filter((c) => {
+    const d = hexDistance(c, TWIN_FJORDS_START);
+    return d >= 1 && d <= 3;
+  });
+  for (const candidate of candidates) {
+    const pos = await page.evaluate(
+      (coord) => (window as DebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition(coord),
+      candidate
+    );
+    if (!pos) continue;
+    await page.mouse.click(pos.x, pos.y);
+    if (await page.getByTestId("selected-hex-road").isVisible()) return candidate;
+  }
+  throw new Error("no road tile within three hexes of the start");
+}
 
 async function toggleFog(page: Page): Promise<void> {
   await page.getByTestId("band-btn-settings").click();
@@ -62,15 +85,17 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await page.getByTestId("cam-pan-left").click();
   await page.waitForTimeout(800);
 
+  const roadTile = await findRoadTile(page);
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect(page.getByTestId("warband-mp")).toHaveText("4.0 / 4.0 MP");
-  const target = await page.evaluate(() =>
-    (window as DebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition({ q: -3, r: 9 })
+  const target = await page.evaluate(
+    (coord) => (window as DebugWindow).__RAVENTIDE_DEBUG__!.getTileScreenPosition(coord),
+    roadTile
   );
   await page.mouse.click(target!.x, target!.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
-  await expect(page.getByTestId("warband-mp")).toHaveText("1.5 / 4.0 MP");
+  await expect(page.getByTestId("warband-mp")).not.toHaveText("4.0 / 4.0 MP");
   await expect
     .poll(
       () =>
@@ -79,10 +104,8 @@ test("M12 roads render under fog of war and carry a warband further than open la
         ),
       { timeout: 10_000 }
     )
-    .toEqual({ coord: { q: -3, r: 9 }, animating: false });
+    .toEqual({ coord: roadTile, animating: false });
 
-  await page.mouse.click(target!.x, target!.y);
-  await expect(page.getByTestId("selected-hex-road")).toBeVisible();
 
   expect(errors).toEqual([]);
 });

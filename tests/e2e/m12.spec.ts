@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -151,7 +151,7 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
 
   const start = await warbandRenderState(page, "clan-bjorn-scout");
   expect(start).not.toBeNull();
-  const target = await getTilePos(page, 4, 4);
+  const target = await getTilePos(page, TWIN_FJORDS_LAND_TARGET.q, TWIN_FJORDS_LAND_TARGET.r);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.mouse.click(target.x, target.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
@@ -163,11 +163,11 @@ test("M12 warband marches hex by hex, ends on the target and leaves the state ha
   const midway = await warbandRenderState(page, "clan-bjorn-scout");
   expect(midway?.animating).toBe(true);
   expect(midway?.coord).not.toEqual(start!.coord);
-  expect(midway?.coord).not.toEqual({ q: 4, r: 4 });
+  expect(midway?.coord).not.toEqual(TWIN_FJORDS_LAND_TARGET);
 
   await page.clock.runFor(5000);
   expect(await warbandRenderState(page, "clan-bjorn-scout")).toEqual({
-    coord: { q: 4, r: 4 },
+    coord: TWIN_FJORDS_LAND_TARGET,
     animating: false
   });
   expect((await page.getByTestId("state-hash").textContent())?.trim()).toBe(hashAfterMove);
@@ -184,13 +184,13 @@ test("M12 reduced motion snaps the warband to the target without animating", asy
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
 
-  const coast = await getTilePos(page, 3, 4);
+  const coast = await getTilePos(page, TWIN_FJORDS_EMBARK_TILE.q, TWIN_FJORDS_EMBARK_TILE.r);
   await page.mouse.click(coast.x, coast.y, { button: "right" });
   await page.getByTestId("march-warband-btn").click();
   await expect(page.getByTestId("warband-status")).toHaveText("Embarked (Fjord Boat)");
   const hash = (await page.getByTestId("state-hash").textContent())?.trim();
   expect(await warbandRenderState(page, "clan-bjorn-hird")).toEqual({
-    coord: { q: 3, r: 4 },
+    coord: TWIN_FJORDS_EMBARK_TILE,
     animating: false
   });
   await page.waitForTimeout(400);

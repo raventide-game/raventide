@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
 
 type KeyboardDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: { getKeyboardCursor(): { q: number; r: number } | null };
@@ -17,10 +17,10 @@ test("arrow keys step a hex cursor for the selected warband and Escape cancels i
   await startDefaultGame(page);
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: 2, r: 4 });
+  await expect.poll(() => readKeyboardCursor(page)).toEqual(TWIN_FJORDS_START);
 
   await page.keyboard.press("ArrowRight");
-  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: 3, r: 4 });
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
 
   await page.keyboard.press("Escape");
   await expect.poll(() => readKeyboardCursor(page)).toBeNull();

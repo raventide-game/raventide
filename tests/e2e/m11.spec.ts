@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { returnToMainMenuFromBand, startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
+import { NORTH_SEA_RIM_LABEL, TWIN_FJORDS_START, TWIN_FJORDS_TILE_COORDS, openBandPanel, openBandSettings, returnToMainMenuFromBand, startDefaultGame } from "./helpers";
 
 function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
   const consoleErrors: string[] = [];
@@ -40,7 +40,7 @@ test("M11 setup starts a game with a chosen map and two bots", async ({ page }) 
 
   await expect(page.getByTestId("game-setup")).toHaveCount(0);
   await expect(page.getByTestId("top-band")).toBeVisible();
-  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(NORTH_SEA_RIM_LABEL);
   await page.getByTestId("band-btn-save").click();
   await expect(page.getByTestId("save-status")).toContainText("3 clans");
 
@@ -154,19 +154,17 @@ test("M11 Continue restores the autosaved turn", async ({ page }) => {
 });
 
 async function hoverUnexploredTile(page: Page): Promise<void> {
-  const candidates = await page.evaluate(() => {
+  const candidates = await page.evaluate((coords) => {
     const debug = (window as unknown as {
       __RAVENTIDE_DEBUG__: { getTileScreenPosition: (c: { q: number; r: number }) => { x: number; y: number } | null };
     }).__RAVENTIDE_DEBUG__;
     const out: { x: number; y: number; far: number }[] = [];
-    for (let q = 0; q < 20; q += 1) {
-      for (let r = 0; r < 12; r += 1) {
-        const p = debug.getTileScreenPosition({ q, r });
-        if (p && p.x > 340 && p.x < 1240 && p.y > 120 && p.y < 660) out.push({ x: p.x, y: p.y, far: q + r });
-      }
+    for (const { q, r } of coords) {
+      const p = debug.getTileScreenPosition({ q, r });
+      if (p && p.x > 340 && p.x < 1240 && p.y > 120 && p.y < 660) out.push({ x: p.x, y: p.y, far: q + r });
     }
     return out.sort((a, b) => b.far - a.far);
-  });
+  }, TWIN_FJORDS_TILE_COORDS);
   for (const c of candidates) {
     await page.mouse.move(c.x, c.y);
     await page.waitForTimeout(120);
@@ -199,7 +197,7 @@ test("M11 hover card shows the player's town and warband on their hex", async ({
   await startDefaultGame(page);
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
-  const hrafnsvik = await getTileCenter(page, 2, 4);
+  const hrafnsvik = await getTileCenter(page, TWIN_FJORDS_START.q, TWIN_FJORDS_START.r);
   await page.mouse.move(hrafnsvik.x, hrafnsvik.y);
 
   const card = page.getByTestId("hover-card");
@@ -278,7 +276,7 @@ test("M11 Continue restores an autosave from a non-default map after reload", as
   await page.getByTestId("main-menu-new-game-btn").click();
   await page.getByTestId("map-card-north-sea-rim").click();
   await page.getByTestId("setup-start-btn").click();
-  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(NORTH_SEA_RIM_LABEL);
 
   const startLabel = (await page.getByTestId("turn-label").textContent())?.trim() ?? "";
   await page.getByTestId("advance-season-btn").click();
@@ -291,7 +289,7 @@ test("M11 Continue restores an autosave from a non-default map after reload", as
   await expect(page.getByTestId("main-menu-continue-btn")).toBeEnabled();
   await page.getByTestId("main-menu-continue-btn").click();
   await expect(page.getByTestId("top-band")).toBeVisible();
-  await expect(page.getByTestId("map-label")).toContainText("The North Sea Rim · 660 Hexes");
+  await expect(page.getByTestId("map-label")).toContainText(NORTH_SEA_RIM_LABEL);
   await expect(page.getByTestId("turn-label")).toHaveText(savedLabel);
 
   expect(consoleErrors).toEqual([]);

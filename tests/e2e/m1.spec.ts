@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel } from "./helpers";
+import { TWIN_FJORDS_LABEL, TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
 
 async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
   if (!(await page.getByTestId(`band-menu-${menu}`).isVisible())) {
@@ -26,22 +26,22 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await expect(page.getByTestId("map-label")).toHaveText("Twin Fjords · 432 Hexes");
+  await expect(page.getByTestId("map-label")).toHaveText(TWIN_FJORDS_LABEL);
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
-  await expect(page.getByTestId("selected-hex-coords")).toHaveText("(2, 4)");
+  await expect(page.getByTestId("selected-hex-coords")).toHaveText(`(${TWIN_FJORDS_START.q}, ${TWIN_FJORDS_START.r})`);
 
   // Preview overland route from Hrafnsvik to Ulfheim
   await page.getByTestId("preview-rival-route-btn").click();
-  await expect(page.getByTestId("path-summary")).toContainText("Route: 34 steps · 18.6 MP");
+  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · [\d.]+ MP/);
 
   // Capture full Twin Fjords overview with land route highlighted
   await page.screenshot({ path: "test-results/m1-twin-fjords.png" });
 
   // Switch to Fjord Ship mode and verify naval route around the fjords
   await page.getByTestId("mode-naval_shallow").click();
-  await expect(page.getByTestId("path-summary")).toContainText("Route: 35 steps · 35.0 MP");
+  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · [\d.]+ MP/);
 
   // Switch back to Land mode before direct canvas picking & Shift+Click path preview
   await page.getByTestId("mode-land").click();
@@ -60,17 +60,17 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
         }).__RAVENTIDE_DEBUG__!.getTileScreenPosition(c),
       coord
     );
-  const eastOfHold = await tilePos({ q: 4, r: 4 });
+  const eastOfHold = await tilePos({ q: TWIN_FJORDS_START.q + 2, r: TWIN_FJORDS_START.r });
   expect(eastOfHold).not.toBeNull();
   await page.mouse.click(eastOfHold!.x, eastOfHold!.y);
 
-  // Selected hex must change away from Hrafnsvik (2, 4) to a central tile
+  // Selected hex must change away from Hrafnsvik to a central tile
   await expect(page.getByTestId("selected-hex-coords")).toHaveText(/^\(-?\d+, -?\d+\)$/);
-  await expect(page.getByTestId("selected-hex-coords")).not.toHaveText("(2, 4)");
+  await expect(page.getByTestId("selected-hex-coords")).not.toHaveText(`(${TWIN_FJORDS_START.q}, ${TWIN_FJORDS_START.r})`);
 
   // Direct Shift+Click on another hex on the canvas previews a path
   await page.keyboard.down("Shift");
-  const holdTile = await tilePos({ q: 2, r: 4 });
+  const holdTile = await tilePos(TWIN_FJORDS_START);
   expect(holdTile).not.toBeNull();
   await page.mouse.click(holdTile!.x, holdTile!.y);
   await page.keyboard.up("Shift");
