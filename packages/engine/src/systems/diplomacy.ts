@@ -43,7 +43,7 @@ export const BREAKABLE_TREATY_KINDS: readonly BreakableTreatyKind[] = [
 export const DIPLOMATIC_STATUSES = ["NEUTRAL", "WAR", "PEACE"] as const;
 export type DiplomaticStatus = (typeof DIPLOMATIC_STATUSES)[number];
 
-export const PEACE_TRUCE_TURNS = 15;
+export const PEACE_TRUCE_TURNS = 30;
 export const PROPOSAL_TTL_TURNS = 9;
 export const TRADE_PACT_BONUS_PCT = 8;
 export const MAX_TRADE_PACT_BONUS_PCT = 24;
@@ -403,7 +403,7 @@ export function isHostileActionBlockedByTreaty(
   if (rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) {
     return {
       blocked: true,
-      reason: `Peace truce active until turn ${rel.peaceUntilTurn}; declare war to break the truce`
+      reason: `Peace truce active until turn ${rel.peaceUntilTurn}`
     };
   }
   if (rel.treaties.includes("ALLIANCE")) {
@@ -796,18 +796,19 @@ export function declareWar(
     throw new Error(`${aggressorId} and ${targetId} are already at war`);
   }
 
+  if (rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) {
+    throw new Error(`Peace truce active until turn ${rel.peaceUntilTurn}`);
+  }
+
   const breakingAlliance = rel.treaties.includes("ALLIANCE");
-  const breakingTruceOrPact =
-    rel.treaties.includes("NAP") ||
-    (rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) ||
-    rel.vassalId !== null;
+  const breakingPact = rel.treaties.includes("NAP") || rel.vassalId !== null;
 
   let treacheryRenownPenalty = 0;
   let trustDelta = -20;
   if (breakingAlliance) {
     treacheryRenownPenalty = 15;
     trustDelta = -35;
-  } else if (breakingTruceOrPact) {
+  } else if (breakingPact) {
     treacheryRenownPenalty = 10;
     trustDelta = -30;
   }
@@ -865,6 +866,7 @@ export function declareWar(
     const allyAggRel = relationMap.get(allyAggKey);
     if (!allyAggRel) continue;
     if (allyAggRel.status === "WAR") continue;
+    if (allyAggRel.status === "PEACE" && currentTurn < allyAggRel.peaceUntilTurn) continue;
     if (allyAggRel.treaties.includes("ALLIANCE")) continue;
     if (allyAggRel.vassalId === allyId && allyAggRel.overlordId === aggressorId) continue;
 

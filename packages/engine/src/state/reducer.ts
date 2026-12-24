@@ -1954,6 +1954,10 @@ function executeCommandInPlace(
   if (cmd.type === "DECLARE_WAR") {
     if (batchTracker && cmd.factionId !== cmd.targetFactionId) {
       const pairKey = diplomacyPairKey(cmd.factionId, cmd.targetFactionId);
+      const peaceBy = batchTracker.peaceSignedByPair.get(pairKey);
+      if (peaceBy !== undefined && peaceBy !== cmd.factionId) {
+        return false;
+      }
       if (areAtWar(m7.relations, cmd.factionId, cmd.targetFactionId)) {
         const declarer = batchTracker.warDeclaredByPair.get(pairKey);
         if (declarer !== undefined && declarer !== cmd.factionId) {

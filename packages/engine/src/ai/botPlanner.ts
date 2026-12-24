@@ -316,6 +316,7 @@ interface BatchShadow {
   readonly voyagedHoldIds: Set<string>;
   readonly targetedVillageIds: Set<string>;
   readonly engagedWarbandIds: Set<string>;
+  readonly orderedWarbandIds: Set<string>;
   readonly fallenSettlementIds: Set<string>;
   readonly warbandCoords: Map<string, AxialCoord>;
   readonly faithByFaction: Map<FactionId, FaithPath>;
@@ -326,6 +327,9 @@ interface BatchShadow {
 }
 
 const MAX_PATH_SEARCH_DISTANCE = 128;
+const BOT_WEAK_PEACE_RATIO = 0.8;
+const BOT_LONG_WAR_AGE = 30;
+const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
 const BOT_ASSAULT_MIN_SIEGE_TURNS = 16;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
@@ -470,6 +474,7 @@ function createBatchShadow(state: GameState): BatchShadow {
     silverByFaction,
     voyagedHoldIds: new Set<string>(),
     engagedWarbandIds: new Set<string>(),
+    orderedWarbandIds: new Set<string>(),
     fallenSettlementIds: new Set<string>(),
     targetedVillageIds: new Set<string>(),
     warbandCoords,
@@ -678,6 +683,7 @@ function applyPreQueuedCommandToShadow(
       shadow.silverByFaction.set(target.factionId, Math.max(0, victimSilver - stolen));
       return;
     }
+    if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
     if (cmd.type === "APPLY_WARBAND_BATTLE") {
       const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
       if (!def || def.factionId === cmd.factionId) return;
@@ -1130,6 +1136,7 @@ export class TsBotPlanner implements IBotPlanner {
         const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths);
         for (const cmd of cmds) {
           allCommands.push(cmd);
+          if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
         }
       }
     }
@@ -2261,14 +2268,13 @@ export class TsBotPlanner implements IBotPlanner {
       return null;
     }
     const hold = state.settlements.find((s) => s.id === siege.settlementId)!;
-    const garrisonChanged = state.warbands.some((w) => {
-      if (w.factionId !== hold.factionId) return false;
-      const now = shadow.warbandCoords.get(w.id) ?? w.coord;
-      const wasInside = axialEquals(w.coord, hold.coord);
-      return (
-        axialEquals(now, hold.coord) !== wasInside || (wasInside && shadow.engagedWarbandIds.has(w.id))
-      );
-    });
+    const garrisonChanged = state.warbands.some(
+      (w) =>
+        w.factionId === hold.factionId &&
+        (axialEquals(w.coord, hold.coord) ||
+          axialEquals(shadow.warbandCoords.get(w.id) ?? w.coord, hold.coord)) &&
+        (shadow.orderedWarbandIds.has(w.id) || shadow.engagedWarbandIds.has(w.id))
+    );
     if (hold.lastAssaultedTurn === state.turn || garrisonChanged) {
       return null;
     }
@@ -2336,7 +2342,7 @@ export class TsBotPlanner implements IBotPlanner {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "CUNNING_OPPORTUNIST" &&
-          warAge >= 9 &&
+          warAge >= BOT_CUNNING_PEACE_WAR_AGE &&
           myStrength < targetStrength * 0.8
         ) {
           candidate = "PEACE_TREATY";
@@ -2433,10 +2439,16 @@ export class TsBotPlanner implements IBotPlanner {
 
     if (treaty === "PEACE_TREATY") {
       if (personality === "MERCHANT_JARL" || personality === "STEADFAST_BUILDER") {
-        return true;
+        return (
+          myStrength < proposerStrength * BOT_WEAK_PEACE_RATIO ||
+          currentTurn - rel.warStartedTurn >= BOT_LONG_WAR_AGE
+        );
       }
       if (personality === "CUNNING_OPPORTUNIST") {
-        return myStrength <= proposerStrength * 1.1 || currentTurn - rel.warStartedTurn >= 9;
+        return (
+          myStrength < proposerStrength * BOT_WEAK_PEACE_RATIO ||
+          currentTurn - rel.warStartedTurn >= BOT_CUNNING_PEACE_WAR_AGE
+        );
       }
       if (personality === "FAITH_ZEALOT") {
         return !faithRival || myStrength < proposerStrength * 0.8;
