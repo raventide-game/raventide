@@ -23,7 +23,7 @@ import {
   type StartPosition
 } from "./schema.js";
 
-export const MAX_MAP_TILES = 4096;
+export const MAX_MAP_TILES = 16384;
 export const MAX_MAP_PLAYERS = 16;
 
 const MAX_MAP_ID_LENGTH = 128;

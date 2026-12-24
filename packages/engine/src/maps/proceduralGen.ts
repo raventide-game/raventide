@@ -22,7 +22,8 @@ import {
 export const MAP_SIZE_PRESETS = {
   small: { width: 44, height: 32, minPlayers: 2, maxPlayers: 4 },
   medium: { width: 56, height: 40, minPlayers: 2, maxPlayers: 6 },
-  large: { width: 68, height: 48, minPlayers: 2, maxPlayers: 8 }
+  large: { width: 68, height: 48, minPlayers: 2, maxPlayers: 8 },
+  huge: { width: 120, height: 84, minPlayers: 2, maxPlayers: 10 }
 } as const;
 
 export type MapSizePreset = keyof typeof MAP_SIZE_PRESETS;
@@ -83,7 +84,34 @@ const NORSE_HOLD_NAMES: readonly string[] = [
   "Steinmark",
   "Haldorvik",
   "Runestead",
-  "Myrhold"
+  "Myrhold",
+  "Kettilsby",
+  "Hvitsand",
+  "Orrahaug",
+  "Sigtun",
+  "Brimnes",
+  "Elgstad",
+  "Falkenes",
+  "Gullvik",
+  "Hestholm",
+  "Isvatn",
+  "Jotunvik",
+  "Krokheim",
+  "Langfoss",
+  "Mjolnstad",
+  "Naddodd",
+  "Osterby",
+  "Raudholm",
+  "Silfrberg",
+  "Tindholm",
+  "Ullarey",
+  "Vindheim",
+  "Ylvingdal",
+  "Arnarfell",
+  "Bergsey",
+  "Dyrholm",
+  "Eldgrim",
+  "Grenmark"
 ];
 
 const CLIMATE_LABELS: Readonly<Record<MapClimate, string>> = {
@@ -568,7 +596,7 @@ function generateHeightAndTerrain(
   const offMy = rng.nextU32() / 0x100000000 * 32;
 
   // Climate-specific deterministic macro features (pure IEEE-754 algebraic math)
-  const fjordCount = size === "small" ? 3 : size === "medium" ? 4 : 5;
+  const fjordCount = size === "small" ? 3 : size === "medium" ? 4 : size === "large" ? 5 : 8;
   const fjords: { uCenter: number; topV: number; width: number; amp: number; phase: number }[] = [];
   for (let f = 0; f < fjordCount; f++) {
     const slotCenter = (f + 0.5) / fjordCount;
@@ -822,7 +850,7 @@ function generateRivers(
 
   const targetRivers =
     (climate === "riverlands" ? 10 : climate === "fjord" ? 8 : 6) +
-    (size === "small" ? 0 : size === "medium" ? 3 : 6);
+    (size === "small" ? 0 : size === "medium" ? 3 : size === "large" ? 6 : 16);
 
   // Collect high-elevation inland source edges (pair of adjacent land tiles)
   interface SourceCandidate {
@@ -1404,7 +1432,7 @@ function placeNeutralSettlements(
   namePool: readonly string[],
   rng: Xoshiro128StarStar
 ): number[] {
-  const targetNeutrals = size === "small" ? 8 : size === "medium" ? 12 : 16;
+  const targetNeutrals = size === "small" ? 8 : size === "medium" ? 12 : size === "large" ? 16 : 40;
   const placed: number[] = [];
   const allHolds = [...startIndices];
 

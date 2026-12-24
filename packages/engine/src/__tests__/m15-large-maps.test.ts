@@ -61,5 +61,6 @@ describe("M15 large built-in maps", () => {
     expect(MAP_SIZE_PRESETS.small).toMatchObject({ width: 44, height: 32 });
     expect(MAP_SIZE_PRESETS.medium).toMatchObject({ width: 56, height: 40 });
     expect(MAP_SIZE_PRESETS.large).toMatchObject({ width: 68, height: 48 });
+    expect(MAP_SIZE_PRESETS.huge).toMatchObject({ width: 120, height: 84 });
   });
 });

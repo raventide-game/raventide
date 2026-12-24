@@ -210,7 +210,7 @@ describe("M8 Full Handcrafted Map Suite & Validator", () => {
 
   it("enforces DoS bounds (MAX_MAP_JSON_BYTES, MAX_MAP_TILES, MAX_MAP_PLAYERS)", () => {
     expect(MAX_MAP_JSON_BYTES).toBe(2 * 1024 * 1024);
-    expect(MAX_MAP_TILES).toBe(4096);
+    expect(MAX_MAP_TILES).toBe(16384);
     expect(MAX_MAP_PLAYERS).toBe(16);
 
     // Non-string input to parseMapJson
