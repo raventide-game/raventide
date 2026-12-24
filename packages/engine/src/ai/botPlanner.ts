@@ -2083,7 +2083,9 @@ export class TsBotPlanner implements IBotPlanner {
       }
     }
 
-    return commands;
+    return commands.filter(
+      (c) => c.type !== "SET_SIEGE_RATIONS" || shadow.sieges.some((sg) => sg.settlementId === c.settlementId)
+    );
   }
 
   private chooseCovertOperation(
@@ -2262,6 +2264,11 @@ export class TsBotPlanner implements IBotPlanner {
     }
     if (!best) return null;
     shadow.engagedWarbandIds.add(wb.id).add(best.id);
+    for (const [id, side] of [[wb.id, best.result.attackers], [best.id, best.result.defenders]] as const) {
+      if (side.every((o) => o.remainingCount === 0)) {
+        shadow.sieges = shadow.sieges.filter((sg) => sg.besiegerWarbandId !== id);
+      }
+    }
     return {
       type: "APPLY_WARBAND_BATTLE",
       factionId: wb.factionId,
@@ -2308,7 +2315,11 @@ export class TsBotPlanner implements IBotPlanner {
     }
     const result = autoResolveLandBattle(input);
     shadow.engagedWarbandIds.add(wb.id);
-    if (result.winner === "ATTACKER") shadow.fallenSettlementIds.add(siege.settlementId);
+    if (result.winner === "ATTACKER") {
+      shadow.fallenSettlementIds.add(siege.settlementId);
+      shadow.targetedEnemySettlementIds.add(siege.settlementId);
+      shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
+    }
     return {
       type: "RESOLVE_SIEGE_ASSAULT",
       factionId: wb.factionId,
