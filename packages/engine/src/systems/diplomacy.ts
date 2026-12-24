@@ -374,19 +374,6 @@ export function areAtWar(
   return rel !== undefined && rel.status === "WAR";
 }
 
-export function hasActiveTreaty(
-  relations: readonly DiplomaticRelation[],
-  a: FactionId,
-  b: FactionId,
-  treaty: ActiveTreatyKind
-): boolean {
-  const rel = findRelation(relations, a, b);
-  if (!rel || rel.status === "WAR") {
-    return false;
-  }
-  return rel.treaties.includes(treaty);
-}
-
 export function isHostileActionBlockedByTreaty(
   relations: readonly DiplomaticRelation[],
   attackerId: FactionId,

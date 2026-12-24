@@ -8,14 +8,10 @@ import {
   computeFactionTrainingSpeedBonus
 } from "./progression.js";
 import type { SiegeState } from "./siege.js";
-import { MAX_REGIMENT_XP, REGIMENT_SPECS, type Regiment, type Warband } from "./warbands.js";
+import { MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 export type RegimentRank = 1 | 2 | 3 | 4 | 5;
 export type WorkshopMasteryRank = 1 | 2 | 3 | 4 | 5;
-
-export const XP_RANK_THRESHOLDS: readonly [number, number, number, number, number] = [
-  0, 100, 250, 450, 700
-];
 
 export {
   FIELD_DRILL_SILVER_UPKEEP,
@@ -326,9 +322,6 @@ export const WORKSHOP_BUILDING_KINDS: readonly BuildingKind[] = [
 ];
 
 export const MAX_WORKSHOP_MASTERY_XP = 400;
-export const WORKSHOP_MASTERY_THRESHOLDS: readonly [number, number, number, number, number] = [
-  0, 50, 120, 220, 350
-];
 export const WORKSHOP_MASTERY_BONUS_PCT: Readonly<Record<WorkshopMasteryRank, number>> = {
   1: 0,
   2: 5,
@@ -405,10 +398,4 @@ export function degradeBuildingMasteryOnPillage(
       idleTurns: resetAll ? 0 : b.idleTurns
     };
   });
-}
-
-export function describeRegimentRank(regiment: Regiment): string {
-  const rank = getRegimentRank(regiment.xp);
-  const spec = RANK_SPECS[rank];
-  return `R${rank} ${spec.label} (${REGIMENT_SPECS[regiment.kind].label})`;
 }

@@ -1851,10 +1851,6 @@ for (const spec of DILEMMA_CATALOG) {
 }
 export const DILEMMA_BY_ID: Readonly<Record<string, DilemmaSpec>> = _dilemmaById;
 
-export const DILEMMA_IDS: readonly string[] = DILEMMA_CATALOG.map(
-  (spec) => spec.id
-);
-
 export const DISCOVERY_DILEMMA_IDS = [
   "DISCOVERY_RUMOURED_HOLD",
   "DISCOVERY_SHIPWRECK",
