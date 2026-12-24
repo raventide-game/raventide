@@ -214,7 +214,7 @@ body,
   bottom: 72px;
   left: 50%;
   transform: translateX(-50%);
-  width: 420px;
+  width: min(420px, calc(100vw - 16px));
   z-index: 19;
   pointer-events: none;
   padding: 10px 14px;
@@ -225,6 +225,12 @@ body,
   font-size: 13px;
   line-height: 1.45;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+@media (max-width: 1279px) {
+  .turn-report {
+    bottom: 88px;
+  }
 }
 
 .turn-report-head {
@@ -3258,7 +3264,7 @@ body,
   }
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse) and (min-width: 1280px) {
   .app-shell {
     --band-height: 56px;
   }
@@ -3267,7 +3273,15 @@ body,
   .band-res,
   .cam-btn,
   .hud-chip,
+}
+
+@media (pointer: coarse) and (max-width: 1279px) {
+  .app-shell {
+    --band-height: 96px;
+  }
+}
   .hud-btn,
+@media (pointer: coarse) {
   .hud-btn-secondary,
   .hud-warband-btn,
   .band-panel-close {
@@ -3287,7 +3301,11 @@ body,
 
 @media (max-width: 779px) {
   .app-shell {
-    --band-height: 116px;
+    --band-height: 140px;
+  }
+
+  .turn-report {
+    bottom: 88px;
   }
 
   .band-turn {
@@ -3306,6 +3324,21 @@ body,
     grid-template-areas:
       "left"
       "center"
+  .hud-bottom-bar {
+    max-width: calc(100vw - 16px);
+  }
+
+  .hud-bottom-bar > .hud-subtitle {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .camera-readout {
+    display: none;
+  }
+
       "actions";
     align-content: center;
     row-gap: 4px;
