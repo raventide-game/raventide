@@ -3369,6 +3369,7 @@ export function App() {
                 ?.name ?? humanFaction.name)
             : ""
         }
+        renownTarget={gameState.victoryRules.renownTarget}
       />
       {turnReportLines.length > 0 && (
         <TurnReport lines={turnReportLines} onDismiss={() => setTurnReportLines([])} />
@@ -3379,7 +3380,6 @@ export function App() {
             <span className="hud-section-title" tabIndex={-1} data-testid="band-panel-heading">
               {bandPanel === "army" ? "Army" : "Holds"}
             </span>
-        renownTarget={gameState.victoryRules.renownTarget}
             <button
               type="button"
               className="band-panel-close"
