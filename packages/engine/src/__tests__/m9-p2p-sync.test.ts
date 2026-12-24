@@ -102,6 +102,50 @@ function make4PeerSlots(): PeerSlot[] {
   ];
 }
 
+function make5PeerSlots(): PeerSlot[] {
+  return [
+    ...make4PeerSlots(),
+    {
+      slot: 4,
+      factionId: "clan-erik",
+      factionName: "Clan Erik",
+      controller: "HUMAN",
+      peerId: "peer-echo",
+      originalPeerId: "peer-echo",
+      connectionState: "CONNECTED",
+      botPersonality: null
+    }
+  ];
+}
+
+function make5PeerSessions(seed: number): { readonly sessions: Map<PeerId, P2PTurnSyncSession> } {
+  const slots = make5PeerSlots();
+  const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+  const initialState = createInitialState(
+    {
+      seed,
+      mapId: TWIN_FJORDS_MAP.id,
+      factions: slots.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
+    },
+    hexMap
+  );
+  const sessions = new Map<PeerId, P2PTurnSyncSession>();
+  for (const s of slots) {
+    sessions.set(
+      s.peerId!,
+      new P2PTurnSyncSession({
+        roomId: ROOM_ID,
+        localPeerId: s.peerId!,
+        mapDefinition: TWIN_FJORDS_MAP,
+        hexMap,
+        slots,
+        initialState
+      })
+    );
+  }
+  return { sessions };
+}
+
 function make4PeerSessions(seed = 79309): {
   readonly hexMap: HexMap;
   readonly slots: PeerSlot[];
@@ -17254,49 +17298,10 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   });
 
   it("Carbon Pass 26 M1 (Repro A & B): unattested same-turn and T+1 snapshots preserve eviction sets (no BFT quorum shrink) AND majority snapshots reconstruct current-turn evictees from evictedAtTurn === turn for honest BOT->HUMAN restoration", () => {
-    const make5Sessions = (seed: number) => {
-      const slots5: PeerSlot[] = [
-        ...make4PeerSlots(),
-        {
-          slot: 4,
-          factionId: "clan-erik",
-          factionName: "Clan Erik",
-          controller: "HUMAN",
-          peerId: "peer-echo",
-          originalPeerId: "peer-echo",
-          connectionState: "CONNECTED",
-          botPersonality: null
-        }
-      ];
-      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-      const initialState = createInitialState(
-        {
-          seed,
-          mapId: TWIN_FJORDS_MAP.id,
-          factions: slots5.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
-        },
-        hexMap
-      );
-      const sessions = new Map<PeerId, P2PTurnSyncSession>();
-      for (const s of slots5) {
-        sessions.set(
-          s.peerId!,
-          new P2PTurnSyncSession({
-            roomId: ROOM_ID,
-            localPeerId: s.peerId!,
-            mapDefinition: TWIN_FJORDS_MAP,
-            hexMap,
-            slots: slots5,
-            initialState
-          })
-        );
-      }
-      return { sessions, slots5 };
-    };
 
     // Repro A1: N=5, f=2 unattested same-turn snapshot on Turn 2 MUST preserve prev-turn evictees so 2 Byzantine peers cannot form a Turn 3 majority!
     {
-      const { sessions } = make5Sessions(80261);
+      const { sessions } = make5PeerSessions(80261);
       const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
       const charlie = sessions.get("peer-charlie")!;
@@ -18253,48 +18258,9 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   });
 
   it("Carbon Pass 27 MAJOR #3: voteBotTakeover and handleVoteBotTakeover invoke tryResolveVerifiedNextTurnFromDesync to unfreeze DESYNCED peer on Turn 1 -> Turn 2", () => {
-    const make5Sessions = (seed: number) => {
-      const slots5: PeerSlot[] = [
-        ...make4PeerSlots(),
-        {
-          slot: 4,
-          factionId: "clan-erik",
-          factionName: "Clan Erik",
-          controller: "HUMAN",
-          peerId: "peer-echo",
-          originalPeerId: "peer-echo",
-          connectionState: "CONNECTED",
-          botPersonality: null
-        }
-      ];
-      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-      const initialState = createInitialState(
-        {
-          seed,
-          mapId: TWIN_FJORDS_MAP.id,
-          factions: slots5.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
-        },
-        hexMap
-      );
-      const sessions = new Map<PeerId, P2PTurnSyncSession>();
-      for (const s of slots5) {
-        sessions.set(
-          s.peerId!,
-          new P2PTurnSyncSession({
-            roomId: ROOM_ID,
-            localPeerId: s.peerId!,
-            mapDefinition: TWIN_FJORDS_MAP,
-            hexMap,
-            slots: slots5,
-            initialState
-          })
-        );
-      }
-      return { sessions };
-    };
 
     const runScenario = (seed: number, triggerViaLocalVote: boolean) => {
-      const { sessions } = make5Sessions(seed);
+      const { sessions } = make5PeerSessions(seed);
       const alpha = sessions.get("peer-alpha")!;
       const bravo = sessions.get("peer-bravo")!;
       const charlie = sessions.get("peer-charlie")!;
@@ -18442,47 +18408,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   });
 
   it("Carbon Pass 28 MAJOR #1 (Subcases A & B): recovers non-DESYNCED ahead-turn rival fork from the Turn 3 roster and ignores a Turn 1 evictee ACK that left it", () => {
-    const make5PeerSlots = (): PeerSlot[] => [
-      ...make4PeerSlots(),
-      {
-        slot: 4,
-        factionId: "clan-erik",
-        factionName: "Clan Erik",
-        controller: "HUMAN",
-        peerId: "peer-echo",
-        originalPeerId: "peer-echo",
-        connectionState: "CONNECTED",
-        botPersonality: null
-      }
-    ];
-
-    const make5PeerSessions = (seed: number) => {
-      const slots = make5PeerSlots();
-      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-      const initialState = createInitialState(
-        {
-          seed,
-          mapId: TWIN_FJORDS_MAP.id,
-          factions: slots.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
-        },
-        hexMap
-      );
-      const sessions = new Map<PeerId, P2PTurnSyncSession>();
-      for (const s of slots) {
-        sessions.set(
-          s.peerId!,
-          new P2PTurnSyncSession({
-            roomId: ROOM_ID,
-            localPeerId: s.peerId!,
-            mapDefinition: TWIN_FJORDS_MAP,
-            hexMap,
-            slots,
-            initialState
-          })
-        );
-      }
-      return { sessions, slots };
-    };
 
     // Subcase A (N=4, f=1): delta is PLANNING at Turn 2 (charlie confirmed evicted at Turn 1, still in the Turn 2 roster).
     // Rival all-HUMAN fork {bravo, charlie} advances to Turn 3 -> delta MUST detect 2/3 majority in PLANNING, anchor at Turn 1, and adopt charlie's Turn 3 SNAPSHOT_SYNC!
@@ -18663,52 +18588,12 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   });
 
   it("Carbon Pass 28 MAJOR #2: confirmed prev-turn crashed BOT never inflates DESYNCED localSlotsHash quorum in N=5 f=2", () => {
-    const make5PeerSlots = (): PeerSlot[] => [
-      ...make4PeerSlots(),
-      {
-        slot: 4,
-        factionId: "clan-erik",
-        factionName: "Clan Erik",
-        controller: "HUMAN",
-        peerId: "peer-echo",
-        originalPeerId: "peer-echo",
-        connectionState: "CONNECTED",
-        botPersonality: null
-      }
-    ];
-    const make5Sessions = (seed: number) => {
-      const slots = make5PeerSlots();
-      const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
-      const initialState = createInitialState(
-        {
-          seed,
-          mapId: TWIN_FJORDS_MAP.id,
-          factions: slots.map((s) => ({ id: s.factionId, name: s.factionName, isHuman: true }))
-        },
-        hexMap
-      );
-      const sessions = new Map<PeerId, P2PTurnSyncSession>();
-      for (const s of slots) {
-        sessions.set(
-          s.peerId!,
-          new P2PTurnSyncSession({
-            roomId: ROOM_ID,
-            localPeerId: s.peerId!,
-            mapDefinition: TWIN_FJORDS_MAP,
-            hexMap,
-            slots,
-            initialState
-          })
-        );
-      }
-      return { sessions };
-    };
 
     const seed = 80283;
     const activeSet = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta", "peer-echo"]);
 
     // Honest fork: charlie crashed & evicted at Turn 1, alpha plays RECORD_DEED(+5) on Turn 1 -> S2_honest (localSlotsHash)
-    const { sessions: honest } = make5Sessions(seed);
+    const { sessions: honest } = make5PeerSessions(seed);
     const hA = honest.get("peer-alpha")!;
     const hB = honest.get("peer-bravo")!;
     const hD = honest.get("peer-delta")!;
@@ -18730,7 +18615,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
     const bAck2Honest = hB.getCurrentTurnMessages().find((m): m is StateHashAckMessage => m.type === "STATE_HASH_ACK")!;
 
     // Delta's local fork: charlie crashed & evicted at Turn 1, confirmed at Turn 2 (still in the Turn 2 roster), different S2_delta (same localSlotsHash!)
-    const { sessions: local } = make5Sessions(seed);
+    const { sessions: local } = make5PeerSessions(seed);
     const lA = local.get("peer-alpha")!;
     const lB = local.get("peer-bravo")!;
     const lD = local.get("peer-delta")!;
@@ -19003,19 +18888,6 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
   });
 
   it("Carbon Pass 29 NECESSARY #1: prev-turn evictee's precomputed future-slotsHash ACK never counts toward DESYNCED localSlotsHash quorum", () => {
-    const make5PeerSlots = (): PeerSlot[] => [
-      ...make4PeerSlots(),
-      {
-        slot: 4,
-        factionId: "clan-erik",
-        factionName: "Clan Erik",
-        controller: "HUMAN",
-        peerId: "peer-echo",
-        originalPeerId: "peer-echo",
-        connectionState: "CONNECTED",
-        botPersonality: null
-      }
-    ];
     const activeSet = new Set<PeerId>(["peer-alpha", "peer-bravo", "peer-delta", "peer-echo"]);
     const buildLocalFork = () => {
       const slots = make5PeerSlots();
