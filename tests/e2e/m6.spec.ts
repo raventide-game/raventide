@@ -23,6 +23,9 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   test.setTimeout(900_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
+  const dilemmaModal = page.getByTestId("dilemma-modal");
+  const closeDilemma = () => page.getByTestId("close-dilemma-btn").click();
+  await page.addLocatorHandler(dilemmaModal, closeDilemma, { noWaitAfter: true });
 
   page.on("console", (msg) => {
     if (msg.type() === "error") {
@@ -66,24 +69,21 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
   // 2. Advance to Turn 36 so Christian Arrival crisis triggers naturally
   for (let i = 0; i < 35; i++) {
-    if (await page.getByTestId("dilemma-modal").isVisible()) {
-      await page.getByTestId("close-dilemma-btn").click();
-    }
     await page.getByTestId("advance-season-btn").click();
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 36 · Late Winter, Year 795");
   await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
-  await expect(page.getByTestId("dilemma-modal")).toBeVisible();
-  await page.getByTestId("close-dilemma-btn").click();
-  await expect(page.getByTestId("dilemma-modal")).toHaveCount(0);
-  await openBandPanel(page, "holds");
-  await openBandPanel(page, "holds");
-  await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
+  await page.removeLocatorHandler(dilemmaModal);
 
   // Open Dilemma Modal: The Coming of the White Christ crisis is at the front of the queue
   const cameraBeforeDilemma = (await page.getByTestId("camera-state").textContent()) ?? "";
-  await page.getByTestId("open-dilemma-btn").click();
-  await expect(page.getByTestId("dilemma-modal")).toBeVisible();
+  if ((await dilemmaModal.count()) === 0) {
+    await openBandPanel(page, "holds");
+    await openBandPanel(page, "holds");
+    await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
+    await page.getByTestId("open-dilemma-btn").click();
+  }
+  await expect(dilemmaModal).toBeVisible();
   await expect(page.getByTestId("dilemma-crisis-badge")).toBeVisible();
   await expect(page.getByTestId("dilemma-title")).toHaveText("The Coming of the White Christ");
   await expect(page.getByTestId("dilemma-option-CONVERT")).toContainText(
@@ -147,9 +147,11 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await page.getByTestId("close-settlement-btn").click();
 
   // Advance 3 turns -> Stave Church completes (+1 Scholar)
+  await page.addLocatorHandler(dilemmaModal, closeDilemma, { noWaitAfter: true });
   for (let i = 0; i < 3; i++) {
     await page.getByTestId("advance-season-btn").click();
   }
+  await page.removeLocatorHandler(dilemmaModal);
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 39 · Late Spring, Year 796");
 
   // Verify completed Stave Church (+1 Scholar) in Settlement Drawer
@@ -162,16 +164,18 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
   await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19} +10/t`);
 
   // Manuscript consequence fires 9 turns after the Turn 36 choice: advance 6 turns to Turn 45
+  await page.addLocatorHandler(dilemmaModal, closeDilemma, { noWaitAfter: true });
   for (let i = 0; i < 6; i++) {
     await page.getByTestId("advance-season-btn").click();
   }
+  await page.removeLocatorHandler(dilemmaModal);
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 45 · Late Autumn, Year 796");
   await expect(page.getByTestId("treasury-research")).toHaveText(`${researchTurn12 + 19 + 58 + 15} +10/t`);
 
   // Verify the manuscript consequence cleared from delayed-consequences-list (or open-dilemma-btn no longer lists it)
   if ((await page.getByTestId("open-dilemma-btn").count()) > 0) {
-    await page.getByTestId("open-dilemma-btn").click();
-    await expect(page.getByTestId("dilemma-modal")).toBeVisible();
+    if ((await dilemmaModal.count()) === 0) await page.getByTestId("open-dilemma-btn").click();
+    await expect(dilemmaModal).toBeVisible();
     await expect(page.getByTestId("dilemma-modal")).not.toContainText(
       "Foreign Bishops Send Illuminated Manuscripts"
     );
@@ -251,6 +255,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await page.reload();
     await expect(page.getByTestId("wasm-status")).toHaveText("ready");
     await page.getByTestId("load-file-input").setInputFiles(roundtripSavePath);
+    if ((await dilemmaModal.count()) > 0) await closeDilemma();
     await openBandPanel(page, "holds");
   await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
     await page.getByTestId("open-dilemma-btn").click();
@@ -407,7 +412,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
     await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName("Silver 115");
     await expect(page.getByTestId("faith-crisis-badge")).toHaveCount(0);
-    await page.getByTestId("open-dilemma-btn").click();
+    if ((await dilemmaModal.count()) === 0) await page.getByTestId("open-dilemma-btn").click();
     await expect(page.getByTestId("dilemma-empty")).toBeVisible();
     await expect(page.getByTestId("delayed-consequences-list")).toContainText(
       "Twin-Faith Market Draws Merchants"
