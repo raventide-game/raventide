@@ -1,6 +1,6 @@
 # Raventide — Design, Architecture & Implementation Plan
 
-Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at https://raventi.de (tag `v0.1.0-alpha`). The M13 relay still needs its first deploy (see `docs/relay-deploy.md`).
+Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at https://raventi.de (latest tag `v0.4.0-alpha`). The M13 relay still needs its first deploy (see `docs/relay-deploy.md`).
 
 ---
 

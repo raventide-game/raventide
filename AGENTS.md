@@ -37,3 +37,9 @@ Follow these rules for all work in this repository.
 - This may include multiple review agents working in parallel.
 - If possible, the tasks should be independent and not depend on each other. Overlap of any sort is to be reduced, preferably to zero to avoid redundant work and one agent overwriting another agent's work.
 - Do not start the next milestone until all agents have completed their work and all milestones are complete.
+
+## 7. Releases
+- Release with an annotated tag `vX.Y.Z-alpha` on a commit with green CI. The tag starts the deploy workflow.
+- Before you push the tag, set the same version without the `v` in every package: `package.json`, `packages/*/package.json`, `package-lock.json`, `packages/sim-wasm/Cargo.toml`, and `packages/sim-wasm/Cargo.lock`.
+- Use `npm version <version> --workspaces --include-workspace-root --no-git-tag-version` for the npm packages.
+- Commit the version change with `chore:` and push it before the tag.
