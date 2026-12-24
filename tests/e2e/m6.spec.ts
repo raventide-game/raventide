@@ -20,7 +20,6 @@ async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void
 test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildings, Refugee Dilemma & Delayed Consequences", async ({
   page
 }) => {
-  test.setTimeout(900_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const dilemmaModal = page.getByTestId("dilemma-modal");
@@ -400,6 +399,8 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
     await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName("Silver 100");
 
+    await expect(dilemmaModal).toBeVisible();
+    await closeDilemma();
     await page.getByTestId("band-btn-religion").click();
     await expect(page.getByTestId("religion-modal")).toBeVisible();
     await page.getByTestId("choose-faith-SYNCRETIC").click();
