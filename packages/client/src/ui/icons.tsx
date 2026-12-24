@@ -152,7 +152,9 @@ const ICONS = {
   ),
   rotateLeft: <path d="M4 4V10H10M5 10A8 8 0 1 1 6 16" fill="none" stroke="currentColor" />,
   rotateRight: <path d="M20 4V10H14M19 10A8 8 0 1 0 18 16" fill="none" stroke="currentColor" />,
-  resetView: <path d="M3 11L12 3L21 11M6 9V21H18V9M10 21V15H14V21" fill="none" stroke="currentColor" />
+  resetView: <path d="M3 11L12 3L21 11M6 9V21H18V9M10 21V15H14V21" fill="none" stroke="currentColor" />,
+  split: <path d="M5 4V20M5 12H19M15 8L19 12L15 16" fill="none" stroke="currentColor" />,
+  transfer: <path d="M4 9H20M16 5L20 9L16 13M20 15H4M8 11L4 15L8 19" fill="none" stroke="currentColor" />
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

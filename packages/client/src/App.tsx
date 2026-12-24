@@ -54,7 +54,9 @@ import {
   parseMapJson,
   MAX_COMMANDS_PER_REVEAL,
   MAX_REGIMENT_XP,
+  MAX_REGIMENTS_PER_WARBAND,
   MOVE_COST_SCALE,
+  orderTurnCommands,
   REGIMENT_SPECS,
   SCIENCE_TREES,
   SEASON_MODIFIERS,
@@ -281,6 +283,16 @@ declare global {
   }
 }
 
+function warbandReorganiseBlock(state: GameState, warband: Warband): string | undefined {
+  if (warband.embarked) return "Embarked warbands cannot reorganise";
+  if (warband.expedition) return "Warbands on expedition cannot reorganise";
+  if (warband.fieldDrill) return "Warbands in Field Drill cannot reorganise";
+  if (state.sieges.some((sg) => sg.besiegerWarbandId === warband.id)) {
+    return "Besieging warbands cannot reorganise";
+  }
+  return undefined;
+}
+
 function undoLabel(command: GameCommand): string {
   if (command.type === "START_CONSTRUCTION" && command.buildingKind !== undefined) {
     return `start ${BUILDING_SPECS[command.buildingKind].tiers[0]!.label}`;
@@ -386,6 +398,10 @@ export function App() {
     message: ""
   });
   const [expeditionTargetId, setExpeditionTargetId] = useState<string>("");
+  const [reorganiseSelection, setReorganiseSelection] = useState<{
+    warbandId: string;
+    regimentIds: readonly string[];
+  } | null>(null);
   const [voyageDestination, setVoyageDestination] = useState<VoyageDestination | "">("");
   const [expeditionFeedback, setExpeditionFeedback] = useState<{
     kind: "ok" | "err" | "";
@@ -495,6 +511,15 @@ export function App() {
 
   const activeWarband =
     selectedWarband ?? (warbandOnSelectedTile?.factionId === activeFactionId ? warbandOnSelectedTile : null);
+  const activeReorganiseBlock =
+    activeWarband && activeWarband.factionId === activeFactionId
+      ? warbandReorganiseBlock(gameState, activeWarband)
+      : undefined;
+  const reorganiseOpen = activeWarband?.factionId === activeFactionId && activeReorganiseBlock === undefined;
+  const reorganiseIds =
+    activeWarband && reorganiseSelection?.warbandId === activeWarband.id
+      ? reorganiseSelection.regimentIds.filter((id) => activeWarband.regiments.some((r) => r.id === id))
+      : [];
 
   const keyboardCursorCoord =
     activeWarband && activeWarband.factionId === activeFactionId ? activeWarband.coord : null;
@@ -722,7 +747,7 @@ export function App() {
       const nextQueue = [...mpQueuedCommandsRef.current, command];
       let simState = gameState;
       try {
-        for (const c of nextQueue) {
+        for (const c of orderTurnCommands(nextQueue)) {
           simState = applyCommand(simState, c, hexMap).state;
         }
       } catch (err) {
@@ -2177,6 +2202,66 @@ export function App() {
     } catch (err) {
       setExpeditionFeedback({ kind: "err", message: err instanceof Error ? err.message : String(err) });
     }
+  };
+
+  const toggleReorganiseRegiment = (warbandId: string, regimentId: string) => {
+    setReorganiseSelection((prev) => {
+      const current = prev?.warbandId === warbandId ? prev.regimentIds : [];
+      const regimentIds = current.includes(regimentId)
+        ? current.filter((id) => id !== regimentId)
+        : [...current, regimentId];
+      return { warbandId, regimentIds };
+    });
+  };
+
+  const handleReorganiseCommand = (
+    cmd: GameCommand,
+    onApplied: (res: TurnResult) => void
+  ) => {
+    if (advancingTurnRef.current) return;
+    const onFeedback = (kind: "ok" | "err", message: string) => {
+      setMoveFeedback(message);
+      if (kind === "ok") setReorganiseSelection(null);
+    };
+    if (queueMpCommand(cmd, onFeedback)) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setReorganiseSelection(null);
+      onApplied(res);
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSplitWarband = (warband: Warband, regimentIds: readonly string[]) => {
+    handleReorganiseCommand(
+      { type: "SPLIT_WARBAND", factionId: activeFactionId, warbandId: warband.id, regimentIds },
+      (res) => setMoveFeedback(res.events[0]?.message ?? "Warband split")
+    );
+  };
+
+  const handleTransferRegiments = (from: Warband, to: Warband, regimentIds: readonly string[]) => {
+    handleReorganiseCommand(
+      {
+        type: "TRANSFER_REGIMENTS",
+        factionId: activeFactionId,
+        fromWarbandId: from.id,
+        toWarbandId: to.id,
+        regimentIds
+      },
+      (res) => {
+        setMoveFeedback(res.events[0]?.message ?? "Regiments transferred");
+        if (!res.state.warbands.some((w) => w.id === from.id)) {
+          if (marchOrderRef.current?.warbandId === from.id) setMarchOrder(null);
+          setSelectedWarbandId(to.id);
+          setSelectedTile(hexMap.getTile(to.coord) ?? null);
+        }
+      }
+    );
   };
 
   const handleToggleWarbandDrill = (warband: Warband) => {
@@ -4081,6 +4166,16 @@ export function App() {
                     data-testid={`warband-regiment-${reg.id}`}
                   >
                     <div className="hud-regiment-top">
+                      {reorganiseOpen && (
+                        <input
+                          type="checkbox"
+                          data-testid={`regiment-select-${reg.id}`}
+                          aria-label={`Select ${REGIMENT_SPECS[reg.kind].label} to reorganise`}
+                          checked={reorganiseIds.includes(reg.id)}
+                          disabled={advancingTurn}
+                          onChange={() => toggleReorganiseRegiment(activeWarband.id, reg.id)}
+                        />
+                      )}
                       <Tooltip content={regStats ? <RegimentSummary summary={regStats} /> : null}>
                         <span tabIndex={0} aria-label={`${REGIMENT_SPECS[reg.kind].label} ${reg.count}/${reg.maxCount}`}>
                           {REGIMENT_SPECS[reg.kind].label}
@@ -4107,6 +4202,77 @@ export function App() {
                 );
               })}
             </div>
+            {activeWarband.factionId === activeFactionId && (
+              <div className="hud-reorganise" data-testid="warband-reorganise">
+                <div className="hud-section-label">Reorganise</div>
+                {activeReorganiseBlock !== undefined ? (
+                  <div className="hud-muted" data-testid="reorganise-blocked">
+                    {activeReorganiseBlock}
+                  </div>
+                ) : (
+                  <div className="hud-reorganise-actions">
+                    <button
+                      type="button"
+                      className="band-btn band-btn-icon"
+                      data-testid="split-warband-btn"
+                      aria-label="Split off selected regiments"
+                      title={
+                        reorganiseIds.length === 0
+                          ? "Select regiments to split off"
+                          : "Split off selected regiments into a new warband"
+                      }
+                      disabled={
+                        advancingTurn ||
+                        reorganiseIds.length === 0 ||
+                        reorganiseIds.length >= activeWarband.regiments.length
+                      }
+                      onClick={() => handleSplitWarband(activeWarband, reorganiseIds)}
+                    >
+                      <Icon name="split" />
+                    </button>
+                    {gameState.warbands
+                      .filter(
+                        (w) =>
+                          w.id !== activeWarband.id &&
+                          w.factionId === activeFactionId &&
+                          hexDistance(w.coord, activeWarband.coord) <= 1
+                      )
+                      .map((w) => {
+                        const targetBlock = warbandReorganiseBlock(gameState, w);
+                        const targetFull =
+                          w.regiments.length + reorganiseIds.length > MAX_REGIMENTS_PER_WARBAND;
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            className="band-btn band-btn-icon"
+                            data-testid={`transfer-to-${w.id}`}
+                            aria-label={`Send to ${w.name}`}
+                            title={
+                              targetBlock ??
+                              (targetFull
+                                ? `${w.name} is full (${MAX_REGIMENTS_PER_WARBAND} regiments)`
+                                : reorganiseIds.length === 0
+                                  ? "Select regiments to send"
+                                  : `Send selected regiments to ${w.name}`)
+                            }
+                            disabled={
+                              advancingTurn ||
+                              reorganiseIds.length === 0 ||
+                              targetFull ||
+                              targetBlock !== undefined
+                            }
+                            onClick={() => handleTransferRegiments(activeWarband, w, reorganiseIds)}
+                          >
+                            <Icon name="transfer" />
+                            <span>{w.name}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            )}
             {activeWarband.factionId === activeFactionId && (() => {
               const isBesieging = gameState.sieges.some(
                 (sg) => sg.besiegerWarbandId === activeWarband.id

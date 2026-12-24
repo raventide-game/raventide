@@ -489,6 +489,13 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.hud-reorganise-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
 .hud-regiment-top {
   display: flex;
   justify-content: space-between;
