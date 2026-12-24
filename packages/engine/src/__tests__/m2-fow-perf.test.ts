@@ -89,7 +89,7 @@ describe("M2 3-Tier FoW & LoS Performance Guard (< 15 ms budget)", () => {
     }
 
     const bestMs = Math.min(...samplesMs);
-    // PLAN.md M2/4.2 acceptance gate: < 15 ms per full-map LoS update on 8-player Large map.
+    // docs/design.md 4.2 budget: < 15 ms per full-map LoS update on 8-player Large map.
     expect(bestMs).toBeLessThan(15);
   });
 });

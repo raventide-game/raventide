@@ -1,6 +1,6 @@
-# Raventide — Design, Architecture & Implementation Plan
+# Raventide — Design and Architecture
 
-Status: **Living plan.** Milestones M0–M14 and M20–M22 are done. The alpha is deployed at https://raventi.de (latest tag `v0.4.0-alpha`). The M13 relay still needs its first deploy (see `docs/relay-deploy.md`).
+This document describes the game rules and the architecture. Keep it in line with the code. The game history is in the git log.
 
 ---
 
@@ -100,7 +100,7 @@ Status: **Living plan.** Milestones M0–M14 and M20–M22 are done. The alpha i
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there.
-- **Unit Types by Building (M14)**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
+- **Unit Types by Building**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
 
 | Unit | Required building (min tier) | Notes |
 | :--- | :--- | :--- |
@@ -110,9 +110,9 @@ Status: **Living plan.** Milestones M0–M14 and M20–M22 are done. The alpha i
 | Axemen | Bog Iron Pit (1) | Deep Iron Mine (2) recruits better armour |
 | Ship Crews | Shipyard (1) | Lower loss risk on voyages |
 
-- **Gear by Building Tier (M14)**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
-- **Thralls (M14)**: A hold stores thralls. Voyages and raids add thralls. Thralls add output and revolt risk as before. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
-- **Feasts (M14)**: A hold holds a feast once every 5 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
+- **Gear by Building Tier**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
+- **Thralls**: A hold stores thralls. Voyages and raids add thralls. Thralls add output and revolt risk as before. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
+- **Feasts**: A hold holds a feast once every 5 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
   - **Goods** (Timber, Iron/Ore, Stone).
@@ -221,7 +221,7 @@ Status: **Living plan.** Milestones M0–M14 and M20–M22 are done. The alpha i
   - A split cannot be undone, like a move. A transfer is undoable until End Turn.
   - In a multiplayer turn, splits and transfers resolve before moves.
 - **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
-- **Voyages (M14)**: An embarked warband beside a friendly hold with a harbour can sail off the map.
+- **Voyages**: An embarked warband beside a friendly hold with a harbour can sail off the map.
   - Start a voyage from the warband panel. Provisions cost `20` food from the hold and `30` Silver.
   - A voyaging warband is off the map. It cannot be attacked or seen, and it pays no upkeep.
   - Trip length is the destination base plus the ship modifier, from `2` to `6` turns. Coastal `+1`, Karve `0`, Knarr `0`, Drakkar `-1`.
@@ -258,11 +258,11 @@ Status: **Living plan.** Milestones M0–M14 and M20–M22 are done. The alpha i
 
 ### 3.8 Elaborate Combat, Naval & Siege Simulator (Rust/WASM)
 Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer / basis-point math** (no cross-platform floating-point variance):
-- **Battle Board (M20)**: A land battle runs on a grid of 24 columns and 12 rows. Each regiment is one marker on one cell. The attacker deploys in columns 0–3. The defender deploys in columns 20–23. A regiment without a position gets a default line formation.
+- **Battle Board**: A land battle runs on a grid of 24 columns and 12 rows. Each regiment is one marker on one cell. The attacker deploys in columns 0–3. The defender deploys in columns 20–23. A regiment without a position gets a default line formation.
 - **Tick-Based Resolution (up to 40 ticks)**: In each tick, each regiment picks the nearest enemy, moves, shoots or fights. Speed sets the cells per tick. Archers shoot up to 7 cells and Scouts up to 4 cells. Melee happens only between adjacent cells. A hit from the side or the rear of the target gets a flank bonus. A regiment that routs lowers the morale of friendly regiments within 2 cells. Routed regiments flee to their own board edge. The sim keeps armor vs pierce, stamina, morale, terrain, elevation, river crossing, gear tier and soldier XP ranks. Each replay frame stores the cell, count and state of every regiment.
 - **Forest Ambush on the Board**: In Dense Forest, the side with the *Forest Ambush* doctrine can deploy anywhere outside the enemy zone. Its markers stay hidden until they come within 2 cells of an enemy. If the other side has Scouts, the markers are not hidden. The other side shoots no opening volley.
-- **Battle Screen (M21)**: Before the fight, the player drags or taps own markers inside the own deploy zone. The screen shows the move range, the bow range and the distance to the nearest enemy. Enemy markers show only if the player sees the enemy warband on the map. Each doctrine, order and phase has a short plain-language explanation. The replay moves the markers on the board. A live battle does not let the player pick the enemy doctrine.
-- **Field Attack (M22)**: A warband with movement points left can attack an adjacent hostile warband that it can see. In single player, the attack opens the battle screen. The enemy picks its doctrine and deployment from its bot personality. In multiplayer, the attack is a command that the engine resolves with auto-resolve, so no peer sends a battle result. The client remembers the last board cell of each regiment in local storage and uses it as the start position in the next battle. A remembered cell outside the deploy zone is dropped.
+- **Battle Screen**: Before the fight, the player drags or taps own markers inside the own deploy zone. The screen shows the move range, the bow range and the distance to the nearest enemy. Enemy markers show only if the player sees the enemy warband on the map. Each doctrine, order and phase has a short plain-language explanation. The replay moves the markers on the board. A live battle does not let the player pick the enemy doctrine.
+- **Field Attack**: A warband with movement points left can attack an adjacent hostile warband that it can see. In single player, the attack opens the battle screen. The enemy picks its doctrine and deployment from its bot personality. In multiplayer, the attack is a command that the engine resolves with auto-resolve, so no peer sends a battle result. The client remembers the last board cell of each regiment in local storage and uses it as the start position in the next battle. A remembered cell outside the deploy zone is dropped.
 - **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ramming Run*, *Grapple & Board* using embarked warriors).
 - **Auto-Resolve**: Bots do not use the tick simulator. The engine resolves their battles from unit count, gear, fortification, height, river crossing, rations and a seeded roll of plus or minus 15%.
 - **Multi-Turn Sieges**: Encirclement cuts external food/water (coastal towns also need Naval Blockade). Tracks **Provisions** and Defender **Rationing Policy** (*Full / Half / Starvation* — extending survival turns at explicit penalties to garrison combat efficiency, worker output, morale, and unrest). Supports siege equipment construction, Sally Out, Starve Out, and Wall Assault.
@@ -277,8 +277,8 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Bot Lone Rival**: If a bot has only one rival, it does not propose or accept a military pact. A Zealot then ignores the faith condition for war.
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
-- **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
-- **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12. In a 2-faction game, a bot declares no war before turn 42.
+- **Bot Seat Order**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
+- **Bot Voyages**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12. In a 2-faction game, a bot declares no war before turn 42.
 - **Bot War Marches**: Berserker, Opportunist and Zealot bots march on their enemies. A Merchant marches at army strength 260. A Steadfast marches at strength 420, or when its hold is under siege. In a 2-faction game, every bot marches.
 - **Bot Duels**: In a 2-faction game, a bot does not propose or accept a military pact or Vassalage with its only rival.
 - **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). A bot with 1 village settlement demands tribute from up to 3 villages first. A Berserker never demands tribute. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
@@ -296,7 +296,7 @@ flowchart TD
         Renderer["Three.js 2.5D Instanced Hex World & FoW Shader"]
         Worker["Web Worker: Bot AI"]
         Storage["IndexedDB Auto-Saves + .raventide File I/O"]
-        Net["WebRTC Full-Mesh + Hostless Turn Sync (M9)"]
+        Net["WebRTC Full-Mesh + Hostless Turn Sync"]
     end
 
     subgraph Engine["packages/engine (Pure Deterministic TypeScript)"]
@@ -325,7 +325,7 @@ flowchart TD
 ### 4.1 Repository Structure
 ```text
 raventide/
-├── PLAN.md
+├── docs/                     # Design (this file) and relay deploy guide
 ├── packages/
 │   ├── sim-wasm/                 # Rust crate -> wasm32-unknown-unknown (wasm-bindgen)
 │   │   ├── Cargo.toml
@@ -368,6 +368,14 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
 | **Bot AI Turn Evaluation** | TypeScript in Web Worker (`IBotPlanner`) | > 300 ms per 8-bot simultaneous turn resolution |
 | **Procedural Map Generation** | TypeScript (`IMapGenerator`) | > 500 ms for Large map generation |
 
+Other budgets that tests guard:
+
+| Check | Budget |
+| :--- | :--- |
+| Terrain mesh build | < 120 ms |
+| 100 land and 50 naval battles in the board sim | < 250 ms |
+| Board sim and auto-resolve agree on the winner | ≥ 75% of seeded matchups |
+
 ### 4.3 Tamper-Resistant Save Format (`.raventide`)
 - **Pipeline inside `packages/sim-wasm`**:
   1. Canonicalize the payload JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `year`, `season`, `mapId`, `stateHash`, `mode: sp|mp`, optional MP chain fields `genesisChainHash`, `finalChainHash`, `chainLength`).
@@ -379,51 +387,9 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
   4. Derive 256-bit key via HKDF-SHA256 from `(compiled build key material inside WASM, salt, header AAD)`.
   5. Encrypt with **AES-256-GCM** using header as Associated Authenticated Data (AAD) — simultaneously hiding plaintext and cryptographically authenticating every byte of header + payload.
   6. Output compact binary `.raventide` file (magic bytes `RVTD` + version + salt + nonce + header + ciphertext + 16-byte GCM tag).
-- **Security Guarantee**: Prevents casual text/hex editing, stat tweaking, and silent file corruption (any single-bit modification fails GCM authentication and displays a clear *"Save file corrupted or tampered"* error). Client-side encryption cannot stop determined reverse-engineering, so M9 multiplayer also validates peer turn hash chains.
+- **Security Guarantee**: Prevents casual text/hex editing, stat tweaking, and silent file corruption (any single-bit modification fails GCM authentication and displays a clear *"Save file corrupted or tampered"* error). Client-side encryption cannot stop determined reverse-engineering, so multiplayer also validates peer turn hash chains.
 
-### 4.4 Serverless Hostless P2P Multiplayer (M9)
-- **Full Mesh WebRTC `DataChannel`** (up to `16` players, `MAX_MP_PLAYERS`) with room-code signaling. Signaling uses a WebSocket relay (default `wss://relay.raventi.de`, see M13) or manual SDP copy/paste. Peers use public STUN servers by default (see M13).
+### 4.4 Serverless Hostless P2P Multiplayer
+- **Full Mesh WebRTC `DataChannel`** (up to `16` players, `MAX_MP_PLAYERS`) with room-code signaling. Signaling uses a WebSocket relay (default `wss://relay.raventi.de`, deploy guide in `docs/relay-deploy.md`) or manual SDP copy/paste. Peers use public STUN servers by default.
 - **Simultaneous Turn Commit-Reveal**: Every peer broadcasts `SHA-256(turnCommands + turnNonce)` → once all active peers commit, everyone reveals commands → all peers run the deterministic turn batch and compare `stateHash`.
 - **Automatic Host Migration**: Deterministic lowest active `peerId` coordinates late-join/reconnect snapshot handoff. If the original creator disconnects, gameplay continues seamlessly without crashing; disconnected slots wait for reconnect or accept voted AI Bot takeover.
-
----
-
-## 5. Multi-Agent Orchestration & Model Selection Plan
-
-| Agent Role | Model | Responsibility |
-| :--- | :--- | :--- |
-| **Orchestrator (Main)** | **Gemini 4 Neon (High)** | Milestone gating, shared TS/WASM contracts, integration, final verification |
-| **Rust/WASM Systems Builder** | **Gemini 4 Neon (High)** | `packages/sim-wasm`: deterministic combat/naval/siege engine, fixed-point math, AES-GCM save codec, `cargo test` |
-| **TS Engine & AI Builder** | **Gemini 4 Neon (High / Medium)** | `packages/engine`: hex/FoW, settlements, economy, XP/training/decay, religion, diplomacy, bot AI, P2P state machine |
-| **3D Renderer & UI Builder** | **Gemini 4 Neon (Medium)** | `packages/client`: Three.js low-poly 2.5D hex world, FoW shader, React HUD, settlement/trees/combat/editor screens |
-| **Content, Maps & Test Workers** | **Gemini Helium** (parallel) | 3 handcrafted maps JSON, 25+ event dilemmas, unit/building/tech/science data tables, broad unit tests |
-| **Browser QA / Visual Verifier** | **Gemini Helium** (`browser` / Playwright) | Headless E2E journeys, screenshot capture for visual inspection, FPS & zero-console-error checks |
-| **Adversarial Auditor** | **Gemini 4 Carbon** | Deep audits at M1 (engine determinism), M4 (Rust/WASM combat edge cases & save codec), M9 (P2P desync & host migration) |
-
----
-
-## 6. Implementation Milestones & Autonomous Verification Gates
-
-Every milestone has machine-verifiable **Acceptance Gates** checked autonomously before advancing.
-
-| Milestone | Scope & Deliverables | Autonomous Verification Gate |
-| :--- | :--- | :--- |
-| **M0: Monorepo, Rust/WASM Bridge & CI** | Workspace setup (`packages/sim-wasm`, `packages/engine`, `packages/client`), Rust `wasm32-unknown-unknown` build pipeline (`wasm-bindgen` / `wasm-pack`), Vitest + Playwright harness, canonical PRNG & `stateHash`, GitHub Pages workflow. | `cargo test` passes; WASM builds & loads cleanly in both Node (Vitest) and Chromium (Playwright); `npm run typecheck && npm run build` pass; identical seeded runs match SHA-256 `stateHash`; 0 console errors. |
-| **M1: Hex World & 2.5D Three.js Renderer** | Axial hex engine, elevation/terrain/rivers, Map #1 (*Twin Fjords*), Three.js 2.5D hex renderer with instanced low-poly procedural props and a fog-of-war tile texture, isometric camera (pan/zoom/rotate/select), HUD shell + **Carbon determinism contract audit**. | Hex math/pathfinding tests pass across rivers & elevation; Playwright loads built app, selects hexes, pans/zooms, captures PNG inspected via `read_file`; 0 WebGL/console errors; benchmark logs pathfinding < 15 ms. |
-| **M1.5: Stylized Illustrated Map & Art Direction** | Continuous sculpted & terraced terrain mesh derived from `HexMap`, repeatable/combinable procedural painterly biome patterns (*Humankind* / *Total War: Warhammer* inspiration), subtle comic cel-shading & restrained silhouette outlines, crisp analytical dark hex-grid border (Bold / Subtle / Off toggle), depth-tinted water with shoreline foam, carved winding rivers, upgraded instanced Nordic props & hamlets, modular renderer split. | Terrain math/heightfield/picking unit tests pass; Playwright captures overview, close-up, and grid-toggle PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build < 120 ms & draw calls budgeted for 60 FPS; review-fix loop passes with 0 major findings. |
-| **M2: Warbands, Movement & 3-Tier Fog of War** | Warband stacks (1–8 regiments), terrain/river MP costs, coastal embarkation, 3-tier visibility (`UNEXPLORED`/`FOG`/`VISIBLE`), Dense Forest LoS blocking & ambush stealth, Scout reveal, GPU FoW shader mask. | Deterministic tests verify hill vision bonus, forest stealth, scout detection, river MP penalties; Playwright screenshot visually confirms black shroud → dimmed fog → lit visible transitions on movement. |
-| **M3: Settlements, Economy, Seasons & Encrypted Saves** | *Total War*-style settlement slots & building chains, Food/Goods/Valuables, Karls/Thralls, 4-Season cycle (winter burn/attrition), IndexedDB auto-saves + **Rust/WASM AES-256-GCM `.raventide` download/upload codec**. | 20-turn headless economy sim satisfies all resource/pop invariants; save → encrypt → download → upload → load produces bit-identical `stateHash`; **negative tamper test** flipping 1 byte of `.raventide` cleanly rejects load; Playwright verifies build & save/load flow. |
-| **M4: Rust/WASM Combat, Naval & Siege Engine** | Full `packages/sim-wasm` tactical simulator (distance bands, speed, armor/pierce, stamina, morale, replay frames), pre-battle doctrine/order UI, naval battles (arrow/ram/board), multi-turn sieges with provisions & rationing policies + **Carbon adversarial audit**. | `cargo test` + TS integration tests prove: *Hit-and-Run* fast archers beat static stand-and-fight vs slow heavy infantry; forest ambush skips opening volley; Half/Starvation rations extend siege duration while lowering garrison combat power; 100 random battles produce identical hashes across runs; Playwright verifies pre-battle & replay UI. |
-| **M5: Dual Progression Trees, Gear & XP Training/Decay** | Tradition/Legacy Tree + Craft/Science Tree (Scholars), equipment tiers, **Soldier XP (combat Ranks 1–5, Training Cap, inactivity decay after grace period, decay halt while training)**, Workshop Craftsman mastery & pillage degradation. | Automated unit tests prove: training stops strictly at facility cap (cannot reach Rank 4–5); idle units lose XP after grace turns; training/drilling Rank 5 veterans halts decay completely (`delta == 0`); unlocking Steel/Drakkar updates unit stats & naval range; Playwright renders and unlocks nodes in both trees. |
-| **M6: Religion & Dynamic Event Dilemmas** | Norse cults (Odin/Thor/Freyr), mid-game Christianity arrival & 3-way choice (Convert / Resist / Freedom of Faith), data-driven Dilemma engine (25+ events including Refugees, Thrall Revolt, Winter Famine, Missionaries). | Scenario tests trigger Christianity crisis & Refugee dilemma, verifying thrall-share revolt probability curve, conversion building/diplomacy shifts, and multi-turn delayed consequences; Playwright completes dilemma choices in UI. |
-| **M7: Diplomacy, Covert Politics & Bot AI** | Formal treaties (NAP, Trade, Alliance, Vassal, War, Peace), Spies/Bribery missions (Intel, Sabotage Stores, Sow Discord, Incite Unrest, Bribe Gatekeeper), 5 Bot personalities in Web Worker. | **50-turn headless 6-bot soak test** completes with 0 crashes/softlocks, deterministic replay match across 2 runs, measurable personality divergence (Berserker raids > Merchant; Merchant trade pacts > Berserker), turn latency < 300 ms (else triggers Rust/WASM AI escalation). |
-| **M8: Full Map Suite, Procedural Gen & Map Editor** | Maps #2 (*North Sea Rim*) & #3 (*Rivers of the Rus*), seeded procedural map generator, in-browser Map Editor (paint terrain/elevation/rivers/starts + validator + JSON import/export), map selector. | Validator passes all 3 handcrafted maps + 20 procedural seeds (balanced starts, reachable capitals); Playwright edits custom map, exports JSON, re-imports, and plays 3 turns on it with 0 errors. |
-| **M9: Serverless Hostless P2P Multiplayer** | WebRTC full-mesh (`DataChannel`), room-code signaling + manual SDP fallback, simultaneous-turn commit-reveal + `stateHash` desync check, automatic host migration + reconnect/bot takeover + **Carbon sync/security audit**. | Automated multi-page Playwright test runs 3–4 peers for 10 simultaneous turns, **closes original creator tab mid-game**, verifies remaining peers auto-migrate coordinator and finish turns 11–15 with identical `stateHash`. |
-| **M10: Monthly Calendar, Recruitment, Expeditions & Undo** | 12 turns per year (3 months per season) with per-turn rates, durations, decay grace, and victory turn rescaled; Civil and Military construction tracks (one start or expansion per track per turn); regiment recruitment from Karls in military buildings; naval expeditions (*Raid*, *Explore*) with treasure and discovery events; undo of this turn's own undoable actions (construction, recruitment, expeditions, drill, focus, research) until End Turn, before commit in multiplayer; warband moves stay applied and are not undone, and a barrier command (war, treaty, siege, dilemma) blocks undo for earlier actions; bots use recruitment and expeditions. | Unit tests: 12-turn year cycles seasons correctly and per-year yields match the 4-turn baseline within tolerance; a second start on the same track in one turn is rejected; recruitment deducts Karls and resources and spawns the regiment after its duration; undo restores the exact pre-action `stateHash`; expedition outcomes are deterministic per seed; 50-turn bot soak stays deterministic; Playwright recruits a unit, starts a raid, and undoes a construction. |
-| **M11: Game Flow & UI Overhaul** | Main menu with game setup (map, factions, bots, victory paths, multiplayer entry); top band with resources and buttons to open menus (save/load, progression, religion, diplomacy, settings); tooltips for resources (per-turn gain and loss, color-coded), traits, buildings, and selections; hover cards for towns and units, and unit names show current stats and strength; remove or merge windows that the top band and tooltips replace; undo control in the top band. | Unit tests verify per-turn resource delta computation used by tooltips; Playwright starts a game from the setup menu, hovers a resource, a town, and a unit and checks tooltip content, saves and loads from the top band menu; keyboard focus shows tooltips; 0 console errors; review-fix loop passes with 0 major findings. |
-| **M12: Art Direction v2, Animation & Audio** | Rework the stylized map toward *Humankind* with restrained comic accents: richer painterly terrain detail, stronger ink outlines, and updated lighting and props. Scope follows user reference images. Warband figures that read as warbands (banner, grouped warriors by unit type); movement animation along the path; looping background music from royalty-free Norse tracks (CC0 or CC-BY, sources and licenses in a credits file) with volume and mute in the Settings menu of the top band and on the main menu, started after the first user input. Roads between settlements: the engine derives them from the map (minimum spanning forest over settlement hexes per landmass, no water or mountain hexes), and a step from a road hex to an adjacent road hex costs half, rounded up. Roads are not stored in state, saves, or map JSON. Faction territory borders and settlement nameplates; the engine has no territory ownership, so the renderer assigns each hex within radius 1 (2 for a capital) of a visible settlement to the nearest one. Top band and camera bar use inline SVG symbols with accessible names and tooltips. The camera bar is off by default. A toggle in the Settings menu shows it and the browser keeps that choice. | Playwright captures overview and close-up PNGs inspected via `read_file`; 0 WebGL/console errors; terrain build and draw calls stay within the M1.5 budgets; movement animation ends on the target hex and does not change `stateHash`; audio respects mute setting; review-fix loop passes with 0 major findings. |
-| **M13: Online Multiplayer Connectivity** | Default public STUN servers passed to `RTCPeerConnection`, so manual SDP connects players behind home NAT; a WebSocket signaling relay (`packages/relay`: Cloudflare Worker with one Durable Object per room, deploy guide in `docs/relay-deploy.md`) so room codes work across the internet; default relay URL `wss://relay.raventi.de`, with the custom-relay field kept as override and a checkbox that turns the relay off. | Unit tests verify ICE server and default relay wiring; Playwright joins two browser contexts through the relay with a room code and plays 3 synchronized turns; relay rejects malformed, oversized, and disallowed-origin requests; the per-socket message budget survives room restarts; 0 console errors. |
-| **M14: Voyages, Thralls, Feasts, Unit Unlocks & Balance** | Off-map voyages with four destinations and ship and season risk; thralls sold or freed; hold feasts with cooldown; Axemen and Ship Crews unlocked by buildings with tier gear; capital slots 4/6/7/8/9; mirrored Twin Fjords starts with per-turn seat rotation; bots use the new systems. | Unit tests cover voyage departure, return timing, outcome weights, ship and season risk, save and wire validation, thrall and feast costs and cooldown, unit locks and gear tiers, slot table, map mirror symmetry; bot soak completes with no skipped commands; Playwright sends a voyage and reads its outcome in the turn report and recruits an Axemen after an Iron Mine; no personality above ~40% at 4 bots; no-capture 2-bot rate under 10%. |
-| **M20: Tactical Battle Board Sim** | Rust land sim on a 24×12 grid: deploy zones, default formation, per-tick targeting, movement by speed, bow range, adjacent melee, flank and rear bonus, rout spread, fleeing routers, forest ambush deploy and hidden markers; replay frames with unit cells; TS types. | Cargo tests cover deploy validation, movement, range, flank bonus, rout spread, ambush hiding and 100 bit-identical random battles; existing combat tests pass or are restated for the board; 100 land and 50 naval battles stay under 250 ms. |
-| **M21: Battle Screen & Explanations** | 2D board in the battle screen with a TS default deployment helper, drag and tap deployment, move and bow range, distance to nearest enemy, scouted or hidden enemy markers, plain-language help for doctrines, orders and phases, replay on the board, live mode without sandbox controls. | Unit tests cover deploy validation and marker visibility; Playwright deploys a regiment, fights a siege assault and steps the board replay. |
-| **M22: Field Attack, Bot Deployment & Balance** | Attack action on an adjacent visible hostile warband; enemy doctrine and deployment from bot personality; multiplayer attack command resolved by auto-resolve (protocol v3); client-side deployment memory per regiment; balance check of board sim against auto-resolve. | Unit tests cover attack rules, MP command validation, personality deployment, deployment memory; Playwright attacks a bot warband and commits the result; board sim and auto-resolve agree on the winner in at least 75% of seeded matchups. |

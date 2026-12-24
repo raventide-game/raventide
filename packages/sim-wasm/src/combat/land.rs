@@ -111,7 +111,7 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
 }
 
 fn xp_rank_bonus_bp(xp: u32) -> (u64, u32) {
-    // Rank 1..5 thresholds per PLAN.md 3.4: 0 / 100 / 250 / 450 / 700
+    // Rank 1..5 thresholds per docs/design.md 3.4: 0 / 100 / 250 / 450 / 700
     if xp >= 700 {
         (12_500, 1_500)
     } else if xp >= 450 {

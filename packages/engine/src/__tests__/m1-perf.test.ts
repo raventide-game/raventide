@@ -112,7 +112,7 @@ describe("M1 Pathfinding Performance Guard (< 15 ms budget)", () => {
     }
 
     const bestMs = Math.min(...samplesMs);
-    // PLAN.md M1 acceptance gate: < 15 ms per full-map path update on 8-player Large map.
+    // docs/design.md 4.2 budget: < 15 ms per full-map path update on 8-player Large map.
     expect(bestMs).toBeLessThan(15);
   });
 });

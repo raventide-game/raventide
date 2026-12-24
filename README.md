@@ -32,6 +32,8 @@ To run your own relay, see `docs/relay-deploy.md`.
 
 ## Development
 
+For the game rules and the architecture, see `docs/design.md`.
+
 Use Node.js and a Rust toolchain with the `wasm32-unknown-unknown` target.
 
 | Task | Command |
