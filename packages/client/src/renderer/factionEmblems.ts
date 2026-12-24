@@ -19,7 +19,7 @@ function serpentOutline(): EmblemPoint[] {
     const dx = nx - px;
     const dy = ny - py;
     const length = Math.hypot(dx, dy) || 1;
-    const half = 1.7 - 0.8 * t;
+    const half = 2.6 - 1 * t;
     const ox = (-dy / length) * half;
     const oy = (dx / length) * half;
     left.push([x + ox, y + oy]);

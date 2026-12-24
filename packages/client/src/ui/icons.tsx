@@ -90,19 +90,19 @@ const ICONS = {
   ),
   army: (
     <>
-      <path d="M4 20L16 6" fill="none" stroke={P.wood} />
-      <path d="M20 20L8 6" fill="none" stroke={P.wood} />
-      <path d="M15 5.5L20 3.5L18 8.5Z" fill={P.ironLight} />
-      <path d="M9 5.5L4 3.5L6 8.5Z" fill={P.ironLight} />
-      <path d="M8.5 12H15.5V16Q15.5 20 12 21.5Q8.5 20 8.5 16Z" fill={P.iron} />
+      <path d="M12 2V13" fill="none" stroke={P.wood} strokeWidth={2.5} />
+      <path d="M12 4C16 2 20 4 20 8C18 9 15 9 12 8Z" fill={P.ironLight} />
+      <path d="M6 12H18V16Q18 20.5 12 22.5Q6 20.5 6 16Z" fill={P.iron} />
+      <circle cx="12" cy="16.5" r="1.6" fill={P.ironLight} />
     </>
   ),
   holds: (
     <>
-      <path d="M6 22V9H18V22Z" fill={P.stone} />
-      <path d="M11 22V17H13V22Z" fill={P.night} />
-      <path d="M12 9V2" fill="none" />
-      <path d="M12 2H19L17 4.5L19 7H12Z" fill={P.blood} />
+      <path d="M2 21V10H22V21Z" fill={P.stone} />
+      <path d="M1 10H23V7H1Z" fill={P.woodDark} />
+      <path d="M9.5 21V15.5H14.5V21Z" fill={P.night} />
+      <path d="M12 7V2" fill="none" />
+      <path d="M12 2H19L17.5 4L19 6H12Z" fill={P.blood} />
     </>
   ),
   progression: (

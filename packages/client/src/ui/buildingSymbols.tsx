@@ -38,10 +38,11 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
   ),
   IRON_MINE: (
     <>
-      <path d="M2 29L10 13L16 7L22 13L30 29Z" fill={P.stone} />
-      <path d="M11 29V22Q11 17 16 17Q21 17 21 22V29Z" fill={P.night} />
-      <path d="M4 12Q10 2 22 4Q14 6 12 10Z" fill={P.iron} />
-      <path d="M8 9L26 27" fill="none" stroke={P.woodDark} strokeWidth={3} />
+      <path d="M2 29L8 23L14 25L20 22L30 29Z" fill={P.stone} />
+      <circle cx="12" cy="26" r="2" fill={P.iron} />
+      <circle cx="21" cy="26.5" r="1.8" fill={P.iron} />
+      <path d="M8 26L22 9" fill="none" stroke={P.woodDark} strokeWidth={3} />
+      <path d="M14 10Q20 2 29 6L27 9Q21 6 17 12Z" fill={P.iron} />
     </>
   ),
   TRADING_POST: (
@@ -73,8 +74,8 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
   ARCHERY_RANGE: (
     <>
       <path d="M8 3C-1 10 -1 22 8 29L10 27C3 21 3 11 10 5Z" fill={P.wood} />
-      <path d="M9 5V27" fill="none" />
-      <path d="M8 16H28" fill="none" />
+      <path d="M9 5V27" fill="none" strokeWidth={3} />
+      <path d="M8 16H28" fill="none" strokeWidth={3} />
       <path d="M28 16L22 11V21Z" fill={P.ironLight} />
       <path d="M8 16L4 12M8 16L4 20" fill="none" stroke={P.blood} />
     </>
