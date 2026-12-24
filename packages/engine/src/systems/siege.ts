@@ -712,6 +712,54 @@ export function buildSiegeSallyOutInput(
   };
 }
 
+export function buildWarbandBattleInput(
+  state: GameState,
+  attackerWarbandId: string,
+  defenderWarbandId: string,
+  map: HexMap
+): LandBattleInput {
+  const attacker = state.warbands.find((w) => w.id === attackerWarbandId);
+  const defender = state.warbands.find((w) => w.id === defenderWarbandId);
+  if (!attacker || !defender) {
+    throw new Error(`Invalid warband IDs in battle: ${attackerWarbandId} vs ${defenderWarbandId}`);
+  }
+  const usedIds = new Set<string>();
+  const toCombat = (warband: Warband, order: GroupOrder): CombatRegimentInput[] =>
+    warband.regiments
+      .filter((r) => r.count > 0)
+      .slice(0, MAX_COMBAT_REGIMENTS_PER_SIDE)
+      .map((r) => ({
+        id: assertUniqueRegimentId(r.id, usedIds),
+        kind: r.kind,
+        count: Math.min(r.count, r.maxCount),
+        maxCount: r.maxCount,
+        xp: r.xp,
+        gearTier: r.gearTier,
+        order
+      }));
+  const attackerTile = map.getTile(attacker.coord);
+  const defenderTile = map.getTile(defender.coord);
+  return {
+    seed:
+      ((state.seed >>> 0) ^
+        Math.imul(state.turn >>> 0, 2654435761) ^
+        hashString32(`field:${attacker.id}:${defender.id}`)) >>>
+      0,
+    terrain:
+      defenderTile && defenderTile.terrain !== "DEEP_SEA" ? defenderTile.terrain : "FARMLAND",
+    season: state.season,
+    attackerElevation: attackerTile?.elevation ?? 1,
+    defenderElevation: defenderTile?.elevation ?? 1,
+    riverCrossing: hasRiverBetween(map, attacker.coord, defender.coord),
+    fortificationPct: 0,
+    defenderRationPenaltyPct: 0,
+    attackerDoctrine: "SHIELD_WALL",
+    defenderDoctrine: "SHIELD_WALL",
+    attackers: toCombat(attacker, "FLANK"),
+    defenders: toCombat(defender, "HOLD")
+  };
+}
+
 function validateOutcomeSide(
   sideLabel: "attackers" | "defenders",
   outcomes: readonly RegimentOutcome[],

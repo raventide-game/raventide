@@ -247,6 +247,7 @@ export {
   buildSiegeAssaultInput,
   buildSiegeEquipment,
   buildSiegeSallyOutInput,
+  buildWarbandBattleInput,
   computeIntrinsicGarrisonBase,
   computeSiegeFoodDrain,
   computeSiegeSurvivalTurns,
@@ -636,3 +637,4 @@ export {
   type WinterDisaster,
   type WinterSeverity
 } from "./systems/winter.js";
+export { autoResolveLandBattle, computeBattleStrengths } from "./combat/autoResolve.js";

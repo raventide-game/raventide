@@ -216,7 +216,9 @@ export interface WarbandExpedition {
   readonly targetSettlementId?: string;
 }
 
-export function computeWarbandPower(warband: Pick<Warband, "regiments">): number {
+export function computeWarbandPower(warband: {
+  readonly regiments: readonly Pick<Regiment, "count" | "gearTier">[];
+}): number {
   let power = 0;
   for (const r of warband.regiments) {
     power += r.count * (100 + r.gearTier * 15);

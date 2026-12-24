@@ -21,6 +21,8 @@ import { TsPathfinder } from "../hex/pathfinder.js";
 import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
+import { autoResolveLandBattle, computeBattleStrengths } from "../combat/autoResolve.js";
+import type { LandBattleResult } from "../combat/types.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
 import { VOYAGE_PROVISIONS, VOYAGE_DESTINATIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
@@ -99,6 +101,9 @@ import {
   type NorseCultFocus
 } from "../systems/religion.js";
 import {
+  buildSiegeAssaultInput,
+  buildWarbandBattleInput,
+  hasSiegeDefenders,
   SIEGE_EQUIPMENT_SPECS,
   type RationingPolicy,
   type SiegeState
@@ -108,6 +113,7 @@ import {
   computeWarbandPower,
   getWarbandMovementMode,
   isScoutWarband,
+  isWarbandStealthed,
   REGIMENT_RECRUIT_SPECS,
   type RecruitableRegimentKind,
   type Warband,
@@ -182,6 +188,7 @@ interface PersonalityProfile {
   readonly recruitSilverReserve: number;
   readonly covertMinSilver: number;
   readonly maxSimultaneousWars: number;
+  readonly attackRatio: number;
 }
 
 const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>> = {
@@ -203,7 +210,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["HUSKARLS", "AXEMEN", "ARCHERS", "SPEARMEN"],
     recruitSilverReserve: 0,
     covertMinSilver: 120,
-    maxSimultaneousWars: 2
+    maxSimultaneousWars: 2,
+    attackRatio: 1.1
   },
   CUNNING_OPPORTUNIST: {
     traditionPriority: ["THING", "AXE", "SEA", "HEARTH"],
@@ -223,7 +231,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS", "SHIP_CREW"],
     recruitSilverReserve: 60,
     covertMinSilver: 65,
-    maxSimultaneousWars: 1
+    maxSimultaneousWars: 1,
+    attackRatio: 1.3
   },
   MERCHANT_JARL: {
     traditionPriority: ["SEA", "HEARTH", "THING", "AXE"],
@@ -243,7 +252,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN", "SHIP_CREW"],
     recruitSilverReserve: 240,
     covertMinSilver: 220,
-    maxSimultaneousWars: 0
+    maxSimultaneousWars: 0,
+    attackRatio: 1.5
   },
   STEADFAST_BUILDER: {
     traditionPriority: ["HEARTH", "THING", "SEA", "AXE"],
@@ -263,7 +273,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN"],
     recruitSilverReserve: 120,
     covertMinSilver: 220,
-    maxSimultaneousWars: 1
+    maxSimultaneousWars: 1,
+    attackRatio: 1.4
   },
   FAITH_ZEALOT: {
     traditionPriority: ["THING", "AXE", "HEARTH", "SEA"],
@@ -282,7 +293,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     recruitOrder: ["SPEARMEN", "HUSKARLS", "ARCHERS"],
     recruitSilverReserve: 80,
     covertMinSilver: 100,
-    maxSimultaneousWars: 1
+    maxSimultaneousWars: 1,
+    attackRatio: 1.2
   }
 };
 
@@ -303,6 +315,8 @@ interface BatchShadow {
   readonly silverByFaction: Map<FactionId, number>;
   readonly voyagedHoldIds: Set<string>;
   readonly targetedVillageIds: Set<string>;
+  readonly engagedWarbandIds: Set<string>;
+  readonly fallenSettlementIds: Set<string>;
   readonly warbandCoords: Map<string, AxialCoord>;
   readonly faithByFaction: Map<FactionId, FaithPath>;
   futureWarPairs: Set<string>;
@@ -312,6 +326,8 @@ interface BatchShadow {
 }
 
 const MAX_PATH_SEARCH_DISTANCE = 128;
+const BOT_ASSAULT_EXTRA_RATIO = 0.2;
+const BOT_ASSAULT_MIN_SIEGE_TURNS = 16;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
 const BOT_MINOR_TARGET_PENALTY = 12;
@@ -453,6 +469,8 @@ function createBatchShadow(state: GameState): BatchShadow {
     targetedEnemySettlementIds: new Set<string>(),
     silverByFaction,
     voyagedHoldIds: new Set<string>(),
+    engagedWarbandIds: new Set<string>(),
+    fallenSettlementIds: new Set<string>(),
     targetedVillageIds: new Set<string>(),
     warbandCoords,
     faithByFaction,
@@ -663,6 +681,7 @@ function applyPreQueuedCommandToShadow(
     if (cmd.type === "APPLY_WARBAND_BATTLE") {
       const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
       if (!def || def.factionId === cmd.factionId) return;
+      shadow.engagedWarbandIds.add(cmd.attackerWarbandId).add(cmd.defenderWarbandId);
       if (
         !isHostileActionBlockedByTreaty(
           shadow.relations,
@@ -1166,12 +1185,19 @@ export class TsBotPlanner implements IBotPlanner {
       if (list) list.push(s);
     }
 
-    const ownedSettlements = (settlementsByFaction.get(factionId) ?? []).sort((a, b) =>
-      compareCodeUnits(a.id, b.id)
-    );
+    const ownedSettlements = (settlementsByFaction.get(factionId) ?? [])
+      .filter((s) => !shadow.fallenSettlementIds.has(s.id))
+      .sort((a, b) => compareCodeUnits(a.id, b.id));
     const homeSettlement = ownedSettlements.find((s) => s.isCapital) ?? ownedSettlements[0];
     const ownedWarbands = state.warbands
-      .filter((w) => w.factionId === factionId)
+      .filter(
+        (w) =>
+          w.factionId === factionId &&
+          !shadow.engagedWarbandIds.has(w.id) &&
+          !state.settlements.some(
+            (s) => shadow.fallenSettlementIds.has(s.id) && axialEquals(s.coord, w.coord)
+          )
+      )
       .sort((a, b) => compareCodeUnits(a.id, b.id));
     const otherFactions = state.factions
       .filter((f) => f.id !== factionId)
@@ -1742,8 +1768,16 @@ export class TsBotPlanner implements IBotPlanner {
       faction.religion.cultFocus === "THOR" && shadowReligion.cultFocus !== "THOR";
 
     for (const wb of ownedWarbands) {
+      const battle = this.planBotFieldBattle(state, map, wb, profile, activeWarIds, shadow);
+      if (battle) {
+        commands.push(battle);
+        continue;
+      }
+
       const isBesieging = shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id);
       if (isBesieging) {
+        const assault = this.planBotAssault(state, map, wb, profile, shadow);
+        if (assault) commands.push(assault);
         continue;
       }
 
@@ -2154,6 +2188,104 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     return null;
+  }
+
+  private planBotFieldBattle(
+    state: GameState,
+    map: HexMap,
+    wb: Warband,
+    profile: PersonalityProfile,
+    activeWarIds: ReadonlySet<FactionId>,
+    shadow: BatchShadow
+  ): GameCommand | null {
+    if (
+      isScoutWarband(wb) ||
+      wb.embarked ||
+      wb.fieldDrill ||
+      wb.remainingMp <= 0 ||
+      shadow.engagedWarbandIds.has(wb.id)
+    ) {
+      return null;
+    }
+    let best: { readonly id: string; readonly ratio: number; readonly result: LandBattleResult } | null = null;
+    for (const enemy of state.warbands) {
+      if (!activeWarIds.has(enemy.factionId) || enemy.embarked || shadow.engagedWarbandIds.has(enemy.id)) {
+        continue;
+      }
+      if (!axialEquals(shadow.warbandCoords.get(enemy.id) ?? enemy.coord, enemy.coord)) {
+        continue;
+      }
+      if (
+        hexDistance(wb.coord, enemy.coord) > 1 ||
+        isWarbandStealthed(map, enemy) ||
+        state.settlements.some((s) => axialEquals(s.coord, enemy.coord)) ||
+        !enemy.regiments.some((r) => r.count > 0)
+      ) {
+        continue;
+      }
+      const input = buildWarbandBattleInput(state, wb.id, enemy.id, map);
+      const strengths = computeBattleStrengths(input);
+      const ratio = strengths.attacker / strengths.defender;
+      if (ratio >= profile.attackRatio && (!best || ratio > best.ratio)) {
+        best = { id: enemy.id, ratio, result: autoResolveLandBattle(input) };
+      }
+    }
+    if (!best) return null;
+    shadow.engagedWarbandIds.add(wb.id).add(best.id);
+    return {
+      type: "APPLY_WARBAND_BATTLE",
+      factionId: wb.factionId,
+      attackerWarbandId: wb.id,
+      defenderWarbandId: best.id,
+      result: best.result
+    };
+  }
+
+  private planBotAssault(
+    state: GameState,
+    map: HexMap,
+    wb: Warband,
+    profile: PersonalityProfile,
+    shadow: BatchShadow
+  ): GameCommand | null {
+    const siege = state.sieges.find((sg) => sg.besiegerWarbandId === wb.id);
+    if (
+      !siege ||
+      !shadow.sieges.some((sg) => sg.id === siege.id) ||
+      wb.fieldDrill ||
+      wb.remainingMp <= 0 ||
+      shadow.engagedWarbandIds.has(wb.id) ||
+      siege.turnsUnderSiege < BOT_ASSAULT_MIN_SIEGE_TURNS ||
+      !hasSiegeDefenders(state, siege)
+    ) {
+      return null;
+    }
+    const hold = state.settlements.find((s) => s.id === siege.settlementId)!;
+    const garrisonChanged = state.warbands.some((w) => {
+      if (w.factionId !== hold.factionId) return false;
+      const now = shadow.warbandCoords.get(w.id) ?? w.coord;
+      const wasInside = axialEquals(w.coord, hold.coord);
+      return (
+        axialEquals(now, hold.coord) !== wasInside || (wasInside && shadow.engagedWarbandIds.has(w.id))
+      );
+    });
+    if (hold.lastAssaultedTurn === state.turn || garrisonChanged) {
+      return null;
+    }
+    const input = buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL");
+    const strengths = computeBattleStrengths(input);
+    if (strengths.attacker < strengths.defender * (profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO)) {
+      return null;
+    }
+    const result = autoResolveLandBattle(input);
+    shadow.engagedWarbandIds.add(wb.id);
+    if (result.winner === "ATTACKER") shadow.fallenSettlementIds.add(siege.settlementId);
+    return {
+      type: "RESOLVE_SIEGE_ASSAULT",
+      factionId: wb.factionId,
+      siegeId: siege.id,
+      result
+    };
   }
 
   private planTreatyProposals(
