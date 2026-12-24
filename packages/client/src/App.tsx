@@ -6,6 +6,8 @@ import {
   BUILDING_SPECS,
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
+  buildWarbandBattleInput,
+  applyBotBattlePlan,
   canAfford,
   computeFactionDecayGraceTurns,
   computeFactionFieldDrillUpkeep,
@@ -135,7 +137,8 @@ import {
   writeAutoSave,
   type AutoSaveMeta
 } from "./storage/saveStorage";
-import { BattleModal, type LiveSiegeBattleMeta } from "./ui/BattleModal";
+import { BattleModal } from "./ui/BattleModal";
+import { recallDeployment } from "./ui/deployMemory";
 import { DilemmaModal } from "./ui/DilemmaModal";
 import { FirstTurnGuide } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
@@ -413,7 +416,11 @@ export function App() {
   const [battleModalOpen, setBattleModalOpen] = useState<boolean>(false);
   const [battleModalLocked, setBattleModalLocked] = useState<boolean>(false);
   const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
-  const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<LiveSiegeBattleMeta | null>(null);
+  const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<
+    | { readonly label: string; readonly siegeId: string; readonly isSallyOut: boolean }
+    | { readonly label: string; readonly attackerWarbandId: string; readonly defenderWarbandId: string }
+    | null
+  >(null);
   const [battleModalTab, setBattleModalTab] = useState<"land" | "naval">("land");
   const [siegeFeedback, setSiegeFeedback] = useState<{ kind: "ok" | "err" | ""; message: string }>({
     kind: "",
@@ -1515,6 +1522,19 @@ export function App() {
       gameState.turn
     );
   }, [adjacentBesiegeableSettlement, activeFactionId, gameState.diplomaticRelations, gameState.turn]);
+
+  const adjacentEnemyWarbands = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== activeFactionId || activeWarband.embarked) return [];
+    if (gameState.sieges.some((sg) => sg.besiegerWarbandId === activeWarband.id)) return [];
+    return gameState.warbands.filter(
+      (w) =>
+        w.factionId !== activeFactionId &&
+        !w.embarked &&
+        hexDistance(activeWarband.coord, w.coord) === 1 &&
+        !gameState.settlements.some((s) => axialEquals(s.coord, w.coord)) &&
+        (!fogEnabled || isWarbandVisibleToFaction(hexMap, w, activeFactionId, playerVisibility))
+    );
+  }, [activeWarband, activeFactionId, gameState.warbands, gameState.sieges, gameState.settlements, fogEnabled, hexMap, playerVisibility]);
 
   const persistAutoSave = useCallback(
     (stateToSave: GameState, preSealed?: Uint8Array): void => {
@@ -2733,7 +2753,7 @@ export function App() {
         "SHIELD_WALL"
       );
       closeAllOverlays();
-      setBattleModalLandInput(input);
+      setBattleModalLandInput(recallDeployment(input));
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Assault: ${target?.name ?? siege.settlementId}`,
@@ -2767,7 +2787,7 @@ export function App() {
         "SHIELD_WALL"
       );
       closeAllOverlays();
-      setBattleModalLandInput(input);
+      setBattleModalLandInput(recallDeployment(input));
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Sally Out: ${target?.name ?? siege.settlementId}`,
@@ -2783,6 +2803,42 @@ export function App() {
     }
   };
 
+  const handleOpenFieldAttack = (attacker: Warband, defender: Warband) => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+    const enemyName = gameState.factions.find((f) => f.id === defender.factionId)?.name ?? defender.factionId;
+    try {
+      if (isMpMatch) {
+        const outcome = validateAndQueueMpCommand({
+          type: "ATTACK_WARBAND",
+          factionId: activeFactionId,
+          attackerWarbandId: attacker.id,
+          defenderWarbandId: defender.id
+        });
+        setMoveFeedback(outcome.ok ? `Attack on ${enemyName} queued. It resolves when the turn ends.` : outcome.message);
+        return;
+      }
+      const personality =
+        gameState.factions.find((f) => f.id === defender.factionId)?.botPersonality ?? "STEADFAST_BUILDER";
+      const input = applyBotBattlePlan(
+        recallDeployment(buildWarbandBattleInput(gameState, attacker.id, defender.id, hexMap)),
+        1,
+        personality
+      );
+      closeAllOverlays();
+      setBattleModalLandInput(input);
+      setBattleModalSiegeMeta({
+        label: `Field battle: ${enemyName}`,
+        attackerWarbandId: attacker.id,
+        defenderWarbandId: defender.id
+      });
+      setBattleModalLocked(false);
+      setBattleModalTab("land");
+      setBattleModalOpen(true);
+    } catch (err) {
+      setMoveFeedback(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleCommitSiegeBattle = (
     result: LandBattleResult
   ): { readonly ok: boolean; readonly message?: string } => {
@@ -2793,13 +2849,22 @@ export function App() {
       return { ok: false, message: "No active siege battle context" };
     }
     try {
-      const assaultCmd: GameCommand = {
-        type: "RESOLVE_SIEGE_ASSAULT",
-        factionId: activeFactionId,
-        siegeId: battleModalSiegeMeta.siegeId,
-        result,
-        isSallyOut: battleModalSiegeMeta.isSallyOut
-      };
+      const assaultCmd: GameCommand =
+        "siegeId" in battleModalSiegeMeta
+          ? {
+              type: "RESOLVE_SIEGE_ASSAULT",
+              factionId: activeFactionId,
+              siegeId: battleModalSiegeMeta.siegeId,
+              result,
+              isSallyOut: battleModalSiegeMeta.isSallyOut
+            }
+          : {
+              type: "APPLY_WARBAND_BATTLE",
+              factionId: activeFactionId,
+              attackerWarbandId: battleModalSiegeMeta.attackerWarbandId,
+              defenderWarbandId: battleModalSiegeMeta.defenderWarbandId,
+              result
+            };
       if (isMpMatch && mpSnapshot.session) {
         const outcome = validateAndQueueMpCommand(assaultCmd);
         setSiegeFeedback({ kind: outcome.ok ? "ok" : "err", message: outcome.message });
@@ -4428,6 +4493,39 @@ export function App() {
                   onFound={(sourceId) => handleFoundSettlement(activeWarband.id, sourceId)}
                 />
               )}
+            {adjacentEnemyWarbands.map((enemy) => {
+              const enemyName =
+                gameState.factions.find((f) => f.id === enemy.factionId)?.name ?? enemy.factionId;
+              const treaty = isHostileActionBlockedByTreaty(
+                gameState.diplomaticRelations,
+                activeFactionId,
+                enemy.factionId,
+                gameState.turn
+              );
+              const reasons: string[] = [];
+              if (treaty.blocked) reasons.push(treaty.reason ?? "Blocked by active treaty");
+              if (activeWarband.fieldDrill) reasons.push("Disable Field Drill before attacking");
+              if (activeWarband.remainingMp <= 0) reasons.push("Requires remaining movement points to attack");
+              return (
+                <button
+                  key={enemy.id}
+                  type="button"
+                  className="hud-btn"
+                  data-testid="attack-warband-btn"
+                  disabled={advancingTurn || reasons.length > 0}
+                  title={
+                    reasons.length > 0
+                      ? reasons.join(" · ")
+                      : isMpMatch
+                        ? "Auto-resolves when the turn ends. Attacking declares war."
+                        : "Opens the battle board. Attacking declares war."
+                  }
+                  onClick={() => handleOpenFieldAttack(activeWarband, enemy)}
+                >
+                  Attack {enemyName} warband
+                </button>
+              );
+            })}
             {adjacentBesiegeableSettlement && (() => {
               const siegeDisabledReasons: string[] = [];
               if (hostileTreatyBlock.blocked) {

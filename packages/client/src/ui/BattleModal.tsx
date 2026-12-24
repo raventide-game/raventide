@@ -3,6 +3,7 @@ import { BattleBoard, describeUnit, type BoardMarker } from "./BattleBoard";
 import { Tooltip } from "./Tooltip";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
+import { rememberDeployment } from "./deployMemory";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -32,9 +33,7 @@ import {
 } from "@raventide/engine";
 
 export interface LiveSiegeBattleMeta {
-  readonly siegeId: string;
   readonly label: string;
-  readonly isSallyOut: boolean;
 }
 
 export interface BattleModalProps {
@@ -487,7 +486,7 @@ export function BattleModal({
     setAttackers((prev) => prev.map((r) => (r.id === regId ? { ...r, order } : r)));
   };
 
-  const landInput: LandBattleInput = {
+  const plannedInput: LandBattleInput = {
     seed: battleContext.seed >>> 0,
     terrain,
     season,
@@ -501,6 +500,10 @@ export function BattleModal({
     attackers,
     defenders
   };
+  const enemyHidden = battleContext.isLiveSiege && startsHidden(plannedInput, 1);
+  const landInput: LandBattleInput = enemyHidden
+    ? { ...plannedInput, defenders: defenders.map(({ x: _x, y: _y, ...r }) => r) }
+    : plannedInput;
   let deployed: LandBattleInput | null = null;
   let deployError = "";
   try {
@@ -509,7 +512,6 @@ export function BattleModal({
     deployError = err instanceof Error ? err.message : String(err);
   }
   const attackerAmbush = isAmbushing(terrain, attackerDoctrine);
-  const enemyHidden = startsHidden(landInput, 1);
   const kindById = new Map<string, Pick<BoardMarker, "side" | "kind">>([
     ...attackers.map((r) => [r.id, { side: 0, kind: r.kind }] as const),
     ...defenders.map((r) => [r.id, { side: 1, kind: r.kind }] as const)
@@ -522,6 +524,8 @@ export function BattleModal({
           : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count })))
       ]
     : [];
+  const defendersHiddenNow =
+    tab === "land" && (currentFrame?.units ?? []).some((u) => u.hidden && !attackers.some((r) => r.id === u.id));
   const replayMarkers: readonly BoardMarker[] = visibleBoardUnits(
     currentFrame && tab === "land" ? currentFrame.units ?? [] : [],
     new Set(attackers.map((r) => r.id))
@@ -790,8 +794,10 @@ export function BattleModal({
                     <>
                       <div className="hud-section-label">Enemy Doctrine (Scouted)</div>
                       <div className="doctrine-btn active" data-testid="enemy-doctrine-card">
-                        <div className="doctrine-name">{DOCTRINE_LABELS[defenderDoctrine].name}</div>
-                        <div className="doctrine-hint">{DOCTRINE_LABELS[defenderDoctrine].hint}</div>
+                        <div className="doctrine-name">{enemyHidden ? "Unknown" : DOCTRINE_LABELS[defenderDoctrine].name}</div>
+                        <div className="doctrine-hint">
+                          {enemyHidden ? "The enemy hides in the forest. Its plan shows on contact." : DOCTRINE_LABELS[defenderDoctrine].hint}
+                        </div>
                       </div>
                     </>
                   ) : (
@@ -814,9 +820,11 @@ export function BattleModal({
                     </>
                   )}
 
-                  <div className="hud-section-label">Scouted Enemy Garrison / Warband</div>
+                  <div className="hud-section-label">
+                    {enemyHidden ? "Unknown Enemy Warband" : "Scouted Enemy Garrison / Warband"}
+                  </div>
                   <div className="regiment-order-list">
-                    {defenders.map((reg) => (
+                    {(enemyHidden ? [] : defenders).map((reg) => (
                       <div key={reg.id} className="regiment-order-row">
                         <div>
                           <div className="building-name">
@@ -849,7 +857,7 @@ export function BattleModal({
                 />
                 <div className="board-legend">
                   <span><i className="legend-swatch own" /> Yours</span>
-                  <span><i className="legend-swatch enemy" /> Enemy (scouted)</span>
+                  <span><i className="legend-swatch enemy" /> {enemyHidden ? "Enemy (hidden)" : "Enemy (scouted)"}</span>
                   <span><i className="legend-swatch zone" /> Your deploy zone</span>
                   <span><i className="legend-swatch move" /> One tick of movement</span>
                   <span><i className="legend-swatch bow" /> Bow range</span>
@@ -1039,6 +1047,7 @@ export function BattleModal({
                             setCommittedOutcome(false);
                             return;
                           }
+                          if (deployed) rememberDeployment(deployed.attackers);
                           setCommittedOutcome(true);
                         } catch (err) {
                           setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -1070,6 +1079,7 @@ export function BattleModal({
 
             {currentFrame && (
               <div className="replay-stage-card">
+                {!defendersHiddenNow && (
                 <div className="distance-track" data-testid="replay-distance-band">
                   {DISTANCE_BANDS.map((band) => (
                     <div
@@ -1080,6 +1090,7 @@ export function BattleModal({
                     </div>
                   ))}
                 </div>
+                )}
 
                 <div className="replay-controls">
                   <button
@@ -1143,10 +1154,10 @@ export function BattleModal({
                     Phase: {currentFrame.phase}
                   </span>
                   <span className="building-meta">
-                    Gap: {(currentFrame.distanceBp / 100).toFixed(0)}m
+                    Gap: {defendersHiddenNow ? "unknown" : `${(currentFrame.distanceBp / 100).toFixed(0)}m`}
                   </span>
                   <span className="replay-summary-text" data-testid="replay-summary">
-                    {currentFrame.summary}
+                    {defendersHiddenNow ? `Tick ${currentFrame.tick}: the enemy is still hidden.` : currentFrame.summary}
                   </span>
                 </div>
 
@@ -1178,15 +1189,17 @@ export function BattleModal({
                   <div className="metric-card">
                     <div className="metric-label">Defender Force</div>
                     <div className="metric-val" data-testid="replay-def-metrics">
+                      {defendersHiddenNow ? "Hidden until contact" : <>
                       Alive: {currentFrame.defenderAlive}/{maxDefenderStart} (-{currentFrame.defenderLosses}) ·{" "}
                       {tab === "naval" ? "Hull" : "Morale"}{" "}
                       {Math.round(currentFrame.defenderMoraleBp / 100)}% · Arrows {currentFrame.defenderArrows}
+                      </>}
                     </div>
                     <div className="bar-track">
                       <div
                         className="bar-fill def"
                         style={{
-                          width: `${Math.min(100, Math.round((currentFrame.defenderAlive / Math.max(1, maxDefenderStart)) * 100))}%`
+                          width: defendersHiddenNow ? "0%" : `${Math.min(100, Math.round((currentFrame.defenderAlive / Math.max(1, maxDefenderStart)) * 100))}%`
                         }}
                       />
                     </div>
