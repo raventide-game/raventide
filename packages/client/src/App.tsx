@@ -1724,8 +1724,6 @@ export function App() {
     setDilemmaModalOpen(false);
   }, []);
 
-  const openDiplomacyModal = () => {
-    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
   const autoOpenedDilemmaRef = useRef<string>("");
   useEffect(() => {
     const pending = humanFaction?.pendingDilemmas[0];
@@ -1736,6 +1734,8 @@ export function App() {
     openDilemmaModal();
   }, [humanFaction, battleModalOpen, battleModalLocked]);
 
+  const openDiplomacyModal = () => {
+    if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
     closeAllOverlays();
     setDiplomacyModalOpen(true);
   };
