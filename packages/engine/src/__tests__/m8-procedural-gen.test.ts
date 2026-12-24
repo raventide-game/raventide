@@ -215,7 +215,7 @@ describe("M8 Seeded Procedural Map Generator", () => {
       // 3. Neutral settlements beyond player starts
       const settlementTiles = mapDef.tiles.filter((t) => t.terrain === "SETTLEMENT");
       const neutralCount = settlementTiles.length - tc.playerCount;
-      expect(neutralCount).toBe({ small: 8, medium: 12, large: 16 }[tc.size]);
+      expect(neutralCount).toBe({ small: 8, medium: 12, large: 16, huge: 40 }[tc.size]);
 
       // 4. Amphibious reachability from start 0 to all other starts
       const hexMap = HexMap.fromDefinition(mapDef);
