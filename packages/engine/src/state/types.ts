@@ -401,6 +401,8 @@ export interface TurnEvent {
     | "COVERT_OP_DETECTED"
     | "VICTORY_ACHIEVED"
     | "RENOWN_GAINED"
+    | "COALITION_FORMED"
+    | "COALITION_DISSOLVED"
     | "COMMAND_SKIPPED";
   readonly message: string;
   readonly factionId?: FactionId;

@@ -126,3 +126,26 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
 
   return null;
 }
+
+export const COALITION_HOLD_SHARE_PCT = 40;
+export const COALITION_RENOWN_PCT = 70;
+const COALITION_MIN_FACTIONS = 3;
+
+export function getCoalitionLeader(state: {
+  readonly factions: readonly { readonly id: FactionId; readonly renown: number }[];
+  readonly settlements: readonly Settlement[];
+  readonly victoryRules: VictoryRules;
+}): FactionId | null {
+  const full = state.settlements.filter((s) => s.kind === undefined);
+  if (new Set(full.map((s) => s.factionId)).size < COALITION_MIN_FACTIONS) return null;
+  const { sagaOfRenown, renownTarget } = state.victoryRules;
+  const ranked = state.factions
+    .map((f) => ({ id: f.id, renown: f.renown, holds: full.filter((s) => s.factionId === f.id).length }))
+    .filter(
+      (f) =>
+        f.holds * 100 >= full.length * COALITION_HOLD_SHARE_PCT ||
+        (sagaOfRenown && f.renown * 100 >= renownTarget * COALITION_RENOWN_PCT)
+    )
+    .sort((a, b) => b.holds - a.holds || b.renown - a.renown || (a.id < b.id ? -1 : 1));
+  return ranked[0]?.id ?? null;
+}

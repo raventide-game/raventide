@@ -23,6 +23,7 @@ import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import { autoResolveLandBattle, computeBattleStrengths } from "../combat/autoResolve.js";
 import type { LandBattleResult } from "../combat/types.js";
+import { getCoalitionLeader } from "../systems/victory.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
 import { VOYAGE_PROVISIONS, VOYAGE_DESTINATIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
@@ -328,6 +329,9 @@ interface BatchShadow {
 
 const MAX_PATH_SEARCH_DISTANCE = 128;
 const BOT_WEAK_PEACE_RATIO = 0.8;
+const BOT_LEADER_THREAT_SCORE = 60;
+const BOT_LEADER_WAR_BONUS_PCT = 30;
+const BOT_LEADER_PEACE_RATIO = 0.5;
 const BOT_LONG_WAR_AGE = 30;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
@@ -1255,11 +1259,16 @@ export class TsBotPlanner implements IBotPlanner {
     };
 
     let activeWarIds = getActiveWarIds();
+    const coalitionLeader = getCoalitionLeader(state);
+    const threat = coalitionLeader === factionId ? null : coalitionLeader;
+    const warLimit =
+      threat !== null && !activeWarIds.has(threat)
+        ? Math.max(profile.maxSimultaneousWars, activeWarIds.size + 1)
+        : profile.maxSimultaneousWars;
 
     if (
       state.turn >= BOT_WAR_GRACE_TURNS &&
-      profile.maxSimultaneousWars > 0 &&
-      activeWarIds.size < profile.maxSimultaneousWars &&
+      activeWarIds.size < warLimit &&
       otherFactions.length > 0 &&
       ownedWarbands.some((w) => !isScoutWarband(w))
     ) {
@@ -1283,6 +1292,16 @@ export class TsBotPlanner implements IBotPlanner {
 
         const rivalSettlements = settlementsByFaction.get(rival.id) ?? [];
         if (rivalSettlements.length === 0) continue;
+
+        if (rival.id === threat) {
+          const score = BOT_LEADER_THREAT_SCORE + 100;
+          if (score > bestScore) {
+            bestScore = score;
+            bestTarget = rival.id;
+          }
+          continue;
+        }
+        if (activeWarIds.size >= profile.maxSimultaneousWars) continue;
 
         const rivalStrength = strengths.get(rival.id) ?? 0;
         const dist =
@@ -1338,7 +1357,9 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (bestTarget !== null) {
         const shouldDeclare =
-          personality === "BERSERKER_RAIDER"
+          bestTarget === threat
+            ? rng.nextInt(100) < BOT_LEADER_WAR_BONUS_PCT
+            : personality === "BERSERKER_RAIDER"
             ? activeWarIds.size === 0 || rng.nextInt(100) < 35
             : personality === "FAITH_ZEALOT"
               ? rng.nextInt(100) < 55
@@ -1545,7 +1566,8 @@ export class TsBotPlanner implements IBotPlanner {
         rel,
         myStrength,
         proposerStrength,
-        activeWarIds.size
+        activeWarIds.size,
+        proposal.fromFactionId === getCoalitionLeader(state)
       );
 
       if (accept && !canAcceptProposalNow(shadow.relations, proposal, factionId)) {
@@ -2333,7 +2355,9 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (rel.status === "WAR") {
         const warAge = state.turn - rel.warStartedTurn;
-        if (personality === "MERCHANT_JARL" && warAge >= 80) {
+        if (target.id === getCoalitionLeader(state)) {
+          if (myStrength < targetStrength * BOT_LEADER_PEACE_RATIO) candidate = "PEACE_TREATY";
+        } else if (personality === "MERCHANT_JARL" && warAge >= 80) {
           candidate = "PEACE_TREATY";
         } else if (
           personality === "STEADFAST_BUILDER" &&
@@ -2432,12 +2456,16 @@ export class TsBotPlanner implements IBotPlanner {
     rel: DiplomaticRelation,
     myStrength: number,
     proposerStrength: number,
-    activeWarCount: number
+    activeWarCount: number,
+    proposerLeads: boolean
   ): boolean {
     const faithRival = isFaithRival(myFaith, proposerFaith);
     const sameFaith = isSameFaithCamp(myFaith, proposerFaith);
 
     if (treaty === "PEACE_TREATY") {
+      if (proposerLeads) {
+        return myStrength < proposerStrength * BOT_LEADER_PEACE_RATIO;
+      }
       if (personality === "MERCHANT_JARL" || personality === "STEADFAST_BUILDER") {
         return (
           myStrength < proposerStrength * BOT_WEAK_PEACE_RATIO ||

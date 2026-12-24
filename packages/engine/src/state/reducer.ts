@@ -116,6 +116,7 @@ import {
 } from "../systems/siege.js";
 import {
   evaluateVictory,
+  getCoalitionLeader,
   resolveVictoryRules,
   VICTORY_PATH_LABELS
 } from "../systems/victory.js";
@@ -2774,6 +2775,32 @@ export function applyTurnBatch(
   const nextOwned = ownershipChanged
     ? rebuildOwnedSettlements(nextFactions, nextSettlements)
     : state.ownedSettlements;
+
+  const leaderBefore = getCoalitionLeader(state);
+  const leaderAfter = getCoalitionLeader({
+    factions: nextFactions,
+    settlements: nextSettlements,
+    victoryRules: state.victoryRules
+  });
+  if (leaderBefore !== leaderAfter) {
+    const nameOf = (id: FactionId) => nextFactions.find((f) => f.id === id)?.name ?? id;
+    if (leaderBefore !== null) {
+      events.push({
+        turn: state.turn,
+        kind: "COALITION_DISSOLVED",
+        message: `The coalition against ${nameOf(leaderBefore)} dissolved`,
+        factionId: leaderBefore
+      });
+    }
+    if (leaderAfter !== null) {
+      events.push({
+        turn: state.turn,
+        kind: "COALITION_FORMED",
+        message: `A coalition forms against ${nameOf(leaderAfter)}`,
+        factionId: leaderAfter
+      });
+    }
+  }
 
   const victory =
     state.victory ??
