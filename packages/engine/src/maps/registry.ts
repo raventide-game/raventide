@@ -1,6 +1,7 @@
 import { canonicalStringify } from "../hash.js";
 import { compareAxial, normalizeZero } from "../hex/coords.js";
 import { NORTH_SEA_RIM_MAP } from "./northSeaRim.js";
+import { NORTHERN_EUROPE_MAP } from "./northernEurope.js";
 import { RIVERS_OF_THE_RUS_MAP } from "./riversOfTheRus.js";
 import {
   MAP_SCHEMA_VERSION,
@@ -18,7 +19,8 @@ const utf8Encoder = new TextEncoder();
 const BUILTIN_MAPS: Readonly<Record<string, MapDefinition>> = {
   [TWIN_FJORDS_MAP.id]: TWIN_FJORDS_MAP,
   [NORTH_SEA_RIM_MAP.id]: NORTH_SEA_RIM_MAP,
-  [RIVERS_OF_THE_RUS_MAP.id]: RIVERS_OF_THE_RUS_MAP
+  [RIVERS_OF_THE_RUS_MAP.id]: RIVERS_OF_THE_RUS_MAP,
+  [NORTHERN_EUROPE_MAP.id]: NORTHERN_EUROPE_MAP
 };
 
 export function getBuiltinMap(id: string): MapDefinition | undefined {

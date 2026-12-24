@@ -11,6 +11,7 @@ import {
   MAX_MAP_TILES,
   NORTH_SEA_RIM_MAP,
   RIVERS_OF_THE_RUS_MAP,
+  NORTHERN_EUROPE_MAP,
   TWIN_FJORDS_MAP,
   TsBotPlanner,
   TsPathfinder,
@@ -38,23 +39,26 @@ function readUtf8(filePath: string): string {
 }
 
 describe("M8 Full Handcrafted Map Suite & Validator", () => {
-  it("lists all 3 handcrafted built-in maps in the registry", () => {
+  it("lists all 4 handcrafted built-in maps in the registry", () => {
     const maps = listBuiltinMaps();
     expect(maps.map((m) => m.id)).toEqual([
       "twin-fjords",
       "north-sea-rim",
-      "rivers-of-the-rus"
+      "rivers-of-the-rus",
+      "northern-europe"
     ]);
     expect(getBuiltinMap("twin-fjords")).toBe(TWIN_FJORDS_MAP);
     expect(getBuiltinMap("north-sea-rim")).toBe(NORTH_SEA_RIM_MAP);
     expect(getBuiltinMap("rivers-of-the-rus")).toBe(RIVERS_OF_THE_RUS_MAP);
+    expect(getBuiltinMap("northern-europe")).toBe(NORTHERN_EUROPE_MAP);
   });
 
-  it("validates all 3 handcrafted maps and verifies disk JSON parity", () => {
+  it("validates all 4 handcrafted maps and verifies disk JSON parity", () => {
     const expectedFiles: ReadonlyArray<readonly [MapDefinition, string, number, number]> = [
       [TWIN_FJORDS_MAP, "twin-fjords.json", 4, 1728],
       [NORTH_SEA_RIM_MAP, "north-sea-rim.json", 6, 2640],
-      [RIVERS_OF_THE_RUS_MAP, "rivers-of-the-rus.json", 8, 3264]
+      [RIVERS_OF_THE_RUS_MAP, "rivers-of-the-rus.json", 8, 3264],
+      [NORTHERN_EUROPE_MAP, "northern-europe.json", 8, 9984]
     ];
 
     const pathfinder = new TsPathfinder();

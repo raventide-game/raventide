@@ -540,6 +540,7 @@ export { HexMap } from "./maps/grid.js";
 export { MAX_MAP_PLAYERS, MAX_MAP_TILES, validateMap } from "./maps/validator.js";
 export { TWIN_FJORDS_MAP } from "./maps/twinFjords.js";
 export { NORTH_SEA_RIM_MAP } from "./maps/northSeaRim.js";
+export { NORTHERN_EUROPE_MAP } from "./maps/northernEurope.js";
 export { RIVERS_OF_THE_RUS_MAP } from "./maps/riversOfTheRus.js";
 export {
   MAP_CLIMATES,
