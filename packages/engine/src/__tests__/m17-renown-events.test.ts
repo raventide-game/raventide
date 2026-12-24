@@ -3,7 +3,6 @@ import {
   applyCommand,
   applyTurnBatch,
   createInitialState,
-  DEFAULT_RENOWN_TARGET,
   HexMap,
   TsBotPlanner,
   TWIN_FJORDS_MAP
@@ -24,10 +23,6 @@ const newGame = () =>
   );
 
 describe("M17 renown sources", () => {
-  it("targets 3500 renown by default", () => {
-    expect(DEFAULT_RENOWN_TARGET).toBe(3500);
-  });
-
   it("logs a single command gain with its source", () => {
     const res = applyCommand(newGame(), { type: "RECORD_DEED", factionId: "a", renownDelta: 5 }, map);
     expect(res.events.filter((e) => e.kind === "RENOWN_GAINED")).toEqual([

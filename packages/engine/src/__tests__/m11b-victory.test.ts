@@ -4,6 +4,7 @@ import {
   computeStateHash,
   createInitialState,
   DEFAULT_RENOWN_TARGET,
+  defaultRenownTarget,
   evaluateVictory,
   HexMap,
   isValidGameState,
@@ -96,6 +97,13 @@ function evaluate(
   });
 }
 
+describe("M11b victory: default renown target", () => {
+  it("scales with the number of factions", () => {
+    expect([2, 3, 4, 9].map(defaultRenownTarget)).toEqual([2000, 2000, 3000, 3000]);
+    expect(DEFAULT_RENOWN_TARGET).toBe(3000);
+  });
+});
+
 describe("M11b victory: High King", () => {
   it("wins with a strict majority of all settlements", () => {
     const result = evaluate(
@@ -111,6 +119,16 @@ describe("M11b victory: High King", () => {
       settlementsOwned({ p1: 2, p2: 2 })
     );
     expect(result).toBeNull();
+  });
+
+  it("needs all holds when there are only three", () => {
+    expect(evaluate(factionsWith({}), settlementsOwned({ p1: 2, p2: 1 }))).toBeNull();
+    expect(evaluate(factionsWith({}), settlementsOwned({ p1: 3 }))?.path).toBe("HIGH_KING");
+  });
+
+  it("needs a strict majority, not three quarters, with eight holds", () => {
+    expect(evaluate(factionsWith({}), settlementsOwned({ p1: 5, p2: 3 }))?.path).toBe("HIGH_KING");
+    expect(evaluate(factionsWith({}), settlementsOwned({ p1: 4, p2: 4 }))).toBeNull();
   });
 
   it("counts settlements held by vassals toward the overlord", () => {
@@ -179,6 +197,15 @@ describe("M11b victory: Faith Hegemony", () => {
         p3: { faith: "CHRISTIAN" }
       }),
       settlementsOwned({ p1: 3, p2: 2, p3: 1 })
+    );
+    expect(result).toBeNull();
+  });
+
+  it("does not let a two-faith bloc win with two of three holds", () => {
+    const result = evaluate(
+      factionsWith({ p1: { faith: "CHRISTIAN" }, p2: { faith: "CHRISTIAN" } }),
+      settlementsOwned({ p1: 2, p3: 1 }),
+      { rules: { ...ALL_ON, highKing: false, sagaOfRenown: false } }
     );
     expect(result).toBeNull();
   });
@@ -351,7 +378,7 @@ describe("M11b victory: end of turn in applyTurnBatch", () => {
 
 describe("M11b victory: state, hash and creation", () => {
   it("defaults all paths on with the default renown target and no victory", () => {
-    expect(base.victoryRules).toEqual(ALL_ON);
+    expect(base.victoryRules).toEqual({ ...ALL_ON, renownTarget: defaultRenownTarget(3) });
     expect(base.victory).toBeNull();
   });
 

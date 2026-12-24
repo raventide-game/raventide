@@ -27,8 +27,8 @@ describe("M17 coalition", () => {
   });
 
   it("names a faction with 70% of the renown target", () => {
-    expect(getCoalitionLeader(rich(game(["a", "b", "c"]), "b", 2450))).toBe("b");
-    expect(getCoalitionLeader(rich(game(["a", "b", "c"]), "b", 2449))).toBeNull();
+    expect(getCoalitionLeader(rich(game(["a", "b", "c"]), "b", 1400))).toBe("b");
+    expect(getCoalitionLeader(rich(game(["a", "b", "c"]), "b", 1399))).toBeNull();
   });
 
   it("names a faction with 40% of the full holds", () => {
@@ -48,7 +48,7 @@ describe("M17 coalition", () => {
     const state = game(["a", "b", "c"]);
     const turn = (s: GameState) => applyTurnBatch(s, { turn: s.turn, commands: [] }, map);
     const forming = applyTurnBatch(
-      rich(state, "a", 2449),
+      rich(state, "a", 1399),
       { turn: state.turn, commands: [{ type: "RECORD_DEED", factionId: "a", renownDelta: 5 }] },
       map
     );

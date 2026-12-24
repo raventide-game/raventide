@@ -510,6 +510,7 @@ export {
 } from "./systems/covert.js";
 export {
   DEFAULT_RENOWN_TARGET,
+  defaultRenownTarget,
   getCoalitionLeader,
   COALITION_HOLD_SHARE_PCT,
   COALITION_RENOWN_PCT,

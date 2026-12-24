@@ -11,6 +11,7 @@ import {
   BOT_PERSONALITIES,
   MAP_CLIMATES,
   MAP_SIZE_PRESETS,
+  defaultRenownTarget,
   evaluateStartBalance,
   generateProceduralMap,
   listBuiltinMaps,
@@ -26,7 +27,6 @@ import {
 } from "@raventide/engine";
 import {
   DEFAULT_PLAYER_NAME,
-  DEFAULT_RENOWN_TARGET_TEXT,
   MAX_BOT_SLOTS,
   MAX_PLAYER_NAME_LENGTH,
   MAX_RENOWN_TARGET,
@@ -183,8 +183,9 @@ export function GameSetupScreen({
     highKing: true,
     faithHegemony: true,
     sagaOfRenown: true,
-    renownTargetText: DEFAULT_RENOWN_TARGET_TEXT
+    renownTargetText: ""
   });
+  const [renownEdited, setRenownEdited] = useState<boolean>(false);
 
   const [procSize, setProcSize] = useState<MapSizePreset>("small");
   const [procClimate, setProcClimate] = useState<MapClimate>("fjord");
@@ -307,6 +308,9 @@ export function GameSetupScreen({
       : { min: 1, max: MAP_SIZE_PRESETS[procSize].maxPlayers - 1 };
   const bots = clampInt(botCount, botRange.min, Math.max(botRange.min, botRange.max));
   const botOptions = buildRangeOptions(botRange.min, Math.max(botRange.min, botRange.max));
+  const setupVictory: VictorySetupInput = renownEdited
+    ? victoryInput
+    : { ...victoryInput, renownTargetText: String(defaultRenownTarget(bots + 1)) };
 
   const proceduralResult = useMemo((): {
     readonly preview: ProceduralPreview | null;
@@ -343,7 +347,7 @@ export function GameSetupScreen({
       playerName,
       seedText: seedInput,
       botPersonalities: botPersonalities.slice(0, botTotal),
-      victory: victoryInput
+      victory: setupVictory
     });
 
   const handleSelectTab = (nextTab: SetupTab): void => {
@@ -878,13 +882,14 @@ export function GameSetupScreen({
               type="number"
               className="dip-select map-select-input"
               data-testid="setup-renown-target-input"
-              value={victoryInput.renownTargetText}
+              value={setupVictory.renownTargetText}
               min={MIN_RENOWN_TARGET}
               max={MAX_RENOWN_TARGET}
               step={1}
               disabled={!victoryInput.sagaOfRenown}
               onChange={(ev) => {
                 const renownTargetText = ev.target.value;
+                setRenownEdited(true);
                 setVictoryInput((prev) => ({ ...prev, renownTargetText }));
               }}
             />

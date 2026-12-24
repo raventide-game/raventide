@@ -1,5 +1,5 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { DEFAULT_RENOWN_TARGET } from "@raventide/engine";
+import { defaultRenownTarget } from "@raventide/engine";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEFAULT_GAME_SEED } from "./helpers";
@@ -141,7 +141,7 @@ test("M11b setup toggles require a victory path and a valid renown target", asyn
   await page.getByTestId("main-menu-new-game-btn").click();
   await expect(page.getByTestId("game-setup")).toBeVisible();
 
-  await expect(page.getByTestId("setup-renown-target-input")).toHaveValue(String(DEFAULT_RENOWN_TARGET));
+  await expect(page.getByTestId("setup-renown-target-input")).toHaveValue(String(defaultRenownTarget(2)));
   await page.getByTestId("setup-victory-high-king").uncheck();
   await page.getByTestId("setup-victory-faith-hegemony").uncheck();
   await page.getByTestId("setup-victory-saga-of-renown").uncheck();

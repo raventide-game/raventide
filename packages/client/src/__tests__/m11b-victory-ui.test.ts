@@ -67,7 +67,7 @@ describe("M11b victory progress rows", () => {
       factions: base.factions.map((f) => (f.id === "p1" ? { ...f, renown: 120 } : f))
     };
     const saga = buildVictoryProgressRows(withRenown, "p1").find((r) => r.path === "SAGA_OF_RENOWN");
-    expect(saga?.detail).toContain(`120/${DEFAULT_RENOWN_TARGET} renown`);
+    expect(saga?.detail).toContain(`120/${base.victoryRules.renownTarget} renown`);
   });
 
   it("keeps other factions' settlement counts and standing out of the saga progress", () => {
@@ -78,7 +78,7 @@ describe("M11b victory progress rows", () => {
       )
     };
     const saga = buildVictoryProgressRows(rival, "p1").find((r) => r.path === "SAGA_OF_RENOWN");
-    expect(saga?.detail).toBe(`120/${DEFAULT_RENOWN_TARGET} renown, or the most at turn 480`);
+    expect(saga?.detail).toBe(`120/${base.victoryRules.renownTarget} renown, or the most at turn 480`);
   });
 
   it("shows only the viewer's holdings in the faith progress", () => {

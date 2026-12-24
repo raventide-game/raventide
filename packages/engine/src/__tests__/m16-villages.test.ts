@@ -354,7 +354,7 @@ describe("victory and trust boundaries", () => {
       evaluateVictory({ ...input, settlements: [...state.settlements, extra("VILLAGE", 1), extra("FOUNDED", 2)] })
     ).toBeNull();
     expect(
-      evaluateVictory({ ...input, settlements: [...state.settlements, extra(undefined, 1)] })?.path
+      evaluateVictory({ ...input, settlements: [...state.settlements, extra(undefined, 1), extra(undefined, 2)] })?.path
     ).toBe("HIGH_KING");
   });
 

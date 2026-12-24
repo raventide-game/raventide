@@ -12,7 +12,8 @@ export const VICTORY_PATH_LABELS: Readonly<Record<VictoryPath, string>> = {
   SAGA_OF_RENOWN: "Saga of Renown"
 };
 
-export const DEFAULT_RENOWN_TARGET = 3500;
+export const DEFAULT_RENOWN_TARGET = 3000;
+const SMALL_GAME_RENOWN_TARGET = 2000;
 export const VICTORY_TURN_LIMIT = 480;
 
 export interface VictoryRules {
@@ -43,12 +44,23 @@ export interface VictoryInput {
   readonly relations: readonly DiplomaticRelation[];
 }
 
-export function resolveVictoryRules(config: VictoryConfig | undefined): VictoryRules {
+export function defaultRenownTarget(factionCount: number): number {
+  return factionCount < 4 ? SMALL_GAME_RENOWN_TARGET : DEFAULT_RENOWN_TARGET;
+}
+
+function winsByHolds(count: number, total: number): boolean {
+  return 2 * count > total && count >= Math.min(3, total);
+}
+
+export function resolveVictoryRules(
+  config: VictoryConfig | undefined,
+  factionCount: number
+): VictoryRules {
   const rules: VictoryRules = {
     highKing: config?.highKing ?? true,
     faithHegemony: config?.faithHegemony ?? true,
     sagaOfRenown: config?.sagaOfRenown ?? true,
-    renownTarget: config?.renownTarget ?? DEFAULT_RENOWN_TARGET
+    renownTarget: config?.renownTarget ?? defaultRenownTarget(factionCount)
   };
   if (!Number.isSafeInteger(rules.renownTarget) || rules.renownTarget < 1) {
     throw new RangeError(
@@ -82,7 +94,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
           count += owned.get(rel.vassalId) ?? 0;
         }
       }
-      if (2 * count > total) {
+      if (winsByHolds(count, total)) {
         return { factionId: f.id, path: "HIGH_KING", turn };
       }
     }
@@ -93,7 +105,7 @@ export function evaluateVictory(input: VictoryInput): VictoryResult | null {
       if (faithPath === "NORSE_TRADITIONAL" || faithPath === "SYNCRETIC") continue;
       const members = factions.filter((f) => f.religion.faithPath === faithPath);
       const held = members.reduce((sum, f) => sum + (owned.get(f.id) ?? 0), 0);
-      if (2 * held <= total) continue;
+      if (!winsByHolds(held, total)) continue;
       let leader: FactionState | null = null;
       let leaderCount = -1;
       let tied = false;

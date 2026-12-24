@@ -222,7 +222,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   if (!Number.isSafeInteger(startYear)) {
     throw new RangeError(`startYear must be a safe integer, got ${startYear}`);
   }
-  const victoryRules = resolveVictoryRules(config.victory);
+  const victoryRules = resolveVictoryRules(config.victory, config.factions.length);
 
   const seenIds = new Set<string>();
   for (const f of config.factions) {
