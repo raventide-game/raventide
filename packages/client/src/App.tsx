@@ -75,12 +75,15 @@ import {
   type BuildingKind,
   type ChosenFaithPath,
   type CovertMissionKind,
+  type DecodedSaveFile,
+  type EncodeSaveOptions,
   type FactionId,
   type FactionVisibility,
   type GameCommand,
   type GameState,
   type ISimEngine,
   type RecruitableRegimentKind,
+  type SavedMarchOrder,
   type LandBattleInput,
   type LandBattleResult,
   type MapDefinition,
@@ -174,12 +177,6 @@ import {
   defaultBotPersonality,
   HUMAN_FACTION_ID
 } from "./setup/gameSetup";
-
-interface MarchOrder {
-  readonly warbandId: string;
-  readonly destination: AxialCoord;
-  readonly turn: number;
-}
 
 const EMPTY_MP_SNAPSHOT: MpControllerSnapshot = {
   mode: "idle",
@@ -428,7 +425,15 @@ export function App() {
   const [foundSourceId, setFoundSourceId] = useState<string | null>(null);
   const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
-  const [marchOrder, setMarchOrder] = useState<MarchOrder | null>(null);
+  const [marchOrder, setMarchOrder] = useState<SavedMarchOrder | null>(null);
+  const marchOrderRef = useRef<SavedMarchOrder | null>(null);
+  marchOrderRef.current = marchOrder;
+  const saveOptionsFor = (state: GameState): EncodeSaveOptions => {
+    const order = marchOrderRef.current;
+    return order && state.warbands.some((w) => w.id === order.warbandId)
+      ? { mode: "sp", marchOrder: order }
+      : { mode: "sp" };
+  };
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
@@ -791,7 +796,7 @@ export function App() {
         setMoveFeedback("Target out of remaining movement range");
         return false;
       }
-      let nextOrder: MarchOrder | null = null;
+      let nextOrder: SavedMarchOrder | null = null;
       if (route.totalCost > warband.remainingMp) {
         const stop = options.partial
           ? furthestStop(route.path, warband.coord, warband.remainingMp, (from, to) =>
@@ -1194,6 +1199,7 @@ export function App() {
         setMatchNonce((n) => n + 1);
         setActiveMapDef(TWIN_FJORDS_MAP);
         setGameState(resetState);
+        setMarchOrder(null);
         const start0 = resetHexMap.starts[0];
         setSelectedTile(null);
         setSelectedWarbandId(null);
@@ -1245,6 +1251,7 @@ export function App() {
 
     stateGenRef.current += 1;
     setGameState(session.state);
+    setMarchOrder(null);
     setMpQueuedCommandsSynced([]);
     setTargetTile(null);
     setMoveFeedback("");
@@ -1458,7 +1465,7 @@ export function App() {
       const sim = simRef.current;
       if (!sim) return;
       try {
-        const sealed = preSealed ?? encodeSaveFile(sim, stateToSave, { mode: "sp" });
+        const sealed = preSealed ?? encodeSaveFile(sim, stateToSave, saveOptionsFor(stateToSave));
         const meta: AutoSaveMeta = {
           turn: stateToSave.turn,
           year: stateToSave.year,
@@ -1691,6 +1698,7 @@ export function App() {
     setScreen("game");
     setActiveMapDef(definition);
     setGameState(nextState);
+    setMarchOrder(null);
     setSelectedTile(null);
     setSelectedWarbandId(null);
     setTargetTile(null);
@@ -2699,11 +2707,12 @@ export function App() {
   };
 
   const applyLoadedState = (
-    loaded: GameState,
+    decoded: DecodedSaveFile,
     sourceLabel: string,
-    headerMapId?: string,
     map: HexMap = hexMap
   ): boolean => {
+    const loaded = decoded.state;
+    const headerMapId = decoded.header.mapId;
     if (isMpMatch) {
       setSaveStatus({
         kind: "err",
@@ -2754,6 +2763,13 @@ export function App() {
     closeAllOverlays();
     setSiegeFeedback({ kind: "", message: "" });
     setGameState(loaded);
+    const loadedOrder = decoded.marchOrder;
+    setMarchOrder(
+      loadedOrder &&
+        loaded.warbands.some((w) => w.id === loadedOrder.warbandId && w.factionId === activeFactionId)
+        ? loadedOrder
+        : null
+    );
     setTargetTile(null);
     setMoveFeedback("");
     setSelectedWarbandId(null);
@@ -2784,7 +2800,7 @@ export function App() {
               mode: "mp",
               turnHashChain: mpSnapshot.session.turnHashChain
             })
-          : encodeSaveFile(sim, gameState, { mode: "sp" });
+          : encodeSaveFile(sim, gameState, saveOptionsFor(gameState));
       downloadSaveBytes(
         sealed,
         `raventide-turn-${gameState.turn}-${gameState.season.toLowerCase()}.raventide`
@@ -2826,7 +2842,7 @@ export function App() {
       const bytes = await readUploadedFileBytes(file);
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       const decoded = decodeSaveFile(sim, bytes, { expectedMode: "sp" });
-      applyLoadedState(decoded.state, file.name, decoded.header.mapId);
+      applyLoadedState(decoded, file.name);
     } catch (err) {
       if (advancingTurnRef.current || stateGenRef.current !== snapshotGen) return;
       setSaveStatus({
@@ -2876,7 +2892,7 @@ export function App() {
       }
       const decoded = decodeSaveFile(sim, stored.bytes, { expectedMode: "sp" });
       if (
-        applyLoadedState(decoded.state, "Auto-Save", decoded.header.mapId, targetHexMap) &&
+        applyLoadedState(decoded, "Auto-Save", targetHexMap) &&
         targetMapDef !== activeMapDef &&
         sha256Hex(serializeMapJson(targetMapDef)) !== activeMapFingerprint
       ) {
