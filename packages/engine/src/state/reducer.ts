@@ -1,3 +1,4 @@
+import { createRenownLedger, type RenownSource } from "./renownLedger.js";
 import { canonicalStringify, computeStateHash } from "../hash.js";
 import { compareAxial, hexDistance, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable, isWaterTerrain } from "../hex/terrain.js";
@@ -401,6 +402,30 @@ const VILLAGE_EVENT_KIND = {
   RAZE: "VILLAGE_RAZED",
   TRIBUTE: "VILLAGE_TRIBUTARY"
 } as const;
+
+function renownSourceOf(cmd: GameCommand): RenownSource {
+  switch (cmd.type) {
+    case "RECORD_DEED":
+      return "DEEDS";
+    case "APPLY_WARBAND_BATTLE":
+      return "BATTLE";
+    case "RESOLVE_SIEGE_ASSAULT":
+      return "CONQUEST";
+    case "RAID_VILLAGE":
+    case "CAPTURE_VILLAGE":
+    case "RAZE_VILLAGE":
+    case "DEMAND_TRIBUTE":
+      return "VILLAGES";
+    case "HOLD_FEAST":
+      return "FEAST";
+    case "FREE_THRALLS":
+      return "THRALLS";
+    case "RESOLVE_DILEMMA":
+      return "DILEMMA";
+    default:
+      return "OTHER";
+  }
+}
 
 function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SET_WARBAND_DRILL") {
@@ -2301,6 +2326,7 @@ export function applyCommand(
     rng: Xoshiro128StarStar.fromState(state.prngState)
   };
   const exploredMap: Record<FactionId, readonly number[]> = { ...state.exploredByFaction };
+  const renown = createRenownLedger(factionMap);
 
   const ownershipChanged = executeCommandInPlace(
     state,
@@ -2318,6 +2344,8 @@ export function applyCommand(
     events,
     false
   );
+  renown.mark(renownSourceOf(command));
+  renown.flush(state.turn, events);
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
   settlementList.sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -2455,6 +2483,7 @@ export function applyTurnBatch(
   let batchTracker = createBatchConflictTracker();
   const skipInvalidCommands = options?.skipInvalidCommands === true;
   let ownershipChanged = false;
+  const renown = createRenownLedger(factionMap);
   for (const cmd of sortedCommands) {
     if (!skipInvalidCommands) {
       if (
@@ -2478,6 +2507,7 @@ export function applyTurnBatch(
       ) {
         ownershipChanged = true;
       }
+      renown.mark(renownSourceOf(cmd));
       continue;
     }
 
@@ -2520,6 +2550,7 @@ export function applyTurnBatch(
       ) {
         ownershipChanged = true;
       }
+      renown.mark(renownSourceOf(cmd));
     } catch (err) {
       factionMap.clear();
       for (const [k, v] of snapFactions.entries()) factionMap.set(k, v);
@@ -2601,6 +2632,7 @@ export function applyTurnBatch(
     activeTradeRelations
   );
 
+  renown.mark("HOLDINGS");
   const siegeResult = resolveSiegesForTurn(
     state.turn,
     state.season,
@@ -2616,6 +2648,7 @@ export function applyTurnBatch(
     ownershipChanged = true;
   }
 
+  renown.mark("CONQUEST");
   const experiencedWarbands = resolveWarbandExperienceTurn(
     state.turn,
     factionMap,
@@ -2647,6 +2680,7 @@ export function applyTurnBatch(
     rng: m7.rng,
     events
   });
+  renown.mark("EXPEDITION");
   const voyageResult = resolveVoyagesForTurn({
     turn: state.turn,
     season: state.season,
@@ -2657,6 +2691,7 @@ export function applyTurnBatch(
     rng: m7.rng,
     events
   });
+  renown.mark("VOYAGE");
   for (const raid of expeditionResult.raids) {
     autoDeclareWarIfNeeded(
       m7,
@@ -2688,6 +2723,7 @@ export function applyTurnBatch(
     events
   );
 
+  renown.mark("DILEMMA");
   // Resolve diplomatic turn updates: proposal expiration, truce expiration, trust drift, vassal tribute
   const silverByFaction = new Map<FactionId, number>();
   for (const [fId, f] of factionMap.entries()) {
@@ -2726,6 +2762,8 @@ export function applyTurnBatch(
   }
   const tributeVillages = collectTribute(land.villages, factionMap, mutableSettlements, siegeResult.sieges);
   announceWinter(state.seed, nextYear, nextMonthIndex, nextTurn, events);
+  renown.mark("OTHER");
+  renown.flush(state.turn, events);
   const nextCovertCooldowns = pruneExpiredCovertCooldowns(m7.covertCooldowns, nextTurn);
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));

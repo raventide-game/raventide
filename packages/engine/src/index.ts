@@ -638,3 +638,4 @@ export {
   type WinterSeverity
 } from "./systems/winter.js";
 export { autoResolveLandBattle, computeBattleStrengths } from "./combat/autoResolve.js";
+export { RENOWN_SOURCES, type RenownSource } from "./state/renownLedger.js";

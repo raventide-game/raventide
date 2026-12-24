@@ -1,3 +1,4 @@
+import type { RenownSource } from "./renownLedger.js";
 import type {
   LandBattleInput,
   LandBattleResult,
@@ -399,8 +400,12 @@ export interface TurnEvent {
     | "COVERT_OP_FAILED"
     | "COVERT_OP_DETECTED"
     | "VICTORY_ACHIEVED"
+    | "RENOWN_GAINED"
     | "COMMAND_SKIPPED";
   readonly message: string;
+  readonly factionId?: FactionId;
+  readonly amount?: number;
+  readonly sources?: Readonly<Partial<Record<RenownSource, number>>>;
 }
 
 export interface TurnResult {
