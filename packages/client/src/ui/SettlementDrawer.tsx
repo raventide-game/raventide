@@ -1,3 +1,4 @@
+import { describeRecruitGear } from "./recruitGear";
 import { Fragment, useEffect } from "react";
 import { Tooltip } from "./Tooltip";
 import { buildRegimentTypeSummary, describeBuildingTier, formatCost } from "./summaries";
@@ -707,6 +708,9 @@ export function SettlementDrawer({
                   <div className="building-meta">
                     {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
                     {spec.turns}t
+                  </div>
+                  <div className="building-meta" data-testid={`recruit-gear-${kind}`}>
+                    {describeRecruitGear(settlement, faction, kind).text}
                   </div>
                   {lock !== null && (
                     <div className="building-requirement" data-testid={`recruit-locked-${kind}`}>
