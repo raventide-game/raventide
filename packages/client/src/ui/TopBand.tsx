@@ -301,7 +301,7 @@ export function TopBand({
               onClick={advance.onClick}
             >
               <Icon name="advance" />
-              {advance.busy ? "Resolving" : "Advance"}
+              {advance.busy ? "Resolving" : "End turn"}
             </button>
           </Tooltip>
         )}
