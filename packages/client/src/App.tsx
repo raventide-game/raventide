@@ -1534,7 +1534,7 @@ export function App() {
       pendingTurnEventsRef.current = [];
       if (treasuryBefore && treasuryAfter) {
         setTurnReportLines([
-          ...buildTurnReportLines(treasuryBefore, treasuryAfter, reportEvents),
+          ...buildTurnReportLines(treasuryBefore, treasuryAfter, reportEvents, activeFactionId),
           ...buildProvisionLines(res.state, activeFactionId),
           ...buildVoyageLines(res.state, activeFactionId),
           ...[buildNextHint(res.state, activeFactionId)].filter((hint) => hint !== "")

@@ -22,6 +22,9 @@ export interface TurnReportResources {
 export interface TurnReportEvent {
   readonly kind: string;
   readonly message: string;
+  readonly factionId?: string;
+  readonly amount?: number;
+  readonly sources?: Readonly<Partial<Record<string, number>>>;
 }
 
 const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
@@ -46,8 +49,42 @@ const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
   "VILLAGE_RAIDED",
   "VILLAGE_CAPTURED",
   "VILLAGE_RAZED",
-  "SETTLEMENT_FOUNDED"
+  "SETTLEMENT_FOUNDED",
+  "BATTLE_RESOLVED",
+  "VILLAGE_TRIBUTARY",
+  "DILEMMA_CHAINED",
+  "WINTER_OMEN",
+  "SEA_ICE",
+  "BLIZZARD",
+  "HARD_FROST",
+  "COALITION_FORMED",
+  "COALITION_DISSOLVED",
+  "RENOWN_GAINED"
 ]);
+
+const LOCAL_ONLY_KINDS: ReadonlySet<string> = new Set(["RENOWN_GAINED", "BLIZZARD", "HARD_FROST"]);
+
+const RENOWN_SOURCE_LABEL: Record<string, string> = {
+  HOLDINGS: "holdings",
+  DEEDS: "deeds",
+  BATTLE: "battle",
+  CONQUEST: "conquest",
+  VILLAGES: "villages",
+  FEAST: "feasts",
+  THRALLS: "thralls",
+  VOYAGE: "voyages",
+  EXPEDITION: "expeditions",
+  DILEMMA: "dilemmas",
+  OTHER: "other"
+};
+
+function formatRenownGain(event: TurnReportEvent): string {
+  const parts = Object.entries(event.sources ?? {})
+    .filter(([, value]) => (value ?? 0) > 0)
+    .map(([key, value]) => `${RENOWN_SOURCE_LABEL[key] ?? key.toLowerCase()} ${signed(value ?? 0)}`);
+  return `Renown ${signed(event.amount ?? 0)}${parts.length > 0 ? `: ${parts.join(", ")}` : ""}`;
+}
+
 
 const RESOURCE_KEYS = ["timber", "iron", "stone", "silver"] as const;
 
@@ -62,10 +99,14 @@ export function formatTurnsLeft(turns: number): string {
 export function buildTurnReportLines(
   before: TurnReportResources,
   after: TurnReportResources,
-  events: readonly TurnReportEvent[]
+  events: readonly TurnReportEvent[],
+  factionId?: string
 ): string[] {
   const resourceLine = `Resources: ${RESOURCE_KEYS.map((key) => `${signed(after[key] - before[key])} ${key}`).join(", ")}`;
-  const eventLines = events.filter((e) => REPORTED_EVENT_KINDS.has(e.kind)).map((e) => e.message);
+  const eventLines = events
+    .filter((e) => REPORTED_EVENT_KINDS.has(e.kind))
+    .filter((e) => factionId === undefined || !LOCAL_ONLY_KINDS.has(e.kind) || e.factionId === factionId)
+    .map((e) => (e.kind === "RENOWN_GAINED" ? formatRenownGain(e) : e.message));
   return [resourceLine, ...eventLines];
 }
 
