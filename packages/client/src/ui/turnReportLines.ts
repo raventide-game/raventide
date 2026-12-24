@@ -52,6 +52,7 @@ const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
   "VILLAGE_TRIBUTARY",
   "DILEMMA_CHAINED",
   "WINTER_OMEN",
+  "WINTER_ATTRITION",
   "SEA_ICE",
   "BLIZZARD",
   "HARD_FROST",

@@ -17,6 +17,12 @@ describe("turn report events", () => {
     expect(lines).toEqual(expect.arrayContaining(events.map((e) => e.message)));
   });
 
+  it("reports winter attrition losses per faction", () => {
+    const message = "Clan One lost 12 men to winter attrition (2 warbands)";
+    const lines = buildTurnReportLines(flat, flat, [{ kind: "WINTER_ATTRITION", message }]);
+    expect(lines).toContain(message);
+  });
+
   it("shows renown with its sources only for the local faction", () => {
     const events: TurnReportEvent[] = [
       {
