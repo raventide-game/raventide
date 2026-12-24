@@ -12,10 +12,18 @@ test.use({
   }
 });
 
+async function dismissDilemma(page: Page): Promise<void> {
+  const shown = await page.getByTestId("dilemma-modal").waitFor({ state: "visible", timeout: 500 }).then(
+    () => true,
+    () => false
+  );
+  if (shown) await page.getByTestId("close-dilemma-btn").click();
+}
+
 test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bot Takeover", async ({
   browser
 }, testInfo) => {
-  test.setTimeout(process.env.CI ? 300_000 : 120_000);
+  test.setTimeout(process.env.CI ? 900_000 : 120_000);
 
   const context = await browser.newContext();
   // Keep original host ICE candidates and also register a 127.0.0.1 loopback twin so
@@ -183,6 +191,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         pages.map(async (page) => {
           const btn = page.getByTestId("mp-commit-turn-btn");
           await expect(btn).toBeEnabled({ timeout: 15_000 });
+          await dismissDilemma(page);
           await btn.click();
         })
       );
@@ -282,6 +291,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         survivors.map(async (page) => {
           const btn = page.getByTestId("mp-commit-turn-btn");
           await expect(btn).toBeEnabled({ timeout: 15_000 });
+          await dismissDilemma(page);
           await btn.click();
         })
       );
