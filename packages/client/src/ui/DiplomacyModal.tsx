@@ -136,6 +136,11 @@ function getBreakTreatyTooltip(treaty: BreakableTreatyKind): string {
   }
 }
 
+export function truceUntil(rel: DiplomaticRelation | undefined, currentTurn: number): number | null {
+  if (rel && rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) return rel.peaceUntilTurn;
+  return null;
+}
+
 function getDeclareWarTooltip(
   rel: DiplomaticRelation | undefined,
   rivalName: string,
@@ -144,13 +149,14 @@ function getDeclareWarTooltip(
   if (!rel) {
     return "No diplomatic relation established";
   }
+  const truceEnds = truceUntil(rel, currentTurn);
+  if (truceEnds !== null) {
+    return `Truce until turn ${truceEnds}`;
+  }
   if (rel.treaties.includes("ALLIANCE")) {
     return `Warning: Breaking active Alliance with ${rivalName} incurs treachery penalty (-15 Renown, -35 Trust) and terminates all treaties`;
   }
   const brokenTerms: string[] = [];
-  if (rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) {
-    brokenTerms.push(`Peace truce (until Turn ${rel.peaceUntilTurn})`);
-  }
   if (rel.treaties.includes("NAP")) {
     brokenTerms.push("Non-Aggression Pact");
   }
@@ -755,14 +761,16 @@ export function DiplomacyModal({
                                 type="button"
                                 className="cam-btn dip-war-btn"
                                 data-testid={`declare-war-${rival.id}`}
-                                disabled={!rel}
+                                disabled={!rel || truceUntil(rel, state.turn) !== null}
                                 title={getDeclareWarTooltip(rel, rival.name, state.turn)}
                                 onClick={() => onDeclareWar(rival.id)}
                               >
                                 Declare War
                               </button>
                               <span className="hud-muted" data-testid={`declare-war-note-${rival.id}`}>
-                                -20 Trust. Allies may join.
+                                {truceUntil(rel, state.turn) !== null
+                                  ? `Truce until turn ${truceUntil(rel, state.turn)}`
+                                  : "-20 Trust. Allies may join."}
                               </span>
                             </>
                           )}

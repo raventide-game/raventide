@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DEFAULT_RENOWN_TARGET } from "@raventide/engine";
 
 export const FIRST_TURN_GUIDE_STORAGE_KEY = "raventide.firstTurnGuide.dismissed";
 
@@ -37,7 +38,7 @@ export function FirstTurnGuide({ turn, holdName }: FirstTurnGuideProps) {
         <li>Press Advance to end the turn.</li>
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">
-        Ways to win: High King (over half of all holds), Faith Hegemony (a faith group holds over half of all holds), or Saga of Renown (5000 renown, or the most renown at turn 480).
+        Ways to win: High King (over half of all holds), Faith Hegemony (a faith group holds over half of all holds), or Saga of Renown ({DEFAULT_RENOWN_TARGET} renown, or the most renown at turn 480).
       </p>
       <button
         type="button"

@@ -107,7 +107,8 @@ import {
   type UndoLog,
   type TurnResult,
   type Village,
-  type VillageInteraction
+  type VillageInteraction,
+  isSeaIced
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
@@ -291,6 +292,8 @@ function isCoordExplored(map: HexMap, tiers: Uint8Array | null, coord: AxialCoor
   const idx = map.getTileIndex(coord.q, coord.r);
   return idx !== -1 && (tiers[idx] ?? 0) > 0;
 }
+
+const SEA_ICE_REASON = "Sea ice this month: no voyages or expeditions";
 
 export function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -4142,6 +4145,7 @@ export function App() {
                 ? nextExpeditionShipClass(humanFaction.unlockedShipClass)
                 : null;
               const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
+              const seaIcedNow = isSeaIced(gameState);
               return (
                 <div className="hud-expedition" data-testid="expedition-section">
                   <div className="hud-section-label">Expedition</div>
@@ -4201,7 +4205,8 @@ export function App() {
                           type="button"
                           className="hud-btn-secondary"
                           data-testid="start-raid-btn"
-                          disabled={advancingTurn || !selectedRaid || orderedExpedition !== undefined}
+                          disabled={advancingTurn || seaIcedNow || !selectedRaid || orderedExpedition !== undefined}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
                           onClick={() =>
                             handleStartExpedition(activeWarband.id, "RAID", selectedRaid?.settlementId)
                           }
@@ -4212,13 +4217,17 @@ export function App() {
                           type="button"
                           className="hud-btn-secondary"
                           data-testid="start-explore-btn"
-                          disabled={advancingTurn || orderedExpedition !== undefined}
+                          disabled={advancingTurn || seaIcedNow || orderedExpedition !== undefined}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
                           onClick={() => handleStartExpedition(activeWarband.id, "EXPLORE")}
                         >
                           Explore
                         </button>
                       </div>
                     </>
+                  )}
+                  {seaIcedNow && (
+                    <div className="hud-muted" data-testid="sea-ice-notice">{SEA_ICE_REASON}</div>
                   )}
                   {!expedition && humanFaction && (() => {
                     const preview =
@@ -4259,7 +4268,8 @@ export function App() {
                           type="button"
                           className="hud-btn-secondary"
                           data-testid="start-voyage-btn"
-                          disabled={advancingTurn || voyageDestination === ""}
+                          disabled={advancingTurn || seaIcedNow || voyageDestination === ""}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
                           onClick={() => {
                             if (voyageDestination !== "") handleStartVoyage(activeWarband.id, voyageDestination);
                           }}
