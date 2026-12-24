@@ -2,8 +2,8 @@ import { hexDistance, hexNeighbors, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
-import type { FactionState, GameState } from "../state/types.js";
-import { createStartingSettlement, type Settlement } from "./economy.js";
+import type { FactionId, FactionState, GameState } from "../state/types.js";
+import { computeSettlementCapacity, createStartingSettlement, type Settlement } from "./economy.js";
 import { computeFactionRaidLootBonusPct } from "./progression.js";
 import { applyRegimentLosses } from "./expeditions.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
@@ -19,7 +19,7 @@ export const VILLAGE_CONSTANTS = {
   militiaRegrowth: 3,
   militiaLossPct: 40,
   maxLossPct: 30,
-  raidCooldownTurns: 8,
+  raidCooldownTurns: 12,
   raidSilver: 25,
   raidFood: 20,
   raidRenown: 3,
@@ -29,10 +29,14 @@ export const VILLAGE_CONSTANTS = {
   razeSilver: 60,
   razeFood: 30,
   razeRenown: 12,
-  captureRenown: 5,
+  captureRenown: 12,
   captureMinKarls: 20,
   captureFood: 40,
-  captureCohesion: 50
+  captureCohesion: 50,
+  tributeSilver: 4,
+  tributeFood: 3,
+  tributeCostSilver: 50,
+  tributeBetrayalRenown: 10
 } as const;
 
 export const FOUNDING_CONSTANTS = {
@@ -58,9 +62,25 @@ export interface Village {
   readonly population: number;
   readonly militia: number;
   readonly lastRaidedTurn: number;
+  readonly tributaryOf?: FactionId;
 }
 
 export type VillageAction = "RAID" | "CAPTURE" | "RAZE";
+export type VillageInteraction = VillageAction | "TRIBUTE";
+
+/** Changes that a village interaction applies: faction treasury and renown, home settlement stores. */
+export interface VillageOutcome {
+  readonly silver: number;
+  readonly food: number;
+  readonly thralls: number;
+  readonly renown: number;
+  readonly menLost: number;
+  readonly karls: number;
+}
+
+export interface VillageActionPreview extends VillageOutcome {
+  readonly block: string | null;
+}
 
 export interface FoundingCost {
   readonly silver: number;
@@ -136,10 +156,10 @@ export function regrowVillages(villages: readonly Village[]): Village[] {
 
 /** Returns why the warband cannot act against the village, or null. Also used by the client UI. */
 export function getVillageActionBlock(
-  state: Pick<GameState, "turn" | "warbands" | "sieges">,
+  state: Pick<GameState, "turn" | "warbands" | "sieges"> & Partial<Pick<GameState, "factions">>,
   warband: Warband,
   village: Village,
-  action: VillageAction
+  action: VillageInteraction
 ): string | null {
   if (warband.fieldDrill) return `Disable Field Drill before ${warband.name} attacks`;
   if (warband.embarked || warband.expedition) return `${warband.name} must be on land`;
@@ -157,7 +177,13 @@ export function getVillageActionBlock(
   ) {
     return `Another warband holds ${village.name}`;
   }
-  if (computeWarbandPower(warband) <= village.militia) {
+  if (action === "TRIBUTE") {
+    if (village.tributaryOf !== undefined) return `${village.name} already pays tribute`;
+    const silver = state.factions?.find((f) => f.id === warband.factionId)?.treasury.silver ?? 0;
+    if (computeWarbandPower(warband) <= village.militia && silver < VILLAGE_CONSTANTS.tributeCostSilver) {
+      return `${village.name} wants ${VILLAGE_CONSTANTS.tributeCostSilver} Silver from a weak warband`;
+    }
+  } else if (computeWarbandPower(warband) <= village.militia) {
     return `The militia of ${village.name} is too strong for ${warband.name}`;
   }
   if (
@@ -200,15 +226,92 @@ function newSettlement(
   };
 }
 
+type VillageState = Pick<GameState, "seed" | "turn" | "warbands" | "sieges" | "factions">;
+
+function raidThralls(seed: number, turn: number, villageId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < villageId.length; i++) h = Math.imul(h ^ villageId.charCodeAt(i), 16777619);
+  const rng = Xoshiro128StarStar.fromSeed((seed ^ h ^ Math.imul(turn, 0x9e3779b1)) >>> 0);
+  return rng.nextInt(100) < VILLAGE_CONSTANTS.raidThrallChancePct
+    ? 1 + rng.nextInt(VILLAGE_CONSTANTS.raidThrallsMax)
+    : 0;
+}
+
+function lossPct(warband: Warband, village: Village, action: VillageInteraction): number {
+  if (action === "TRIBUTE") return 0;
+  const c = VILLAGE_CONSTANTS;
+  const full = Math.min(c.maxLossPct, Math.floor((village.militia * c.militiaLossPct) / computeWarbandPower(warband)));
+  return action === "RAID" ? Math.floor(full / 2) : full;
+}
+
+function countMen(warband: Warband): number {
+  return warband.regiments.reduce((sum, r) => sum + r.count, 0);
+}
+
+function villageOutcome(
+  state: VillageState,
+  faction: FactionState,
+  warband: Warband,
+  village: Village,
+  action: VillageInteraction,
+  settlements: readonly Settlement[]
+): VillageOutcome {
+  const c = VILLAGE_CONSTANTS;
+  const menLost = countMen(warband) - countMen(applyRegimentLosses(warband, lossPct(warband, village, action)));
+  const none = { silver: 0, food: 0, thralls: 0, renown: 0, karls: 0, menLost };
+  if (action === "TRIBUTE") {
+    return computeWarbandPower(warband) > village.militia ? none : { ...none, silver: -c.tributeCostSilver };
+  }
+  const betrayal = village.tributaryOf === faction.id && action !== "CAPTURE" ? c.tributeBetrayalRenown : 0;
+  if (action === "CAPTURE") {
+    return { ...none, renown: c.captureRenown, karls: Math.max(c.captureMinKarls, village.population) };
+  }
+  const raid = action === "RAID";
+  const base = raid ? c.raidSilver + Math.floor(village.population / 4) : c.razeSilver + village.population;
+  const hasHome = homeSettlementIndex(settlements, faction.id) !== -1;
+  return {
+    ...none,
+    silver: Math.floor((base * (100 + computeFactionRaidLootBonusPct(faction))) / 100),
+    food: !hasHome
+      ? 0
+      : raid
+        ? c.raidFood + Math.floor(village.population / 4)
+        : c.razeFood + Math.floor(village.population / 2),
+    thralls: !hasHome
+      ? 0
+      : raid
+        ? raidThralls(state.seed, state.turn, village.id)
+        : Math.floor(village.population / 8),
+    renown: (raid ? c.raidRenown : c.razeRenown) - betrayal
+  };
+}
+
+/** Exactly what the reducer applies for this interaction. Also used by the client UI. */
+export function getVillageActionPreview(
+  state: GameState,
+  factionId: FactionId,
+  warbandId: string,
+  villageId: string,
+  action: VillageInteraction
+): VillageActionPreview {
+  const faction = state.factions.find((f) => f.id === factionId);
+  const warband = state.warbands.find((w) => w.id === warbandId && w.factionId === factionId);
+  const village = state.villages.find((v) => v.id === villageId);
+  const zero = { silver: 0, food: 0, thralls: 0, renown: 0, menLost: 0, karls: 0 };
+  if (!faction || !warband || !village) return { ...zero, block: "Unknown faction, warband or village" };
+  const block = getVillageActionBlock(state, warband, village, action);
+  if (block !== null) return { ...zero, block };
+  return { ...villageOutcome(state, faction, warband, village, action, state.settlements), block };
+}
+
 export function resolveVillageAction(input: {
-  readonly state: Pick<GameState, "turn" | "warbands" | "sieges">;
+  readonly state: VillageState;
   readonly map: HexMap;
   readonly faction: FactionState;
   readonly warband: Warband;
   readonly village: Village;
-  readonly action: VillageAction;
+  readonly action: VillageInteraction;
   readonly settlements: readonly Settlement[];
-  readonly rng: Xoshiro128StarStar;
 }): {
   faction: FactionState;
   warband: Warband;
@@ -216,81 +319,91 @@ export function resolveVillageAction(input: {
   village: Village | null;
   message: string;
 } {
-  const { state, map, faction, village, action, rng } = input;
+  const { state, map, faction, village, action } = input;
   const block = getVillageActionBlock(state, input.warband, village, action);
   if (block !== null) throw new Error(block);
 
-  const c = VILLAGE_CONSTANTS;
-  const fullLoss = Math.min(
-    c.maxLossPct,
-    Math.floor((village.militia * c.militiaLossPct) / computeWarbandPower(input.warband))
-  );
+  const settlements = [...input.settlements];
+  const outcome = villageOutcome(state, faction, input.warband, village, action, settlements);
   const warband: Warband = {
-    ...applyRegimentLosses(input.warband, action === "RAID" ? Math.floor(fullLoss / 2) : fullLoss),
+    ...applyRegimentLosses(input.warband, lossPct(input.warband, village, action)),
     remainingMp: 0
   };
-  const settlements = [...input.settlements];
+  const home = homeSettlementIndex(settlements, faction.id);
+  if (home !== -1) {
+    const s = settlements[home]!;
+    settlements[home] = { ...s, food: s.food + outcome.food, thralls: s.thralls + outcome.thralls };
+  }
+  const looted = action === "RAID" || action === "RAZE";
+  const nextFaction: FactionState = {
+    ...faction,
+    renown: faction.renown + outcome.renown,
+    treasury: { ...faction.treasury, silver: faction.treasury.silver + outcome.silver },
+    religion: looted
+      ? { ...faction.religion, foreignContactCount: faction.religion.foreignContactCount + 1 }
+      : faction.religion
+  };
+  const result = (nextVillage: Village | null, message: string) => ({
+    faction: nextFaction,
+    warband,
+    settlements,
+    village: nextVillage,
+    message
+  });
 
+  if (action === "TRIBUTE") {
+    return result({ ...village, tributaryOf: faction.id }, `${village.name} now pays tribute to ${faction.name}`);
+  }
   if (action === "CAPTURE") {
     settlements.push(
       newSettlement(map, faction.id, village.name, village.coord, settlements, {
         kind: "VILLAGE",
-        karls: Math.max(c.captureMinKarls, village.population),
-        food: c.captureFood,
-        cohesion: c.captureCohesion
+        karls: outcome.karls,
+        food: VILLAGE_CONSTANTS.captureFood,
+        cohesion: VILLAGE_CONSTANTS.captureCohesion
       })
     );
-    return {
-      faction: { ...faction, renown: faction.renown + c.captureRenown },
-      warband,
-      settlements,
-      village: null,
-      message: `${warband.name} captured ${village.name}`
-    };
+    return result(null, `${warband.name} captured ${village.name}`);
   }
-
-  const raid = action === "RAID";
-  const silver = Math.floor(
-    (((raid ? c.raidSilver + Math.floor(village.population / 4) : c.razeSilver + village.population)) *
-      (100 + computeFactionRaidLootBonusPct(faction))) /
-      100
-  );
-  const food = raid
-    ? c.raidFood + Math.floor(village.population / 4)
-    : c.razeFood + Math.floor(village.population / 2);
-  const thralls = !raid
-    ? Math.floor(village.population / 8)
-    : rng.nextInt(100) < c.raidThrallChancePct
-      ? 1 + rng.nextInt(c.raidThrallsMax)
-      : 0;
-  const home = homeSettlementIndex(settlements, faction.id);
-  if (home !== -1) {
-    const s = settlements[home]!;
-    settlements[home] = { ...s, food: s.food + food, thralls: s.thralls + thralls };
-  }
-
-  return {
-    faction: {
-      ...faction,
-      renown: faction.renown + (raid ? c.raidRenown : c.razeRenown),
-      treasury: { ...faction.treasury, silver: faction.treasury.silver + silver },
-      religion: {
-        ...faction.religion,
-        foreignContactCount: faction.religion.foreignContactCount + 1
-      }
+  const loot = `${outcome.silver} Silver, ${outcome.food} food and ${outcome.thralls} thralls`;
+  if (action === "RAZE") return result(null, `${warband.name} razed ${village.name} for ${loot}`);
+  const { tributaryOf: _ended, ...freed } = village;
+  return result(
+    {
+      ...freed,
+      population: Math.max(0, village.population - VILLAGE_CONSTANTS.raidPopulationLoss),
+      militia: Math.floor(village.militia / 2),
+      lastRaidedTurn: state.turn
     },
-    warband,
-    settlements,
-    village: raid
-      ? {
-          ...village,
-          population: Math.max(0, village.population - c.raidPopulationLoss),
-          militia: Math.floor(village.militia / 2),
-          lastRaidedTurn: state.turn
-        }
-      : null,
-    message: `${warband.name} ${raid ? "raided" : "razed"} ${village.name} for ${silver} Silver, ${food} food and ${thralls} thralls`
-  };
+    `${warband.name} raided ${village.name} for ${loot}`
+  );
+}
+
+/** Pays each patron at turn end; tribute lapses when the patron holds no settlement. */
+export function collectTribute(
+  villages: readonly Village[],
+  factionMap: Map<FactionId, FactionState>,
+  settlements: Settlement[],
+  sieges: readonly { readonly settlementId: string }[]
+): Village[] {
+  return villages.map((v) => {
+    if (v.tributaryOf === undefined) return v;
+    const faction = factionMap.get(v.tributaryOf);
+    const home = homeSettlementIndex(settlements, v.tributaryOf);
+    if (!faction || home === -1) {
+      const { tributaryOf: _lapsed, ...freed } = v;
+      return freed;
+    }
+    factionMap.set(faction.id, {
+      ...faction,
+      treasury: { ...faction.treasury, silver: faction.treasury.silver + VILLAGE_CONSTANTS.tributeSilver }
+    });
+    const s = settlements[home]!;
+    if (sieges.some((g) => g.settlementId === s.id)) return v;
+    const cap = computeSettlementCapacity(s, faction).granaryCap;
+    settlements[home] = { ...s, food: Math.max(s.food, Math.min(cap, s.food + VILLAGE_CONSTANTS.tributeFood)) };
+    return v;
+  });
 }
 
 export function getFoundingCost(faction: Pick<FactionState, "settlementsFounded">): FoundingCost {

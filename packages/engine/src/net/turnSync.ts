@@ -105,6 +105,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   RAID_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
   CAPTURE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
   RAZE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
+  DEMAND_TRIBUTE: new Set(["type", "factionId", "warbandId", "villageId"]),
   FOUND_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   START_EXPEDITION: new Set(["type", "factionId", "warbandId", "kind", "targetSettlementId"]),
   CANCEL_EXPEDITION: new Set(["type", "factionId", "warbandId"]),
@@ -687,6 +688,7 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
     case "RAID_VILLAGE":
     case "CAPTURE_VILLAGE":
     case "RAZE_VILLAGE":
+    case "DEMAND_TRIBUTE":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.villageId, 128);
     case "SET_CULT_FOCUS":
       return isSafeString(raw.cult, 64);

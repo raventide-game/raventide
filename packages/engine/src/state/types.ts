@@ -85,7 +85,7 @@ export interface FactionState {
 }
 
 export interface GameState {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly seed: number;
   readonly mapId: string;
   readonly turn: number;
@@ -244,6 +244,12 @@ export type GameCommand =
       readonly villageId: string;
     }
   | {
+      readonly type: "DEMAND_TRIBUTE";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly villageId: string;
+    }
+  | {
       readonly type: "FOUND_SETTLEMENT";
       readonly factionId: FactionId;
       readonly warbandId: string;
@@ -359,6 +365,7 @@ export interface TurnEvent {
     | "VILLAGE_RAIDED"
     | "VILLAGE_CAPTURED"
     | "VILLAGE_RAZED"
+    | "VILLAGE_TRIBUTARY"
     | "SETTLEMENT_FOUNDED"
     | "BATTLE_RESOLVED"
     | "TRADITION_UNLOCKED"

@@ -916,7 +916,7 @@ describe("M9 Serverless Hostless P2P Multiplayer Turn Sync & Hash Chain", () => 
         : entry
     );
     const tamperedHeader: SaveFileHeader = {
-      formatVersion: 2,
+      formatVersion: 3,
       gameVersion: "0.3.0",
       turn: alphaSnap.state.turn,
       year: alphaSnap.state.year,

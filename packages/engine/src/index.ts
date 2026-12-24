@@ -614,8 +614,12 @@ export {
   getFoundingCost,
   getFoundingSiteBlock,
   getVillageActionBlock,
+  getVillageActionPreview,
   placeVillages,
   type FoundingCost,
   type Village,
-  type VillageAction
+  type VillageAction,
+  type VillageActionPreview,
+  type VillageInteraction,
+  type VillageOutcome
 } from "./systems/villages.js";

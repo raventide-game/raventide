@@ -5,7 +5,7 @@ import {
   getVillageActionBlock,
   VILLAGE_CONSTANTS,
   type Village,
-  type VillageAction
+  type VillageInteraction
 } from "../systems/villages.js";
 import {
   axialEquals,
@@ -317,12 +317,22 @@ const BOT_MINOR_TARGET_PENALTY = 12;
 const BOT_FOUNDING_SILVER_RESERVE = 800;
 const BOT_FOUNDING_MAX_SETTLEMENTS = 4;
 
+const BOT_TRIBUTE_AFTER_HOLDS = 2;
+
+const BOT_TRIBUTE_TARGET: Readonly<Record<BotPersonality, number>> = {
+  BERSERKER_RAIDER: 0,
+  CUNNING_OPPORTUNIST: 0,
+  MERCHANT_JARL: 1,
+  STEADFAST_BUILDER: 1,
+  FAITH_ZEALOT: 0
+};
+
 const BOT_VILLAGE_HOLD_TARGET: Readonly<Record<BotPersonality, number>> = {
   BERSERKER_RAIDER: 0,
   CUNNING_OPPORTUNIST: 1,
   MERCHANT_JARL: 3,
   STEADFAST_BUILDER: 4,
-  FAITH_ZEALOT: 2
+  FAITH_ZEALOT: 4
 };
 
 function wantsVillageSettlement(personality: BotPersonality, owned: readonly Settlement[]): boolean {
@@ -334,11 +344,19 @@ function chooseVillageAction(
   personality: BotPersonality,
   village: Village,
   owned: readonly Settlement[],
+  tributaries: number,
   rng: Xoshiro128StarStar
-): VillageAction {
+): VillageInteraction {
+  if (
+    village.tributaryOf === undefined &&
+    tributaries < BOT_TRIBUTE_TARGET[personality] &&
+    owned.filter((s) => s.kind === "VILLAGE").length >= BOT_TRIBUTE_AFTER_HOLDS
+  ) {
+    return "TRIBUTE";
+  }
   if (wantsVillageSettlement(personality, owned)) return "CAPTURE";
   if (personality === "BERSERKER_RAIDER") {
-    return village.population < VILLAGE_CONSTANTS.populationStart || rng.nextInt(100) < 25
+    return village.population < VILLAGE_CONSTANTS.raidPopulationLoss * 2 || rng.nextInt(100) < 10
       ? "RAZE"
       : "RAID";
   }
@@ -2786,11 +2804,14 @@ export class TsBotPlanner implements IBotPlanner {
     for (const village of state.villages) {
       if (shadow.targetedVillageIds.has(village.id)) continue;
       if (hexDistance(wb.coord, village.coord) > 1) continue;
-      const action = chooseVillageAction(personality, village, owned, rng);
+      if (village.tributaryOf === wb.factionId) continue;
+      const tributaries = state.villages.filter((v) => v.tributaryOf === wb.factionId).length;
+      const action = chooseVillageAction(personality, village, owned, tributaries, rng);
+      if (action === "TRIBUTE" && computeWarbandPower(wb) <= village.militia) continue;
       if (getVillageActionBlock(moved, wb, village, action) !== null) continue;
       shadow.targetedVillageIds.add(village.id);
       return {
-        type: `${action}_VILLAGE`,
+        type: action === "TRIBUTE" ? "DEMAND_TRIBUTE" : `${action}_VILLAGE`,
         factionId: wb.factionId,
         warbandId: wb.id,
         villageId: village.id
@@ -2815,6 +2836,7 @@ export class TsBotPlanner implements IBotPlanner {
       .filter(
         (v) =>
           power > v.militia &&
+          v.tributaryOf !== wb.factionId &&
           !shadow.targetedVillageIds.has(v.id) &&
           hexDistance(home, v.coord) <= BOT_VILLAGE_MARCH_RADIUS &&
           !(

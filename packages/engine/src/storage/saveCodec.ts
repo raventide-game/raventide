@@ -79,7 +79,7 @@ import {
 import { VILLAGE_CONSTANTS } from "../systems/villages.js";
 import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
 
-export const SAVE_FORMAT_VERSION = 2;
+export const SAVE_FORMAT_VERSION = 3;
 export const GAME_VERSION = "0.3.0";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
@@ -87,7 +87,7 @@ export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 
 export interface SaveFileHeader {
-  readonly formatVersion: 2;
+  readonly formatVersion: 3;
   readonly gameVersion: string;
   readonly turn: number;
   readonly year: number;
@@ -605,7 +605,8 @@ function isValidLand(
   villages: unknown,
   ruins: unknown,
   settlementCoordKeys: ReadonlySet<string>,
-  turn: number
+  turn: number,
+  factionIds: ReadonlySet<string>
 ): boolean {
   if (!Array.isArray(villages) || villages.length > MAX_LAND_ENTRIES) return false;
   if (!Array.isArray(ruins) || ruins.length > MAX_LAND_ENTRIES) return false;
@@ -625,13 +626,16 @@ function isValidLand(
     if (!isBoundedInt(v.population, VILLAGE_CONSTANTS.populationMax)) return false;
     if (!isBoundedInt(v.militia, VILLAGE_CONSTANTS.militiaMax)) return false;
     if (!isBoundedInt(v.lastRaidedTurn, turn)) return false;
+    if (v.tributaryOf !== undefined && !(typeof v.tributaryOf === "string" && factionIds.has(v.tributaryOf))) {
+      return false;
+    }
   }
   return ruins.every((r) => isValidIntCoord(r) && claim(r));
 }
 
 export function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
-  if (state.schemaVersion !== 2) return false;
+  if (state.schemaVersion !== 3) return false;
   if (!isSafeInt(state.seed) || state.seed < 0) return false;
   if (!isNonEmptyString(state.mapId)) return false;
   if (!isSafeInt(state.turn) || state.turn < 1) return false;
@@ -1026,7 +1030,7 @@ export function isValidGameState(state: unknown): state is GameState {
     }
   }
 
-  if (!isValidLand(state.villages, state.ruins, settlementCoordKeys, state.turn)) return false;
+  if (!isValidLand(state.villages, state.ruins, settlementCoordKeys, state.turn, factionIds)) return false;
 
   if (!isValidVictoryRules(state.victoryRules)) return false;
   if (

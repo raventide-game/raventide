@@ -761,7 +761,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
     const validHash = computeStateHash(validState);
     const validHeader: SaveFileHeader = {
-      formatVersion: 2,
+      formatVersion: 3,
       gameVersion: "0.3.0",
       turn: validState.turn,
       year: validState.year,
@@ -873,7 +873,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
     const sealState = (mutated: GameState): Uint8Array => {
       const header: SaveFileHeader = {
-        formatVersion: 2,
+        formatVersion: 3,
         gameVersion: "0.3.0",
         turn: mutated.turn,
         year: mutated.year,

@@ -121,11 +121,16 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 
 | Action | Result |
 | :--- | :--- |
-| Raid | Silver, food, sometimes thralls, +3 renown. The village loses population and militia. No new raid for 8 turns. |
-| Capture | The village becomes a small settlement of the faction. +5 renown. |
+| Raid | Silver, food, sometimes thralls, +3 renown. The village loses population and militia. No new raid for 12 turns. |
+| Capture | The village becomes a small settlement of the faction. +12 renown. |
 | Raze | More Silver, food and thralls, +12 renown. The village leaves ruins. |
+| Tribute | The village stays a village and pays 4 Silver and 3 food each month. It does not count for victory. |
 
-- A captured village has 1 building slot (2 at Hall tier 2), half the population cap, and a maximum Hall tier of 2.
+- A warband that is stronger than the militia demands tribute for free. A weaker warband pays 50 Silver.
+- A tribute demand costs no men. A village with a patron refuses a second demand.
+- A raid, capture or raze by any faction ends the tribute. The patron loses 10 renown for a raid or raze of its tributary.
+- The tribute lapses if the patron holds no settlement. Food does not reach a besieged home settlement.
+- The raid thrall roll depends on the seed, the turn and the village. The engine preview shows the exact result.
 
 #### Founding Settlements
 - A warband on open land leads settlers from one of the faction's settlements.
@@ -229,7 +234,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 - **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
 - **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12.
-- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Zealot 2, Merchant 3, Steadfast 4). After that limit, a Berserker raids or razes, a Zealot razes, and the others raid. A bot marches to a village within 9 hexes of its home when it has no war march.
+- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). Merchant and Steadfast bots with 2 village settlements demand tribute from one village first. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
 - **Bot Founding**: A bot founds only with 800 Silver above the cost and no village within 9 hexes. A bot keeps at most 4 settlements this way.
 - **Bot Strength Estimate**: Captured villages and founded settlements add no strength.
 
@@ -319,6 +324,7 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
 ### 4.3 Tamper-Resistant Save Format (`.raventide`)
 - **Pipeline inside `packages/sim-wasm`**:
   1. Canonicalize `GameState` JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `stateHash`, `mode: sp|mp`, optional MP turn hash chain).
+     - The current `formatVersion` and `schemaVersion` are 3. Older saves do not load.
   2. Compress payload (`flate2` deflate).
   3. Generate random 16-byte `salt` + 12-byte `nonce` (sourced from browser CSPRNG passed into WASM).
   4. Derive 256-bit key via HKDF-SHA256 from `(compiled build key material inside WASM, salt, header AAD)`.

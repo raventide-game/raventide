@@ -52,6 +52,7 @@ const EXPECTED_UNDOABLE: Record<GameCommand["type"], boolean> = {
   RAID_VILLAGE: false,
   CAPTURE_VILLAGE: false,
   RAZE_VILLAGE: false,
+  DEMAND_TRIBUTE: false,
   FOUND_SETTLEMENT: false,
   SET_CULT_FOCUS: true,
   CHOOSE_FAITH_PATH: false,

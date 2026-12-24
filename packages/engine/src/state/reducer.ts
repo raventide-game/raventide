@@ -157,6 +157,7 @@ import {
   foundSettlement,
   placeVillages,
   regrowVillages,
+  collectTribute,
   resolveVillageAction,
   type Village
 } from "../systems/villages.js";
@@ -341,7 +342,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftState: GameState = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     seed,
     mapId: config.mapId,
     turn: 1,
@@ -385,6 +386,20 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   };
 }
 
+const VILLAGE_COMMAND_ACTION = {
+  RAID_VILLAGE: "RAID",
+  CAPTURE_VILLAGE: "CAPTURE",
+  RAZE_VILLAGE: "RAZE",
+  DEMAND_TRIBUTE: "TRIBUTE"
+} as const;
+
+const VILLAGE_EVENT_KIND = {
+  RAID: "VILLAGE_RAIDED",
+  CAPTURE: "VILLAGE_CAPTURED",
+  RAZE: "VILLAGE_RAZED",
+  TRIBUTE: "VILLAGE_TRIBUTARY"
+} as const;
+
 function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SET_WARBAND_DRILL") {
     return cmd.enabled ? 4 : 0;
@@ -393,6 +408,7 @@ function commandPhase(cmd: GameCommand): number {
     cmd.type === "RAID_VILLAGE" ||
     cmd.type === "CAPTURE_VILLAGE" ||
     cmd.type === "RAZE_VILLAGE" ||
+    cmd.type === "DEMAND_TRIBUTE" ||
     cmd.type === "FOUND_SETTLEMENT"
   ) {
     return 3;
@@ -872,7 +888,12 @@ function executeCommandInPlace(
     return false;
   }
 
-  if (cmd.type === "RAID_VILLAGE" || cmd.type === "CAPTURE_VILLAGE" || cmd.type === "RAZE_VILLAGE") {
+  if (
+    cmd.type === "RAID_VILLAGE" ||
+    cmd.type === "CAPTURE_VILLAGE" ||
+    cmd.type === "RAZE_VILLAGE" ||
+    cmd.type === "DEMAND_TRIBUTE"
+  ) {
     if (!map) {
       throw new Error(`Map '${state.mapId}' is required to execute ${cmd.type}`);
     }
@@ -889,16 +910,21 @@ function executeCommandInPlace(
       throw new Error(`Faction ${cmd.factionId} has no warband ${cmd.warbandId}`);
     }
     const village = land.villages[vIdx]!;
-    const action = cmd.type === "RAID_VILLAGE" ? "RAID" : cmd.type === "CAPTURE_VILLAGE" ? "CAPTURE" : "RAZE";
+    const action = VILLAGE_COMMAND_ACTION[cmd.type];
     const result = resolveVillageAction({
-      state: { turn: state.turn, warbands: warbandList, sieges: siegeList },
+      state: {
+        seed: state.seed,
+        turn: state.turn,
+        warbands: warbandList,
+        sieges: siegeList,
+        factions: [...factionMap.values()]
+      },
       map,
       faction,
       warband: warbandList[wbIdx]!,
       village,
       action,
-      settlements: settlementList,
-      rng: m7.rng
+      settlements: settlementList
     });
     factionMap.set(cmd.factionId, result.faction);
     warbandList[wbIdx] = result.warband;
@@ -915,7 +941,7 @@ function executeCommandInPlace(
     batchTracker?.villagesTakenBy.set(cmd.villageId, cmd.factionId);
     events.push({
       turn: state.turn,
-      kind: action === "RAID" ? "VILLAGE_RAIDED" : action === "CAPTURE" ? "VILLAGE_CAPTURED" : "VILLAGE_RAZED",
+      kind: VILLAGE_EVENT_KIND[action],
       message: result.message
     });
     return action === "CAPTURE";
@@ -2675,6 +2701,7 @@ export function applyTurnBatch(
       }
     });
   }
+  const tributeVillages = collectTribute(land.villages, factionMap, mutableSettlements, siegeResult.sieges);
   const nextCovertCooldowns = pruneExpiredCovertCooldowns(m7.covertCooldowns, nextTurn);
 
   const nextFactions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -2717,7 +2744,7 @@ export function applyTurnBatch(
     warbands: nextWarbands,
     voyages: nextVoyages,
     sieges: nextSieges,
-    villages: regrowVillages(land.villages),
+    villages: regrowVillages(tributeVillages),
     ruins: land.ruins,
     delayedConsequences: remainingDelayed,
     diplomaticRelations: m7.relations,
