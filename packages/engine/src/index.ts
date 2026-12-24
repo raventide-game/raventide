@@ -412,6 +412,7 @@ export {
 } from "./systems/dilemmaCatalog.js";
 export {
   DILEMMA_DEADLINE_TURNS,
+  DILEMMA_MIN_GAP_TURNS,
   dilemmaTurnsRemaining,
   DILEMMA_TRIGGER_CHANCE_PCT,
   applyDilemmaEffectBundle,

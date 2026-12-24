@@ -50,6 +50,7 @@ export interface DilemmaHistoryEntry {
 
 export const DILEMMA_TRIGGER_CHANCE_PCT = 14;
 export const DILEMMA_DEADLINE_TURNS = 6;
+export const DILEMMA_MIN_GAP_TURNS = 6;
 
 function assertSafeInt(val: number, label: string): number {
   if (!Number.isSafeInteger(val)) {
@@ -624,7 +625,13 @@ export function resolveReligionAndDilemmasForTurn(
     };
 
     // 4. Weighted seeded-RNG dilemma roll when inbox is clear (Turn 2+)
-    if (nextTurn >= 6 && pendingDilemmas.length === 0 && primaryHold) {
+    const lastDilemmaTurn = Math.max(-DILEMMA_MIN_GAP_TURNS, ...dilemmaHistory.map((h) => h.lastTriggeredTurn));
+    if (
+      nextTurn >= 6 &&
+      pendingDilemmas.length === 0 &&
+      primaryHold &&
+      nextTurn - lastDilemmaTurn >= DILEMMA_MIN_GAP_TURNS
+    ) {
       const roll = rng.nextInt(100);
       if (roll < DILEMMA_TRIGGER_CHANCE_PCT) {
         // Choose highest thrall-risk settlement if evaluating THRALL_UPRISING, otherwise capital/primary hold

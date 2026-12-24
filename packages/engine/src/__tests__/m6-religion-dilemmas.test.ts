@@ -1418,7 +1418,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
     // Put all other dilemmas on cooldown so only harbor/thrall dilemmas remain eligible
     const fullHistory = DILEMMA_CATALOG.filter(
       (d) => d.id !== "WHALE_BEACHING" && d.id !== "THRALL_RUNAWAYS"
-    ).map((d) => ({ dilemmaId: d.id, lastTriggeredTurn: 5 }));
+    ).map((d) => ({ dilemmaId: d.id, lastTriggeredTurn: 10 }));
     const colonyFaction: FactionState = {
       ...state.factions.find((f) => f.id === "clan-bjorn")!,
       dilemmaHistory: fullHistory
@@ -1428,7 +1428,7 @@ describe("M6 Religion & Dynamic Event Dilemmas", () => {
       const fMap = new Map<string, FactionState>([[colonyFaction.id, { ...colonyFaction }]]);
       const sList: Settlement[] = [{ ...inlandCapital }, { ...coastalThrallColony }];
       resolveReligionAndDilemmasForTurn(
-        6,
+        20,
         "Spring",
         0,
         Xoshiro128StarStar.fromSeed(seed),
