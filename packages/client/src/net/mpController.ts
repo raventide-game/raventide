@@ -43,6 +43,7 @@ import {
   type PeerSigningIdentity,
   type WebRtcMeshOptions
 } from "./webrtcMesh";
+import { DEFAULT_PLAYER_NAME } from "../setup/gameSetup";
 
 export interface LobbyPeerEntry {
   readonly peerId: PeerId;
@@ -89,7 +90,6 @@ function hasWebCryptoSubtle(): boolean {
   );
 }
 
-const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/g;
 const FORBIDDEN_NAMES = new Set<string>(["__proto__", "constructor", "prototype"]);
 const textEncoder = new TextEncoder();

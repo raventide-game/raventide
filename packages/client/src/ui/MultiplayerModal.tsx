@@ -13,6 +13,7 @@ import {
   type ManualSdpAnswerResult,
   type ManualSdpOfferResult
 } from "../net/transport";
+import { DEFAULT_PLAYER_NAME } from "../setup/gameSetup";
 import { CAMERA_BLOCKED_KEYS, getFocusableElements } from "./modalShared";
 
 export interface MultiplayerModalProps {
@@ -47,7 +48,6 @@ type MpModalTab = "room" | "manual-sdp";
 
 const MP_MODAL_TABS: readonly MpModalTab[] = ["room", "manual-sdp"];
 
-const DEFAULT_PLAYER_NAME = "Jarl Bjorn";
 
 const MAX_SEED = 0xffffffff;
 
@@ -556,7 +556,7 @@ export function MultiplayerModal({
                       data-testid="mp-player-name"
                       value={playerNameInput}
                       onChange={(ev) => setPlayerNameInput(ev.target.value)}
-                      placeholder="Jarl Bjorn"
+                      placeholder={DEFAULT_PLAYER_NAME}
                     />
                   </div>
 
