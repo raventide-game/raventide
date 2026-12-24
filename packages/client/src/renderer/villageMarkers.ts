@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { AxialCoord, Village } from "@raventide/engine";
 import { isVillageRaided } from "../ui/villageView";
 import { WATER_LEVEL, type TerrainField } from "./terrainMath";
+import { factionPalette } from "./warbandRenderer";
 
 export interface VillageMarkersBundle {
   readonly group: THREE.Group;
@@ -36,9 +37,11 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
   const wallGeometry = new THREE.BoxGeometry(0.22, 0.16, 0.22);
   const roofGeometry = new THREE.ConeGeometry(0.19, 0.18, 4);
   const ruinGeometry = new THREE.CylinderGeometry(0.3, 0.34, 0.05, 6);
+  const tributeGeometry = new THREE.TorusGeometry(0.34, 0.035, 4, 16).rotateX(Math.PI / 2);
   const wallMaterial = new THREE.MeshLambertMaterial({ color: WALL_COLOUR });
   const roofMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const ruinMaterial = new THREE.MeshLambertMaterial({ color: RUIN_COLOUR });
+  const tributeMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const identity = new THREE.Quaternion();
   const unit = new THREE.Vector3(1, 1, 1);
   const hidden = new THREE.Vector3(0, 0, 0);
@@ -95,6 +98,7 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
       const walls: Piece[] = [];
       const roofs: Piece[] = [];
       const stones: Piece[] = [];
+      const tribute: Piece[] = [];
       for (const village of villages) {
         const at = anchor(village.coord);
         if (!at) continue;
@@ -102,6 +106,10 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
         for (const [ox, oz] of HUT_OFFSETS) {
           walls.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.08, oz), colour: null });
           roofs.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.25, oz), colour: roofColour });
+        }
+        if (village.tributaryOf) {
+          const overlord = new THREE.Color(factionPalette(village.tributaryOf).primary);
+          tribute.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.02, 0), colour: overlord });
         }
       }
       for (const coord of ruins) {
@@ -112,6 +120,7 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
       addPieces(wallGeometry, wallMaterial, walls);
       addPieces(roofGeometry, roofMaterial, roofs);
       addPieces(ruinGeometry, ruinMaterial, stones);
+      addPieces(tributeGeometry, tributeMaterial, tribute);
     },
     setVisibility(tiers): void {
       tilesVisible = tiers;
@@ -119,8 +128,8 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
     },
     dispose(): void {
       clear();
-      for (const geometry of [wallGeometry, roofGeometry, ruinGeometry]) geometry.dispose();
-      for (const material of [wallMaterial, roofMaterial, ruinMaterial]) material.dispose();
+      for (const geometry of [wallGeometry, roofGeometry, ruinGeometry, tributeGeometry]) geometry.dispose();
+      for (const material of [wallMaterial, roofMaterial, ruinMaterial, tributeMaterial]) material.dispose();
     }
   };
 }
