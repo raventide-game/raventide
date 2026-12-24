@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildLobbyStartMessage,
   computeSlotsHash,
@@ -38,6 +38,20 @@ import {
   type WebSocketLike
 } from "../net/webrtcMesh";
 import { MultiplayerController } from "../net/mpController";
+
+class InertWebSocket {
+  readonly readyState = 0;
+  onopen = null;
+  onmessage = null;
+  onerror = null;
+  onclose = null;
+  send(): void {}
+  close(): void {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", InertWebSocket);
+});
 
 class FakeBroadcastBus {
   private readonly channels = new Map<string, Set<FakeBroadcastChannel>>();
