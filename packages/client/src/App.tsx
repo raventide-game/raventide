@@ -108,6 +108,7 @@ import {
   type TurnResult,
   type Village,
   type VillageInteraction,
+  getCoalitionLeader,
   isSeaIced
 } from "@raventide/engine";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -149,6 +150,7 @@ import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SETTLEMENT_KIND_LABEL, SettlementDrawer } from "./ui/SettlementDrawer";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
+import { CoalitionBanner } from "./ui/CoalitionBanner";
 import { buildVillageSummary } from "./ui/villageView";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
@@ -1998,6 +2000,8 @@ export function App() {
       setSiegeFeedback({ kind: "err", message: msg });
     }
   };
+
+  const coalitionLeaderId = getCoalitionLeader(gameState);
 
   const handleVillageAction = (action: VillageInteraction, warbandId: string, villageId: string) => {
     const base = { factionId: activeFactionId, warbandId, villageId };
@@ -4413,6 +4417,11 @@ export function App() {
         />
       )}
 
+      {coalitionLeaderId !== null && (
+        <CoalitionBanner
+          leaderName={gameState.factions.find((f) => f.id === coalitionLeaderId)?.name ?? coalitionLeaderId}
+        />
+      )}
       <div className="hud-bottom-bar">
         <div className="hud-subtitle" data-testid="map-label">
           {hexMap.name} · {hexMap.tiles.length} Hexes

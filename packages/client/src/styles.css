@@ -3348,3 +3348,19 @@ body,
     overflow-x: auto;
   }
 }
+
+.coalition-banner {
+  position: absolute;
+  top: calc(var(--band-height) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid #b3261e;
+  background: #2a1f14;
+  color: #f4dfba;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
