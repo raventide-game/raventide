@@ -291,7 +291,7 @@ export function TopBand({
         </Tooltip>
         </div>
         {advance && (
-          <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Ends the month. Bots take their turns, then the economy resolves.`}>
+          <Tooltip content={`${advance.label.replace(/\.+$/, "")}. Bots take their turns, then the economy resolves.`}>
             <button
               type="button"
               className="band-btn band-btn-primary"

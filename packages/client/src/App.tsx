@@ -3134,7 +3134,7 @@ export function App() {
           isMpMatch
             ? null
             : {
-                label: advancingTurn ? "Resolving Bots..." : "Advance Month",
+                label: advancingTurn ? "Resolving Bots..." : "End turn",
                 busy: advancingTurn,
                 disabled: advancingTurn || (battleModalOpen && battleModalLocked),
                 onClick: () => void handleAdvanceSeason()
@@ -3379,6 +3379,7 @@ export function App() {
             <span className="hud-section-title" tabIndex={-1} data-testid="band-panel-heading">
               {bandPanel === "army" ? "Army" : "Holds"}
             </span>
+        renownTarget={gameState.victoryRules.renownTarget}
             <button
               type="button"
               className="band-panel-close"

@@ -12,7 +12,7 @@ const CHIPS: [string, string | RegExp, string][] = [
 
 const BUTTONS: [string, string][] = [
   ["undo-btn", "Nothing to undo this turn"],
-  ["advance-season-btn", "Advance Month"],
+  ["advance-season-btn", "End turn"],
   ["band-btn-save", "Save / Load"],
   ["band-btn-progression", "Progression"],
   ["band-btn-religion", "Faith: Choose Cult"],
