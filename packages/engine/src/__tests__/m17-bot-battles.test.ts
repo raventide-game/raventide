@@ -163,8 +163,8 @@ describe("M17 bot assaults", () => {
       const hold = state.settlements.find((s) => s.factionId === "a")!;
       return { ...state, settlements: [...state.settlements, { ...hold, id: "a-second", coord: { q: 0, r: 0 } }] };
     };
-    expect(assaults(contested(30))).toHaveLength(0);
-    expect(assaults(contested(72))).toHaveLength(1);
+    expect(assaults(contested(35))).toHaveLength(0);
+    expect(assaults(contested(36))).toHaveLength(1);
   });
 
   it("captures the hold when the assault wins", () => {

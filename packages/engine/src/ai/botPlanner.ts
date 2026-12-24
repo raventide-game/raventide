@@ -195,7 +195,7 @@ interface PersonalityProfile {
 const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>> = {
   BERSERKER_RAIDER: {
     traditionPriority: ["AXE", "SEA", "HEARTH", "THING"],
-    sciencePriority: ["METALLURGY", "SHIPBUILDING", "ENGINEERING", "AGRICULTURE"],
+    sciencePriority: ["AGRICULTURE", "SHIPBUILDING", "ENGINEERING", "METALLURGY"],
     buildingPriority: [
       "TRAINING_YARD",
       "ARCHERY_RANGE",
@@ -210,8 +210,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     hallUpgradePriority: false,
     recruitOrder: ["HUSKARLS", "AXEMEN", "ARCHERS", "SPEARMEN"],
     recruitSilverReserve: 0,
-    covertMinSilver: 120,
-    maxSimultaneousWars: 2,
+    covertMinSilver: 400,
+    maxSimultaneousWars: 1,
     attackRatio: 1.1
   },
   CUNNING_OPPORTUNIST: {
@@ -231,7 +231,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     hallUpgradePriority: false,
     recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS", "SHIP_CREW"],
     recruitSilverReserve: 60,
-    covertMinSilver: 65,
+    covertMinSilver: 150,
     maxSimultaneousWars: 1,
     attackRatio: 1.3
   },
@@ -240,24 +240,23 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     sciencePriority: ["SHIPBUILDING", "AGRICULTURE", "ENGINEERING", "METALLURGY"],
     buildingPriority: [
       "TRADING_POST",
-      "WHARF",
       "FARMSTEAD",
-      "GRANARY",
       "LUMBER_CAMP",
       "RUNESTONE",
+      "GRANARY",
       "PALISADE",
       "IRON_MINE",
-      "SHIPYARD"
+      "WHARF"
     ],
     hallUpgradePriority: false,
     recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN", "SHIP_CREW"],
-    recruitSilverReserve: 240,
+    recruitSilverReserve: 100,
     covertMinSilver: 220,
-    maxSimultaneousWars: 0,
-    attackRatio: 1.5
+    maxSimultaneousWars: 1,
+    attackRatio: 1.3
   },
   STEADFAST_BUILDER: {
-    traditionPriority: ["HEARTH", "THING", "SEA", "AXE"],
+    traditionPriority: ["THING", "HEARTH", "SEA", "AXE"],
     sciencePriority: ["ENGINEERING", "AGRICULTURE", "METALLURGY", "SHIPBUILDING"],
     buildingPriority: [
       "PALISADE",
@@ -271,24 +270,24 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "TRADING_POST"
     ],
     hallUpgradePriority: true,
-    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN"],
-    recruitSilverReserve: 120,
+    recruitOrder: ["HUSKARLS", "SPEARMEN", "ARCHERS", "AXEMEN"],
+    recruitSilverReserve: 0,
     covertMinSilver: 220,
     maxSimultaneousWars: 1,
-    attackRatio: 1.4
+    attackRatio: 1.25
   },
   FAITH_ZEALOT: {
-    traditionPriority: ["THING", "AXE", "HEARTH", "SEA"],
+    traditionPriority: ["AXE", "SEA", "HEARTH", "THING"],
     sciencePriority: ["ENGINEERING", "METALLURGY", "AGRICULTURE", "SHIPBUILDING"],
     buildingPriority: [
-      "SHRINE",
-      "CHURCH",
-      "RUNESTONE",
       "TRAINING_YARD",
       "PALISADE",
       "FARMSTEAD",
+      "GRANARY",
+      "LUMBER_CAMP",
       "IRON_MINE",
-      "GRANARY"
+      "SHRINE",
+      "CHURCH"
     ],
     hallUpgradePriority: false,
     recruitOrder: ["SPEARMEN", "HUSKARLS", "ARCHERS"],
@@ -335,7 +334,7 @@ const BOT_LONG_WAR_AGE = 30;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
 const BOT_ASSAULT_MIN_SIEGE_TURNS = 24;
-const BOT_ASSAULT_CONTESTED_SIEGE_TURNS = 72;
+const BOT_ASSAULT_CONTESTED_SIEGE_TURNS = 36;
 const COVERT_DETECTION_RENOWN_RESERVE = 4;
 const BOT_VILLAGE_MARCH_RADIUS = 9;
 const BOT_MINOR_TARGET_PENALTY = 12;
@@ -782,6 +781,10 @@ function minSiegeTurns(state: GameState): number {
   return new Set(full.map((s) => s.factionId)).size < full.length
     ? BOT_ASSAULT_CONTESTED_SIEGE_TURNS
     : BOT_ASSAULT_MIN_SIEGE_TURNS;
+}
+
+function isMilitaryPact(treaty: ProposalTreatyKind): boolean {
+  return treaty === "NAP" || treaty === "DEFENSIVE_PACT" || treaty === "ALLIANCE";
 }
 
 function computeFactionStrengths(state: GameState): Map<FactionId, number> {
@@ -1341,7 +1344,11 @@ export class TsBotPlanner implements IBotPlanner {
           const rivalFaith = shadow.faithByFaction.get(rival.id) ?? rival.religion.faithPath;
           const faithClash = isFaithRival(effectiveFaith, rivalFaith);
           // Before Christian Arrival, zealots only skirmish if trust is sour; once faith is chosen, crusade against rival faiths
-          if (!faithClash && !(effectiveFaith !== "NORSE_TRADITIONAL" && rivalFaith !== effectiveFaith)) {
+          if (
+            otherFactions.length > 1 &&
+            !faithClash &&
+            !(effectiveFaith !== "NORSE_TRADITIONAL" && rivalFaith !== effectiveFaith)
+          ) {
             continue;
           }
           const score =
@@ -1571,6 +1578,9 @@ export class TsBotPlanner implements IBotPlanner {
         proposal.fromFactionId === getCoalitionLeader(state)
       );
 
+      if (otherFactions.length === 1 && isMilitaryPact(proposal.treaty)) {
+        accept = false;
+      }
       if (accept && !canAcceptProposalNow(shadow.relations, proposal, factionId)) {
         accept = false;
       }
@@ -2450,6 +2460,7 @@ export class TsBotPlanner implements IBotPlanner {
 
       if (
         candidate !== null &&
+        !(otherFactions.length === 1 && isMilitaryPact(candidate)) &&
         canProposeTreatyNow(shadow.relations, shadow.proposals, factionId, target.id, candidate)
       ) {
         planned.push({ targetFactionId: target.id, treaty: candidate });
@@ -2737,27 +2748,7 @@ export class TsBotPlanner implements IBotPlanner {
     // Build personality-aware building priority list (Zealot avoids pre-conversion Shrine if planning Christian)
     const buildOrder: readonly BuildingKind[] =
       personality === "FAITH_ZEALOT"
-        ? desiredFaith === "CHRISTIAN"
-          ? [
-              "CHURCH",
-              "RUNESTONE",
-              "TRAINING_YARD",
-              "PALISADE",
-              "FARMSTEAD",
-              "IRON_MINE",
-              "GRANARY",
-              "LUMBER_CAMP"
-            ]
-          : [
-              "SHRINE",
-              "RUNESTONE",
-              "TRAINING_YARD",
-              "PALISADE",
-              "FARMSTEAD",
-              "IRON_MINE",
-              "GRANARY",
-              "LUMBER_CAMP"
-            ]
+        ? profile.buildingPriority.filter((k) => k !== (desiredFaith === "CHRISTIAN" ? "SHRINE" : "CHURCH"))
         : profile.buildingPriority;
     const trackBuildOrder = buildOrder.filter((kind) => getBuildingTrack(kind) === track);
 

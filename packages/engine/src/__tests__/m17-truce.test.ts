@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyCommand,
+  applyTurnBatch,
   createInitialState,
   declareWar,
   diplomacyPairKey,
@@ -81,5 +82,51 @@ describe("M17 peace acceptance", () => {
   it.each(["MERCHANT_JARL", "STEADFAST_BUILDER"] as const)("%s refuses an early peace at even strength", (p) => {
     expect(offered(p, 10)).toBe(false);
     expect(offered(p, 30)).toBe(true);
+  });
+});
+
+describe("M17 lone rival", () => {
+  const offersPact = (ids: string[]) =>
+    new TsBotPlanner()
+      .planFactionTurn(game(ids, "STEADFAST_BUILDER"), map, "a")
+      .some((c) => c.type === "PROPOSE_TREATY" && c.treaty !== "TRADE_PACT");
+
+  it("never offers its only rival a military pact", () => {
+    expect(offersPact(["a", "b"])).toBe(false);
+    expect(offersPact(["a", "b", "c"])).toBe(true);
+  });
+
+  it("refuses a military pact from its only rival", () => {
+    const state: GameState = {
+      ...game(["a", "b"], "STEADFAST_BUILDER"),
+      turn: 5,
+      diplomaticProposals: [
+        { id: "p", fromFactionId: "b", toFactionId: "a", treaty: "NAP", createdTurn: 4, expiresTurn: 10 }
+      ]
+    };
+    const cmds = new TsBotPlanner().planFactionTurn(state, map, "a");
+    expect(cmds.some((c) => c.type === "RESPOND_TREATY" && c.accept)).toBe(false);
+  });
+
+  it("goes to war in a Zealot against Steadfast duel", () => {
+    let state = createInitialState(
+      {
+        seed: 3,
+        mapId: map.id,
+        factions: [
+          { id: "a", name: "a", isHuman: false, botPersonality: "FAITH_ZEALOT" },
+          { id: "b", name: "b", isHuman: false, botPersonality: "STEADFAST_BUILDER" }
+        ]
+      },
+      map
+    );
+    const planner = new TsBotPlanner();
+    let wars = 0;
+    for (let i = 0; i < 80 && wars === 0; i++) {
+      const res = applyTurnBatch(state, { turn: state.turn, commands: planner.planAllBotsTurn(state, map) }, map);
+      wars += res.events.filter((e) => e.kind === "WAR_DECLARED").length;
+      state = res.state;
+    }
+    expect(wars).toBeGreaterThan(0);
   });
 });
