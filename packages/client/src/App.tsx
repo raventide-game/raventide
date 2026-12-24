@@ -3614,6 +3614,31 @@ export function App() {
             </>
           )}
 
+          {gameState.villages.some((v) => isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, v.coord)) && (
+            <>
+              <div className="hud-section-label">Villages</div>
+              <div className="hud-warband-list">
+                {gameState.villages
+                  .filter((v) => isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, v.coord))
+                  .map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className="hud-warband-btn"
+                      data-testid={`focus-village-${v.id}`}
+                      onClick={() => sceneRef.current?.focusStart(v.coord)}
+                    >
+                      <span className="hud-wb-name">
+                        {v.name}
+                        {v.tributaryOf !== undefined && " · tributary"}
+                      </span>
+                      <span className="hud-wb-mp">{v.population} people</span>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+
           {!humanDefeated && (
             <>
               <div className="hud-section-label">Start Holds</div>
