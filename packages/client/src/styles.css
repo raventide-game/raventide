@@ -746,8 +746,8 @@ body,
 }
 
 .cost-icon .ui-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .building-requirement {
@@ -778,6 +778,10 @@ body,
 }
 
 .building-name {
+  margin-top: 4px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #2a1f14;
   font-size: 0.8rem;
   font-weight: 600;
   color: #f0dec0;
@@ -3273,11 +3277,6 @@ body,
   .app-shell {
     --band-height: 56px;
   }
-
-  .band-btn,
-  .band-res,
-  .cam-btn,
-  .hud-chip,
 }
 
 @media (pointer: coarse) and (max-width: 1279px) {
@@ -3285,8 +3284,13 @@ body,
     --band-height: 96px;
   }
 }
-  .hud-btn,
+
 @media (pointer: coarse) {
+  .band-btn,
+  .band-res,
+  .cam-btn,
+  .hud-chip,
+  .hud-btn,
   .hud-btn-secondary,
   .hud-warband-btn,
   .band-panel-close {
@@ -3324,11 +3328,6 @@ body,
     scrollbar-width: none;
   }
 
-  .top-band {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "left"
-      "center"
   .hud-bottom-bar {
     max-width: calc(100vw - 16px);
   }
@@ -3344,6 +3343,11 @@ body,
     display: none;
   }
 
+  .top-band {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "left"
+      "center"
       "actions";
     align-content: center;
     row-gap: 4px;
