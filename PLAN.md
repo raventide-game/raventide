@@ -36,9 +36,14 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
     - Faith Hegemony counts the same holds as High King.
     - Saga of Renown needs at least one settlement of any kind.
   - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity or Resist & Fight Christianity) hold a strict majority of settlements. Freedom of Faith (Syncretic) does not qualify. One faction in that group must hold more than half of the group's settlements and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
-  - **Saga of Renown**: a faction wins when it reaches the renown target (default 5000). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
+  - **Saga of Renown**: a faction wins when it reaches the renown target (default 3500). If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
   - The check runs at the end of each turn. The first win is kept, and the game can continue after a win.
+  - **Renown sources**: each turn logs one `RENOWN_GAINED` event per faction that gains renown. The event lists the amount per source.
+  - **Coalition**: a leader holds at least 40% of full holds, or has at least 70% of the renown target.
+    - The game logs `COALITION_FORMED` and `COALITION_DISSOLVED` with the leader.
+    - A coalition needs at least 3 factions that hold a full hold.
+    - A coalition gives no resource bonus. It changes only bot decisions.
 
 ---
 
@@ -237,10 +242,17 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Pre-Battle Command UI**: Terrain, season, scouted enemy intel, **Battle Doctrine** (*Shield Wall*, *Hit-and-Run Skirmish*, *Wedge Charge*, *Forest Ambush*, *Feigned Retreat*) + per-group orders (*Skirmish / Focus Ranged / Hold / Flank*).
 - **Tick-Based Resolution (20–40 micro-rounds)**: Simulates distance bands (`Far → Mid → Skirmish → Melee`), regiment speed (fast archers kiting slow infantry in Hit-and-Run until arrows/terrain run out), armor vs pierce, stamina, morale/rout, terrain/elevation, gear tier, and soldier XP ranks. Outputs compact phase-by-phase replay frames for visual playback.
 - **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ramming Run*, *Grapple & Board* using embarked warriors).
+- **Auto-Resolve**: Bots do not use the tick simulator. The engine resolves their battles from unit count, gear, fortification, height, river crossing, rations and a seeded roll of plus or minus 15%.
 - **Multi-Turn Sieges**: Encirclement cuts external food/water (coastal towns also need Naval Blockade). Tracks **Provisions** and Defender **Rationing Policy** (*Full / Half / Starvation* — extending survival turns at explicit penalties to garrison combat efficiency, worker output, morale, and unrest). Supports siege equipment construction, Sally Out, Starve Out, and Wall Assault.
 
 ### 3.9 Diplomacy, Covert Politics & AI Bots
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
+- **Peace Truce**: A Peace Treaty starts a truce of 30 turns. Neither faction can declare war during the truce. A call to arms does not break a truce.
+- **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
+- **Bot Battles**: A bot attacks an adjacent hostile warband on land if its strength ratio is high enough. The ratios are Berserker 1.1, Zealot 1.2, Steadfast 1.25, Merchant 1.3 and Cunning 1.3.
+- **Bot Assaults**: A bot assaults a besieged hold if its ratio exceeds the battle ratio by 0.2. The siege must be 24 turns old. The age is 36 turns after any faction holds 2 full holds.
+- **Bot Coalition**: While a coalition exists, a bot declares war only on the leader. A bot that has no war slot gets one slot. A bot accepts peace with the leader only below 50% of the leader's strength.
+- **Bot Lone Rival**: If a bot has only one rival, it does not propose or accept a military pact. A Zealot then ignores the faith condition for war.
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 - **Bot Seat Order (M14)**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
