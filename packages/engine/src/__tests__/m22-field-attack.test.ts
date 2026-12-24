@@ -124,13 +124,25 @@ describe("M22 bot battle plans", () => {
     const steady = applyBotBattlePlan(input, 1, "STEADFAST_BUILDER");
     expect(steady.defenderDoctrine).toBe("SHIELD_WALL");
     expect(steady.defenders.map((r) => r.order)).toEqual(["HOLD", "FOCUS_RANGED", "HOLD"]);
-    expect(applyBotBattlePlan(input, 1, "MERCHANT_JARL").defenderDoctrine).toBe("HIT_AND_RUN");
+    expect(applyBotBattlePlan(input, 0, "MERCHANT_JARL").attackerDoctrine).toBe("HIT_AND_RUN");
+  });
+
+  it("holds a shield wall on defense unless the bot is aggressive", () => {
+    const input = fieldInput();
+    for (const p of ["MERCHANT_JARL", "CUNNING_OPPORTUNIST", "STEADFAST_BUILDER"] as const) {
+      const plan = applyBotBattlePlan(input, 1, p);
+      expect(plan.defenderDoctrine).toBe("SHIELD_WALL");
+      expect(plan.defenders.map((r) => r.order)).toEqual(["HOLD", "FOCUS_RANGED", "HOLD"]);
+    }
+    const zealot = applyBotBattlePlan(input, 1, "FAITH_ZEALOT");
+    expect(zealot.defenderDoctrine).toBe("WEDGE_CHARGE");
+    expect(zealot.defenders.map((r) => r.order)).toEqual(["FLANK", "FOCUS_RANGED", "FLANK"]);
   });
 
   it("falls back from Hit and Run without bows and ambushes from dense forest when cunning", () => {
     const input = fieldInput();
-    const noBows = { ...input, defenders: input.defenders.filter((r) => r.kind !== "ARCHERS") };
-    expect(applyBotBattlePlan(noBows, 1, "MERCHANT_JARL").defenderDoctrine).toBe("SHIELD_WALL");
+    const noBows = { ...input, attackers: input.attackers.filter((r) => r.kind !== "ARCHERS") };
+    expect(applyBotBattlePlan(noBows, 0, "MERCHANT_JARL").attackerDoctrine).toBe("SHIELD_WALL");
     const forest = applyBotBattlePlan({ ...input, terrain: "DENSE_FOREST" }, 1, "CUNNING_OPPORTUNIST");
     expect(forest.defenderDoctrine).toBe("FOREST_AMBUSH");
   });

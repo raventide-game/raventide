@@ -23,6 +23,7 @@ import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.
 import type { HexMap } from "../maps/grid.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import { autoResolveLandBattle, computeBattleStrengths } from "../combat/autoResolve.js";
+import { isAggressiveBot } from "../combat/deployment.js";
 import type { LandBattleResult } from "../combat/types.js";
 import { getCoalitionLeader } from "../systems/victory.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
@@ -102,6 +103,7 @@ import {
 } from "../systems/religion.js";
 import {
   buildSiegeAssaultInput,
+  buildSiegeSallyOutInput,
   buildWarbandBattleInput,
   hasSiegeDefenders,
   SIEGE_EQUIPMENT_SPECS,
@@ -1099,6 +1101,11 @@ export class TsBotPlanner implements IBotPlanner {
     const shadow = createBatchShadow(state);
     const strengths = computeFactionStrengths(state);
     const allCommands: GameCommand[] = [];
+    for (const cmd of preQueuedCommands ?? []) {
+      if (cmd.type !== "RESOLVE_SIEGE_ASSAULT") continue;
+      const siege = state.sieges.find((sg) => sg.id === cmd.siegeId);
+      if (siege) shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
+    }
 
     const preQueuedByFaction = new Map<FactionId, GameCommand[]>();
     if (preQueuedCommands && preQueuedCommands.length > 0) {
@@ -2088,6 +2095,13 @@ export class TsBotPlanner implements IBotPlanner {
       }
     }
 
+    if (isAggressiveBot(personality) && !commands.some((c) => c.type === "RESOLVE_DILEMMA")) {
+      for (const s of ownedSettlements) {
+        const sally = this.planBotSally(state, map, s, profile, shadow, commands);
+        if (sally) commands.push(sally);
+      }
+    }
+
     return commands.filter(
       (c) => c.type !== "SET_SIEGE_RATIONS" || shadow.sieges.some((sg) => sg.settlementId === c.settlementId)
     );
@@ -2280,6 +2294,62 @@ export class TsBotPlanner implements IBotPlanner {
       attackerWarbandId: wb.id,
       defenderWarbandId: best.id,
       result: best.result
+    };
+  }
+
+  private planBotSally(
+    state: GameState,
+    map: HexMap,
+    hold: Settlement,
+    profile: PersonalityProfile,
+    shadow: BatchShadow,
+    ownCommands: readonly GameCommand[]
+  ): GameCommand | null {
+    const siege = shadow.sieges.find((sg) => sg.settlementId === hold.id);
+    const garrison = state.warbands.filter(
+      (w) => w.factionId === hold.factionId && !w.embarked && axialEquals(w.coord, hold.coord)
+    );
+    const ordered = (id: string) =>
+      shadow.engagedWarbandIds.has(id) ||
+      shadow.orderedWarbandIds.has(id) ||
+      ownCommands.some((c) => "warbandId" in c && c.warbandId === id);
+    const reinforced = ownCommands.some(
+      (c) => c.type === "MOVE_WARBAND" && axialEquals(c.path[c.path.length - 1] ?? hold.coord, hold.coord)
+    );
+    if (
+      !siege ||
+      !state.sieges.some((sg) => sg.id === siege.id) ||
+      hold.lastSalliedTurn === state.turn ||
+      ordered(siege.besiegerWarbandId) ||
+      state.settlements.some(
+        (s) => s.factionId === hold.factionId && shadow.fallenSettlementIds.has(s.id) && hexDistance(s.coord, hold.coord) === 1
+      ) ||
+      reinforced ||
+      garrison.some((w) => w.fieldDrill || ordered(w.id)) ||
+      !hasSiegeDefenders(state, siege)
+    ) {
+      return null;
+    }
+    const input = buildSiegeSallyOutInput(state, siege, map, "WEDGE_CHARGE", "SHIELD_WALL");
+    const strengths = computeBattleStrengths(input);
+    if (strengths.attacker < strengths.defender * profile.attackRatio) {
+      return null;
+    }
+    const result = autoResolveLandBattle(input);
+    shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
+    for (const w of garrison) shadow.engagedWarbandIds.add(w.id);
+    const garrisonAlive = result.attackers.some((o) => o.remainingCount > 0);
+    const besiegerAlive = result.defenders.some((o) => o.remainingCount > 0);
+    if (besiegerAlive && !garrisonAlive) shadow.fallenSettlementIds.add(hold.id);
+    if (result.winner === "ATTACKER" || !besiegerAlive || !garrisonAlive) {
+      shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
+    }
+    return {
+      type: "RESOLVE_SIEGE_ASSAULT",
+      factionId: hold.factionId,
+      siegeId: siege.id,
+      result,
+      isSallyOut: true
     };
   }
 

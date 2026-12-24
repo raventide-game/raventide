@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyTurnBatch,
   autoResolveLandBattle,
+  buildSiegeAssaultInput,
   buildWarbandBattleInput,
   computeBattleStrengths,
   computeStateHash,
@@ -10,6 +11,7 @@ import {
   HexMap,
   hexNeighbors,
   isLandPassable,
+  proposeTreaty,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
   type BotPersonality,
@@ -172,5 +174,114 @@ describe("M17 bot assaults", () => {
     const cmds = new TsBotPlanner().planAllBotsTurn(state, map);
     const res = applyTurnBatch(state, { turn: state.turn, commands: cmds }, map);
     expect(res.events.some((e) => e.kind === "SETTLEMENT_CAPTURED")).toBe(true);
+  });
+});
+
+describe("M23 bot sallies", () => {
+  function besiegedState(personality: BotPersonality, besiegers: number): GameState {
+    const state = duel(1, 1, personality);
+    const hold = state.settlements.find((s) => s.factionId === "a")!;
+    const next = hexNeighbors(hold.coord).find((n) => {
+      const t = map.getTile(n);
+      return t !== undefined && isLandPassable(t) && !state.settlements.some((s) => s.coord.q === n.q && s.coord.r === n.r);
+    })!;
+    return {
+      ...state,
+      warbands: [soldiers("wb", "b", next, besiegers)],
+      sieges: [
+        {
+          id: `siege-${hold.id}-t1`,
+          settlementId: hold.id,
+          besiegerFactionId: "b",
+          besiegerWarbandId: "wb",
+          turnsUnderSiege: 1,
+          rationing: "FULL",
+          coastalBlockaded: false,
+          rams: 0,
+          towers: 0
+        }
+      ]
+    };
+  }
+  const sallies = (s: GameState) =>
+    new TsBotPlanner()
+      .planAllBotsTurn(s, map)
+      .filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.isSallyOut === true);
+
+  it("lets an aggressive bot sally against a weak besieger and the command applies", () => {
+    for (const p of ["BERSERKER_RAIDER", "FAITH_ZEALOT"] as const) {
+      const state = besiegedState(p, 5);
+      const cmds = new TsBotPlanner().planAllBotsTurn(state, map);
+      expect(sallies(state)).toHaveLength(1);
+      const res = applyTurnBatch(state, { turn: state.turn, commands: cmds }, map);
+      const hold = res.state.settlements.find((s) => s.factionId === "a")!;
+      expect(hold.lastSalliedTurn).toBe(state.turn);
+      const replanned = new TsBotPlanner().planAllBotsTurn(state, map);
+      const again = applyTurnBatch(state, { turn: state.turn, commands: replanned }, map);
+      expect(computeStateHash(again.state)).toBe(computeStateHash(res.state));
+    }
+  });
+
+  it("waits out the siege when cautious or outmatched", () => {
+    expect(sallies(besiegedState("STEADFAST_BUILDER", 5))).toHaveLength(0);
+    expect(sallies(besiegedState("MERCHANT_JARL", 5))).toHaveLength(0);
+    expect(sallies(besiegedState("BERSERKER_RAIDER", 2000))).toHaveLength(0);
+  });
+
+  const skippedSallies = (s: GameState) => {
+    const cmds = new TsBotPlanner().planAllBotsTurn(s, map);
+    const res = applyTurnBatch(s, { turn: s.turn, commands: cmds }, map, { skipInvalidCommands: true });
+    return res.events.filter((e) => /Skipped invalid command RESOLVE_SIEGE_ASSAULT/.test(e.message));
+  };
+
+  it("does not plan a sally that a pending dilemma would invalidate", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 5);
+    const hold = base.settlements.find((s) => s.factionId === "a")!;
+    const state: GameState = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id !== "a"
+          ? f
+          : {
+              ...f,
+              pendingDilemmas: [
+                { instanceId: "d1", dilemmaId: "RIVAL_BORDER_RAID", factionId: "a", settlementId: hold.id, createdTurn: base.turn }
+              ]
+            }
+      )
+    };
+    expect(skippedSallies(state)).toEqual([]);
+  });
+
+  it("does not sally while another own warband marches into the hold", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 20);
+    const state: GameState = {
+      ...base,
+      warbands: [soldiers("wb", "b", { q: 16, r: 28 }, 20), soldiers("wa2", "a", { q: 18, r: 27 }, 40)]
+    };
+    const cmds = new TsBotPlanner().planAllBotsTurn(state, map);
+    expect(cmds.some((c) => c.type === "MOVE_WARBAND" && c.warbandId === "wa2")).toBe(true);
+    expect(skippedSallies(state)).toEqual([]);
+  });
+
+  it("does not sally when the besieger has a queued assault on the hold", () => {
+    for (const turnOffset of [0, 1, 2, 3]) {
+      const base = besiegedState("BERSERKER_RAIDER", 25);
+      const state = { ...base, turn: base.turn + turnOffset, sieges: [{ ...base.sieges[0]!, turnsUnderSiege: 3 }] };
+      const siege = state.sieges[0]!;
+      const result = autoResolveLandBattle(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+      const pre: GameCommand[] = [{ type: "RESOLVE_SIEGE_ASSAULT", factionId: "b", siegeId: siege.id, result }];
+      const cmds = new TsBotPlanner().planAllBotsTurn(state, map, pre);
+      expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toBe(false);
+    }
+  });
+
+  it("does not sally against a besieger whose peace offer the bot accepts", () => {
+    for (const p of ["BERSERKER_RAIDER", "FAITH_ZEALOT"] as const) {
+      const base = besiegedState(p, 5);
+      const state = { ...base, turn: base.turn + 20 };
+      const offer = proposeTreaty(state.diplomaticRelations, [], "b", "a", "PEACE_TREATY", state.turn, { push: () => 0 });
+      expect(skippedSallies({ ...state, diplomaticProposals: offer.proposals })).toEqual([]);
+    }
   });
 });

@@ -22,13 +22,24 @@ const BATTLE_STYLES: Readonly<Record<BotPersonality, BattleStyle>> = {
   FAITH_ZEALOT: { doctrine: "WEDGE_CHARGE", melee: "FLANK", ranged: "FOCUS_RANGED" }
 };
 
+export function isAggressiveBot(personality: BotPersonality): boolean {
+  return personality === "BERSERKER_RAIDER" || personality === "FAITH_ZEALOT";
+}
+
+function battleStyle(personality: BotPersonality, side: BoardSide): BattleStyle {
+  return side === 1 && !isAggressiveBot(personality)
+    ? BATTLE_STYLES.STEADFAST_BUILDER
+    : BATTLE_STYLES[personality];
+}
+
 export function botBattleDoctrine(
   personality: BotPersonality,
   terrain: CombatTerrainKind,
-  regiments: readonly CombatRegimentInput[]
+  regiments: readonly CombatRegimentInput[],
+  side: BoardSide = 0
 ): BattleDoctrine {
   if (terrain === "DENSE_FOREST" && personality === "CUNNING_OPPORTUNIST") return "FOREST_AMBUSH";
-  const { doctrine } = BATTLE_STYLES[personality];
+  const { doctrine } = battleStyle(personality, side);
   if (doctrine === "HIT_AND_RUN" && !regiments.some((r) => BOARD_UNIT_STATS[r.kind].ranged)) {
     return "SHIELD_WALL";
   }
@@ -40,13 +51,13 @@ export function applyBotBattlePlan(
   side: BoardSide,
   personality: BotPersonality
 ): LandBattleInput {
-  const style = BATTLE_STYLES[personality];
+  const style = battleStyle(personality, side);
   const own = side === 0 ? input.attackers : input.defenders;
   const planned = own.map(({ x: _x, y: _y, ...r }) => ({
     ...r,
     order: BOARD_UNIT_STATS[r.kind].ranged ? style.ranged : style.melee
   }));
-  const doctrine = botBattleDoctrine(personality, input.terrain, own);
+  const doctrine = botBattleDoctrine(personality, input.terrain, own, side);
   return deployLandBattle(
     side === 0
       ? { ...input, attackerDoctrine: doctrine, attackers: planned }
