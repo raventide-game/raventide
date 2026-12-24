@@ -1724,6 +1724,16 @@ export function App() {
 
   const openDiplomacyModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
+  const autoOpenedDilemmaRef = useRef<string>("");
+  useEffect(() => {
+    const pending = humanFaction?.pendingDilemmas[0];
+    if (!pending || pending.instanceId === autoOpenedDilemmaRef.current) return;
+    if (battleModalOpen && battleModalLocked) return;
+    autoOpenedDilemmaRef.current = pending.instanceId;
+    setTurnReportLines([]);
+    openDilemmaModal();
+  }, [humanFaction, battleModalOpen, battleModalLocked]);
+
     closeAllOverlays();
     setDiplomacyModalOpen(true);
   };
@@ -3372,7 +3382,11 @@ export function App() {
         renownTarget={gameState.victoryRules.renownTarget}
       />
       {turnReportLines.length > 0 && (
-        <TurnReport lines={turnReportLines} onDismiss={() => setTurnReportLines([])} />
+        <TurnReport
+          lines={turnReportLines}
+          onDismiss={() => setTurnReportLines([])}
+          onResolveDilemma={humanFaction && humanFaction.pendingDilemmas.length > 0 ? openDilemmaModal : undefined}
+        />
       )}
       {bandPanel !== null && (
         <aside className="hud-panel hud-left" data-testid="band-panel">

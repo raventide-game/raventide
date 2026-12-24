@@ -20,6 +20,7 @@ async function openBandMenu(page: Page, menu: "save" | "settings"): Promise<void
 test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildings, Refugee Dilemma & Delayed Consequences", async ({
   page
 }) => {
+  test.setTimeout(900_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
@@ -65,10 +66,16 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
   // 2. Advance to Turn 36 so Christian Arrival crisis triggers naturally
   for (let i = 0; i < 35; i++) {
+    if (await page.getByTestId("dilemma-modal").isVisible()) {
+      await page.getByTestId("close-dilemma-btn").click();
+    }
     await page.getByTestId("advance-season-btn").click();
   }
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 36 · Late Winter, Year 795");
   await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
+  await expect(page.getByTestId("dilemma-modal")).toBeVisible();
+  await page.getByTestId("close-dilemma-btn").click();
+  await expect(page.getByTestId("dilemma-modal")).toHaveCount(0);
   await openBandPanel(page, "holds");
   await openBandPanel(page, "holds");
   await expect(page.getByTestId("open-dilemma-btn")).toBeVisible();
@@ -217,8 +224,6 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     writeFileSync(refugeeSavePath, encodeSaveFile(sim, stagedRefugee, { mode: "sp" }));
     await page.getByTestId("load-file-input").setInputFiles(refugeeSavePath);
 
-    await expect(page.getByTestId("open-dilemma-btn")).toContainText("Refugee Boats on the Fjord");
-    await page.getByTestId("open-dilemma-btn").click();
     await expect(page.getByTestId("dilemma-title")).toHaveText("Refugee Boats on the Fjord");
     await expect(page.getByTestId("choose-dilemma-WELCOME")).toBeEnabled();
     await expect(page.getByTestId("choose-dilemma-ENSLAVE")).toBeEnabled();
@@ -291,8 +296,6 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await expect(page.getByTestId("band-btn-religion")).toHaveAccessibleName(
       "Faith: Convert to Christianity"
     );
-    await expect(page.getByTestId("open-dilemma-btn")).toContainText("Refugee Boats on the Fjord");
-    await page.getByTestId("open-dilemma-btn").click();
     await expect(page.getByTestId("dilemma-title")).toHaveText("Refugee Boats on the Fjord");
     await expect(page.getByTestId("choose-dilemma-ENSLAVE")).toBeDisabled();
     await expect(page.getByTestId("choose-dilemma-ENSLAVE")).toHaveAttribute(

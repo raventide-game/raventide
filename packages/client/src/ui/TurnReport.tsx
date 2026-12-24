@@ -1,9 +1,11 @@
 export function TurnReport({
   lines,
-  onDismiss
+  onDismiss,
+  onResolveDilemma
 }: {
   readonly lines: readonly string[];
   readonly onDismiss: () => void;
+  readonly onResolveDilemma?: (() => void) | undefined;
 }) {
   return (
     <section className="turn-report" data-testid="turn-report" role="status" aria-label="Turn report">
@@ -24,6 +26,16 @@ export function TurnReport({
           <li key={index}>{line}</li>
         ))}
       </ul>
+      {onResolveDilemma && (
+        <button
+          type="button"
+          className="hud-btn-secondary turn-report-resolve"
+          data-testid="turn-report-resolve-dilemma"
+          onClick={onResolveDilemma}
+        >
+          Resolve now
+        </button>
+      )}
     </section>
   );
 }

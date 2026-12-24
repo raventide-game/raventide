@@ -241,8 +241,13 @@ body,
 }
 
 .first-turn-guide button,
-.turn-report-head button {
+.turn-report-head button,
+.turn-report-resolve {
   pointer-events: auto;
+}
+
+.turn-report-resolve {
+  margin-top: 6px;
 }
 
 .turn-report-lines {
