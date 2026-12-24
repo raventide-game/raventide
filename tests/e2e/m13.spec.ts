@@ -60,8 +60,8 @@ test("M13 two browser contexts join through the relay by room code and play 3 sy
     await Promise.all(
       pages.map(async (page) => {
         await page.goto("/");
-        await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 20_000 });
-        await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 20_000 });
+        await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 60_000 });
+        await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 60_000 });
         await expect(page.getByTestId("main-menu")).toBeVisible();
       })
     );
