@@ -18,7 +18,7 @@ test("arrow keys step a hex cursor for the selected warband and Escape cancels i
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   await expect.poll(() => readKeyboardCursor(page)).toEqual(TWIN_FJORDS_START);
-  await expect(page.getByText(/Enter or Confirm march moves the warband/)).toBeVisible();
+  await expect(page.getByText(/Enter plans the route, Enter again or Confirm march moves the warband/)).toBeVisible();
 
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });

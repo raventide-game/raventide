@@ -4030,7 +4030,7 @@ export function App() {
             <div className="hud-muted">
               Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
               <br />
-              Keys: with a warband selected, arrows move the cursor, Enter or Confirm march moves the warband, Esc cancels. Otherwise arrows pan.
+              Keys: with a warband selected, arrows move the cursor, Enter plans the route, Enter again or Confirm march moves the warband, Esc cancels. Otherwise arrows pan.
             </div>
             {activeWarband && villageNearWarband && (
               <VillageActions
