@@ -30,6 +30,30 @@ To run your own relay, see `docs/relay-deploy.md`.
 - **Peer-to-peer multiplayer** with simultaneous turns and no game state on a server.
 - **Encrypted save files** that you can download and load again.
 
+## Development
+
+Use Node.js and a Rust toolchain with the `wasm32-unknown-unknown` target.
+
+| Task | Command |
+| --- | --- |
+| Install dependencies | `npm ci` |
+| Build all packages | `npm run build` |
+| Start the dev server | `npm run dev` |
+| Check types | `npm run typecheck` |
+| Run unit tests | `npm test` |
+| Run Rust tests | `npm run test:rust` |
+
+Build all packages once before the first `npm run dev`.
+Unit tests import the built engine.
+If you change `packages/engine`, run `npm run build --workspace=@raventide/engine` before `npm test`.
+
+The Playwright tests need a test build:
+
+1. Build with the test hooks: `VITE_E2E=1 npm run build`.
+2. Run the tests: `npm run test:e2e`.
+
+Caution: Do not deploy a build made with `VITE_E2E=1`. It exposes a debug hook that changes the game state.
+
 ## License
 
 Raventide is free software under the GNU General Public License v3.0.

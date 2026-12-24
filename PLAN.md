@@ -28,9 +28,9 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure. The event log shows one attrition event per faction and turn, with the total men lost and the warband count.
 - **Controls and March Orders**:
   - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan.
-  - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Orders are not saved in `.raventide` files.
+  - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Single-player saves and auto-saves keep the active order. A loaded order stays only if its warband still exists and belongs to the player. A new game clears the order.
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
-- **Victory Paths** (set at match creation; all paths default on):
+- **Victory Paths** (set at match creation; all paths default on). Multiplayer games use the default rules: all paths on and the default renown target.
   - **High King**: a faction wins with a strict majority of the full holds on the map, and at least 3 of them. If the map has fewer than 3 full holds, the faction needs all of them. Full holds of its vassals count for the overlord.
     - With 2 or 3 full holds, a faction needs all of them.
     - Only full holds count. Captured villages and founded settlements do not count, neither for the owner nor for the total.
@@ -193,7 +193,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   3. **Freedom of Faith (Syncretic)**: Minimal religious revolt, open trade with both sides, unique dual-heritage events; slower religious unity and lower zealot peaks.
 
 ### 3.6 Dynamic Events & Dilemmas
-- Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player resolves it or six turns pass. An unanswered dilemma lapses with no effect and frees the inbox. No new dilemma rolls while one is pending.
+- Prerequisite + weighted seeded-RNG dilemmas. From turn 6, while a faction has no pending dilemma, each turn has a 14% chance of a new one (e.g., *Refugee Boats*, *Winter Famine*, *Thrall Uprising*, *Traveling Skald*, *Christian Missionary*, *Rival Border Raid*). A new dilemma stays pending until the player resolves it or six turns pass. An unanswered dilemma lapses with no effect and frees the inbox. No new dilemma rolls while one is pending. After any dilemma, including follow-ups and discoveries, the next random roll waits 6 turns (`DILEMMA_MIN_GAP_TURNS`). A player who answers at once sees about one random dilemma per year.
 - A choice can queue a follow-up dilemma after a fixed number of turns. This forms a chain of two or three steps.
 - A follow-up dilemma never rolls at random. The engine skips it if the faction holds no settlement.
 - The catalog has three chains: the grey stranger, the barrow hoard and the blood feud.
@@ -349,8 +349,10 @@ Every potentially expensive engine subsystem is accessed through a clean boundar
 
 ### 4.3 Tamper-Resistant Save Format (`.raventide`)
 - **Pipeline inside `packages/sim-wasm`**:
-  1. Canonicalize `GameState` JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `stateHash`, `mode: sp|mp`, optional MP turn hash chain).
-     - The current `formatVersion` and `schemaVersion` are 3. Older saves do not load.
+  1. Canonicalize the payload JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `year`, `season`, `mapId`, `stateHash`, `mode: sp|mp`, optional MP chain fields `genesisChainHash`, `finalChainHash`, `chainLength`).
+     - The payload is an envelope. Single-player: `{ state, marchOrder? }`. Multiplayer: `{ state, turnHashChain, marchOrder? }`.
+     - `marchOrder` is `{ warbandId, destination, turn }`. Decode rejects an order for an unknown warband, a bad coordinate, a turn after the save turn, or an unknown key.
+     - The current `formatVersion` is 4. The `GameState` `schemaVersion` is 3. Older saves do not load.
   2. Compress payload (`flate2` deflate).
   3. Generate random 16-byte `salt` + 12-byte `nonce` (sourced from browser CSPRNG passed into WASM).
   4. Derive 256-bit key via HKDF-SHA256 from `(compiled build key material inside WASM, salt, header AAD)`.
