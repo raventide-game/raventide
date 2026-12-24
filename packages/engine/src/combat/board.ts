@@ -1,0 +1,109 @@
+import type { RegimentKind } from "../systems/warbands.js";
+import type {
+  BattleDoctrine,
+  CombatRegimentInput,
+  CombatTerrainKind,
+  LandBattleInput,
+  UnitFrame
+} from "./types.js";
+
+export const BOARD_W = 24;
+export const BOARD_H = 12;
+export const ATK_ZONE_MAX_X = 3;
+export const DEF_ZONE_MIN_X = 20;
+const ROW_ORDER = [5, 6, 4, 7, 3, 8, 2, 9, 1, 10, 0, 11] as const;
+
+export type BoardSide = 0 | 1;
+
+export interface BoardUnitStats {
+  readonly range: number;
+  readonly speed: number;
+  readonly ranged: boolean;
+}
+
+const HIRD: BoardUnitStats = { range: 0, speed: 34, ranged: false };
+
+export const BOARD_UNIT_STATS: Readonly<Record<RegimentKind, BoardUnitStats>> = {
+  HIRD_WARRIORS: HIRD,
+  SPEARMEN: { range: 0, speed: 30, ranged: false },
+  ARCHERS: { range: 7, speed: 54, ranged: true },
+  SCOUTS: { range: 4, speed: 62, ranged: true },
+  HUSKARLS: { range: 0, speed: 22, ranged: false },
+  AXEMEN: HIRD,
+  SHIP_CREW: HIRD
+};
+
+export function cellsPerTick(kind: RegimentKind): number {
+  return Math.round((BOARD_UNIT_STATS[kind].speed * 6) / 10) / 10;
+}
+
+export function cellDistance(ax: number, ay: number, bx: number, by: number): number {
+  return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+}
+
+export function isAmbushing(terrain: CombatTerrainKind, doctrine: BattleDoctrine): boolean {
+  return terrain === "DENSE_FOREST" && doctrine === "FOREST_AMBUSH";
+}
+
+function ambushFlags(input: LandBattleInput): readonly [boolean, boolean] {
+  return [
+    isAmbushing(input.terrain, input.attackerDoctrine),
+    isAmbushing(input.terrain, input.defenderDoctrine)
+  ];
+}
+
+export function inDeployZone(side: BoardSide, ambush: boolean, x: number, y: number): boolean {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return false;
+  if (x < 0 || x >= BOARD_W || y < 0 || y >= BOARD_H) return false;
+  const frameX = side === 0 ? x : BOARD_W - 1 - x;
+  return frameX <= (ambush ? DEF_ZONE_MIN_X - 1 : ATK_ZONE_MAX_X);
+}
+
+export function startsHidden(input: LandBattleInput, side: BoardSide): boolean {
+  const enemies = side === 0 ? input.defenders : input.attackers;
+  return ambushFlags(input)[side] && !enemies.some((r) => r.kind === "SCOUTS");
+}
+
+export function deployLandBattle(input: LandBattleInput): LandBattleInput {
+  const occupied = new Set<number>();
+  const ambush = ambushFlags(input);
+  const sides = [input.attackers, input.defenders] as const;
+  for (const side of [0, 1] as const) {
+    for (const r of sides[side]) {
+      if (r.x === undefined && r.y === undefined) continue;
+      if (r.x === undefined || r.y === undefined) throw new Error(`Regiment ${r.id} needs both x and y`);
+      if (!inDeployZone(side, ambush[side], r.x, r.y)) {
+        throw new Error(`Regiment ${r.id} deploys outside its zone`);
+      }
+      const key = r.y * BOARD_W + r.x;
+      if (occupied.has(key)) throw new Error(`Regiment ${r.id} shares a cell`);
+      occupied.add(key);
+    }
+  }
+  const placed = sides.map((regs, side) => {
+    const pending = regs.filter((r) => r.x === undefined);
+    const hasMelee = pending.some((r) => !BOARD_UNIT_STATS[r.kind].ranged);
+    const front = ambush[side] ? DEF_ZONE_MIN_X - 1 : ATK_ZONE_MAX_X;
+    return regs.map((r): CombatRegimentInput => {
+      if (r.x !== undefined) return r;
+      const start = hasMelee && BOARD_UNIT_STATS[r.kind].ranged ? front - 1 : front;
+      for (let c = start; c >= 0; c--) {
+        const x = side === 0 ? c : BOARD_W - 1 - c;
+        const y = ROW_ORDER.find((row) => !occupied.has(row * BOARD_W + x));
+        if (y !== undefined) {
+          occupied.add(y * BOARD_W + x);
+          return { ...r, x, y };
+        }
+      }
+      throw new Error(`No free cell for regiment ${r.id}`);
+    });
+  });
+  return { ...input, attackers: placed[0]!, defenders: placed[1]! };
+}
+
+export function visibleBoardUnits(
+  units: readonly UnitFrame[],
+  ownIds: ReadonlySet<string>
+): readonly UnitFrame[] {
+  return units.filter((u) => !u.fled && (ownIds.has(u.id) || !u.hidden));
+}

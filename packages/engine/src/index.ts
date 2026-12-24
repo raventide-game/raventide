@@ -238,8 +238,26 @@ export {
   type NavalTactic,
   type RegimentOutcome,
   type ReplayFrame,
-  type ShipClass
+  type ShipClass,
+  type UnitAction,
+  type UnitFrame
 } from "./combat/types.js";
+export {
+  ATK_ZONE_MAX_X,
+  BOARD_H,
+  BOARD_UNIT_STATS,
+  BOARD_W,
+  DEF_ZONE_MIN_X,
+  cellDistance,
+  cellsPerTick,
+  deployLandBattle,
+  inDeployZone,
+  isAmbushing,
+  startsHidden,
+  visibleBoardUnits,
+  type BoardSide,
+  type BoardUnitStats
+} from "./combat/board.js";
 export {
   RATIONING_POLICIES,
   RATIONING_SPECS,
