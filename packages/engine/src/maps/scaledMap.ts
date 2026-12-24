@@ -13,7 +13,7 @@ import {
   ValueNoise2D,
   type MutableGrid
 } from "./proceduralGen.js";
-import { MAP_SCHEMA_VERSION, type MapDefinition, type MapTile, type StartPosition } from "./schema.js";
+import { MAP_SCHEMA_VERSION, type Faith, type MapDefinition, type MapTile, type StartPosition } from "./schema.js";
 
 /** Offset (odd-r) column and row. */
 export type Offset = readonly [number, number];
@@ -22,6 +22,8 @@ export interface Site {
   readonly name: string;
   readonly at: Offset;
   readonly harbor?: boolean;
+  readonly faith?: Faith;
+  readonly realm?: string;
 }
 
 export interface ScaledMapSpec {
@@ -38,6 +40,10 @@ export interface ScaledMapSpec {
   readonly width: number;
   readonly height: number;
   readonly seed: number;
+  /** Noise warp of the source sampling in source hexes; narrow straits and peninsulas need less than the default 4. */
+  readonly warp?: number;
+  /** Set to false to keep open sea free of generated islets. */
+  readonly islets?: boolean;
   /** Waypoints in target offset coordinates; each river runs along hex edges through them. */
   readonly rivers: ReadonlyArray<readonly Offset[]>;
   /** Start holds in slot order, then neutral holds. Coordinates are targets to snap from. */
@@ -139,7 +145,7 @@ function paintTerrain(grid: MutableGrid, spec: ScaledMapSpec): void {
     const sx = x * scaleX;
     const sy = y * scaleY;
     const keepShape = passes.some(([px, py]) => (px - sx) * (px - sx) + (py - sy) * (py - sy) < 4);
-    const amplitude = keepShape ? 0 : 4;
+    const amplitude = keepShape ? 0 : (spec.warp ?? 4);
     const char = sourceCharAt(
       spec.rows,
       sx + (warpX.fbm(x, y, 0.13) - 0.5) * amplitude,
@@ -153,7 +159,7 @@ function paintTerrain(grid: MutableGrid, spec: ScaledMapSpec): void {
   }
 
   const islands: number[] = [];
-  for (let i = 0; i < grid.count; i++) {
+  for (let i = 0; spec.islets !== false && i < grid.count; i++) {
     const [x, y] = centerOf(grid.col[i]!, grid.row[i]!);
     if (grid.terrain[i] !== "DEEP_SEA" || isles.fbm(x, y, 0.3) < 0.7) continue;
     if (getIndicesWithinRadius(grid, i, 2).every((n) => isWaterTerrain(grid.terrain[n.idx]!))) {
@@ -348,6 +354,7 @@ export function buildScaledMap(spec: ScaledMapSpec): MapDefinition {
 
   const taken: number[] = [];
   const startIndex = new Map<string, number>();
+  const siteAt = new Map<number, Site>();
   for (const [sites, isStart] of [
     [spec.starts, true],
     [spec.holds, false]
@@ -357,6 +364,7 @@ export function buildScaledMap(spec: ScaledMapSpec): MapDefinition {
       setTileTerrain(grid, idx, "SETTLEMENT");
       grid.settlementName[idx] = site.name;
       taken.push(idx);
+      siteAt.set(idx, site);
       if (isStart) startIndex.set(site.name, idx);
       if (!mirror) continue;
       const twin = mirrorIndex(grid, mirror.column, idx);
@@ -365,6 +373,7 @@ export function buildScaledMap(spec: ScaledMapSpec): MapDefinition {
       setTileTerrain(grid, twin, "SETTLEMENT");
       grid.settlementName[twin] = twinName;
       taken.push(twin);
+      siteAt.set(twin, site);
       if (isStart) startIndex.set(twinName, twin);
     }
   }
@@ -399,6 +408,7 @@ export function buildScaledMap(spec: ScaledMapSpec): MapDefinition {
   for (let i = 0; i < grid.count; i++) {
     const terrain = grid.terrain[i]!;
     const settlementName = terrain === "SETTLEMENT" ? grid.settlementName[i] : undefined;
+    const { faith, realm } = (settlementName !== undefined ? siteAt.get(i) : undefined) ?? {};
     tiles.push(
       Object.freeze({
         q: grid.q[i]!,
@@ -408,7 +418,9 @@ export function buildScaledMap(spec: ScaledMapSpec): MapDefinition {
         riverEdges: grid.riverEdges[i]!,
         ...(grid.isPass[i] === 1 ? { isPass: true } : {}),
         ...(settlementName !== undefined ? { settlementName } : {}),
-        ...(grid.hasHarbor[i] === 1 && harborSites.has(settlementName!) ? { hasHarbor: true } : {})
+        ...(grid.hasHarbor[i] === 1 && harborSites.has(settlementName!) ? { hasHarbor: true } : {}),
+        ...(faith !== undefined ? { faith } : {}),
+        ...(realm !== undefined ? { realm } : {})
       })
     );
   }

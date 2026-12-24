@@ -4,6 +4,8 @@ export const MAP_SCHEMA_VERSION = "raventide.map.v1" as const;
 
 export type ElevationTier = 0 | 1 | 2 | 3;
 
+export type Faith = "CHRISTIAN";
+
 export interface MapTile {
   readonly q: number;
   readonly r: number;
@@ -16,6 +18,10 @@ export interface MapTile {
   readonly settlementName?: string;
   /** Only valid on SETTLEMENT tiles adjacent to at least one COAST tile. */
   readonly hasHarbor?: boolean;
+  /** Only valid on SETTLEMENT tiles; a non-player hold of this faith always becomes a village. */
+  readonly faith?: Faith;
+  /** Only valid on SETTLEMENT tiles. */
+  readonly realm?: string;
   /** Derived by HexMap from the settlements; map data never supplies it. */
   readonly hasRoad?: boolean;
 }

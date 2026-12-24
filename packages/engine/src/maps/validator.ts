@@ -18,6 +18,7 @@ import { HexMap } from "./grid.js";
 import {
   MAP_SCHEMA_VERSION,
   type ElevationTier,
+  type Faith,
   type MapTile,
   type MapValidationResult,
   type StartPosition
@@ -29,12 +30,26 @@ export const MAX_MAP_PLAYERS = 16;
 const MAX_MAP_ID_LENGTH = 128;
 const MAX_MAP_NAME_LENGTH = 128;
 const MAX_MAP_DESCRIPTION_LENGTH = 1024;
+export const MAX_REALM_NAME_LENGTH = 96;
 const MAX_SETTLEMENT_NAME_LENGTH = 96;
 const MAX_START_NAME_LENGTH = 96;
 
 const VALID_TERRAIN_SET = new Set<string>(TERRAIN_TYPES);
 const FORBIDDEN_PROTOTYPE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
+export function isFaith(value: unknown): value is Faith {
+  return value === "CHRISTIAN";
+}
+
+export function isRealmName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= MAX_REALM_NAME_LENGTH &&
+    !CONTROL_CHAR_RE.test(value)
+  );
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -242,6 +257,18 @@ export function validateMap(definition: unknown): MapValidationResult {
         if (CONTROL_CHAR_RE.test(rawTile.settlementName)) {
           errors.push(`settlementName cannot contain control characters at (${normQ}, ${normR})`);
         }
+      }
+    }
+
+    for (const [key, valid] of [
+      ["faith", isFaith],
+      ["realm", isRealmName]
+    ] as const) {
+      if (rawTile[key] === undefined) continue;
+      if (terrain !== "SETTLEMENT") {
+        errors.push(`${key} is only allowed on SETTLEMENT, found on ${terrain} at (${normQ}, ${normR})`);
+      } else if (!valid(rawTile[key])) {
+        errors.push(`Invalid ${key} at (${normQ}, ${normR})`);
       }
     }
 

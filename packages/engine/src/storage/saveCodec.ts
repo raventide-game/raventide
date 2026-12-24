@@ -76,7 +76,9 @@ import {
   type Warband
 } from "../systems/warbands.js";
 
-import { VILLAGE_CONSTANTS } from "../systems/villages.js";
+import type { Faith } from "../maps/schema.js";
+import { isFaith, isRealmName } from "../maps/validator.js";
+import { VILLAGE_CONSTANTS, villageMilitiaMax } from "../systems/villages.js";
 import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
 
 export const SAVE_FORMAT_VERSION = 4;
@@ -649,7 +651,9 @@ function isValidLand(
     ids.add(v.id);
     if (!isValidIntCoord(v.coord) || !claim(v.coord)) return false;
     if (!isBoundedInt(v.population, VILLAGE_CONSTANTS.populationMax)) return false;
-    if (!isBoundedInt(v.militia, VILLAGE_CONSTANTS.militiaMax)) return false;
+    if (v.faith !== undefined && !isFaith(v.faith)) return false;
+    if (v.realm !== undefined && !isRealmName(v.realm)) return false;
+    if (!isBoundedInt(v.militia, villageMilitiaMax(v as { faith?: Faith }))) return false;
     if (!isBoundedInt(v.lastRaidedTurn, turn)) return false;
     if (v.tributaryOf !== undefined && !(typeof v.tributaryOf === "string" && factionIds.has(v.tributaryOf))) {
       return false;

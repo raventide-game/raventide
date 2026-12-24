@@ -66,6 +66,8 @@ export function parseMapJson(json: string): MapDefinition {
         isPass?: boolean;
         settlementName?: string;
         hasHarbor?: boolean;
+        faith?: NonNullable<MapTile["faith"]>;
+        realm?: string;
       } = {
         q: normalizeZero(raw.q),
         r: normalizeZero(raw.r),
@@ -86,6 +88,8 @@ export function parseMapJson(json: string): MapDefinition {
         if (raw.hasHarbor === true) {
           cleanTile.hasHarbor = true;
         }
+        if (raw.faith !== undefined) cleanTile.faith = raw.faith;
+        if (raw.realm !== undefined) cleanTile.realm = raw.realm.trim();
       }
       return Object.freeze(cleanTile);
     })

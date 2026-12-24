@@ -622,6 +622,8 @@ export {
   getVillageActionBlock,
   getVillageActionPreview,
   placeVillages,
+  regrowVillages,
+  villageMilitiaMax,
   type FoundingCost,
   type Village,
   type VillageAction,

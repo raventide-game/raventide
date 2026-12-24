@@ -1,6 +1,7 @@
 import { hexDistance, hexNeighbors, type AxialCoord } from "../hex/coords.js";
 import { isLandPassable } from "../hex/terrain.js";
 import type { HexMap } from "../maps/grid.js";
+import type { Faith, MapTile } from "../maps/schema.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, GameState } from "../state/types.js";
 import { computeSettlementCapacity, createStartingSettlement, type Settlement } from "./economy.js";
@@ -16,6 +17,8 @@ export const VILLAGE_CONSTANTS = {
   populationMax: 80,
   populationRegrowth: 2,
   militiaMax: 40,
+  christianMilitiaMax: 60,
+  christianLootPct: 50,
   militiaRegrowth: 3,
   militiaLossPct: 40,
   maxLossPct: 30,
@@ -63,6 +66,12 @@ export interface Village {
   readonly militia: number;
   readonly lastRaidedTurn: number;
   readonly tributaryOf?: FactionId;
+  readonly faith?: Faith;
+  readonly realm?: string;
+}
+
+export function villageMilitiaMax(village: Pick<Village, "faith">): number {
+  return village.faith === "CHRISTIAN" ? VILLAGE_CONSTANTS.christianMilitiaMax : VILLAGE_CONSTANTS.militiaMax;
 }
 
 export type VillageAction = "RAID" | "CAPTURE" | "RAZE";
@@ -126,9 +135,7 @@ export function placeVillages(
   const used = new Set<string>();
   const offset = rng.nextInt(VILLAGE_NAMES.length);
   const villages: Village[] = [];
-  for (const tile of pool) {
-    if (villages.length >= target) break;
-    if (villages.some((v) => hexDistance(v.coord, tile) < VILLAGE_CONSTANTS.minSpacing)) continue;
+  const add = (tile: MapTile): void => {
     const base =
       tile.settlementName ?? VILLAGE_NAMES[(offset + villages.length) % VILLAGE_NAMES.length]!;
     villages.push({
@@ -136,9 +143,20 @@ export function placeVillages(
       name: uniqueName(base, used),
       coord: { q: tile.q, r: tile.r },
       population: VILLAGE_CONSTANTS.populationStart,
-      militia: VILLAGE_CONSTANTS.militiaMax,
-      lastRaidedTurn: 0
+      militia: villageMilitiaMax(tile),
+      lastRaidedTurn: 0,
+      ...(tile.faith !== undefined ? { faith: tile.faith } : {}),
+      ...(tile.realm !== undefined ? { realm: tile.realm } : {})
     });
+  };
+  for (const tile of land) {
+    if (tile.faith !== undefined && starts.every((s) => hexDistance(tile, s) > 0)) add(tile);
+  }
+  for (const tile of pool) {
+    if (villages.length >= target) break;
+    if (tile.faith !== undefined) continue;
+    if (villages.some((v) => hexDistance(v.coord, tile) < VILLAGE_CONSTANTS.minSpacing)) continue;
+    add(tile);
   }
   return villages.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
@@ -150,7 +168,7 @@ export function regrowVillages(villages: readonly Village[]): Village[] {
       VILLAGE_CONSTANTS.populationMax,
       v.population + VILLAGE_CONSTANTS.populationRegrowth
     ),
-    militia: Math.min(VILLAGE_CONSTANTS.militiaMax, v.militia + VILLAGE_CONSTANTS.militiaRegrowth)
+    militia: Math.min(villageMilitiaMax(v), v.militia + VILLAGE_CONSTANTS.militiaRegrowth)
   }));
 }
 
@@ -267,7 +285,8 @@ function villageOutcome(
     return { ...none, renown: c.captureRenown, karls: Math.max(c.captureMinKarls, village.population) };
   }
   const raid = action === "RAID";
-  const base = raid ? c.raidSilver + Math.floor(village.population / 4) : c.razeSilver + village.population;
+  const loot = raid ? c.raidSilver + Math.floor(village.population / 4) : c.razeSilver + village.population;
+  const base = village.faith === "CHRISTIAN" ? Math.floor((loot * (100 + c.christianLootPct)) / 100) : loot;
   const hasHome = homeSettlementIndex(settlements, faction.id) !== -1;
   return {
     ...none,
