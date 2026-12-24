@@ -17,13 +17,7 @@
     "dev": "npm run dev --workspace=@raventide/client",
     "build": "npm run build:wasm && npm run build --workspace=@raventide/engine && npm run build --workspace=@raventide/client && npm run build --workspace=@raventide/relay",
     "test:e2e": "playwright test",
-    "verify:m0": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m1": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m1.5": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m2": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m3": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m4": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e",
-    "verify:m5": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
+    "verify": "npm run test:rust && npm run build && npm run typecheck && npm run test && npm run test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
