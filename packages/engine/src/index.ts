@@ -58,7 +58,8 @@ export {
   type DecodeSaveOptions,
   type DecodedSaveFile,
   type EncodeSaveOptions,
-  type SaveFileHeader
+  type SaveFileHeader,
+  type SavedMarchOrder
 } from "./storage/saveCodec.js";
 
 export {

@@ -761,7 +761,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
     const validHash = computeStateHash(validState);
     const validHeader: SaveFileHeader = {
-      formatVersion: 3,
+      formatVersion: 4,
       gameVersion: "0.3.0",
       turn: validState.turn,
       year: validState.year,
@@ -775,7 +775,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     const mismatchedHeader = { ...validHeader, turn: 99 };
     const sealedMismatch = sim.encryptSave(
       enc.encode(canonicalStringify(mismatchedHeader)),
-      enc.encode(canonicalStringify(validState)),
+      enc.encode(canonicalStringify({ state: validState })),
       salt,
       nonce
     );
@@ -795,7 +795,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       const poisonedHeader = `{"${badKey}":{"polluted":true},${canonicalStringify(validHeader).slice(1)}`;
       const sealedPoisonH = sim.encryptSave(
         enc.encode(poisonedHeader),
-        enc.encode(canonicalStringify(validState)),
+        enc.encode(canonicalStringify({ state: validState })),
         salt,
         nonce
       );
@@ -823,7 +823,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     };
     const sealedBadPrng = sim.encryptSave(
       enc.encode(canonicalStringify(badPrngHeader)),
-      enc.encode(canonicalStringify(badPrngState)),
+      enc.encode(canonicalStringify({ state: badPrngState })),
       salt,
       nonce
     );
@@ -839,7 +839,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     };
     const sealedBadHall = sim.encryptSave(
       enc.encode(canonicalStringify(badHallHeader)),
-      enc.encode(canonicalStringify(badHallState)),
+      enc.encode(canonicalStringify({ state: badHallState })),
       salt,
       nonce
     );
@@ -873,7 +873,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
     );
     const sealState = (mutated: GameState): Uint8Array => {
       const header: SaveFileHeader = {
-        formatVersion: 3,
+        formatVersion: 4,
         gameVersion: "0.3.0",
         turn: mutated.turn,
         year: mutated.year,
@@ -884,7 +884,7 @@ describe("M3 Settlements, Economy, 4-Season Cycle & Encrypted Saves", () => {
       };
       return sim.encryptSave(
         enc.encode(canonicalStringify(header)),
-        enc.encode(canonicalStringify(mutated)),
+        enc.encode(canonicalStringify({ state: mutated })),
         salt,
         nonce
       );

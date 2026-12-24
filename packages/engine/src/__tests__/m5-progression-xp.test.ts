@@ -84,7 +84,7 @@ function sealCustomState(
   };
   return sim.encryptSave(
     enc.encode(canonicalStringify(header)),
-    enc.encode(canonicalStringify(state)),
+    enc.encode(canonicalStringify({ state })),
     salt,
     nonce
   );

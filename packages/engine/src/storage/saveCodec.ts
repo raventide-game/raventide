@@ -79,7 +79,7 @@ import {
 import { VILLAGE_CONSTANTS } from "../systems/villages.js";
 import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
 
-export const SAVE_FORMAT_VERSION = 3;
+export const SAVE_FORMAT_VERSION = 4;
 export const GAME_VERSION = "0.3.0";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
@@ -87,7 +87,7 @@ export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_SAVE_BYTES = 8 * 1024 * 1024;
 
 export interface SaveFileHeader {
-  readonly formatVersion: 3;
+  readonly formatVersion: 4;
   readonly gameVersion: string;
   readonly turn: number;
   readonly year: number;
@@ -100,8 +100,15 @@ export interface SaveFileHeader {
   readonly chainLength?: number;
 }
 
+export interface SavedMarchOrder {
+  readonly warbandId: string;
+  readonly destination: AxialCoord;
+  readonly turn: number;
+}
+
 export interface EncodeSaveOptions {
   readonly mode?: "sp" | "mp";
+  readonly marchOrder?: SavedMarchOrder;
   readonly turnHashChain?: readonly TurnHashChainEntry[];
   readonly salt?: Uint8Array;
   readonly nonce?: Uint8Array;
@@ -116,6 +123,7 @@ export interface DecodedSaveFile {
   readonly header: SaveFileHeader;
   readonly state: GameState;
   readonly turnHashChain?: readonly TurnHashChainEntry[];
+  readonly marchOrder?: SavedMarchOrder;
 }
 
 const utf8Encoder = new TextEncoder();
@@ -139,7 +147,10 @@ const MP_HEADER_KEYS = new Set<string>([
   "finalChainHash",
   "chainLength"
 ]);
-const MP_PAYLOAD_KEYS = new Set<string>(["state", "turnHashChain"]);
+const SP_PAYLOAD_KEYS = new Set<string>(["state", "marchOrder"]);
+const MP_PAYLOAD_KEYS = new Set<string>(["state", "turnHashChain", "marchOrder"]);
+const MARCH_ORDER_KEYS = new Set<string>(["warbandId", "destination", "turn"]);
+const COORD_KEYS = new Set<string>(["q", "r"]);
 const VICTORY_RULE_KEYS = new Set<string>(["highKing", "faithHegemony", "sagaOfRenown", "renownTarget"]);
 const VICTORY_RESULT_KEYS = new Set<string>(["factionId", "path", "turn"]);
 const MIN_COMMANDER_BONUS_MP = -100;
@@ -220,6 +231,20 @@ function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<s
 
 function isValidCoord(value: unknown): boolean {
   return isPlainObject(value) && isSafeInt(value.q) && isSafeInt(value.r);
+}
+
+function isValidMarchOrder(value: unknown, state: GameState): value is SavedMarchOrder {
+  return (
+    isPlainObject(value) &&
+    hasOnlyAllowedKeys(value, MARCH_ORDER_KEYS) &&
+    typeof value.warbandId === "string" &&
+    state.warbands.some((w) => w.id === value.warbandId) &&
+    isValidCoord(value.destination) &&
+    hasOnlyAllowedKeys(value.destination as Record<string, unknown>, COORD_KEYS) &&
+    isSafeInt(value.turn) &&
+    value.turn >= 1 &&
+    value.turn <= state.turn
+  );
 }
 
 function isValidResourceBundle(value: unknown): boolean {
@@ -1058,7 +1083,11 @@ export function encodeSaveFile(
   if (mode !== "sp" && mode !== "mp") {
     throw new Error(`Invalid save mode '${String(mode)}': expected 'sp' or 'mp'`);
   }
+  if (options.marchOrder !== undefined && !isValidMarchOrder(options.marchOrder, state)) {
+    throw new Error("Invalid march order: unknown warband, bad destination, or future turn");
+  }
   const stateHash = computeStateHash(state);
+  const marchOrder = options.marchOrder;
 
   let header: SaveFileHeader;
   let payloadJson: string;
@@ -1088,7 +1117,8 @@ export function encodeSaveFile(
     };
     payloadJson = canonicalStringify({
       state,
-      turnHashChain: options.turnHashChain
+      turnHashChain: options.turnHashChain,
+      ...(marchOrder ? { marchOrder } : {})
     });
   } else {
     if (options.turnHashChain !== undefined) {
@@ -1104,7 +1134,7 @@ export function encodeSaveFile(
       stateHash,
       mode
     };
-    payloadJson = canonicalStringify(state);
+    payloadJson = canonicalStringify({ state, ...(marchOrder ? { marchOrder } : {}) });
   }
 
   const headerBytes = utf8Encoder.encode(canonicalStringify(header));
@@ -1207,7 +1237,17 @@ export function decodeSaveFile(
       );
     }
 
-    return { header: parsedHeader, state: parsedState, turnHashChain: chain };
+    const mpMarchOrder = parsedPayload.marchOrder;
+    if (mpMarchOrder !== undefined && !isValidMarchOrder(mpMarchOrder, parsedState)) {
+      throw new Error("Save file corrupted or tampered: invalid march order");
+    }
+
+    return {
+      header: parsedHeader,
+      state: parsedState,
+      turnHashChain: chain,
+      ...(mpMarchOrder !== undefined ? { marchOrder: mpMarchOrder } : {})
+    };
   }
 
   if (options?.expectedGenesisChainHash !== undefined) {
@@ -1216,23 +1256,36 @@ export function decodeSaveFile(
     );
   }
 
-  if (!isValidGameState(parsedPayload)) {
+  if (!isPlainObject(parsedPayload) || !hasOnlyAllowedKeys(parsedPayload, SP_PAYLOAD_KEYS)) {
+    throw new Error("Save file corrupted or tampered: invalid SP payload envelope");
+  }
+  const spState = parsedPayload.state;
+  if (!isValidGameState(spState)) {
     throw new Error("Save file corrupted or tampered: unsupported game state schema");
   }
 
   if (
-    parsedHeader.turn !== parsedPayload.turn ||
-    parsedHeader.year !== parsedPayload.year ||
-    parsedHeader.season !== parsedPayload.season ||
-    parsedHeader.mapId !== parsedPayload.mapId
+    parsedHeader.turn !== spState.turn ||
+    parsedHeader.year !== spState.year ||
+    parsedHeader.season !== spState.season ||
+    parsedHeader.mapId !== spState.mapId
   ) {
     throw new Error("Save file corrupted or tampered: header metadata mismatch");
   }
 
-  const computedHash = computeStateHash(parsedPayload);
+  const computedHash = computeStateHash(spState);
   if (computedHash !== parsedHeader.stateHash) {
     throw new Error("Save file corrupted or tampered: state hash verification mismatch");
   }
 
-  return { header: parsedHeader, state: parsedPayload };
+  const spMarchOrder = parsedPayload.marchOrder;
+  if (spMarchOrder !== undefined && !isValidMarchOrder(spMarchOrder, spState)) {
+    throw new Error("Save file corrupted or tampered: invalid march order");
+  }
+
+  return {
+    header: parsedHeader,
+    state: spState,
+    ...(spMarchOrder !== undefined ? { marchOrder: spMarchOrder } : {})
+  };
 }
