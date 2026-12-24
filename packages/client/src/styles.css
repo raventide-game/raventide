@@ -680,14 +680,25 @@ body,
 
 .building-tile-tier {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  padding: 0 3px;
-  border-radius: 3px;
+  right: -6px;
+  top: -6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  border: 1px solid #c49e5e;
   background: #2a1f14;
-  color: #efe2bd;
-  font-size: 0.7rem;
-  font-weight: 700;
+}
+
+.tier-pip {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #5a4a33;
+}
+
+.tier-pip.is-on {
+  background: #f4dfba;
 }
 
 .tile-cross {
@@ -720,8 +731,8 @@ body,
 }
 
 .cost-icon .ui-icon {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 
 .building-requirement {
@@ -2973,8 +2984,8 @@ body,
 }
 
 .faction-emblem {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 
@@ -3185,8 +3196,8 @@ body,
 .settlement-nameplate__emblem {
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   color: var(--faction-accent);
 }
 

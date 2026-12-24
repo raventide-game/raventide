@@ -2,7 +2,7 @@ import type { BuildingKind, ResourceBundle } from "@raventide/engine";
 import { BuildingSymbol } from "./buildingSymbols";
 import { Icon } from "./icons";
 
-const ROMAN_TIERS = ["I", "II", "III", "IV", "V"];
+const TIER_PIPS = 5;
 const COST_ORDER: (keyof ResourceBundle)[] = ["timber", "iron", "stone", "silver"];
 
 export const BUILDING_FLAVOUR: Record<BuildingKind, string> = {
@@ -36,6 +36,16 @@ export function CostIcons({ cost }: { cost: ResourceBundle }) {
   );
 }
 
+export function TierPips({ tier }: { tier: number }) {
+  return (
+    <span className="building-tile-tier" role="img" aria-label={`Tier ${tier} of ${TIER_PIPS}`} title={`Tier ${tier} of ${TIER_PIPS}`}>
+      {Array.from({ length: TIER_PIPS }, (_, index) => (
+        <span key={index} className={index < tier ? "tier-pip is-on" : "tier-pip"} />
+      ))}
+    </span>
+  );
+}
+
 export function ChainArrow() {
   return (
     <svg className="chain-arrow" viewBox="0 0 24 12" aria-hidden="true" focusable="false">
@@ -60,7 +70,7 @@ export function BuildingTile({ kind, label, tier, cost, locked, unavailable, req
     <div className={`building-tile${state}`} data-testid={`tile-${kind}-${tier}`}>
       <div className="building-tile-frame">
         <BuildingSymbol kind={kind} />
-        <span className="building-tile-tier">{ROMAN_TIERS[tier - 1] ?? tier}</span>
+        <TierPips tier={tier} />
         {unavailable && (
           <svg className="tile-cross" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
             <path d="M7 7l18 18M25 7L7 25" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
