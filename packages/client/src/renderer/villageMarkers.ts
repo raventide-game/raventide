@@ -10,6 +10,17 @@ export interface VillageMarkersBundle {
   dispose(): void;
 }
 
+interface Piece {
+  readonly tileIndex: number;
+  readonly position: THREE.Vector3;
+  readonly colour: THREE.Color | null;
+}
+
+interface PieceMesh {
+  readonly mesh: THREE.InstancedMesh;
+  readonly pieces: readonly Piece[];
+}
+
 const HUT_OFFSETS: readonly (readonly [number, number])[] = [
   [-0.2, 0.1],
   [0.12, -0.12],
@@ -26,64 +37,90 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
   const roofGeometry = new THREE.ConeGeometry(0.19, 0.18, 4);
   const ruinGeometry = new THREE.CylinderGeometry(0.3, 0.34, 0.05, 6);
   const wallMaterial = new THREE.MeshLambertMaterial({ color: WALL_COLOUR });
-  const roofMaterial = new THREE.MeshLambertMaterial({ color: ROOF_COLOUR });
-  const raidedRoofMaterial = new THREE.MeshLambertMaterial({ color: RAIDED_ROOF_COLOUR });
+  const roofMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const ruinMaterial = new THREE.MeshLambertMaterial({ color: RUIN_COLOUR });
-  let entries: { tileIndex: number; object: THREE.Object3D }[] = [];
+  const identity = new THREE.Quaternion();
+  const unit = new THREE.Vector3(1, 1, 1);
+  const hidden = new THREE.Vector3(0, 0, 0);
+  const matrix = new THREE.Matrix4();
+  let pieceMeshes: PieceMesh[] = [];
+  let tilesVisible: Uint8Array | null = null;
 
-  const anchor = (coord: AxialCoord): { tileIndex: number; x: number; y: number; z: number } | null => {
+  const anchor = (coord: AxialCoord): { tileIndex: number; position: THREE.Vector3 } | null => {
     const tileIndex = field.hexMap.getTileIndex(coord.q, coord.r);
     if (tileIndex === -1) return null;
     const x = field.tileCenters[tileIndex * 3]!;
     const z = field.tileCenters[tileIndex * 3 + 2]!;
-    return { tileIndex, x, y: Math.max(WATER_LEVEL, field.sampleHeight(x, z)), z };
+    return { tileIndex, position: new THREE.Vector3(x, Math.max(WATER_LEVEL, field.sampleHeight(x, z)), z) };
+  };
+
+  const offset = (base: THREE.Vector3, dx: number, dy: number, dz: number): THREE.Vector3 =>
+    new THREE.Vector3(base.x + dx, base.y + dy, base.z + dz);
+
+  const isShown = (tileIndex: number): boolean => tilesVisible === null || (tilesVisible[tileIndex] ?? 0) > 0;
+
+  const writeMatrices = (entry: PieceMesh): void => {
+    entry.pieces.forEach((piece, i) => {
+      matrix.compose(piece.position, identity, isShown(piece.tileIndex) ? unit : hidden);
+      entry.mesh.setMatrixAt(i, matrix);
+    });
+    entry.mesh.instanceMatrix.needsUpdate = true;
   };
 
   const clear = (): void => {
-    for (const child of [...group.children]) group.remove(child);
-    entries = [];
+    for (const entry of pieceMeshes) {
+      group.remove(entry.mesh);
+      entry.mesh.dispose();
+    }
+    pieceMeshes = [];
+  };
+
+  const addPieces = (geometry: THREE.BufferGeometry, material: THREE.Material, pieces: readonly Piece[]): void => {
+    if (pieces.length === 0) return;
+    const mesh = new THREE.InstancedMesh(geometry, material, pieces.length);
+    pieces.forEach((piece, i) => {
+      if (piece.colour) mesh.setColorAt(i, piece.colour);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+    const entry: PieceMesh = { mesh, pieces };
+    pieceMeshes.push(entry);
+    writeMatrices(entry);
   };
 
   return {
     group,
     sync(villages, ruins, turn): void {
       clear();
+      const walls: Piece[] = [];
+      const roofs: Piece[] = [];
+      const stones: Piece[] = [];
       for (const village of villages) {
         const at = anchor(village.coord);
         if (!at) continue;
-        const hut = new THREE.Group();
-        const roof = isVillageRaided(village, turn) ? raidedRoofMaterial : roofMaterial;
+        const roofColour = new THREE.Color(isVillageRaided(village, turn) ? RAIDED_ROOF_COLOUR : ROOF_COLOUR);
         for (const [ox, oz] of HUT_OFFSETS) {
-          const wall = new THREE.Mesh(wallGeometry, wallMaterial);
-          wall.position.set(ox, 0.08, oz);
-          const cap = new THREE.Mesh(roofGeometry, roof);
-          cap.position.set(ox, 0.25, oz);
-          hut.add(wall, cap);
+          walls.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.08, oz), colour: null });
+          roofs.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.25, oz), colour: roofColour });
         }
-        hut.position.set(at.x, at.y, at.z);
-        group.add(hut);
-        entries.push({ tileIndex: at.tileIndex, object: hut });
       }
       for (const coord of ruins) {
         const at = anchor(coord);
         if (!at) continue;
-        const ruin = new THREE.Mesh(ruinGeometry, ruinMaterial);
-        ruin.position.set(at.x, at.y + 0.03, at.z);
-        group.add(ruin);
-        entries.push({ tileIndex: at.tileIndex, object: ruin });
+        stones.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.03, 0), colour: null });
       }
+      addPieces(wallGeometry, wallMaterial, walls);
+      addPieces(roofGeometry, roofMaterial, roofs);
+      addPieces(ruinGeometry, ruinMaterial, stones);
     },
     setVisibility(tiers): void {
-      for (const entry of entries) {
-        entry.object.visible = tiers === null || (tiers[entry.tileIndex] ?? 0) > 0;
-      }
+      tilesVisible = tiers;
+      for (const entry of pieceMeshes) writeMatrices(entry);
     },
     dispose(): void {
       clear();
       for (const geometry of [wallGeometry, roofGeometry, ruinGeometry]) geometry.dispose();
-      for (const material of [wallMaterial, roofMaterial, raidedRoofMaterial, ruinMaterial]) {
-        material.dispose();
-      }
+      for (const material of [wallMaterial, roofMaterial, ruinMaterial]) material.dispose();
     }
   };
 }
