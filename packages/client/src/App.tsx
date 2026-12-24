@@ -944,7 +944,7 @@ export function App() {
       const ownSettlement = gameState.settlements.find(
         (s) => s.factionId === activeFactionId && axialEquals(s.coord, tile)
       );
-      if (ownSettlement && !friendlyHere) openSettlementDrawer(ownSettlement.id);
+      if (ownSettlement && !(isTouch && friendlyHere)) openSettlementDrawer(ownSettlement.id);
       else closeSettlementDrawer();
     } else {
       setSelectedWarbandId(null);
@@ -1727,12 +1727,12 @@ export function App() {
   const autoOpenedDilemmaRef = useRef<string>("");
   useEffect(() => {
     const pending = humanFaction?.pendingDilemmas[0];
-    if (!pending || pending.instanceId === autoOpenedDilemmaRef.current) return;
+    if (!pending || gameState.victory !== null || pending.instanceId === autoOpenedDilemmaRef.current) return;
     if (battleModalOpen && battleModalLocked) return;
     autoOpenedDilemmaRef.current = pending.instanceId;
     setTurnReportLines([]);
     openDilemmaModal();
-  }, [humanFaction, battleModalOpen, battleModalLocked]);
+  }, [humanFaction, gameState.victory, battleModalOpen, battleModalLocked]);
 
   const openDiplomacyModal = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
