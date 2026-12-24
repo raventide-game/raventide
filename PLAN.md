@@ -25,7 +25,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
   - **Spring**: Planting, river thaw, fleet muster.
   - **Summer**: +1 movement point and +30% silver trade.
   - **Autumn**: Harvest stockpiled into settlement Granaries.
-  - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure.
+  - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure. The event log shows one attrition event per faction and turn, with the total men lost and the warband count.
 - **Controls and March Orders**:
   - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan.
   - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Orders are not saved in `.raventide` files.
@@ -247,7 +247,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 
 ### 3.9 Diplomacy, Covert Politics & AI Bots
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
-- **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce.
+- **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce. A bot waits 20 more turns after a truce ends before it declares war on the same faction. A human player has no wait.
 - **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
 - **Bot Battles**: A bot attacks an adjacent hostile warband on land if its strength ratio is high enough. The ratios are Berserker 1.0, Zealot 1.2, Steadfast 1.25, Merchant 1.3 and Cunning 1.3.
 - **Bot Assaults**: A bot assaults a besieged hold if its ratio exceeds the battle ratio by 0.2. The siege must be 21 turns old. The age is 56 turns after any faction holds 2 full holds.
@@ -259,7 +259,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Bot Voyages (M14)**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12. In a 2-faction game, a bot declares no war before turn 42.
 - **Bot War Marches**: Berserker, Opportunist and Zealot bots march on their enemies. A Merchant marches at army strength 260. A Steadfast marches at strength 420, or when its hold is under siege. In a 2-faction game, every bot marches.
 - **Bot Duels**: In a 2-faction game, a bot does not propose or accept a military pact or Vassalage with its only rival.
-- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). Merchant and Steadfast bots with 2 village settlements demand tribute from one village first. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
+- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). A bot with 1 village settlement demands tribute from up to 3 villages first. A Berserker never demands tribute. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
 - **Bot Founding**: A bot founds only with 800 Silver above the cost and no village within 9 hexes. A bot keeps at most 4 settlements this way.
 - **Bot Strength Estimate**: Captured villages and founded settlements add no strength.
 

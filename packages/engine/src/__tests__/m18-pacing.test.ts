@@ -3,6 +3,8 @@ import {
   applyTurnBatch,
   createInitialState,
   diplomacyPairKey,
+  hexDistance,
+  isLandPassable,
   HexMap,
   isValidDiplomaticRelation,
   resolveDiplomacyTurn,
@@ -80,5 +82,44 @@ describe("bot war cooldown after a truce", () => {
     expect(declares(90)).toBe(false);
     expect(declares(109)).toBe(false);
     expect(declares(110)).toBe(true);
+  });
+});
+
+describe("bot tribute demands", () => {
+  function demands(personality: BotPersonality, villagesHeld: number): boolean {
+    const base = game(personality);
+    const village = base.villages[0]!;
+    const home = base.settlements.find((s) => s.factionId === "a")!;
+    const site = map.tiles.find((t) => hexDistance(t, village.coord) === 1 && isLandPassable(t))!;
+    const state: GameState = {
+      ...base,
+      villages: [{ ...village, militia: 1 }],
+      settlements: [
+        ...base.settlements,
+        ...Array.from({ length: villagesHeld }, (_, i) => ({
+          ...home,
+          id: `held${i}`,
+          kind: "VILLAGE" as const,
+          isCapital: false,
+          coord: { q: -20 - i, r: 0 }
+        }))
+      ],
+      warbands: base.warbands.map((w) => (w.id === "a-hird" ? { ...w, coord: { q: site.q, r: site.r } } : w))
+    };
+    return new TsBotPlanner()
+      .planFactionTurn(state, map, "a")
+      .some((c) => c.type === "DEMAND_TRIBUTE");
+  }
+
+  it.each(["CUNNING_OPPORTUNIST", "MERCHANT_JARL", "STEADFAST_BUILDER", "FAITH_ZEALOT"] as const)(
+    "%s demands tribute once it holds a village",
+    (p) => {
+      expect(demands(p, 0)).toBe(false);
+      expect(demands(p, 1)).toBe(true);
+    }
+  );
+
+  it("a Berserker never demands tribute", () => {
+    expect(demands("BERSERKER_RAIDER", 1)).toBe(false);
   });
 });
