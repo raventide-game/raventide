@@ -26,7 +26,7 @@ To run your own relay, see `docs/relay-deploy.md`.
 - **Religion and dilemmas**: follow Odin, Thor, or Freyr, then answer the arrival of Christianity.
 - **Diplomacy and intrigue** with treaties, spies, sabotage, and bribes.
 - **AI opponents** with five different personalities.
-- **Maps**: three handcrafted maps, a procedural generator, and a map editor.
+- **Maps**: four handcrafted maps, a procedural generator with sizes up to 120 x 84 hexes, and a map editor.
 - **Peer-to-peer multiplayer** with simultaneous turns and no game state on a server.
 - **Encrypted save files** that you can download and load again.
 

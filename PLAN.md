@@ -68,17 +68,19 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 | **Settlement / Village** | 1 (friendly) | Harbor access | +20% | Clear + Watchtower (+1 vision) | Hub |
 
 - **Data-Driven Schema (`raventide.map.v1`)**:
-  - **3 Handcrafted Launch Maps**:
+  - **4 Handcrafted Launch Maps**:
 
 | Map | Size (hexes) | Named holds | Factions |
 | :--- | :---: | :---: | :---: |
 | *Twin Fjords* | 48 x 36 | 17 | 2–4 |
 | *The North Sea Rim* | 60 x 44 | 35 | 2–6 |
 | *Rivers of the Rus & Baltic* | 68 x 48 | 40 | 2–8 |
+| *Northern Europe* | 104 x 96 | 66 | 2–8 |
 
-  - **Map build**: Each launch map keeps a small source layout. The engine upscales the layout with a fixed seed. The upscaler adds ragged coasts, terrain detail, small islands, rivers and holds.
+  - **Map build**: Each launch map keeps a small source layout. The engine upscales the layout with a fixed seed. The upscaler adds ragged coasts, terrain detail, small islands, rivers and holds. *Northern Europe* adds no small islands.
+  - **Northern Europe**: The map shows Scandinavia, the Baltic, the North Sea coasts, Britain and Ireland. All starts are outside Britain and Ireland. The 23 holds in the British Isles are Christian holds of named realms.
   - **Mirror**: The eastern half of *Twin Fjords* mirrors the western half. The easternmost water strip has no mirror partner.
-  - **Start fairness**: All starts on a launch map have the same ring terrain. Start positions come from seat win rate measurements. Target for seat 0: 40–60% with 2 seats, 15–35% with 4 seats.
+  - **Start fairness**: All starts on a launch map have the same ring terrain. Start positions come from seat win rate measurements. Target for seat 0: 40–60% with 2 seats, 15–35% with 4 seats. The seat win rates of *Northern Europe* are not measured yet.
   - **Neutral holds**: A hold without an owner is a named settlement tile.
   - **Procedural presets**:
 
@@ -87,8 +89,9 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 | Small | 44 x 32 | 2–4 | 8 |
 | Medium | 56 x 40 | 2–6 | 12 |
 | Large | 68 x 48 | 2–8 | 16 |
+| Huge | 120 x 84 | 2–10 | 40 |
 
-  - **Size limit**: The validator accepts at most 4096 tiles.
+  - **Size limit**: The validator accepts at most 16384 tiles.
   - **Extensibility**: Procedural seeded map generator + in-browser Map Editor + JSON import/export using the identical schema.
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
@@ -121,7 +124,9 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 #### Independent Villages
 - A village is a small settlement with no owner. Each match places them from the seed.
 - The map has one village per 60 open land hexes. Map holds with no faction become villages first.
-- Villages keep 3 hexes distance to each other and 4 hexes to faction starts.
+- A Christian hold always becomes a village. Density, village spacing and start distance do not remove it. These villages count toward the village number.
+- A Christian village has a militia of 60. A raid or a raze gives 50% more Silver. The village panel and the hover card show "Christian" and the realm.
+- Villages keep 3 hexes distance to each other and 4 hexes to faction starts. Christian holds are the exception.
 - A village has a population (60, maximum 80) and a militia (40). Population grows 2 per month. Militia grows 3 per month.
 - A warband acts on a village from the same hex or an adjacent hex. The warband must be stronger than the militia. The action uses all movement points and costs some men.
 
@@ -332,7 +337,7 @@ raventide/
 │   │       ├── combat/           # Combat type definitions
 │   │       ├── wasm/             # loadSimWasm bridge to sim-wasm (ISimEngine)
 │   │       ├── ai/               # 5 bot personalities (IBotPlanner)
-│   │       ├── maps/             # 3 handcrafted JSON maps + procedural mapgen + validator
+│   │       ├── maps/             # 4 handcrafted maps (with JSON copies) + procedural mapgen + validator
 │   │       └── net/              # Simultaneous turn commit-reveal & hostless P2P state machine
 │   ├── relay/                    # Signaling relay: Cloudflare Worker, one Durable Object per room, Node dev server
 │   │   ├── src/
