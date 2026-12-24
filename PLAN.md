@@ -95,7 +95,7 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 6 → 7 → 8 → 9` in Capital; `2 → 3 → 3 → 4 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
-- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins the settlement garrison or forms a new warband there.
+- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there.
 - **Unit Types by Building (M14)**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
 
 | Unit | Required building (min tier) | Notes |
@@ -202,6 +202,15 @@ Status: **Living plan.** Milestones M0–M13 are done. The alpha is deployed at 
 
 ### 3.7 Warbands, Movement & 3-Tier Fog of War
 - **Movement**: Slowest regiment sets warband MP; terrain costs scale across plains, forests, hills, rivers, mountains; coastal embarkation onto fleets.
+- **Reorganise Warbands**: A player can have any number of warbands. Use the warband panel to select regiments.
+  - *Split* moves the selected regiments into a new warband on a free adjacent land tile. At least one regiment stays. The commander stays with the old warband.
+  - *Transfer* moves the selected regiments to an own warband on the same or an adjacent tile. The target holds at most `8` regiments. If no regiment stays, the old warband merges into the target.
+  - A merge is not possible if both warbands have a commander.
+  - A split or a transfer to an adjacent tile costs the MP of that step. Without enough MP, the regiments cannot move.
+  - The receiving warband keeps the lower of its own MP and the MP that the moving regiments have left after the step.
+  - Warbands that are embarked, on a voyage, in *Field Drill*, or besieging cannot reorganise.
+  - A split cannot be undone, like a move. A transfer is undoable until End Turn.
+  - In a multiplayer turn, splits and transfers resolve before moves.
 - **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
 - **Voyages (M14)**: An embarked warband beside a friendly hold with a harbour can sail off the map.
   - Start a voyage from the warband panel. Provisions cost `20` food from the hold and `30` Silver.
