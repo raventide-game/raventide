@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, showCameraControls, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
 
 test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud, and replenish MP on season advance", async ({
   page
@@ -17,6 +17,7 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   });
 
   await startDefaultGame(page);
+  await showCameraControls(page);
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
