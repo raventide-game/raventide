@@ -45,6 +45,7 @@ const EXPECTED_UNDOABLE: Record<GameCommand["type"], boolean> = {
   LIFT_SIEGE: false,
   RESOLVE_SIEGE_ASSAULT: false,
   APPLY_WARBAND_BATTLE: false,
+  ATTACK_WARBAND: false,
   UNLOCK_TRADITION: true,
   UNLOCK_SCIENCE: true,
   SET_WARBAND_DRILL: true,

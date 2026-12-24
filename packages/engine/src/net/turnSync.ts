@@ -98,6 +98,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
     "defenderWarbandId",
     "result"
   ]),
+  ATTACK_WARBAND: new Set(["type", "factionId", "attackerWarbandId", "defenderWarbandId"]),
   UNLOCK_TRADITION: new Set(["type", "factionId", "nodeId"]),
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
@@ -684,6 +685,8 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
         isSafeString(raw.defenderWarbandId, 128) &&
         isPlainObject(raw.result)
       );
+    case "ATTACK_WARBAND":
+      return isSafeString(raw.attackerWarbandId, 128) && isSafeString(raw.defenderWarbandId, 128);
     case "UNLOCK_TRADITION":
     case "UNLOCK_SCIENCE":
       return isSafeString(raw.nodeId, 64);

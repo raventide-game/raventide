@@ -217,6 +217,12 @@ export type GameCommand =
       readonly result: LandBattleResult;
     }
   | {
+      readonly type: "ATTACK_WARBAND";
+      readonly factionId: FactionId;
+      readonly attackerWarbandId: string;
+      readonly defenderWarbandId: string;
+    }
+  | {
       readonly type: "UNLOCK_TRADITION";
       readonly factionId: FactionId;
       readonly nodeId: TraditionId;

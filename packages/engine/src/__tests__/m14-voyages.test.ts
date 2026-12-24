@@ -245,7 +245,7 @@ describe("M14 off-map voyages: return", () => {
 
 describe("M14 off-map voyages: wire and storage safety", () => {
   const reveal = (command: unknown): unknown => ({
-    protocolVersion: 2,
+    protocolVersion: 3,
     roomId: "ROOM01",
     type: "TURN_REVEAL",
     turn: 1,

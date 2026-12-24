@@ -3,6 +3,7 @@ import { canonicalStringify, computeStateHash, compareCodeUnits } from "../hash.
 import { axialEquals, compareAxial, hexDistance, hexNeighbors, type AxialCoord, type HexDirection } from "../hex/coords.js";
 import { computeStepCost, isLandPassable, isWaterTerrain } from "../hex/terrain.js";
 import { computeFactionVisibility, type ObserverSpec } from "../hex/visibility.js";
+import { autoResolveLandBattle } from "../combat/autoResolve.js";
 import { HexMap } from "../maps/grid.js";
 import { getBuiltinMap } from "../maps/registry.js";
 import { Xoshiro128StarStar } from "../prng.js";
@@ -105,6 +106,7 @@ import {
 import {
   applySiegeAssaultOutcome,
   applyWarbandBattleOutcome,
+  buildWarbandBattleInput,
   buildSiegeEquipment,
   getSiegeYieldModifier,
   isSettlementCoastalBlockaded,
@@ -406,6 +408,7 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
     case "RECORD_DEED":
       return "DEEDS";
     case "APPLY_WARBAND_BATTLE":
+    case "ATTACK_WARBAND":
       return "BATTLE";
     case "RESOLVE_SIEGE_ASSAULT":
       return "CONQUEST";
@@ -437,7 +440,8 @@ function commandPhase(cmd: GameCommand): number {
     cmd.type === "CAPTURE_VILLAGE" ||
     cmd.type === "RAZE_VILLAGE" ||
     cmd.type === "DEMAND_TRIBUTE" ||
-    cmd.type === "FOUND_SETTLEMENT"
+    cmd.type === "FOUND_SETTLEMENT" ||
+    cmd.type === "ATTACK_WARBAND"
   ) {
     return 3;
   }
@@ -1315,6 +1319,40 @@ function executeCommandInPlace(
       batchTracker.capturedSettlements.set(targetSiege.settlementId, cmd.factionId);
     }
     return outcome.ownershipChanged;
+  }
+
+  if (cmd.type === "ATTACK_WARBAND") {
+    if (!map) {
+      throw new Error("ATTACK_WARBAND needs a map");
+    }
+    const defWb = warbandList.find((w) => w.id === cmd.defenderWarbandId);
+    if (!defWb) {
+      throw new Error(`Unknown defender warband: ${cmd.defenderWarbandId}`);
+    }
+    if (settlementList.some((s) => axialEquals(s.coord, defWb.coord))) {
+      throw new Error("Warbands inside a hold are taken by siege, not by field attack");
+    }
+    const live = { ...state, warbands: warbandList };
+    const result = autoResolveLandBattle(
+      buildWarbandBattleInput(live, cmd.attackerWarbandId, cmd.defenderWarbandId, map)
+    );
+    return executeCommandInPlace(
+      state,
+      factionMap,
+      settlementList,
+      warbandList,
+      voyageList,
+      siegeList,
+      delayedList,
+      land,
+      m7,
+      exploredMap,
+      { ...cmd, type: "APPLY_WARBAND_BATTLE", result },
+      map,
+      events,
+      allowOccupancyHalt,
+      batchTracker
+    );
   }
 
   if (cmd.type === "APPLY_WARBAND_BATTLE") {

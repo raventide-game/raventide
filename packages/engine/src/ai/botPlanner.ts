@@ -676,7 +676,7 @@ function applyPreQueuedCommandToShadow(
       return;
     }
     if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
-    if (cmd.type === "APPLY_WARBAND_BATTLE") {
+    if (cmd.type === "APPLY_WARBAND_BATTLE" || cmd.type === "ATTACK_WARBAND") {
       const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
       if (!def || def.factionId === cmd.factionId) return;
       shadow.engagedWarbandIds.add(cmd.attackerWarbandId).add(cmd.defenderWarbandId);
