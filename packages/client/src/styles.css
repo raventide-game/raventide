@@ -147,6 +147,10 @@ body,
 .hud-subtitle {
   font-size: 0.78rem;
   color: #9bb0c2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hud-section-title {
@@ -3284,6 +3288,16 @@ body,
 @media (max-width: 779px) {
   .app-shell {
     --band-height: 116px;
+  }
+
+  .band-turn {
+    position: static;
+    transform: none;
+  }
+
+  .hud-bottom-bar,
+  .camera-controls {
+    flex-wrap: wrap;
   }
 
   .top-band {
