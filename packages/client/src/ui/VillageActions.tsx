@@ -12,7 +12,7 @@ import {
   type Warband
 } from "@raventide/engine";
 import { Icon } from "./icons";
-import { formatVillagePreview, isVillageRaided } from "./villageView";
+import { formatVillageFaith, formatVillagePreview, isVillageRaided } from "./villageView";
 
 const ACTION_LABEL: Record<VillageInteraction, string> = {
   RAID: "Raid",
@@ -35,10 +35,12 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
   const tributaryOf = village.tributaryOf
     ? (state.factions.find((f) => f.id === village.tributaryOf)?.name ?? village.tributaryOf)
     : null;
+  const faith = formatVillageFaith(village);
   return (
     <div className="hud-muted" data-testid="village-actions">
       <div className="hud-section-label">
-        {village.name} · population {village.population} · militia {village.militia}
+        {village.name}
+        {faith !== null ? ` · ${faith}` : ""} · population {village.population} · militia {village.militia}
         {raided ? " · raided recently" : ""}
         {tributaryOf !== null ? ` · tributary of ${tributaryOf}` : ""}
       </div>

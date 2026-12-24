@@ -54,7 +54,7 @@ export interface GameSetupScreenProps {
 type SetupTab = "handcrafted" | "procedural";
 
 const SETUP_TABS: readonly SetupTab[] = ["handcrafted", "procedural"];
-const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large"];
+const MAP_SIZE_KEYS: readonly MapSizePreset[] = ["small", "medium", "large", "huge"];
 
 const PROC_SEED_DEBOUNCE_MS = 160;
 

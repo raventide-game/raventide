@@ -167,6 +167,16 @@ function clearRiverOnEdge(riverEdges: number, dir: HexDirection): number {
   return (riverEdges & ~(1 << dir)) & 0x3f;
 }
 
+function holdFaith(tile: {
+  readonly faith?: MapTile["faith"];
+  readonly realm?: string;
+}): Pick<MapTile, "faith" | "realm"> {
+  return {
+    ...(tile.faith !== undefined ? { faith: tile.faith } : {}),
+    ...(tile.realm !== undefined ? { realm: tile.realm } : {})
+  };
+}
+
 function makeCleanTile(input: {
   readonly q: number;
   readonly r: number;
@@ -176,6 +186,8 @@ function makeCleanTile(input: {
   readonly isPass?: boolean;
   readonly settlementName?: string;
   readonly hasHarbor?: boolean;
+  readonly faith?: MapTile["faith"];
+  readonly realm?: string;
 }): MapTile {
   const tile: {
     q: number;
@@ -186,6 +198,8 @@ function makeCleanTile(input: {
     isPass?: boolean;
     settlementName?: string;
     hasHarbor?: boolean;
+    faith?: NonNullable<MapTile["faith"]>;
+    realm?: string;
   } = {
     q: normalizeZero(input.q),
     r: normalizeZero(input.r),
@@ -203,11 +217,12 @@ function makeCleanTile(input: {
     if (input.hasHarbor === true) {
       tile.hasHarbor = true;
     }
+    Object.assign(tile, holdFaith(input));
   }
   return tile;
 }
 
-function cloneMapDefinition(map: MapDefinition): MapDefinition {
+export function cloneMapDefinition(map: MapDefinition): MapDefinition {
   return {
     schemaVersion: MAP_SCHEMA_VERSION,
     id: map.id,
@@ -224,7 +239,8 @@ function cloneMapDefinition(map: MapDefinition): MapDefinition {
         riverEdges: t.riverEdges,
         ...(t.isPass === true ? { isPass: true } : {}),
         ...(t.settlementName !== undefined ? { settlementName: t.settlementName } : {}),
-        ...(t.hasHarbor === true ? { hasHarbor: true } : {})
+        ...(t.hasHarbor === true ? { hasHarbor: true } : {}),
+        ...holdFaith(t)
       })
     ),
     starts: map.starts.map((s) => ({
@@ -368,7 +384,8 @@ function applyTerrainPaint(
     riverEdges: nextRiverEdges,
     ...(terrain === "MOUNTAINS" && isPass ? { isPass: true } : {}),
     ...(nextSettlementName !== undefined ? { settlementName: nextSettlementName } : {}),
-    ...(nextHasHarbor ? { hasHarbor: true } : {})
+    ...(nextHasHarbor ? { hasHarbor: true } : {}),
+    ...holdFaith(oldTile)
   });
 
   // If a COAST tile was converted to non-COAST, clean up neighboring harbors that lost their last coast.
@@ -388,7 +405,8 @@ function applyTerrainPaint(
             riverEdges: neighbor.riverEdges,
             ...(neighbor.settlementName !== undefined
               ? { settlementName: neighbor.settlementName }
-              : {})
+              : {}),
+            ...holdFaith(neighbor)
           });
         }
       }
@@ -509,7 +527,8 @@ function toggleHarborAt(
       terrain: tile.terrain,
       elevation: tile.elevation,
       riverEdges: tile.riverEdges,
-      ...(tile.settlementName !== undefined ? { settlementName: tile.settlementName } : {})
+      ...(tile.settlementName !== undefined ? { settlementName: tile.settlementName } : {}),
+      ...holdFaith(tile)
     });
     return {
       map: { ...map, tiles: nextTiles },
@@ -534,7 +553,8 @@ function toggleHarborAt(
     elevation: tile.elevation,
     riverEdges: tile.riverEdges,
     ...(tile.settlementName !== undefined ? { settlementName: tile.settlementName } : {}),
-    hasHarbor: true
+    hasHarbor: true,
+    ...holdFaith(tile)
   });
   return {
     map: { ...map, tiles: nextTiles },
@@ -1266,7 +1286,8 @@ export function MapEditorModal({
         elevation: current.elevation,
         riverEdges: current.riverEdges,
         ...(nextName.trim().length > 0 ? { settlementName: nextName } : {}),
-        ...(current.hasHarbor === true ? { hasHarbor: true } : {})
+        ...(current.hasHarbor === true ? { hasHarbor: true } : {}),
+        ...holdFaith(current)
       });
     }
     const nextStarts = isStartTile
@@ -1415,7 +1436,8 @@ export function MapEditorModal({
             terrain: tile.terrain,
             elevation: tile.elevation,
             riverEdges: tile.riverEdges,
-            ...(tile.hasHarbor === true ? { hasHarbor: true } : {})
+            ...(tile.hasHarbor === true ? { hasHarbor: true } : {}),
+            ...holdFaith(tile)
           });
           nextTiles = updatedTiles;
         }

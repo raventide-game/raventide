@@ -5,11 +5,19 @@ export interface VillageSummary {
   readonly population: number;
   readonly militia: number;
   readonly raidReadyInTurns: number;
+  readonly faith?: string;
+}
+
+export function formatVillageFaith(village: Village): string | null {
+  if (village.faith !== "CHRISTIAN") return null;
+  return village.realm === undefined ? "Christian" : `Christian, ${village.realm}`;
 }
 
 export function buildVillageSummary(village: Village, turn: number): VillageSummary {
   const sinceRaid = village.lastRaidedTurn > 0 ? turn - village.lastRaidedTurn : Infinity;
+  const faith = formatVillageFaith(village);
   return {
+    ...(faith !== null ? { faith } : {}),
     name: village.name,
     population: village.population,
     militia: village.militia,
