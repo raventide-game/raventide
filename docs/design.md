@@ -161,6 +161,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - A faction waits 24 turns between foundings.
 - A founded settlement starts with 40 Karls and grows like other colonies.
 - Captured villages and founded settlements cannot hold feasts.
+- An order of another faction can make a founding invalid in the same turn. For example, a pillage takes the food of the settlers. The engine then skips the founding and logs a `COMMAND_SKIPPED` event with the reason. The founding costs nothing.
 
 ### 3.3 Dual Progression Trees & Equipment
 1. **Tradition & Legacy Tree (Deed-Driven "Technology Tree")**
@@ -267,11 +268,16 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ramming Run*, *Grapple & Board* using embarked warriors).
 - **Auto-Resolve**: Bots do not use the tick simulator. The engine resolves their battles from unit count, gear, fortification, height, river crossing, rations and a seeded roll of plus or minus 15%.
 - **Multi-Turn Sieges**: Encirclement cuts external food/water (coastal towns also need Naval Blockade). Tracks **Provisions** and Defender **Rationing Policy** (*Full / Half / Starvation* — extending survival turns at explicit penalties to garrison combat efficiency, worker output, morale, and unrest). Supports siege equipment construction, Sally Out, Starve Out, and Wall Assault.
+- **Stale Siege Orders**: An order of another faction can lift a siege or capture the hold earlier in the turn. The engine then ignores a ration order or a siege equipment order for that siege. The order costs nothing and logs no event. If an own order lifts the siege first, the engine skips the later order and logs a `COMMAND_SKIPPED` event.
 
 ### 3.9 Diplomacy, Covert Politics & AI Bots
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
 - **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce. A bot waits 20 more turns after a truce ends before it declares war on the same faction. A human player has no wait.
 - **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
+- **Zealot Peace**: A Zealot accepts peace from each faction that is not a faith rival. It accepts peace from a faith rival only if its strength is below 80% of the rival. It offers peace after 15 turns of war if its strength is below 60% of the enemy. The faith does not change this offer. The rule for the coalition leader has priority over both rules.
+  - Rivals of a Christian Zealot are Resist & Fight and Old Ways factions.
+  - Rivals of a Resist & Fight Zealot are Christian and Syncretic factions.
+  - A Zealot on the Old Ways has no faith rival.
 - **Bot Battles**: A bot attacks an adjacent hostile warband on land if its strength ratio is high enough. The ratios are Berserker 1.0, Zealot 1.2, Steadfast 1.25, Merchant 1.3 and Cunning 1.3.
 - **Bot Defense**: A defending bot holds a Shield Wall. Berserker and Zealot bots are aggressive. On defense they keep their Wedge Charge and flank orders. A Cunning bot in dense forest uses Forest Ambush, with hold orders on defense.
 - **Bot Sallies**: An aggressive bot does not wait out a siege. It sallies out of a besieged hold if its garrison ratio reaches its battle ratio. It plans the sally after its other orders. It does not sally in these cases:
@@ -295,16 +301,18 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
   - If a queued assault captures a hold, the bot gives no orders for that hold.
   - If a queued battle or assault ends a siege, the bot gives no orders for that siege. This includes a siege that another queued order starts in the same turn.
   - The bot ignores queued orders of a faction that is not in the game.
-  - A queued battle, assault or siege start that the rules reject changes nothing in the prediction.
-- **Bot Coalition**: While a coalition exists, a bot declares war only on the leader. A bot that has no war slot gets one slot. A bot accepts peace with the leader only below 50% of the leader's strength.
+  - A queued order that the rules reject changes nothing in the prediction. This includes a battle that a new treaty blocks.
+- **Bot Coalition**: While a coalition exists, a bot declares war only on the leader. A bot that has no war slot gets one slot. A bot offers or accepts peace with the leader only below 50% of the leader's strength.
 - **Bot Lone Rival**: If a bot has only one rival, it does not propose or accept a military pact. A Zealot then ignores the faith condition for war.
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
 - **5 Bot Personalities** (running via shared `GameCommand` API inside Web Worker): *Berserker Raider*, *Cunning Opportunist*, *Merchant Jarl*, *Steadfast Builder*, and *Faith Zealot*.
 - **Bot Seat Order**: The start positions on Twin Fjords mirror each other across the map axis. Each turn, the planner and the command resolver rotate the faction order. The rotation uses the turn number, so every peer computes the same order.
 - **Bot Voyages**: A bot sends an embarked warband on a voyage only while its faction is in no war. Neutral relations allow a voyage. A warband on a harbour hold can board a ship. A bot holds a feast when food and Silver allow it. A bot declares no war before turn 12. In a 2-faction game, a bot declares no war before turn 42.
+- **Bot March Range**: If a bot changes its faith path or cult, the new movement limit applies in the same turn. The bot plans its marches with this limit.
+- **Bot Buildings**: Each personality has its own building order. A Merchant builds a Thing Assembly and no Runestone.
 - **Bot War Marches**: Berserker, Opportunist and Zealot bots march on their enemies. A Merchant marches at army strength 260. A Steadfast marches at strength 420, or when its hold is under siege. In a 2-faction game, every bot marches.
 - **Bot Duels**: In a 2-faction game, a bot does not propose or accept a military pact or Vassalage with its only rival.
-- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 0, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). A bot with 1 village settlement demands tribute from up to 3 villages first. A Berserker never demands tribute. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
+- **Bot Villages**: A bot captures villages up to a personality limit (Berserker 1, Opportunist 1, Merchant 3, Steadfast 4, Zealot 4). A bot with 1 village settlement demands tribute from up to 3 villages first. A Berserker never demands tribute. After the limit, a Berserker razes villages under 40 population (and 10% of others) or raids, a Zealot razes, and the others raid. A bot does not attack its own tributary. A bot marches to a village within 9 hexes of its home when it has no war march.
 - **Bot Founding**: A bot founds only with 800 Silver above the cost and no village within 9 hexes. A bot keeps at most 4 settlements this way.
 - **Bot Strength Estimate**: Captured villages and founded settlements add no strength.
 
