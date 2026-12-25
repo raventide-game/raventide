@@ -32,6 +32,7 @@ import { createMinimap } from "./minimap";
 import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
+import { createAtmosphere, seasonGrade } from "./atmosphere";
 
 export type { HexGridMode } from "./terrainMath";
 
@@ -350,6 +351,27 @@ export function mountWorldScene(
 
     const villageMarkers = track(createVillageMarkers(field));
     scene.add(villageMarkers.group);
+
+    const atmosphere = track(createAtmosphere(field));
+    scene.add(atmosphere.group);
+
+    const applySeason = (seasonIndex: number): void => {
+      const grade = seasonGrade(seasonIndex);
+      terrainBundle.setSeason(seasonIndex);
+      terrainBundle.setSeasonLight(grade.sun, grade.sky, grade.ground);
+      atmosphere.setSeason(seasonIndex);
+      sun.color.setHex(grade.sun);
+      hemi.color.setHex(grade.sky);
+      hemi.groundColor.setHex(grade.ground);
+      renderer!.toneMappingExposure = grade.exposure;
+    };
+    applySeason(options.initialSeasonIndex ?? 0);
+
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const updatePointScale = (viewHeight: number): void => {
+      atmosphere.setPointScale((viewHeight * renderer!.getPixelRatio()) / (2 * Math.tan((20 * Math.PI) / 180)));
+    };
+    updatePointScale(height);
 
     let minimapSettlements: readonly Settlement[] = [];
     let minimapVillages: readonly Village[] = [];
@@ -933,6 +955,7 @@ export function mountWorldScene(
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
+      updatePointScale(h);
       wakeRenderLoop();
     };
 
@@ -986,6 +1009,7 @@ export function mountWorldScene(
       const elapsed = (now - startTime) / 1000;
       waterBundle.update(elapsed);
       warbandBundle.update(elapsed);
+      atmosphere.update(elapsed, targetX, targetZ, reducedMotion?.matches ?? false);
       renderer.render(scene, camera);
       settlementOverlay.updateLabels(camera, dom.clientWidth, dom.clientHeight);
       frameId = 0;
@@ -1150,6 +1174,7 @@ export function mountWorldScene(
         roadsBundle.updateVisibility(tiers);
         settlementOverlay.setVisibility(tiers);
         villageMarkers.setVisibility(tiers);
+        atmosphere.setVisibility(tiers);
         minimap.update(minimapSettlements, tiers, minimapVillages);
         selectedRing.updateForCoord(
           currentSelectedCoord,
@@ -1178,6 +1203,7 @@ export function mountWorldScene(
       syncSettlements(settlements: readonly Settlement[], viewerFactionId: FactionId): void {
         if (disposed) return;
         settlementOverlay.sync(settlements, viewerFactionId, currentVisibilityTiers);
+        atmosphere.sync(settlements, viewerFactionId, currentVisibilityTiers);
         minimapSettlements = settlements;
         minimap.update(settlements, currentVisibilityTiers, minimapVillages);
         wakeRenderLoop();
@@ -1208,7 +1234,7 @@ export function mountWorldScene(
       },
       setSeason(seasonIndex: number): void {
         if (disposed) return;
-        terrainBundle.setSeason(seasonIndex);
+        applySeason(seasonIndex);
       },
       getHexGridMode(): HexGridMode {
         return gridMode;
