@@ -526,6 +526,21 @@ function applyReplayedOrders(
   }
 }
 
+function dropRejectedCommands(
+  state: GameState,
+  map: HexMap,
+  queued: readonly GameCommand[],
+  planned: readonly GameCommand[]
+): readonly GameCommand[] {
+  const rejected = new Set<GameCommand>();
+  applyTurnBatch(state, { turn: state.turn, commands: [...queued, ...planned] }, map, {
+    skipInvalidCommands: true,
+    commandsOnly: true,
+    onCommandSkipped: (cmd) => rejected.add(cmd)
+  });
+  return planned.filter((cmd) => !rejected.has(cmd));
+}
+
 function applyPreQueuedCommandToShadow(
   shadow: BatchShadow,
   state: GameState,
@@ -1089,7 +1104,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
     const shadow = createBatchShadow(state);
     const strengths = computeFactionStrengths(state);
-    return this.planSingleBotTurn(state, map, faction, shadow, strengths);
+    return dropRejectedCommands(state, map, [], this.planSingleBotTurn(state, map, faction, shadow, strengths));
   }
 
   planAllBotsTurn(
@@ -1174,7 +1189,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
     }
 
-    return allCommands;
+    return dropRejectedCommands(state, map, preQueuedCommands ?? [], allCommands);
   }
 
   private planSingleBotTurn(
@@ -2307,6 +2322,7 @@ export class TsBotPlanner implements IBotPlanner {
     } catch {
       return null;
     }
+    if (shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id && lifted.has(sg.id))) return null;
     shadow.engagedWarbandIds.add(wb.id).add(best.id);
     shadow.sieges = shadow.sieges.filter(
       (sg) => !lifted.has(sg.id) || (sg.besiegerWarbandId !== wb.id && sg.besiegerWarbandId !== best.id)

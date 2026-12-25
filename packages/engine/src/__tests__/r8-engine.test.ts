@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyTurnBatch,
+  createInitialState,
+  getFoundingSiteBlock,
+  hexDistance,
+  HexMap,
+  isLandPassable,
+  TsBotPlanner,
+  TWIN_FJORDS_MAP,
+  type AxialCoord,
+  type BotPersonality,
+  type GameCommand,
+  type GameState
+} from "../index.js";
+
+const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+
+function game(personalities: readonly BotPersonality[], humans: readonly number[] = []): GameState {
+  return createInitialState(
+    {
+      seed: 3,
+      mapId: map.id,
+      factions: personalities.map((botPersonality, i) => ({
+        id: `bot${i}`,
+        name: `Bot${i}`,
+        isHuman: humans.includes(i),
+        botPersonality
+      }))
+    },
+    map
+  );
+}
+
+function withWarbandAt(state: GameState, id: string, coord: AxialCoord): GameState {
+  return { ...state, warbands: state.warbands.map((w) => (w.id === id ? { ...w, coord, embarked: false } : w)) };
+}
+
+function rich(state: GameState): GameState {
+  return {
+    ...state,
+    villages: [],
+    factions: state.factions.map((f) => ({ ...f, treasury: { timber: 5000, iron: 5000, stone: 5000, silver: 2500 } })),
+    settlements: state.settlements.map((s) => ({ ...s, karls: 200, food: 130 }))
+  };
+}
+
+function landNeighbor(coord: AxialCoord): AxialCoord {
+  const tile = map.tiles.find((t) => hexDistance(t, coord) === 1 && isLandPassable(t))!;
+  return { q: tile.q, r: tile.r };
+}
+
+function atWar(state: GameState, turn: number): GameState {
+  return {
+    ...state,
+    turn,
+    diplomaticRelations: state.diplomaticRelations.map((r) => ({
+      ...r,
+      status: "WAR" as const,
+      warStartedTurn: 20,
+      lastActionTurn: 20
+    }))
+  };
+}
+
+function besiegedBy(state: GameState, settlementId: string): GameState {
+  return {
+    ...state,
+    sieges: [
+      {
+        id: "siege-r8",
+        settlementId,
+        besiegerFactionId: "bot0",
+        besiegerWarbandId: "bot0-hird",
+        turnsUnderSiege: 1,
+        rationing: "FULL",
+        coastalBlockaded: false,
+        rams: 0,
+        towers: 0
+      }
+    ]
+  };
+}
+
+describe("bot batches stay valid for the reducer", () => {
+  it("drops a founding that a queued pillage makes unaffordable", () => {
+    const base = { ...rich(game(["MERCHANT_JARL", "MERCHANT_JARL"], [0])), turn: 2 };
+    const hold = base.settlements.find((s) => s.factionId === "bot1")!;
+    const site = map.tiles.find((t) => getFoundingSiteBlock(base, map, t) === null)!;
+    const state = withWarbandAt(
+      withWarbandAt(base, "bot1-hird", { q: site.q, r: site.r }),
+      "bot0-hird",
+      landNeighbor(hold.coord)
+    );
+    const queued: GameCommand[] = [
+      { type: "PILLAGE_SETTLEMENT", factionId: "bot0", warbandId: "bot0-hird", settlementId: hold.id }
+    ];
+    const commands = new TsBotPlanner().planAllBotsTurn(state, map, queued);
+    expect(() => applyTurnBatch(state, { turn: state.turn, commands: [...queued, ...commands] }, map)).not.toThrow();
+  });
+});
+
+describe("bot sieges and field battles", () => {
+  const besieging = (turn: number, men: number): GameState => {
+    const start = rich(game(["BERSERKER_RAIDER", "MERCHANT_JARL"]));
+    const base = {
+      ...start,
+      warbands: start.warbands.map((w) => ({ ...w, regiments: w.regiments.slice(0, 1).map((r) => ({ ...r, count: men })) }))
+    };
+    const hold = base.settlements.find((s) => s.factionId === "bot1")!;
+    const camp = landNeighbor(hold.coord);
+    const prey = map.tiles.find(
+      (t) => hexDistance(t, camp) === 1 && hexDistance(t, hold.coord) === 2 && isLandPassable(t)
+    )!;
+    const state = withWarbandAt(withWarbandAt(base, "bot0-hird", camp), "bot1-hird", { q: prey.q, r: prey.r });
+    return besiegedBy(atWar(state, turn), hold.id);
+  };
+
+  it("never takes a field battle that ends its own siege", () => {
+    for (let turn = 30; turn < 90; turn++) {
+      const state = besieging(turn, 1 + (turn % 6));
+      const commands = new TsBotPlanner().planAllBotsTurn(state, map);
+      const events = applyTurnBatch(state, { turn, commands }, map).events;
+      expect(events.filter((e) => e.kind === "SIEGE_LIFTED")).toEqual([]);
+    }
+  });
+});
