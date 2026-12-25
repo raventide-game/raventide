@@ -55,6 +55,11 @@ test("debug details show only with ?debug", async ({ page }) => {
   await page.getByTestId("setup-start-btn").click();
   await openBandSettings(page);
   await expect(page.getByTestId("debug-section")).toHaveCount(0);
+  await page.goto("/?debug");
+  await page.getByTestId("main-menu-new-game-btn").click();
+  await page.getByTestId("setup-start-btn").click();
+  await openBandSettings(page);
+  await expect(page.getByTestId("debug-section")).toHaveCount(1);
 });
 
 test("resource chips are buttons, holds use plain tier names, minimap has no letterbox", async ({ page }) => {

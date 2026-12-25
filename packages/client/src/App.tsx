@@ -3518,6 +3518,7 @@ export function App() {
             </button>
             {(import.meta.env.DEV ||
               webglStatus === "error" ||
+              wasmStatus === "error" ||
               new URLSearchParams(window.location.search).has("debug")) && (
               <DebugDetails
                 wasmStatus={wasmStatus}
