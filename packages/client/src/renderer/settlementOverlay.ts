@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import type { FactionId, Settlement } from "@raventide/engine";
+import { isWaterTerrain, type FactionId, type Settlement } from "@raventide/engine";
 import { hexEdgeEndpoints, WATER_LEVEL, type TerrainField } from "./terrainMath";
 import {
   computeTerritoryBorderEdges,
   computeTerritoryOwners,
   isSettlementNameplateVisible,
-  seatsVisibleTo
+  seatsVisibleTo,
+  territoryStyle
 } from "./territory";
 import { factionPalette, factionEmblem } from "./warbandRenderer";
 import { EMBLEM_KINDS, emblemPathData, type FactionEmblem } from "./factionEmblems";
@@ -24,13 +25,10 @@ export interface SettlementOverlayBundle {
   dispose(): void;
 }
 
-const BORDER_OUTER = 0.95;
-const BORDER_INNER = 0.8;
 const BORDER_LIFT = 0.05;
 const BORDER_SEGMENTS = 4;
 const NAMEPLATE_LIFT = 1.1;
 const OVERLAP_CHECK_MS = 250;
-const TERRITORY_TINT_ALPHA = 0.16;
 const TERRITORY_TINT_RADIUS = 0.9;
 const BANNER_OFFSET_X = -0.44;
 const BANNER_OFFSET_Z = 0.2;
@@ -85,6 +83,9 @@ export function createSettlementOverlay(
   const heightAt = (x: number, z: number): number =>
     Math.max(WATER_LEVEL, field.sampleHeight(x, z)) + BORDER_LIFT;
 
+  const styleAt = (tileIndex: number) =>
+    territoryStyle(isWaterTerrain(field.hexMap.tiles[tileIndex]!.terrain));
+
   const rebuildBorders = (): void => {
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
     const owners = computeTerritoryOwners(field.hexMap, seats);
@@ -114,21 +115,23 @@ export function createSettlementOverlay(
       color.setHex(factionPalette(factionId).primary);
       const cx = field.tileCenters[i * 3]!;
       const cz = field.tileCenters[i * 3 + 2]!;
+      const { tintAlpha } = styleAt(i);
       for (let side = 0; side < 6; side++) {
         const a0 = Math.PI / 6 + (side * Math.PI) / 3;
         const a1 = Math.PI / 6 + ((side + 1) * Math.PI) / 3;
         const r = field.hexRadius * TERRITORY_TINT_RADIUS;
-        push(cx, cz, TERRITORY_TINT_ALPHA);
-        push(cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, TERRITORY_TINT_ALPHA);
-        push(cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, TERRITORY_TINT_ALPHA);
+        push(cx, cz, tintAlpha);
+        push(cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, tintAlpha);
+        push(cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, tintAlpha);
       }
     }
     for (const edge of edges) {
       color.setHex(factionPalette(edge.factionId).primary).offsetHSL(0, 0.1, 0.08);
+      const style = styleAt(edge.tileIndex);
       const cx = field.tileCenters[edge.tileIndex * 3]!;
       const cz = field.tileCenters[edge.tileIndex * 3 + 2]!;
-      const [ox0, oz0, ox1, oz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * BORDER_OUTER);
-      const [ix0, iz0, ix1, iz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * BORDER_INNER);
+      const [ox0, oz0, ox1, oz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * style.outer);
+      const [ix0, iz0, ix1, iz1] = hexEdgeEndpoints(cx, cz, edge.dir, field.hexRadius * style.inner);
       for (let s = 0; s < BORDER_SEGMENTS; s++) {
         const a = s / BORDER_SEGMENTS;
         const b = (s + 1) / BORDER_SEGMENTS;
@@ -140,12 +143,12 @@ export function createSettlementOverlay(
         const iaz = iz0 + (iz1 - iz0) * a;
         const ibx = ix0 + (ix1 - ix0) * b;
         const ibz = iz0 + (iz1 - iz0) * b;
-        push(oax, oaz, 0.95);
-        push(obx, obz, 0.95);
-        push(iax, iaz, 0.1);
-        push(obx, obz, 0.95);
-        push(ibx, ibz, 0.1);
-        push(iax, iaz, 0.1);
+        push(oax, oaz, style.borderAlpha);
+        push(obx, obz, style.borderAlpha);
+        push(iax, iaz, style.borderAlpha * 0.1);
+        push(obx, obz, style.borderAlpha);
+        push(ibx, ibz, style.borderAlpha * 0.1);
+        push(iax, iaz, style.borderAlpha * 0.1);
       }
     }
     borderMesh.geometry.dispose();

@@ -24,6 +24,20 @@ export interface TerritoryBorderEdge {
 export const TERRITORY_RADIUS = 1;
 export const CAPITAL_TERRITORY_RADIUS = 2;
 
+export interface TerritoryStyle {
+  readonly tintAlpha: number;
+  readonly borderAlpha: number;
+  readonly outer: number;
+  readonly inner: number;
+}
+
+const LAND_STYLE: TerritoryStyle = { tintAlpha: 0.16, borderAlpha: 0.95, outer: 0.95, inner: 0.8 };
+const SEA_STYLE: TerritoryStyle = { tintAlpha: 0.045, borderAlpha: 0.5, outer: 0.93, inner: 0.89 };
+
+export function territoryStyle(isWater: boolean): TerritoryStyle {
+  return isWater ? SEA_STYLE : LAND_STYLE;
+}
+
 export function computeTerritoryOwners(
   hexMap: HexMap,
   seats: readonly TerritorySeat[]
