@@ -26,7 +26,7 @@ export function firstTurnStep(progress: {
 
 export function factionHasMarched(state: GameState, factionId: string): boolean {
   return state.warbands.some(
-    (w) => w.factionId === factionId && w.remainingMp < computeSeasonalWarbandMaxMp(w, state.season)
+    (w) => w.factionId === factionId && !w.fieldDrill && w.remainingMp < computeSeasonalWarbandMaxMp(w, state.season)
   );
 }
 

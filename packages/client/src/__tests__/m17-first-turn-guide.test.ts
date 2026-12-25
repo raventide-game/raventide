@@ -73,6 +73,14 @@ describe("first-turn guide", () => {
     expect(factionHasMarched(marched, "p2")).toBe(false);
   });
 
+  it("does not count Field Drill as a march", () => {
+    const drilled: GameState = {
+      ...start,
+      warbands: start.warbands.map((w) => (w.factionId === "p1" ? { ...w, fieldDrill: true, remainingMp: 0 } : w))
+    };
+    expect(factionHasMarched(drilled, "p1")).toBe(false);
+  });
+
   it("hides once turn 1 has ended", () => {
     const markup = renderToStaticMarkup(
       createElement(FirstTurnGuide, { turn: 2, step: 1, holdName: "Hrafnsvik", renownTarget: 5000 })
