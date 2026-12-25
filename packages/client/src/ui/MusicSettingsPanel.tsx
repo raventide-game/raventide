@@ -13,12 +13,11 @@ export function MusicSettingsPanel() {
     <div className="music-settings">
       <button
         type="button"
-        className="hud-chip"
+        className={muted ? "hud-chip active" : "hud-chip"}
         data-testid="music-mute-btn"
-        aria-pressed={muted}
         onClick={() => musicPlayer.update({ muted: !muted })}
       >
-        Mute music
+        {muted ? "Unmute music" : "Mute music"}
       </button>
       <label className="music-volume">
         Music volume

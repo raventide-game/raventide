@@ -39,7 +39,7 @@ function collectErrors(page: Page): string[] {
 test("M12 music starts only after the first input", async ({ page }) => {
   const errors = collectErrors(page);
   await probeAudio(page);
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("main-menu")).toBeVisible();
   expect(await audioState(page)).toEqual([]);
@@ -57,11 +57,11 @@ test("M12 music starts only after the first input", async ({ page }) => {
 test("M12 music can be muted from the main menu", async ({ page }) => {
   const errors = collectErrors(page);
   await probeAudio(page);
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("main-menu")).toBeVisible();
   const mute = page.getByTestId("main-menu").getByTestId("music-mute-btn");
   await mute.click();
-  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await expect(mute).toHaveText("Unmute music");
   expect(await audioState(page)).toEqual([expect.objectContaining({ muted: true })]);
   await mute.focus();
   await page.keyboard.press("Tab");
@@ -87,7 +87,7 @@ test("M12 music volume and mute persist across reload", async ({ page }) => {
 
   await page.getByTestId("band-btn-settings").click();
   await expect(page.getByTestId("music-volume")).toHaveValue("20");
-  await expect(page.getByTestId("music-mute-btn")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("music-mute-btn")).toHaveText("Unmute music");
   await page.getByTestId("music-credits").locator("summary").click();
   await expect(page.getByTestId("music-credits")).toContainText("William Hector");
   expect(errors).toEqual([]);
