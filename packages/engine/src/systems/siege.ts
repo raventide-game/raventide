@@ -544,7 +544,7 @@ export function previewSiegeAssaultOutcome(
   siegeId: string,
   result: LandBattleResult,
   isSallyOut: boolean
-): { readonly captured: boolean; readonly lifted: boolean } {
+): { readonly captured: boolean; readonly liftedSiegeIds: ReadonlySet<string> } {
   const settlements = [...state.settlements];
   const sieges = [...state.sieges];
   const settlementId = sieges.find((sg) => sg.id === siegeId)?.settlementId;
@@ -552,7 +552,7 @@ export function previewSiegeAssaultOutcome(
   applySiegeAssaultOutcome(state.turn, settlements, [...state.warbands], sieges, map, factionId, siegeId, result, isSallyOut, []);
   return {
     captured: settlements.find((s) => s.id === settlementId)?.factionId !== owner,
-    lifted: !sieges.some((sg) => sg.id === siegeId)
+    liftedSiegeIds: new Set(state.sieges.filter((sg) => !sieges.some((left) => left.id === sg.id)).map((sg) => sg.id))
   };
 }
 

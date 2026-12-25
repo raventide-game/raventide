@@ -680,8 +680,9 @@ function applyPreQueuedCommandToShadow(
     }
     if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
     if (cmd.type === "APPLY_WARBAND_BATTLE" || cmd.type === "ATTACK_WARBAND") {
+      const att = state.warbands.find((w) => w.id === cmd.attackerWarbandId);
       const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
-      if (!def || def.factionId === cmd.factionId) return;
+      if (att?.factionId !== cmd.factionId || !def || def.factionId === cmd.factionId) return;
       shadow.engagedWarbandIds.add(cmd.attackerWarbandId).add(cmd.defenderWarbandId);
       if (
         !isHostileActionBlockedByTreaty(
@@ -767,6 +768,10 @@ function populateFuturePreQueuedConflicts(
       shadow.futureLiftedSiegeIds.add(cmd.siegeId);
     }
   }
+}
+
+function holdGarrison(state: GameState, hold: Settlement): readonly Warband[] {
+  return state.warbands.filter((w) => w.factionId === hold.factionId && !w.embarked && axialEquals(w.coord, hold.coord));
 }
 
 function minSiegeTurns(state: GameState): number {
@@ -1104,9 +1109,21 @@ export class TsBotPlanner implements IBotPlanner {
     const strengths = computeFactionStrengths(state);
     const allCommands: GameCommand[] = [];
     for (const cmd of preQueuedCommands ?? []) {
+      if (cmd.type === "APPLY_WARBAND_BATTLE") {
+        const att = state.warbands.find((w) => w.id === cmd.attackerWarbandId);
+        const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
+        if (att?.factionId === cmd.factionId && def && def.factionId !== cmd.factionId) {
+          shadow.engagedWarbandIds.add(att.id).add(def.id);
+        }
+        continue;
+      }
       if (cmd.type !== "RESOLVE_SIEGE_ASSAULT") continue;
       const siege = state.sieges.find((sg) => sg.id === cmd.siegeId);
-      if (siege) shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
+      const hold = state.settlements.find((s) => s.id === siege?.settlementId);
+      if (!siege || !hold) continue;
+      if ((cmd.isSallyOut ? hold.factionId : siege.besiegerFactionId) !== cmd.factionId) continue;
+      shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
+      for (const w of holdGarrison(state, hold)) shadow.engagedWarbandIds.add(w.id);
     }
 
     const preQueuedByFaction = new Map<FactionId, GameCommand[]>();
@@ -2308,9 +2325,7 @@ export class TsBotPlanner implements IBotPlanner {
     ownCommands: readonly GameCommand[]
   ): GameCommand | null {
     const siege = shadow.sieges.find((sg) => sg.settlementId === hold.id);
-    const garrison = state.warbands.filter(
-      (w) => w.factionId === hold.factionId && !w.embarked && axialEquals(w.coord, hold.coord)
-    );
+    const garrison = holdGarrison(state, hold);
     const ordered = (id: string) =>
       shadow.engagedWarbandIds.has(id) ||
       shadow.orderedWarbandIds.has(id) ||
@@ -2343,7 +2358,7 @@ export class TsBotPlanner implements IBotPlanner {
     for (const w of garrison) shadow.engagedWarbandIds.add(w.id);
     const outcome = previewSiegeAssaultOutcome(state, map, hold.factionId, siege.id, result, true);
     if (outcome.captured) shadow.fallenSettlementIds.add(hold.id);
-    if (outcome.lifted) shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
+    shadow.sieges = shadow.sieges.filter((sg) => !outcome.liftedSiegeIds.has(sg.id));
     return {
       type: "RESOLVE_SIEGE_ASSAULT",
       factionId: hold.factionId,
@@ -2390,12 +2405,13 @@ export class TsBotPlanner implements IBotPlanner {
     }
     const result = autoResolveLandBattle(input);
     shadow.engagedWarbandIds.add(wb.id);
+    for (const w of holdGarrison(state, hold)) shadow.engagedWarbandIds.add(w.id);
     const outcome = previewSiegeAssaultOutcome(state, map, wb.factionId, siege.id, result, false);
     if (outcome.captured) {
       shadow.fallenSettlementIds.add(siege.settlementId);
       shadow.targetedEnemySettlementIds.add(siege.settlementId);
     }
-    if (outcome.lifted) shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
+    shadow.sieges = shadow.sieges.filter((sg) => !outcome.liftedSiegeIds.has(sg.id));
     return {
       type: "RESOLVE_SIEGE_ASSAULT",
       factionId: wb.factionId,

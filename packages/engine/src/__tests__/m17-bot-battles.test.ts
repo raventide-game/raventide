@@ -298,6 +298,118 @@ describe("M23 bot sallies", () => {
     }
   });
 
+  const freeNeighbor = (state: GameState, of: { q: number; r: number }, avoid: readonly { q: number; r: number }[]) =>
+    hexNeighbors(of).find((n) => {
+      const t = map.getTile(n);
+      return (
+        t !== undefined &&
+        isLandPassable(t) &&
+        !avoid.some((c) => c.q === n.q && c.r === n.r) &&
+        !state.settlements.some((s) => s.coord.q === n.q && s.coord.r === n.r)
+      );
+    })!;
+
+  it("does not sally against a besieger that also defends a hold its own assault targets", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 30);
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const capitalB = base.settlements.find((s) => s.factionId === "b")!;
+    const free = (n: { q: number; r: number }) => {
+      const t = map.getTile(n);
+      return t !== undefined && isLandPassable(t) && !base.settlements.some((s) => s.coord.q === n.q && s.coord.r === n.r);
+    };
+    let layouts = 0;
+    for (const post of hexNeighbors(holdA.coord).filter(free)) {
+      for (const camp of hexNeighbors(post).filter((n) => free(n) && !(n.q === holdA.coord.q && n.r === holdA.coord.r))) {
+        const holdB = { ...capitalB, id: "b-outpost", coord: post, isCapital: false };
+        const state: GameState = {
+          ...base,
+          settlements: [...base.settlements, holdB],
+          warbands: [{ ...base.warbands[0]!, coord: post }, soldiers("wa", "a", camp, 2000)],
+          sieges: [
+            ...base.sieges,
+            { ...base.sieges[0]!, id: "siege-outpost", settlementId: holdB.id, besiegerFactionId: "a", besiegerWarbandId: "wa", turnsUnderSiege: 60 }
+          ]
+        };
+        const cmds = new TsBotPlanner().planAllBotsTurn(state, map);
+        expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.siegeId === "siege-outpost")).toBe(true);
+        expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.isSallyOut === true)).toBe(false);
+        layouts++;
+      }
+    }
+    expect(layouts).toBeGreaterThan(10);
+  });
+
+  const skippedWith = (s: GameState, pre: readonly GameCommand[]) => {
+    const cmds = new TsBotPlanner().planAllBotsTurn(s, map, pre);
+    const res = applyTurnBatch(s, { turn: s.turn, commands: [...pre, ...cmds] }, map, { skipInvalidCommands: true });
+    return { cmds, skipped: res.events.filter((e) => /Skipped invalid command/.test(e.message)).map((e) => e.message) };
+  };
+
+  it("does not sally while a queued battle involves the besieger", () => {
+    for (const turnOffset of [0, 1, 2, 3]) {
+      const base = besiegedState("BERSERKER_RAIDER", 5);
+      const holdA = base.settlements.find((s) => s.factionId === "a")!;
+      const wb = base.warbands[0]!;
+      const field = freeNeighbor(base, wb.coord, [holdA.coord]);
+      const state: GameState = { ...base, turn: base.turn + turnOffset, warbands: [...base.warbands, soldiers("wa2", "a", field, 3)] };
+      const result = autoResolveLandBattle(buildWarbandBattleInput(state, wb.id, "wa2", map));
+      const pre: GameCommand[] = [
+        { type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: wb.id, defenderWarbandId: "wa2", result }
+      ];
+      const { cmds, skipped } = skippedWith(state, pre);
+      expect(cmds.some((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toBe(false);
+      expect(skipped).toEqual([]);
+    }
+  });
+
+  it("ignores a queued battle whose warbands do not fit its faction", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 5);
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const wb = base.warbands[0]!;
+    const state: GameState = { ...base, warbands: [...base.warbands, soldiers("wa2", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 3)] };
+    const result = autoResolveLandBattle(buildWarbandBattleInput(state, wb.id, "wa2", map));
+    const bogus: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "wa2", defenderWarbandId: wb.id, result }];
+    expect(sallies(state)).toHaveLength(1);
+    expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
+  });
+
+  it("ignores a queued battle whose attacker is not of its faction", () => {
+    const base = besiegedState("BERSERKER_RAIDER", 5);
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const wb = base.warbands[0]!;
+    const state: GameState = { ...base, warbands: [...base.warbands, soldiers("wa2", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 3)] };
+    const result = autoResolveLandBattle(buildWarbandBattleInput(state, wb.id, "wa2", map));
+    const bogus: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "c", attackerWarbandId: wb.id, defenderWarbandId: "wa2", result }];
+    expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
+  });
+
+  it("ignores a queued siege battle by a faction that does not control it", () => {
+    const state = besiegedState("BERSERKER_RAIDER", 5);
+    const siege = state.sieges[0]!;
+    const result = autoResolveLandBattle(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+    const bogus: GameCommand[] = [{ type: "RESOLVE_SIEGE_ASSAULT", factionId: "b", siegeId: siege.id, isSallyOut: true, result }];
+    expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.factionId === "a")).toHaveLength(1);
+  });
+
+  it("keeps the garrison in place while a queued assault targets the hold", () => {
+    for (const p of ["BERSERKER_RAIDER", "STEADFAST_BUILDER", "MERCHANT_JARL"] as const) {
+      for (const turnOffset of [0, 1, 2, 3]) {
+        const base = besiegedState(p, 25);
+        const holdA = base.settlements.find((s) => s.factionId === "a")!;
+        const state: GameState = {
+          ...base,
+          turn: base.turn + turnOffset,
+          warbands: [...base.warbands, soldiers("g", "a", holdA.coord, 10)],
+          sieges: [{ ...base.sieges[0]!, turnsUnderSiege: 3 }]
+        };
+        const siege = state.sieges[0]!;
+        const result = autoResolveLandBattle(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+        const pre: GameCommand[] = [{ type: "RESOLVE_SIEGE_ASSAULT", factionId: "b", siegeId: siege.id, result }];
+        expect(skippedWith(state, pre).skipped).toEqual([]);
+      }
+    }
+  });
+
   it("previews a lost sally like the reducer when levies stay home", () => {
     const base = besiegedState("BERSERKER_RAIDER", 500);
     const hold = base.settlements.find((s) => s.factionId === "a")!;
@@ -322,7 +434,7 @@ describe("M23 bot sallies", () => {
     const preview = previewSiegeAssaultOutcome(state, map, "a", siege.id, lost, true);
     expect(preview).toEqual({
       captured: applied.settlements.find((s) => s.id === hold.id)!.factionId !== "a",
-      lifted: !applied.sieges.some((sg) => sg.id === siege.id)
+      liftedSiegeIds: new Set(state.sieges.filter((sg) => !applied.sieges.some((left) => left.id === sg.id)).map((sg) => sg.id))
     });
     expect(preview.captured).toBe(false);
   });
