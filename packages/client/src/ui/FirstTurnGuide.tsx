@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { computeSeasonalWarbandMaxMp, type GameState } from "@raventide/engine";
+import type { GameState, VictoryRules } from "@raventide/engine";
 
 export const FIRST_TURN_GUIDE_STORAGE_KEY = "raventide.firstTurnGuide.dismissed";
 
@@ -24,20 +24,33 @@ export function firstTurnStep(progress: {
   return progress.warbandSelected && !progress.holdOpen ? 2 : 1;
 }
 
-export function factionHasMarched(state: GameState, factionId: string): boolean {
-  return state.warbands.some(
-    (w) => w.factionId === factionId && !w.fieldDrill && w.remainingMp < computeSeasonalWarbandMaxMp(w, state.season)
-  );
+export function factionHasMarched(state: GameState, turnStart: GameState, factionId: string): boolean {
+  return state.warbands.some((w) => {
+    if (w.factionId !== factionId) return false;
+    const before = turnStart.warbands.find((b) => b.id === w.id);
+    return before !== undefined && (before.coord.q !== w.coord.q || before.coord.r !== w.coord.r);
+  });
+}
+
+function victoryGoal(rules: VictoryRules): string {
+  const paths = [
+    rules.highKing && "High King (strict majority of holds, at least 3 or all if fewer)",
+    rules.faithHegemony && "Faith Hegemony (same rule for one faith group)",
+    rules.sagaOfRenown && `Saga of Renown (${rules.renownTarget} renown, or the most renown at turn 480)`
+  ].filter((path) => path !== false);
+  if (paths.length === 0) return "No victory path is on.";
+  const list = new Intl.ListFormat("en", { type: "disjunction" }).format(paths);
+  return `${paths.length === 1 ? "Way" : "Ways"} to win: ${list}.`;
 }
 
 export interface FirstTurnGuideProps {
   readonly turn: number;
   readonly step: FirstTurnStep;
   readonly holdName: string;
-  readonly renownTarget: number;
+  readonly victoryRules: VictoryRules;
 }
 
-export function FirstTurnGuide({ turn, step, holdName, renownTarget }: FirstTurnGuideProps) {
+export function FirstTurnGuide({ turn, step, holdName, victoryRules }: FirstTurnGuideProps) {
   const [dismissed, setDismissed] = useState<boolean>(readDismissed);
   if (dismissed || turn > 1) return null;
 
@@ -67,7 +80,7 @@ export function FirstTurnGuide({ turn, step, holdName, renownTarget }: FirstTurn
         ))}
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">
-        Ways to win: High King (strict majority of holds, at least 3 or all if fewer), Faith Hegemony (same rule for one faith group), or Saga of Renown ({renownTarget} renown, or the most renown at turn 480).
+        {victoryGoal(victoryRules)}
       </p>
       <button
         type="button"

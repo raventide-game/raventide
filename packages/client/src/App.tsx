@@ -448,6 +448,9 @@ export function App() {
   const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
+  const turnKey = `${gameState.seed}:${gameState.mapId}:${gameState.turn}`;
+  const [turnStart, setTurnStart] = useState({ key: turnKey, state: gameState });
+  if (turnStart.key !== turnKey) setTurnStart({ key: turnKey, state: gameState });
   const [dismissedVictoryKey, setDismissedVictoryKey] = useState<string | null>(null);
   const victoryKey = gameState.victory
     ? `${gameState.victory.path}:${gameState.victory.factionId}:${gameState.victory.turn}`
@@ -3627,7 +3630,7 @@ export function App() {
           hasOrders: turnOrders.length > 0,
           hasMarched:
             turnOrders.some((command) => command.type === "MOVE_WARBAND") ||
-            factionHasMarched(gameState, activeFactionId)
+            factionHasMarched(gameState, turnStart.state, activeFactionId)
         })}
         holdName={
           openSettlement?.name ??
@@ -3636,7 +3639,7 @@ export function App() {
                 ?.name ?? humanFaction.name)
             : "")
         }
-        renownTarget={gameState.victoryRules.renownTarget}
+        victoryRules={gameState.victoryRules}
       />
       {turnReportLines.length > 0 && (
         <TurnReport
