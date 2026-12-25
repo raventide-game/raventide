@@ -39,7 +39,7 @@ Follow these rules for all work in this repository.
 - Do not start the next milestone until all agents have completed their work and all milestones are complete.
 
 ## 7. Releases
-- Release with an annotated tag `vX.Y.Z-alpha` on a commit with green CI. The tag starts the deploy workflow.
+- Release with an annotated tag `vX.Y.Z-alpha` on a commit with green CI. The tag starts the deploy workflow. The deploy fails if the tagged commit is not on `main`.
 - Before you push the tag, set the same version without the `v` in every package: `package.json`, `packages/*/package.json`, `package-lock.json`, `packages/sim-wasm/Cargo.toml`, and `packages/sim-wasm/Cargo.lock`.
 - Use `npm version <version> --workspaces --include-workspace-root --no-git-tag-version` for the npm packages.
 - Commit the version change with `chore:` and push it before the tag.

@@ -406,7 +406,7 @@ raventide/
 │           ├── workers/          # Web Worker hosting Bot AI
 │           └── storage/          # IndexedDB + encrypted .raventide download/upload
 ├── tests/e2e/                    # Playwright browser & multiplayer E2E suites
-└── .github/workflows/          # ci.yml: tests and sharded E2E. deploy.yml: unit tests and GitHub Pages deploy on v* tags
+└── .github/workflows/          # ci.yml: tests and sharded E2E. deploy.yml: unit tests and GitHub Pages deploy on v* tags of commits on main
 ```
 
 ### 4.2 Rust/WASM Performance Escalation Policy
