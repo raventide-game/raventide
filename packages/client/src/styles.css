@@ -2971,10 +2971,18 @@ body,
 }
 
 .band-btn-icon {
+  position: relative;
   min-width: 36px;
   min-height: 36px;
   justify-content: center;
   padding: 6px 8px;
+}
+
+.band-btn-icon .hud-ready-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  pointer-events: none;
 }
 
 .top-band:has(.band-menu:not([hidden])) {
@@ -2991,7 +2999,6 @@ body,
   }
 
   .band-btn-icon {
-    position: relative;
     flex-direction: column;
     gap: 1px;
     padding: 2px 3px;
@@ -3004,12 +3011,6 @@ body,
     text-overflow: ellipsis;
     font-size: 0.62rem;
     line-height: 1.2;
-  }
-
-  .band-btn-icon .hud-ready-badge {
-    position: absolute;
-    top: -4px;
-    right: -4px;
   }
 
   .top-band .band-turn {
@@ -3531,7 +3532,6 @@ body,
 
 @media (max-width: 779px) {
   .band-actions {
-    flex-wrap: wrap;
     justify-content: center;
     overflow: visible;
   }
@@ -3545,31 +3545,38 @@ body,
   }
 }
 
-@media (pointer: coarse) and (max-width: 409px) {
+@media (max-width: 409px) {
   .top-band {
     padding: 0 4px;
   }
 
+  .band-center {
+    min-width: 0;
+  }
+
+  .band-calendar {
+    white-space: normal;
+    line-height: 1.2;
+  }
+
   .band-actions {
-    gap: 4px 0;
+    gap: 0;
     justify-content: space-between;
   }
 
   .band-btn-icon {
-    position: relative;
     padding: 6px 4px;
-  }
-
-  .band-btn-icon .hud-ready-badge {
-    position: absolute;
-    top: -4px;
-    right: -4px;
   }
 }
 
 @media (pointer: coarse) and (max-width: 359px) {
-  .app-shell {
-    --band-height: 192px;
+  .band-actions {
+    max-width: none;
+    margin: 0 -4px;
+  }
+
+  .band-btn-icon {
+    min-width: 40px;
   }
 }
 

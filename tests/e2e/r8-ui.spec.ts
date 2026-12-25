@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
 
 const BAND_BUTTONS = [
@@ -11,6 +11,33 @@ const BAND_BUTTONS = [
   "band-btn-diplomacy",
   "band-btn-settings"
 ];
+
+async function addReadyBadge(page: Page): Promise<Locator> {
+  await page
+    .getByTestId("band-btn-progression")
+    .evaluate((el) => el.insertAdjacentHTML("beforeend", '<span class="hud-ready-badge">3</span>'));
+  return page.locator('[data-testid="band-btn-progression"] .hud-ready-badge');
+}
+
+async function expectOneBandRow(page: Page, target: number): Promise<void> {
+  await addReadyBadge(page);
+  const boxes = await page.locator(".band-actions .band-btn-icon").evaluateAll((els) =>
+    els.map((el) => {
+      const { left, right, top, width, height } = el.getBoundingClientRect();
+      return { left, right, top: Math.round(top), width, height };
+    })
+  );
+  expect(boxes).toHaveLength(BAND_BUTTONS.length);
+  expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+  boxes.forEach((box, index) => {
+    expect(box.width).toBeGreaterThanOrEqual(target);
+    expect(box.height).toBeGreaterThanOrEqual(target);
+    expect(box.left).toBeGreaterThanOrEqual(index === 0 ? 0 : boxes[index - 1]!.right - 0.1);
+  });
+  expect(boxes.at(-1)!.right).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const overflow = await page.getByTestId("top-band").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -37,17 +64,42 @@ test.describe("phone", () => {
     await page.getByTestId("band-menu-settings-close").click();
   });
 
-  test("a 360px phone keeps the band buttons in one row", async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 });
-    await startDefaultGame(page);
-    const tops = await page
-      .locator(".band-actions .band-btn-icon")
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-    expect(tops).toHaveLength(BAND_BUTTONS.length);
-    expect(new Set(tops).size).toBe(1);
-    await expect(page.getByTestId("band-btn-settings")).toBeInViewport({ ratio: 1 });
-  });
+  for (const { width, target } of [
+    { width: 420, target: 44 },
+    { width: 409, target: 44 },
+    { width: 360, target: 44 },
+    { width: 359, target: 40 },
+    { width: 320, target: 40 }
+  ]) {
+    test(`a ${width}px phone keeps the band buttons in one row`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 });
+      await startDefaultGame(page);
+      await expectOneBandRow(page, target);
+    });
+  }
+
+  for (const width of [360, 370]) {
+    test(`a tap on the ready badge overlap opens Faith at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 });
+      await startDefaultGame(page);
+      const badge = (await (await addReadyBadge(page)).boundingBox())!;
+      const faith = (await page.getByTestId("band-btn-religion").boundingBox())!;
+      const y = Math.max(badge.y, faith.y) + 6;
+      expect(y).toBeLessThan(badge.y + badge.height);
+      expect(badge.x + badge.width).toBeGreaterThan(faith.x + 1);
+      await page.touchscreen.tap(faith.x + 1, y);
+      await expect(page.getByTestId("religion-modal")).toBeVisible();
+    });
+  }
 });
+
+for (const width of [345, 320]) {
+  test(`a ${width}px window with a mouse keeps the band buttons in one row`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await startDefaultGame(page);
+    await expectOneBandRow(page, 36);
+  });
+}
 
 test.describe("tablet", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
