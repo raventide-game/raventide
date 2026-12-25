@@ -34,9 +34,11 @@ test("a resource chip toggles its tooltip by click, Enter and Space, and Escape 
   await chip.click();
   await expect(tooltip).toHaveCount(0);
   await expect(chip).toHaveAttribute("aria-expanded", "false");
+  await expect(chip).not.toHaveAttribute("aria-controls");
   await chip.click();
   await expect(tooltip).toContainText("Net per turn");
   await expect(chip).toHaveAttribute("aria-expanded", "true");
+  await expect(chip).toHaveAttribute("aria-controls", (await tooltip.getAttribute("id"))!);
   await expect(chip).toHaveAccessibleDescription(/Net per turn/);
 
   for (const key of ["Enter", "Space"]) {

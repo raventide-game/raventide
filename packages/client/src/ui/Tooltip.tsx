@@ -26,7 +26,7 @@ export function computeTooltipShift(
 
 interface TooltipProps {
   content: ReactNode;
-  children: ReactElement<{ "aria-describedby"?: string; "aria-expanded"?: boolean }>;
+  children: ReactElement<{ "aria-describedby"?: string; "aria-expanded"?: boolean; "aria-controls"?: string }>;
   description?: string;
 }
 
@@ -110,7 +110,8 @@ export function Tooltip({ content, children, description }: TooltipProps) {
     >
       {cloneElement(children, {
         ...(open && content !== null ? { "aria-describedby": id } : toggletip ? { "aria-describedby": `${id}-text` } : {}),
-        ...(toggletip ? { "aria-expanded": open } : {})
+        ...(toggletip ? { "aria-expanded": open } : {}),
+        ...(toggletip && open && content !== null ? { "aria-controls": id } : {})
       })}
       {toggletip && (
         <span id={`${id}-text`} hidden>
