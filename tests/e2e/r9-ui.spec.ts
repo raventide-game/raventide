@@ -267,6 +267,26 @@ test.describe("phone", () => {
     });
   }
 
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 896, height: 414 }
+  ]) {
+    test(`a wide landscape phone hides the first-turn guide while a panel is open at ${size.width}x${size.height}`, async ({
+      page
+    }) => {
+      await page.setViewportSize(size);
+      await startDefaultGame(page);
+      const guide = page.getByTestId("first-turn-guide");
+      await openBandPanel(page, "army");
+      await expect(guide).toBeHidden();
+      const band = (await page.getByTestId("top-band").boundingBox())!;
+      const panelTop = (await page.getByTestId("band-panel").boundingBox())!.y;
+      expect(panelTop).toBeLessThanOrEqual(band.y + band.height + 12);
+      await page.getByTestId("band-panel-close").tap();
+      await expect(guide).toBeVisible();
+    });
+  }
+
   test("a short phone can scroll the first-turn guide and still reach the minimap", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await startDefaultGame(page);

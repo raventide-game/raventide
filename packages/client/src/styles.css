@@ -3535,6 +3535,16 @@ body,
   }
 }
 
+@media (min-width: 780px) and (max-width: 1023px) and (max-height: 500px) {
+  .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
+    --guide-bar: 0px;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
+    display: none;
+  }
+}
+
 @media (max-width: 779px) {
   .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
     --guide-bar: 48px;
