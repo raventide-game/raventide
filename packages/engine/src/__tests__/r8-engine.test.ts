@@ -158,3 +158,23 @@ describe("bot siege strength", () => {
     expect(planned(camped(500, true))).not.toContain("BUILD_SIEGE_EQUIPMENT");
   });
 });
+
+describe("treaty proposal cooldown", () => {
+  it("does not repeat a proposal to a faction right after a rejection", () => {
+    const base = { ...game(["MERCHANT_JARL", "MERCHANT_JARL"]), turn: 30 };
+    const proposalsAt = (lastActionTurn: number) =>
+      new TsBotPlanner()
+        .planFactionTurn(
+          {
+            ...base,
+            factions: [...base.factions, { ...base.factions[1]!, id: "bot2" }],
+            diplomaticRelations: base.diplomaticRelations.map((r) => ({ ...r, lastActionTurn }))
+          },
+          map,
+          "bot0"
+        )
+        .filter((c) => c.type === "PROPOSE_TREATY");
+    expect(proposalsAt(25)).toEqual([]);
+    expect(proposalsAt(10).length).toBeGreaterThan(0);
+  });
+});

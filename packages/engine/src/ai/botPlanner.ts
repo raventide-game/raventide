@@ -338,6 +338,7 @@ const BOT_LEADER_WAR_BONUS_PCT = 30;
 const BOT_LEADER_PEACE_RATIO = 0.5;
 const BOT_LONG_WAR_AGE = 30;
 const BOT_TRUCE_COOLDOWN_TURNS = 20;
+const BOT_PROPOSAL_COOLDOWN_TURNS = 20;
 const BOT_CUNNING_PEACE_WAR_AGE = 15;
 const BOT_ASSAULT_EXTRA_RATIO = 0.2;
 const BOT_ASSAULT_MIN_SIEGE_TURNS = 21;
@@ -2513,6 +2514,7 @@ export class TsBotPlanner implements IBotPlanner {
 
       const rel = findRelation(shadow.relations, factionId, target.id);
       if (!rel) continue;
+      if (rel.lastActionTurn > 0 && state.turn - rel.lastActionTurn < BOT_PROPOSAL_COOLDOWN_TURNS) continue;
 
       const targetStrength = strengths.get(target.id) ?? 0;
       const targetFaith = shadow.faithByFaction.get(target.id) ?? target.religion.faithPath;
