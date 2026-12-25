@@ -113,7 +113,7 @@ export function Tooltip({ content, children, description }: TooltipProps) {
         ...(toggletip ? { "aria-expanded": open } : {})
       })}
       {toggletip && (
-        <span id={`${id}-text`} className="visually-hidden">
+        <span id={`${id}-text`} hidden>
           {description}
         </span>
       )}
