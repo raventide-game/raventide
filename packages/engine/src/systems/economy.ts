@@ -1760,7 +1760,8 @@ function placeRecruitedRegiment(
   warbands: readonly Warband[],
   faction: FactionState,
   settlement: Settlement,
-  regiment: Regiment
+  regiment: Regiment,
+  season: Season
 ): Warband[] {
   const mpBonus = computeFactionWarbandMpBonus(faction, false);
   const idx = warbands.findIndex(
@@ -1792,7 +1793,7 @@ function placeRecruitedRegiment(
       coord: settlement.coord,
       regiments: [regiment],
       maxMp,
-      remainingMp: maxMp,
+      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, season),
       embarked: false,
       fleetMode: "naval_shallow",
       fieldDrill: false
@@ -1805,7 +1806,8 @@ export function resolveRecruitmentForTurn(
   factionMap: Map<string, FactionState>,
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
-  events: TurnEvent[]
+  events: TurnEvent[],
+  season: Season
 ): { settlements: Settlement[]; warbands: Warband[] } {
   let nextWarbands: Warband[] = [...warbands];
   const nextSettlements: Settlement[] = [];
@@ -1840,7 +1842,7 @@ export function resolveRecruitmentForTurn(
         turnsSinceCombat: 0,
         peakRank: 1
       };
-      nextWarbands = placeRecruitedRegiment(nextWarbands, faction, s, regiment);
+      nextWarbands = placeRecruitedRegiment(nextWarbands, faction, s, regiment, season);
       events.push({
         turn,
         kind: "RECRUITMENT_COMPLETED",

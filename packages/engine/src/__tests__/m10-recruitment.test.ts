@@ -4,6 +4,7 @@ import {
   applyTurnBatch,
   BUILDING_KINDS,
   BUILDING_SPECS,
+  computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   computeStateHash,
   createInitialState,
@@ -439,6 +440,20 @@ describe("M10 regiment recruitment", () => {
     expect(newWarband.regiments[0]!.kind).toBe("SPEARMEN");
     expect(newWarband.remainingMp).toBe(newWarband.maxMp);
     expect(done.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments).toHaveLength(8);
+  });
+
+  it("caps the movement of a new levy warband that forms in winter", () => {
+    const yard = { ...withTrainingYard(newState()), monthIndex: 3, season: "Summer" as const };
+    const full = yard.warbands.map((w) =>
+      w.id === "clan-bjorn-hird"
+        ? { ...w, regiments: Array.from({ length: 8 }, (_, i) => ({ ...w.regiments[0]!, id: `full-${i}` })) }
+        : w
+    );
+    const done = advance(recruit({ ...yard, warbands: full }, "SPEARMEN"), 6);
+    const levy = done.warbands.find((w) => w.id.startsWith("warband-rec-"))!;
+    expect(done.season).toBe("Winter");
+    expect(levy.remainingMp).toBe(computeSeasonalWarbandMaxMp(levy, "Winter"));
+    expect(levy.remainingMp).toBeLessThan(levy.maxMp);
   });
 
   it("refunds Karls, food, and resources when recruitment is cancelled", () => {

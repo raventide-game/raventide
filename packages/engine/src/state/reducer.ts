@@ -2953,7 +2953,8 @@ export function applyTurnBatch(
     factionMap,
     siegeResult.settlements,
     experiencedWarbands,
-    events
+    events,
+    nextSeason
   );
 
   const expeditionResult = resolveExpeditionsForTurn({
