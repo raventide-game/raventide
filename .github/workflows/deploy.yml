@@ -38,25 +38,14 @@ jobs:
       - name: Run Rust unit tests
         run: npm run test:rust
 
-      - name: Build WASM, engine, client, and relay for E2E
+      - name: Build WASM, engine, client, and relay
         run: npm run build
-        env:
-          VITE_E2E: "1"
 
       - name: Typecheck TypeScript packages
         run: npm run typecheck
 
       - name: Run Vitest unit and WASM bridge tests
         run: npm test
-
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright E2E tests
-        run: npm run test:e2e
-
-      - name: Build production client without test hooks
-        run: npm run build --workspace=@raventide/client
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
