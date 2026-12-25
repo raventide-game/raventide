@@ -12,6 +12,7 @@ export interface TerrainMeshBundle {
   readonly fogTex: THREE.DataTexture;
   setHexGridMode(mode: HexGridMode): void;
   setSeason(seasonIndex: number): void;
+  setSeasonLight(sun: number, sky: number, ground: number): void;
   updateVisibility(tiers: Uint8Array | null): void;
   dispose(): void;
 }
@@ -140,6 +141,11 @@ float sampleFogVisibility(vec2 worldXZ) {
   }
   float sqrt3 = 1.7320508075688772;
   vec2 p = worldXZ + computeFogWarp(worldXZ);
+  vec2 lobes = vec2(
+    abs(sin(worldXZ.x * 3.1 + worldXZ.y * 1.7)),
+    abs(sin(worldXZ.y * 3.4 - worldXZ.x * 1.3))
+  ) - 0.64;
+  p += lobes * (0.3 * uHexRadius);
   float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / uHexRadius;
   float rf = ((2.0 / 3.0) * p.y) / uHexRadius;
 
@@ -169,9 +175,13 @@ vec3 applyThreeTierFog(vec3 baseColor, float fogVis, float mistNoise) {
   vec3 dimmedFog = mix(vec3(luma), baseColor, 0.42) * vec3(0.36, 0.44, 0.56) + vec3(0.012, 0.022, 0.036);
   vec3 shroudCol = vec3(0.004, 0.007, 0.013) + vec3(0.004, 0.006, 0.010) * mistNoise;
 
-  float tShroudToFog = smoothstep(0.06, 0.44, fogVis);
-  float tFogToVis = smoothstep(0.56, 0.94, fogVis);
+  float tShroudToFog = smoothstep(0.23, 0.27, fogVis);
+  float tFogToVis = smoothstep(0.6, 0.82, fogVis);
   vec3 col = mix(shroudCol, dimmedFog, tShroudToFog);
+  float cloudRim = smoothstep(0.06, 0.2, fogVis) * (1.0 - tShroudToFog);
+  col = mix(col, vec3(0.19, 0.165, 0.125) * (0.85 + 0.3 * mistNoise), cloudRim);
+  float inkLine = smoothstep(0.23, 0.26, fogVis) * (1.0 - smoothstep(0.29, 0.33, fogVis));
+  col = mix(col, vec3(0.012, 0.01, 0.008), inkLine * 0.8);
   return mix(col, baseColor, tFogToVis);
 }
 `;
@@ -643,6 +653,11 @@ export function createTerrainMesh(
     },
     setSeason(seasonIndex: number): void {
       material.uniforms.uSeasonIndex!.value = seasonIndex;
+    },
+    setSeasonLight(sun: number, sky: number, ground: number): void {
+      (material.uniforms.uSunColor!.value as THREE.Color).setHex(sun);
+      (material.uniforms.uSkyColor!.value as THREE.Color).setHex(sky);
+      (material.uniforms.uGroundColor!.value as THREE.Color).setHex(ground);
     },
     updateVisibility,
     dispose(): void {

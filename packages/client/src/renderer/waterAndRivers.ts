@@ -19,6 +19,8 @@ export interface WaterAndRiversBundle {
 const WATER_VERTEX_SHADER = /* glsl */ `
 attribute float aDepth;
 
+uniform float uTime;
+
 varying vec3 vWorldPos;
 varying float vDepth;
 varying float vFogDepth;
@@ -26,6 +28,10 @@ varying float vFogDepth;
 void main() {
   vDepth = aDepth;
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  float swell =
+    sin(worldPosition.x * 1.3 + worldPosition.z * 0.7 + uTime * 1.1) +
+    sin(worldPosition.z * 1.7 - worldPosition.x * 0.5 - uTime * 0.8);
+  worldPosition.y += swell * 0.018 * smoothstep(0.04, 0.3, aDepth);
   vWorldPos = worldPosition.xyz;
   vec4 mvPosition = viewMatrix * worldPosition;
   vFogDepth = -mvPosition.z;
@@ -80,7 +86,9 @@ void main() {
 
   // Hand-drawn stylized shoreline foam rings where terrain meets water
   float shorePhase = sin(depth * 36.0 - uTime * 1.6 + waveB * 2.4);
-  float primaryFoam = (1.0 - smoothstep(0.0, 0.075, depth)) * 0.88;
+  float lap = sin(uTime * 1.3 + wp.x * 2.6 + wp.y * 1.9) * sin(wp.x * 5.3 - wp.y * 4.1 - uTime * 0.7);
+  float foamEdge = 0.08 + lap * 0.035;
+  float primaryFoam = (1.0 - smoothstep(foamEdge * 0.6, foamEdge, depth)) * 0.9;
   float secondaryFoam =
     (1.0 - smoothstep(0.04, 0.21, depth)) * smoothstep(0.55, 0.85, shorePhase) * 0.52;
   float foam = clamp(primaryFoam + secondaryFoam, 0.0, 1.0);
