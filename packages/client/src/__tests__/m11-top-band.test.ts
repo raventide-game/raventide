@@ -110,10 +110,18 @@ describe("resource chip toggletips", () => {
 });
 
 describe("progress chip description", () => {
-  it("starts with the research when no victory path is on", () => {
+  it("says that no victory path is on before the research", () => {
     const { markup } = render({ victoryRows: [], research: 4, researchPerTurn: 2 });
     const id = openingTag(markup, "band-progress").match(/aria-describedby="([^"]+)"/)![1];
-    expect(markup.split(`id="${id}"`)[1]).toMatch(/^[^>]*>Research 4, \+2 per turn</);
+    expect(markup.split(`id="${id}"`)[1]).toMatch(/^[^>]*>No victory path is on\. Research 4, \+2 per turn</);
+  });
+
+  it("shows the renown without a target when Saga of Renown is off", () => {
+    const { markup } = render({ renown: 120, renownTarget: null });
+    expect(markup).not.toContain("null");
+    expect(markup).toContain('<span data-testid="treasury-victory">120</span>');
+    expect(markup).toContain('<span data-testid="treasury-progress">120</span>');
+    expect(openingTag(markup, "band-progress")).toContain('aria-label="Victory progress 120, Research 0"');
   });
 
   it("says that no victory path is on in the victory chip description", () => {

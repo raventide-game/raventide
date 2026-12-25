@@ -114,6 +114,7 @@ export function TopBand({
   settingsMenu
 }: TopBandProps) {
   const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
+  const renownText = renownTarget === null ? String(renown) : `${renown}/${renownTarget}`;
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
   const toggleMenu = (menu: BandMenu) => setOpenMenu((prev) => (prev === menu ? null : menu));
 
@@ -214,7 +215,7 @@ export function TopBand({
               data-testid="band-victory"
             >
               <Icon name={BAND_COUNTERS.victory.icon} />
-              <span data-testid="treasury-victory">{`${renown}/${renownTarget}`}</span>
+              <span data-testid="treasury-victory">{renownText}</span>
             </button>
           </Tooltip>
           <Tooltip
@@ -239,9 +240,7 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
-            description={[victoryText, `${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`]
-              .filter(Boolean)
-              .join(". ")}
+            description={`${victoryText || NO_VICTORY_PATH}. ${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
@@ -261,11 +260,11 @@ export function TopBand({
             <button
               type="button"
               className="band-res band-progress-compact"
-              aria-label={`${BAND_COUNTERS.victory.label} ${renown}/${renownTarget}, ${BAND_COUNTERS.research.label} ${research}`}
+              aria-label={`${BAND_COUNTERS.victory.label} ${renownText}, ${BAND_COUNTERS.research.label} ${research}`}
               data-testid="band-progress"
             >
               <Icon name={BAND_COUNTERS.victory.icon} />
-              <span data-testid="treasury-progress">{`${renown}/${renownTarget}`}</span>
+              <span data-testid="treasury-progress">{renownText}</span>
             </button>
           </Tooltip>
         </div>
