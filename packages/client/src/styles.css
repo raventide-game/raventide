@@ -262,8 +262,33 @@ body,
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
 }
 
-.app-shell:has(.hud-right) .first-turn-guide {
+.app-shell:has(.hud-right) .first-turn-guide > :is(.hud-title, .first-turn-goal) {
   display: none;
+}
+
+@media (min-width: 780px) {
+  .app-shell:has(.hud-right) .first-turn-guide {
+    right: 352px;
+  }
+}
+
+@media (min-width: 780px) and (max-width: 1023px) {
+  .app-shell:has(.hud-left, .hud-mp):has(.hud-right) .first-turn-guide {
+    display: none;
+  }
+}
+
+@media (min-width: 780px) and (max-width: 1023px) and (min-height: 600px) {
+  .app-shell:has(.hud-left, .hud-mp):has(.hud-right) .first-turn-guide {
+    display: block;
+    right: 16px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .app-shell:has(.first-turn-guide):has(.hud-left, .hud-mp) .hud-right {
+    max-height: calc(100vh - var(--band-height) - 296px);
+  }
 }
 
 .app-shell:has(.first-turn-guide):not(:has(.hud-left, .hud-right, .hud-mp))
@@ -3468,19 +3493,32 @@ body,
 }
 
 @media (max-width: 779px) {
-  .first-turn-guide {
-    left: 0;
-    right: 0;
-    bottom: 0;
+  .app-shell .first-turn-guide {
+    top: calc(var(--band-height) + 8px);
+    left: 8px;
+    right: 8px;
+    bottom: auto;
     width: auto;
-    max-height: 40vh;
+    max-height: max(160px, calc(100vh - var(--band-height) - 260px));
     overflow-y: auto;
-    border-radius: 12px 12px 0 0;
     pointer-events: auto;
   }
 
-  .app-shell:has(.hud-left, .hud-mp) .first-turn-guide {
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
+    max-height: calc(45vh - var(--band-height) - 16px);
+    padding: 6px 10px;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp)
+    .first-turn-guide
+    > :not(.first-turn-steps) {
     display: none;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-steps {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
   }
 }
 
