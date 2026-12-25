@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactElement,
   type ReactNode
 } from "react";
@@ -64,7 +63,9 @@ export function Tooltip({ content, children, description }: TooltipProps) {
       setOpen(false);
     };
     const onEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onEscape);
@@ -76,9 +77,8 @@ export function Tooltip({ content, children, description }: TooltipProps) {
 
   const show = () => setOpen(true);
   const hide = () => setOpen(false);
-  const onKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+  const onKeyDown = () => {
     openAtPressRef.current = null;
-    if (toggletip && (event.key === "Enter" || event.key === " ")) event.stopPropagation();
   };
 
   return (

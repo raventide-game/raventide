@@ -57,6 +57,34 @@ test("a resource chip toggles its tooltip by click, Enter and Space, and Escape 
   await expect(tooltip).toContainText("Iron");
 });
 
+test("Enter on a band button opens its panel instead of planning a march", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTestId("band-btn-holds").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-plan-summary")).toHaveCount(0);
+  await expect(page.getByTestId("band-panel")).toBeVisible();
+  await page.locator("body").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-plan-summary")).toBeVisible();
+});
+
+test("Escape closes an open chip tooltip without cancelling the planned march", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-plan-summary")).toBeVisible();
+  await page.getByTestId("band-res-timber").focus();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.getByTestId("march-plan-summary")).toBeVisible();
+});
+
 test("Enter on a resource chip does not plan a march", async ({ page }) => {
   await startDefaultGame(page);
   await openBandPanel(page, "army");
