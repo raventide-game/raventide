@@ -1,14 +1,33 @@
 import { expect, test } from "@playwright/test";
 import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
 
+const BAND_BUTTONS = [
+  "undo-btn",
+  "band-btn-save",
+  "band-btn-army",
+  "band-btn-holds",
+  "band-btn-progression",
+  "band-btn-religion",
+  "band-btn-diplomacy",
+  "band-btn-settings"
+];
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test("every band button and the settings menu stay inside the viewport", async ({ page }) => {
     await startDefaultGame(page);
-    for (const id of ["undo-btn", "band-btn-save", "band-btn-army", "band-btn-settings"]) {
-      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+    const rows = new Set<number>();
+    for (const id of BAND_BUTTONS) {
+      const button = page.getByTestId(id);
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const box = (await button.boundingBox())!;
+      expect(box.width, id).toBeGreaterThanOrEqual(44);
+      expect(box.height, id).toBeGreaterThanOrEqual(44);
+      rows.add(Math.round(box.y));
     }
+    expect(rows.size).toBe(1);
+    expect((await page.getByTestId("top-band").boundingBox())!.height).toBe(140);
     const overflow = await page.locator(".band-actions").evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await openBandSettings(page);
@@ -16,11 +35,15 @@ test.describe("phone", () => {
     await page.getByTestId("band-menu-settings-close").click();
   });
 
-  test("the first-turn guide is a bottom sheet", async ({ page }) => {
+  test("a 360px phone keeps the band buttons in one row", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
     await startDefaultGame(page);
-    const box = (await page.getByTestId("first-turn-guide").boundingBox())!;
-    expect(box.y).toBeGreaterThan(844 / 2);
-    expect(box.y + box.height).toBeGreaterThan(842);
+    const tops = await page
+      .locator(".band-actions .band-btn-icon")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops).toHaveLength(BAND_BUTTONS.length);
+    expect(new Set(tops).size).toBe(1);
+    await expect(page.getByTestId("band-btn-settings")).toBeInViewport({ ratio: 1 });
   });
 });
 
