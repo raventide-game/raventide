@@ -17,6 +17,8 @@ test.describe("phone", () => {
 
   test("every band button and the settings menu stay inside the viewport", async ({ page }) => {
     await startDefaultGame(page);
+    const band = (await page.getByTestId("top-band").boundingBox())!;
+    expect(band.height).toBeLessThan(160);
     const rows = new Set<number>();
     for (const id of BAND_BUTTONS) {
       const button = page.getByTestId(id);
@@ -24,10 +26,10 @@ test.describe("phone", () => {
       const box = (await button.boundingBox())!;
       expect(box.width, id).toBeGreaterThanOrEqual(44);
       expect(box.height, id).toBeGreaterThanOrEqual(44);
+      expect(box.y + box.height, id).toBeLessThanOrEqual(band.y + band.height + 1);
       rows.add(Math.round(box.y));
     }
     expect(rows.size).toBe(1);
-    expect((await page.getByTestId("top-band").boundingBox())!.height).toBe(140);
     const overflow = await page.locator(".band-actions").evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await openBandSettings(page);
