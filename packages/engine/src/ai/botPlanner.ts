@@ -2514,7 +2514,8 @@ export class TsBotPlanner implements IBotPlanner {
 
       const rel = findRelation(shadow.relations, factionId, target.id);
       if (!rel) continue;
-      if (rel.lastActionTurn > 0 && state.turn - rel.lastActionTurn < BOT_PROPOSAL_COOLDOWN_TURNS) continue;
+      const cooling = rel.lastActionTurn > 0 && state.turn - rel.lastActionTurn < BOT_PROPOSAL_COOLDOWN_TURNS;
+      if (cooling && rel.treaties.length === 0) continue;
 
       const targetStrength = strengths.get(target.id) ?? 0;
       const targetFaith = shadow.faithByFaction.get(target.id) ?? target.religion.faithPath;
