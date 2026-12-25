@@ -50,7 +50,7 @@ This document describes the game rules and the architecture. Keep it in line wit
     - Faith Hegemony counts the same holds as High King.
     - Saga of Renown needs at least one settlement of any kind.
   - **Faith Hegemony**: factions that chose the same faith path (Convert to Christianity or Resist & Fight Christianity) hold enough full holds to meet the High King threshold. Freedom of Faith (Syncretic) does not qualify. One faction in that group must hold more than half of the group's full holds and hold the most. A tie gives no win. Old Ways (no path chosen) does not qualify.
-  - **Saga of Renown**: a faction wins when it reaches the renown target. The default target is 2000 for 2 or 3 factions, and 3000 for 4 or more factions. A player can set a different target. If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify.
+  - **Saga of Renown**: a faction wins when it reaches the renown target. The default target is 2000 for 2 or 3 factions, and 3000 for 4 or more factions. A player can set a different target. If no faction reaches it, the highest-renown faction wins at the end of Turn 480 (40 years). Only factions that hold at least one settlement qualify. The Saga counts the current renown. A tradition unlock spends renown, so it delays the Saga.
   - If several paths qualify on the same turn, High King wins, then Faith Hegemony, then Saga of Renown. Ties use faction order.
   - The check runs at the end of each turn. The first win is kept, and the game can continue after a win.
   - **Renown sources**: each turn logs one `RENOWN_GAINED` event per faction that gains renown. The event lists the amount per source.
@@ -287,6 +287,13 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
 - **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce. A bot waits 20 more turns after a truce ends before it declares war on the same faction. A human player has no wait.
 - **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
+- **Berserker Peace**: A Berserker accepts peace only if its strength is below 65% of the proposer, or if it fights 2 or more wars.
+- **Bot Peace Offers**: A bot offers peace in these cases:
+  - Merchant: the war is 80 turns old.
+  - Steadfast: the war is 80 turns old, or its strength is below 70% of the enemy.
+  - Cunning: the war is 15 turns old and its strength is below 80% of the enemy.
+  - Berserker: the war is 15 turns old and its strength is below 55% of the enemy.
+  - Zealot: see *Zealot Peace*.
 - **Zealot Peace**: A Zealot accepts peace from each faction that is not a faith rival. It accepts peace from a faith rival only if its strength is below 80% of the rival. It offers peace after 15 turns of war if its strength is below 60% of the enemy. The faith does not change this offer. The rule for the coalition leader has priority over both rules.
   - Rivals of a Christian Zealot are Resist & Fight and Old Ways factions.
   - Rivals of a Resist & Fight Zealot are Christian and Syncretic factions.
