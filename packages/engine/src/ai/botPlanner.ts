@@ -29,7 +29,7 @@ import { getCoalitionLeader } from "../systems/victory.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
 import { VOYAGE_PROVISIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
-import { applyTurnBatch, commandPhase } from "../state/reducer.js";
+import { applyTurnBatch } from "../state/reducer.js";
 import { turnFactionRank } from "../state/turnOrder.js";
 import type {
   BotPersonality,
@@ -50,8 +50,6 @@ import {
   type DilemmaOptionSpec
 } from "../systems/dilemmaCatalog.js";
 import {
-  areAtWar,
-  breakTreaty,
   declareWar,
   diplomacyPairKey,
   findRelation,
@@ -513,13 +511,25 @@ function applyReplayedOrders(
   }).state;
   for (const cmd of commands) {
     if (skipped.has(cmd)) continue;
+    if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
     for (const id of queuedBattleWarbandIds(state, cmd)) shadow.engagedWarbandIds.add(id);
   }
   shadow.relations = [...replay.diplomaticRelations];
   shadow.proposals = [...replay.diplomaticProposals];
-  const liveSiegeIds = new Set(replay.sieges.map((sg) => sg.id));
-  shadow.sieges = shadow.sieges.filter((sg) => liveSiegeIds.has(sg.id));
+  shadow.sieges = [...replay.sieges];
+  for (const f of replay.factions) {
+    shadow.silverByFaction.set(f.id, f.treasury.silver);
+    shadow.faithByFaction.set(f.id, f.religion.faithPath);
+  }
+  for (const w of replay.warbands) shadow.warbandCoords.set(w.id, w.coord);
+  for (const sg of replay.sieges) {
+    if (!shadow.initialSiegeIds.has(sg.id)) shadow.targetedEnemySettlementIds.add(sg.settlementId);
+  }
   for (const s of replay.settlements) {
+    if (s.lastPillagedTurn === state.turn) {
+      shadow.pillagedSettlementIds.add(s.id);
+      shadow.targetedEnemySettlementIds.add(s.id);
+    }
     if (state.settlements.some((before) => before.id === s.id && before.factionId !== s.factionId)) {
       shadow.fallenSettlementIds.add(s.id);
       shadow.targetedEnemySettlementIds.add(s.id);
@@ -533,203 +543,6 @@ function siegeRatio(state: GameState, map: HexMap, siege: SiegeState): number {
     return strengths.attacker / strengths.defender;
   } catch {
     return hasSiegeDefenders(state, siege) ? 0 : Infinity;
-  }
-}
-
-function applyPreQueuedCommandToShadow(
-  shadow: BatchShadow,
-  state: GameState,
-  map: HexMap,
-  cmd: GameCommand
-): void {
-  const dummyEvents: { push(e: unknown): number } = { push: () => 0 };
-  try {
-    if (cmd.type === "DECLARE_WAR") {
-      if (!areAtWar(shadow.relations, cmd.factionId, cmd.targetFactionId)) {
-        const res = declareWar(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          cmd.targetFactionId,
-          state.turn,
-          dummyEvents
-        );
-        shadow.relations = res.relations;
-        shadow.proposals = res.proposals;
-      }
-      return;
-    }
-    if (cmd.type === "BREAK_TREATY") {
-      const res = breakTreaty(
-        shadow.relations,
-        cmd.factionId,
-        cmd.targetFactionId,
-        cmd.treaty,
-        state.turn,
-        dummyEvents
-      );
-      shadow.relations = res.relations;
-      return;
-    }
-    if (cmd.type === "PROPOSE_TREATY") {
-      if (
-        canProposeTreatyNow(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          cmd.targetFactionId,
-          cmd.treaty
-        )
-      ) {
-        const res = proposeTreaty(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          cmd.targetFactionId,
-          cmd.treaty,
-          state.turn,
-          dummyEvents
-        );
-        shadow.proposals = res.proposals;
-      }
-      return;
-    }
-    if (cmd.type === "RESPOND_TREATY") {
-      const prop = shadow.proposals.find((p) => p.id === cmd.proposalId);
-      if (!prop || prop.toFactionId !== cmd.factionId) return;
-      if (cmd.accept && !canAcceptProposalNow(shadow.relations, prop, cmd.factionId)) return;
-      const res = respondToTreatyProposal(
-        shadow.relations,
-        shadow.proposals,
-        cmd.factionId,
-        cmd.proposalId,
-        cmd.accept,
-        state.turn,
-        dummyEvents
-      );
-      shadow.relations = res.relations;
-      shadow.proposals = res.proposals;
-      if (res.peaceSignedPair) {
-        const [pa, pb] = res.peaceSignedPair;
-        shadow.sieges = shadow.sieges.filter((sg) => {
-          const target = state.settlements.find((s) => s.id === sg.settlementId);
-          if (!target) return false;
-          return !(
-            (sg.besiegerFactionId === pa && target.factionId === pb) ||
-            (sg.besiegerFactionId === pb && target.factionId === pa)
-          );
-        });
-      }
-      return;
-    }
-    if (cmd.type === "CHOOSE_FAITH_PATH") {
-      shadow.faithByFaction.set(cmd.factionId, cmd.faithPath);
-      return;
-    }
-    if (cmd.type === "RESOLVE_DILEMMA") {
-      const faction = state.factions.find((f) => f.id === cmd.factionId);
-      const pending = faction?.pendingDilemmas.find((p) => p.instanceId === cmd.instanceId);
-      const spec = pending ? DILEMMA_BY_ID[pending.dilemmaId] : undefined;
-      const opt = spec?.options.find((o) => o.id === cmd.optionId);
-      if (opt?.immediate.setFaithPath) {
-        shadow.faithByFaction.set(cmd.factionId, opt.immediate.setFaithPath);
-      }
-      return;
-    }
-    if (cmd.type === "LIFT_SIEGE") {
-      shadow.sieges = shadow.sieges.filter((s) => s.id !== cmd.siegeId);
-      return;
-    }
-    if (cmd.type === "START_SIEGE") {
-      const target = state.settlements.find((s) => s.id === cmd.settlementId);
-      if (!target || target.factionId === cmd.factionId) return;
-      if (
-        isHostileActionBlockedByTreaty(
-          shadow.relations,
-          cmd.factionId,
-          target.factionId,
-          state.turn
-        ).blocked
-      ) {
-        return;
-      }
-      if (!areAtWar(shadow.relations, cmd.factionId, target.factionId)) {
-        const warRes = declareWar(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          target.factionId,
-          state.turn,
-          dummyEvents
-        );
-        shadow.relations = warRes.relations;
-        shadow.proposals = warRes.proposals;
-      }
-      shadow.targetedEnemySettlementIds.add(cmd.settlementId);
-      if (!shadow.sieges.some((s) => s.settlementId === cmd.settlementId)) {
-        shadow.sieges.push({
-          id: `siege-${cmd.settlementId}-t${state.turn}`,
-          settlementId: cmd.settlementId,
-          besiegerFactionId: cmd.factionId,
-          besiegerWarbandId: cmd.warbandId,
-          turnsUnderSiege: 0,
-          rationing: "FULL",
-          coastalBlockaded: false,
-          rams: 0,
-          towers: 0
-        });
-      }
-      return;
-    }
-    if (cmd.type === "PILLAGE_SETTLEMENT") {
-      const target = state.settlements.find((s) => s.id === cmd.settlementId);
-      if (!target || target.factionId === cmd.factionId) return;
-      if (
-        isHostileActionBlockedByTreaty(
-          shadow.relations,
-          cmd.factionId,
-          target.factionId,
-          state.turn
-        ).blocked
-      ) {
-        return;
-      }
-      if (!areAtWar(shadow.relations, cmd.factionId, target.factionId)) {
-        const warRes = declareWar(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          target.factionId,
-          state.turn,
-          dummyEvents
-        );
-        shadow.relations = warRes.relations;
-        shadow.proposals = warRes.proposals;
-      }
-      shadow.pillagedSettlementIds.add(cmd.settlementId);
-      shadow.targetedEnemySettlementIds.add(cmd.settlementId);
-      const victimSilver = shadow.silverByFaction.get(target.factionId) ?? 0;
-      const baseLoot = 20 + target.hallTier * 10 + target.buildings.length * 6;
-      const stolen = Math.min(victimSilver, baseLoot);
-      shadow.silverByFaction.set(target.factionId, Math.max(0, victimSilver - stolen));
-      return;
-    }
-    if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
-    if (cmd.type === "MOVE_WARBAND" && cmd.path.length >= 2) {
-      const dest = cmd.path[cmd.path.length - 1]!;
-      const nextCoord = { q: dest.q, r: dest.r };
-      shadow.warbandCoords.set(cmd.warbandId, nextCoord);
-      const destTile = map.getTile(nextCoord);
-      const destLandPassable = destTile !== undefined && isLandPassable(destTile);
-      shadow.sieges = shadow.sieges.filter((sg) => {
-        if (sg.besiegerWarbandId !== cmd.warbandId) return true;
-        const target = state.settlements.find((s) => s.id === sg.settlementId);
-        if (!target) return false;
-        return destLandPassable && hexDistance(nextCoord, target.coord) === 1;
-      });
-    }
-  } catch {
-    // Ignore malformed pre-queued commands during lookahead shadow seeding
   }
 }
 
@@ -1128,13 +941,6 @@ export class TsBotPlanner implements IBotPlanner {
         }
         list.push(cmd);
       }
-      for (const list of preQueuedByFaction.values()) {
-        list.sort(
-          (a, b) =>
-            commandPhase(a) - commandPhase(b) ||
-            compareCodeUnits(a.type, b.type)
-        );
-      }
     }
 
     const botById = new Map<FactionId, FactionState>(botFactions.map((f) => [f.id, f]));
@@ -1151,19 +957,16 @@ export class TsBotPlanner implements IBotPlanner {
     for (const fId of orderedIds) {
       const preList = preQueuedByFaction.get(fId);
       if (preList) {
-        for (const cmd of preList) {
-          applyPreQueuedCommandToShadow(shadow, state, map, cmd);
-        }
         earlierCommands.push(...preList);
         queuedEarlier = true;
       }
       const botFaction = botById.get(fId);
       if (botFaction) {
-        if (preQueuedCommands && preQueuedCommands.length > 0) {
-          populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId, factionRank);
-        }
         if (queuedEarlier) {
           applyReplayedOrders(shadow, state, map, earlierCommands);
+        }
+        if (preQueuedCommands && preQueuedCommands.length > 0) {
+          populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId, factionRank);
         }
         const rank = factionRank.get(fId) ?? 0;
         const lent = new Set<string>();

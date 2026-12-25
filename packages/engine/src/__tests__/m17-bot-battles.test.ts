@@ -81,6 +81,10 @@ function duel(mine: number, theirs: number, personality: BotPersonality = "CUNNI
 }
 
 const battles = (cmds: readonly GameCommand[]) => cmds.filter((c) => c.type === "APPLY_WARBAND_BATTLE");
+const skippedMessages = (state: GameState, commands: readonly GameCommand[]) =>
+  applyTurnBatch(state, { turn: state.turn, commands }, map, { skipInvalidCommands: true })
+    .events.filter((e) => e.kind === "COMMAND_SKIPPED")
+    .map((e) => e.message);
 
 describe("M17 auto-resolve", () => {
   it("gives the same result for the same state", () => {
@@ -725,5 +729,127 @@ describe("M23 bot sallies", () => {
       const offer = proposeTreaty(state.diplomaticRelations, [], "b", "a", "PEACE_TREATY", state.turn, { push: () => 0 });
       expect(skippedSallies({ ...state, diplomaticProposals: offer.proposals })).toEqual([]);
     }
+  });
+});
+
+describe("bot planning with the replayed orders", () => {
+  const peaceful = (personality: BotPersonality): GameState => {
+    const state = duel(120, 60, personality);
+    return {
+      ...state,
+      turn: state.turn % 2 === 1 ? state.turn : state.turn + 1,
+      diplomaticRelations: baseState(personality).diplomaticRelations
+    };
+  };
+  const plan = (state: GameState, pre: readonly GameCommand[]) => new TsBotPlanner().planAllBotsTurn(state, map, pre);
+
+  it("fights in a war that an earlier queued order declares", () => {
+    const state = peaceful("CUNNING_OPPORTUNIST");
+    const war: GameCommand = { type: "DECLARE_WAR", factionId: "b", targetFactionId: "a" };
+    expect(battles(plan(state, []))).toEqual([]);
+    expect(battles(plan(state, [war]))).toHaveLength(1);
+  });
+
+  it("keeps the peace when the rules reject the queued war declaration", () => {
+    const state = peaceful("CUNNING_OPPORTUNIST");
+    const truce = { ...state, diplomaticRelations: state.diplomaticRelations.map((r) => ({ ...r, status: "PEACE" as const, peaceUntilTurn: state.turn + 10 })) };
+    const war: GameCommand = { type: "DECLARE_WAR", factionId: "b", targetFactionId: "a" };
+    expect(skippedMessages(truce, [war])).toHaveLength(1);
+    expect(battles(plan(truce, [war]))).toEqual([]);
+  });
+
+  it("answers a treaty proposal that an earlier queued order sends", () => {
+    const state = peaceful("MERCHANT_JARL");
+    const offer: GameCommand = { type: "PROPOSE_TREATY", factionId: "b", targetFactionId: "a", treaty: "TRADE_PACT" };
+    const answers = (pre: readonly GameCommand[]) => plan(state, pre).filter((c) => c.type === "RESPOND_TREATY");
+    expect(answers([])).toEqual([]);
+    expect(answers([offer])).toMatchObject([{ factionId: "a", accept: true }]);
+    expect(skippedMessages(state, [offer, ...plan(state, [offer])])).toEqual([]);
+  });
+
+  it("sees a siege that a queued treaty break makes legal", () => {
+    const base = peaceful("STEADFAST_BUILDER");
+    const hold = base.settlements.find((s) => s.factionId === "a")!;
+    const camp = hexNeighbors(hold.coord).find((n) => {
+      const t = map.getTile(n);
+      return t !== undefined && isLandPassable(t);
+    })!;
+    const state: GameState = {
+      ...base,
+      settlements: base.settlements.map((s) => (s.id === hold.id ? { ...s, food: 50 } : s)),
+      warbands: [soldiers("wb", "b", camp, 200)],
+      diplomaticRelations: base.diplomaticRelations.map((r) => ({ ...r, treaties: ["NAP" as const] }))
+    };
+    const pre: GameCommand[] = [
+      { type: "BREAK_TREATY", factionId: "b", targetFactionId: "a", treaty: "NAP" },
+      { type: "START_SIEGE", factionId: "b", warbandId: "wb", settlementId: hold.id }
+    ];
+    expect(skippedMessages(state, pre)).toEqual([]);
+    expect(plan(state, pre).map((c) => c.type)).toContain("SET_SIEGE_RATIONS");
+    expect(plan(state, pre.slice(1)).map((c) => c.type)).not.toContain("SET_SIEGE_RATIONS");
+  });
+
+  it("keeps a siege of a besieger that is not in the own field battle", () => {
+    const base = duel(120, 60, "BERSERKER_RAIDER");
+    const hold = base.settlements.find((s) => s.factionId === "a")!;
+    const open = (n: { q: number; r: number }) => {
+      const t = map.getTile(n);
+      return t !== undefined && isLandPassable(t) && !base.settlements.some((s) => s.coord.q === n.q && s.coord.r === n.r);
+    };
+    const camp = hexNeighbors(hold.coord).find(open)!;
+    const start = hexNeighbors(camp).find(
+      (n) => open(n) && !hexNeighbors(hold.coord).some((c) => c.q === n.q && c.r === n.r)
+    )!;
+    const state: GameState = {
+      ...base,
+      turn: base.turn % 2 === 1 ? base.turn : base.turn + 1,
+      settlements: base.settlements.map((s) => (s.id === hold.id ? { ...s, food: 50 } : s)),
+      warbands: [...base.warbands, { ...soldiers("camp", "b", start, 2000), maxMp: 60, remainingMp: 60 }]
+    };
+    const pre: GameCommand[] = [
+      { type: "MOVE_WARBAND", factionId: "b", warbandId: "camp", path: [start, camp] },
+      { type: "START_SIEGE", factionId: "b", warbandId: "camp", settlementId: hold.id }
+    ];
+    expect(skippedMessages(state, pre)).toEqual([]);
+    const cmds = plan(state, pre);
+    expect(battles(cmds)).toMatchObject([{ attackerWarbandId: "wa", defenderWarbandId: "wb" }]);
+    expect(cmds.map((c) => c.type)).toContain("SET_SIEGE_RATIONS");
+    expect(skippedMessages(state, [...pre, ...cmds])).toEqual([]);
+  });
+
+  it("still attacks a warband whose queued battle a new treaty blocks", () => {
+    const three = createInitialState(
+      {
+        seed: 7,
+        mapId: map.id,
+        factions: [
+          { id: "a", name: "A", isHuman: true },
+          { id: "b", name: "B", isHuman: true },
+          { id: "c", name: "C", isHuman: false, botPersonality: "BERSERKER_RAIDER" }
+        ]
+      },
+      map
+    );
+    const [x, y] = openPair();
+    const other = hexNeighbors(y).find((n) => {
+      const t = map.getTile(n);
+      return t !== undefined && isLandPassable(t) && !(n.q === x.q && n.r === x.r);
+    })!;
+    const turn = 3;
+    const offer = proposeTreaty(three.diplomaticRelations, [], "b", "a", "NAP", turn, { push: () => 0 });
+    const state: GameState = {
+      ...three,
+      turn,
+      diplomaticRelations: declareWar(three.diplomaticRelations, [], "c", "b", turn, { push: () => 0 }).relations,
+      diplomaticProposals: offer.proposals,
+      warbands: [soldiers("wa", "a", other, 50), soldiers("wb", "b", y, 50), soldiers("wc", "c", x, 200)]
+    };
+    const result = autoResolveLandBattle(buildWarbandBattleInput(state, "wb", "wa", map));
+    const battle: GameCommand = { type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "wb", defenderWarbandId: "wa", result };
+    const accept: GameCommand = { type: "RESPOND_TREATY", factionId: "a", proposalId: offer.proposals[0]!.id, accept: true };
+    expect(battles(plan(state, [battle]))).toEqual([]);
+    const cmds = plan(state, [accept, battle]);
+    expect(battles(cmds)).toMatchObject([{ attackerWarbandId: "wc", defenderWarbandId: "wb" }]);
+    expect(() => applyTurnBatch(state, { turn, commands: [accept, battle, ...cmds] }, map)).not.toThrow();
   });
 });

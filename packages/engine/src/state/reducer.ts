@@ -427,7 +427,7 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
   }
 }
 
-export function commandPhase(cmd: GameCommand): number {
+function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS") {
     return 1;
   }
@@ -2819,6 +2819,7 @@ export function applyTurnBatch(
       ) {
         ownershipChanged = true;
       }
+      if (events.length === snapEventsLen) options?.onCommandSkipped?.(cmd);
       renown.mark(renownSourceOf(cmd));
     } catch (err) {
       factionMap.clear();
