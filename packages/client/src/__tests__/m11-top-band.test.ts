@@ -109,6 +109,14 @@ describe("resource chip toggletips", () => {
   });
 });
 
+describe("progress chip description", () => {
+  it("starts with the research when no victory path is on", () => {
+    const { markup } = render({ victoryRows: [], research: 4, researchPerTurn: 2 });
+    const id = openingTag(markup, "band-progress").match(/aria-describedby="([^"]+)"/)![1];
+    expect(markup.split(`id="${id}"`)[1]).toMatch(/^[^>]*>Research 4, \+2 per turn</);
+  });
+});
+
 describe("M14 thralls counter", () => {
   it("shows the thrall count with the word label in the top band", () => {
     const { markup } = render({ thralls: 12 });

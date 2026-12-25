@@ -236,7 +236,9 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
-            description={`${victoryText}. ${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
+            description={[victoryText, `${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`]
+              .filter(Boolean)
+              .join(". ")}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
