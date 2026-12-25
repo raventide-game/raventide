@@ -1841,8 +1841,9 @@ export class TsBotPlanner implements IBotPlanner {
     );
 
     const drillCap = computeFactionTrainingCap(shadowFactionForCap, "FIELD_DRILL");
-    const lostThorBonus =
-      faction.religion.cultFocus === "THOR" && shadowReligion.cultFocus !== "THOR";
+    const mpClamped =
+      shadowReligion.cultFocus !== faction.religion.cultFocus ||
+      commands.some((c) => c.type === "CHOOSE_FAITH_PATH");
 
     for (const wb of ownedWarbands) {
       const battle = this.planBotFieldBattle(state, map, wb, profile, activeWarIds, shadow);
@@ -1883,12 +1884,12 @@ export class TsBotPlanner implements IBotPlanner {
       }
 
       let effectiveRemainingMp = wb.remainingMp;
-      if (wb.embarked && lostThorBonus) {
-        const reducedBonus = Math.max(0, computeFactionWarbandMpBonus(faction, true) - 4);
-        const reducedMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, reducedBonus);
+      if (mpClamped) {
+        const mpBonus = computeFactionWarbandMpBonus({ ...faction, religion: shadowReligion }, wb.embarked);
+        const maxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
         effectiveRemainingMp = Math.min(
           effectiveRemainingMp,
-          computeSeasonalWarbandMaxMp({ maxMp: reducedMaxMp }, state.season)
+          computeSeasonalWarbandMaxMp({ maxMp }, state.season)
         );
       }
 
@@ -2019,7 +2020,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
 
       if (!wb.embarked && !scout) {
-        const boarding = this.planBotBoarding(state, map, wb, rng);
+        const boarding = this.planBotBoarding(state, map, { ...wb, remainingMp: effectiveRemainingMp }, rng);
         if (boarding) {
           commands.push(boarding);
           continue;

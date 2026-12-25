@@ -7,6 +7,8 @@ import {
   hexDistance,
   HexMap,
   isLandPassable,
+  isWaterTerrain,
+  TsBotPlanner,
   TWIN_FJORDS_MAP,
   type AxialCoord,
   type BotPersonality,
@@ -83,5 +85,55 @@ describe("founding that collides with a rival order in the same batch", () => {
   it("still rejects a founding that was never valid", () => {
     const { state, pillage, founding } = collision(cost - 1);
     expect(() => applyTurnBatch(state, { turn: 1, commands: [founding, pillage] }, map)).toThrow(/food for the settlers/);
+  });
+});
+
+describe("bot marches in the month of a faith choice", () => {
+  const overCap = (embarked: boolean): GameState[] => {
+    const base = game(["STEADFAST_BUILDER", "MERCHANT_JARL", "MERCHANT_JARL", "FAITH_ZEALOT"]);
+    const home = base.settlements.find((s) => s.factionId === "bot0")!;
+    const starts = map.tiles.filter(
+      (t) =>
+        (embarked ? isWaterTerrain(t.terrain) : isLandPassable(t)) &&
+        hexDistance(t, home.coord) >= 6 &&
+        hexDistance(t, home.coord) <= 9 &&
+        base.settlements.every((s) => hexDistance(t, s.coord) > 2)
+    );
+    return starts.map((start) => ({
+      ...base,
+      villages: [],
+      turn: 36,
+      monthIndex: 9,
+      seasonIndex: 3,
+      season: "Winter",
+      factions: base.factions.map((f) =>
+        f.id === "bot0"
+          ? {
+              ...f,
+              religion: { ...f.religion, cultFocus: "THOR", christianArrivalTriggered: true, christianArrivalTurn: 36 }
+            }
+          : f
+      ),
+      warbands: base.warbands.map((w) =>
+        w.id === "bot0-hird"
+          ? { ...w, coord: { q: start.q, r: start.r }, embarked, remainingMp: w.maxMp }
+          : w
+      )
+    }));
+  };
+
+  it("plans no march beyond the winter movement points", () => {
+    for (const embarked of [false, true]) {
+      let marches = 0;
+      const skipped: string[] = [];
+      for (const state of overCap(embarked)) {
+        const commands = new TsBotPlanner().planAllBotsTurn(state, map);
+        if (commands.some((c) => c.type === "MOVE_WARBAND" && c.warbandId === "bot0-hird")) marches++;
+        const { events } = applyTurnBatch(state, { turn: state.turn, commands }, map, { skipInvalidCommands: true });
+        skipped.push(...events.filter((e) => e.kind === "COMMAND_SKIPPED").map((e) => e.message));
+      }
+      expect(marches).toBeGreaterThan(10);
+      expect(skipped).toEqual([]);
+    }
   });
 });
