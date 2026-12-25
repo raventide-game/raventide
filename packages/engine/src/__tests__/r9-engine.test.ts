@@ -183,3 +183,32 @@ describe("personality profiles", () => {
     expect(kinds).not.toContain("RUNESTONE");
   });
 });
+
+describe("skipped command reports in bot games", () => {
+  it("reports a command as skipped without a COMMAND_SKIPPED event only for stale siege orders", () => {
+    let state = game(["BERSERKER_RAIDER", "CUNNING_OPPORTUNIST", "MERCHANT_JARL", "STEADFAST_BUILDER", "FAITH_ZEALOT"]);
+    const planner = new TsBotPlanner();
+    const silent = new Set<string>();
+    let executed = 0;
+    for (let t = 0; t < 150; t++) {
+      const reported: GameCommand[] = [];
+      const commands = planner.planAllBotsTurn(state, map);
+      const result = applyTurnBatch(state, { turn: state.turn, commands }, map, {
+        skipInvalidCommands: true,
+        onCommandSkipped: (cmd) => reported.push(cmd)
+      });
+      const logged = result.events
+        .filter((e) => e.kind === "COMMAND_SKIPPED")
+        .map((e) => /Skipped invalid command (\w+)/.exec(e.message)![1]!);
+      for (const cmd of reported) {
+        const i = logged.indexOf(cmd.type);
+        if (i >= 0) logged.splice(i, 1);
+        else silent.add(cmd.type);
+      }
+      executed += commands.length - reported.length;
+      state = result.state;
+    }
+    expect(executed).toBeGreaterThan(300);
+    expect([...silent].filter((type) => type !== "SET_SIEGE_RATIONS" && type !== "BUILD_SIEGE_EQUIPMENT")).toEqual([]);
+  }, 60_000);
+});
