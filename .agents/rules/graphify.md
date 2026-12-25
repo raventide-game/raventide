@@ -12,3 +12,4 @@ Rules:
 - If graphify-out/wiki/index.md exists, navigate it instead of reading raw files
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context
 - After modifying code files in this session, run `graphify update .` to keep the graph current (AST-only, no API cost)
+- graphify-out/graph.json and graphify-out/GRAPH_REPORT.md are committed, so worktrees have the graph. Do not commit graphify-out/ in a worktree. In the main checkout, commit the rebuilt graph files in a separate `chore: refresh the graphify graph` commit before you push.
