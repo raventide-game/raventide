@@ -448,7 +448,7 @@ export function App() {
   const [autoSaveMeta, setAutoSaveMeta] = useState<AutoSaveMeta | null>(null);
 
   const [gameState, setGameState] = useState<GameState>(initialState);
-  const turnKey = `${gameState.seed}:${gameState.mapId}:${gameState.turn}`;
+  const turnKey = `${matchNonce}:${gameState.seed}:${gameState.mapId}:${gameState.turn}`;
   const [turnStart, setTurnStart] = useState({ key: turnKey, state: gameState });
   if (turnStart.key !== turnKey) setTurnStart({ key: turnKey, state: gameState });
   const [dismissedVictoryKey, setDismissedVictoryKey] = useState<string | null>(null);
@@ -2949,6 +2949,7 @@ export function App() {
       }
     }
     stateGenRef.current += 1;
+    setMatchNonce((n) => n + 1);
     closeAllOverlays();
     setSiegeFeedback({ kind: "", message: "" });
     setGameState(loaded);
