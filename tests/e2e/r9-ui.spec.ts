@@ -198,6 +198,10 @@ test("the first-turn guide follows the player to the next step", async ({ page }
   await expect(page.getByTestId("march-plan-summary")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(current).toContainText("Press End turn");
+  await openBandPanel(page, "holds");
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+  await expect(current).toContainText("Press End turn");
 });
 
 test("a short wide screen keeps the first-turn guide below the top band", async ({ page }) => {

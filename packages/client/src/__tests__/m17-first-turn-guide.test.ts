@@ -1,7 +1,20 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FirstTurnGuide, firstTurnStep } from "../ui/FirstTurnGuide.js";
+import { createInitialState, HexMap, TWIN_FJORDS_MAP, type GameState } from "@raventide/engine";
+import { FirstTurnGuide, factionHasMarched, firstTurnStep } from "../ui/FirstTurnGuide.js";
+
+const start: GameState = createInitialState(
+  {
+    seed: 17001,
+    mapId: "twin-fjords",
+    factions: [
+      { id: "p1", name: "Clan One", isHuman: true },
+      { id: "p2", name: "Clan Two", isHuman: false, botPersonality: "MERCHANT_JARL" }
+    ]
+  },
+  HexMap.fromDefinition(TWIN_FJORDS_MAP)
+);
 
 describe("first-turn guide", () => {
   it("names the next action at the start hold", () => {
@@ -44,7 +57,20 @@ describe("first-turn guide", () => {
     expect(firstTurnStep({ ...none, hasOrders: true })).toBe(2);
     expect(firstTurnStep({ ...none, warbandSelected: true })).toBe(2);
     expect(firstTurnStep({ ...none, warbandSelected: true, hasOrders: true, hasMarched: true })).toBe(3);
-    expect(firstTurnStep({ ...none, holdOpen: true, hasOrders: true, hasMarched: true })).toBe(1);
+    expect(firstTurnStep({ ...none, holdOpen: true, warbandSelected: true })).toBe(1);
+    expect(firstTurnStep({ ...none, holdOpen: true, hasOrders: true })).toBe(2);
+    expect(firstTurnStep({ ...none, holdOpen: true, hasOrders: true, hasMarched: true })).toBe(3);
+  });
+
+  it("counts a march from the spent movement points, not from the order list", () => {
+    expect(factionHasMarched(start, "p1")).toBe(false);
+    const own = start.warbands.find((w) => w.factionId === "p1")!;
+    const marched: GameState = {
+      ...start,
+      warbands: start.warbands.map((w) => (w.id === own.id ? { ...w, remainingMp: w.remainingMp - 1 } : w))
+    };
+    expect(factionHasMarched(marched, "p1")).toBe(true);
+    expect(factionHasMarched(marched, "p2")).toBe(false);
   });
 
   it("hides once turn 1 has ended", () => {

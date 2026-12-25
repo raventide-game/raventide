@@ -141,7 +141,7 @@ import {
 import { BattleModal } from "./ui/BattleModal";
 import { recallDeployment } from "./ui/deployMemory";
 import { DilemmaModal } from "./ui/DilemmaModal";
-import { FirstTurnGuide, firstTurnStep } from "./ui/FirstTurnGuide";
+import { FirstTurnGuide, factionHasMarched, firstTurnStep } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
@@ -3625,13 +3625,16 @@ export function App() {
           holdOpen: openSettlement !== null,
           warbandSelected: selectedWarbandId !== null,
           hasOrders: turnOrders.length > 0,
-          hasMarched: turnOrders.some((command) => command.type === "MOVE_WARBAND")
+          hasMarched:
+            turnOrders.some((command) => command.type === "MOVE_WARBAND") ||
+            factionHasMarched(gameState, activeFactionId)
         })}
         holdName={
-          humanFaction
+          openSettlement?.name ??
+          (humanFaction
             ? (gameState.settlements.find((s) => s.factionId === humanFaction.id && s.isCapital)
                 ?.name ?? humanFaction.name)
-            : ""
+            : "")
         }
         renownTarget={gameState.victoryRules.renownTarget}
       />

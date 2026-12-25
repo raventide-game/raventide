@@ -44,7 +44,8 @@ This document describes the game rules and the architecture. Keep it in line wit
   - If the inspector opens on a screen of 1024 px or more, the guide shows only the steps and *Got it*, and moves beside the inspector.
   - If a panel is open on a narrower screen, the guide becomes a bar between the top band and the panels. The bar shows only the current step and *Got it*. On phones, the bar shows only the current step. If the screen is 780 px to 1023 px wide and at most 500 px high, the guide hides while a panel is open.
   - If the hold screen is open, the guide is the same bar above the hold screen.
-  - The current step is step 1 while the hold screen is open and before the first order. It is step 2 after the first order or while a warband is selected. It is step 3 after the first march.
+  - The current step is step 3 after the first march. A march counts if a warband of the player has spent movement points this turn. Otherwise, the current step is step 2 after the first order, or while a warband is selected and the hold screen is closed. Otherwise, the current step is step 1.
+  - Step 1 names the open hold. If no hold screen is open, step 1 names the capital.
   - On phones without an open panel, the guide is below the top band, so the minimap and the camera buttons stay free.
 - **Victory Paths** (set at match creation; all paths default on). Multiplayer games use the default rules: all paths on and the default renown target.
   - **High King**: a faction wins with a strict majority of the full holds on the map, and at least 3 of them. If the map has fewer than 3 full holds, the faction needs all of them. Full holds of its vassals count for the overlord.

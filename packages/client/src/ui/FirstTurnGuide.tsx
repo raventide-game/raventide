@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { computeSeasonalWarbandMaxMp, type GameState } from "@raventide/engine";
 
 export const FIRST_TURN_GUIDE_STORAGE_KEY = "raventide.firstTurnGuide.dismissed";
 
@@ -18,9 +19,15 @@ export function firstTurnStep(progress: {
   readonly hasOrders: boolean;
   readonly hasMarched: boolean;
 }): FirstTurnStep {
-  if (progress.holdOpen) return 1;
   if (progress.hasMarched) return 3;
-  return progress.warbandSelected || progress.hasOrders ? 2 : 1;
+  if (progress.hasOrders) return 2;
+  return progress.warbandSelected && !progress.holdOpen ? 2 : 1;
+}
+
+export function factionHasMarched(state: GameState, factionId: string): boolean {
+  return state.warbands.some(
+    (w) => w.factionId === factionId && w.remainingMp < computeSeasonalWarbandMaxMp(w, state.season)
+  );
 }
 
 export interface FirstTurnGuideProps {
