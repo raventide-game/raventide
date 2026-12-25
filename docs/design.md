@@ -277,7 +277,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Zealot Peace**: A Zealot accepts peace from each faction that is not a faith rival. It accepts peace from a faith rival only if its strength is below 80% of the rival. It offers peace after 15 turns of war if its strength is below 60% of the enemy. The faith does not change this offer. The rule for the coalition leader has priority over both rules.
   - Rivals of a Christian Zealot are Resist & Fight and Old Ways factions.
   - Rivals of a Resist & Fight Zealot are Christian and Syncretic factions.
-  - A Zealot on the Old Ways has no faith rival.
+  - A Zealot on the Old Ways or the Syncretic path has no faith rival.
 - **Bot Battles**: A bot attacks an adjacent hostile warband on land if its strength ratio is high enough. The ratios are Berserker 1.0, Zealot 1.2, Steadfast 1.25, Merchant 1.3 and Cunning 1.3.
 - **Bot Defense**: A defending bot holds a Shield Wall. Berserker and Zealot bots are aggressive. On defense they keep their Wedge Charge and flank orders. A Cunning bot in dense forest uses Forest Ambush, with hold orders on defense.
 - **Bot Sallies**: An aggressive bot does not wait out a siege. It sallies out of a besieged hold if its garrison ratio reaches its battle ratio. It plans the sally after its other orders. It does not sally in these cases:
