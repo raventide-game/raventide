@@ -78,6 +78,15 @@ test.describe("phone", () => {
     });
   }
 
+  test("a 280px phone wraps the band buttons and keeps all of them on screen", async ({ page }) => {
+    await page.setViewportSize({ width: 280, height: 653 });
+    await startDefaultGame(page);
+    for (const id of BAND_BUTTONS) {
+      await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
+      expect((await page.getByTestId(id).boundingBox())!.width, id).toBeGreaterThanOrEqual(40);
+    }
+  });
+
   for (const width of [360, 370]) {
     test(`a tap on the ready badge overlap opens Faith at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 740 });

@@ -3640,6 +3640,13 @@ body,
   }
 }
 
+@media (width < 320px) {
+  .band-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 .coalition-banner {
   position: absolute;
   top: calc(var(--band-height) + 8px);
