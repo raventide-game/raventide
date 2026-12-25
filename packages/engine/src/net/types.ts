@@ -12,7 +12,7 @@ import type {
 
 export const MAX_MP_PLAYERS = 16;
 export const MIN_MP_PLAYERS = 2;
-export const MP_PROTOCOL_VERSION = 4 as const;
+export const MP_PROTOCOL_VERSION = 5 as const;
 
 export const MAX_PEER_ID_LENGTH = 64;
 export const MAX_ROOM_ID_LENGTH = 64;

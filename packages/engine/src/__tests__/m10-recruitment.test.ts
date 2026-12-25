@@ -576,7 +576,7 @@ describe("M10 regiment recruitment", () => {
 describe("M10 save validation and multiplayer command validation", () => {
   function revealWith(command: unknown): unknown {
     return {
-      protocolVersion: 4,
+      protocolVersion: 5,
       roomId: "ROOM01",
       type: "TURN_REVEAL",
       turn: 1,
