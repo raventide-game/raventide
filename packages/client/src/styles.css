@@ -3645,11 +3645,13 @@ body,
   }
 }
 
-@media (max-width: 319.98px) {
+@media (pointer: coarse) and (max-width: 319.98px) {
   .app-shell {
     --band-height: 188px;
   }
+}
 
+@media (max-width: 319.98px) {
   .band-actions {
     flex-wrap: wrap;
     justify-content: center;
