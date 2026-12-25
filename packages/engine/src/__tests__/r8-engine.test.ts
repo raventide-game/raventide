@@ -84,7 +84,7 @@ function besiegedBy(state: GameState, settlementId: string): GameState {
 }
 
 describe("bot batches stay valid for the reducer", () => {
-  it("drops a founding that a queued pillage makes unaffordable", () => {
+  it("plans no founding when a queued pillage drops the food below the settler cost", () => {
     const base = { ...rich(game(["MERCHANT_JARL", "MERCHANT_JARL"], [0])), turn: 2 };
     const hold = base.settlements.find((s) => s.factionId === "bot1")!;
     const site = map.tiles.find((t) => getFoundingSiteBlock(base, map, t) === null)!;
@@ -97,7 +97,8 @@ describe("bot batches stay valid for the reducer", () => {
       { type: "PILLAGE_SETTLEMENT", factionId: "bot0", warbandId: "bot0-hird", settlementId: hold.id }
     ];
     const commands = new TsBotPlanner().planAllBotsTurn(state, map, queued);
-    expect(() => applyTurnBatch(state, { turn: state.turn, commands: [...queued, ...commands] }, map)).not.toThrow();
+    expect(commands.filter((c) => c.type === "FOUND_SETTLEMENT")).toEqual([]);
+    expect(new TsBotPlanner().planAllBotsTurn(state, map).map((c) => c.type)).toContain("FOUND_SETTLEMENT");
   });
 });
 

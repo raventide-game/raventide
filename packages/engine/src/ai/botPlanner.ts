@@ -527,21 +527,6 @@ function applyReplayedOrders(
   }
 }
 
-function dropRejectedCommands(
-  state: GameState,
-  map: HexMap,
-  queued: readonly GameCommand[],
-  planned: readonly GameCommand[]
-): readonly GameCommand[] {
-  const rejected = new Set<GameCommand>();
-  applyTurnBatch(state, { turn: state.turn, commands: [...queued, ...planned] }, map, {
-    skipInvalidCommands: true,
-    commandsOnly: true,
-    onCommandSkipped: (cmd) => rejected.add(cmd)
-  });
-  return planned.filter((cmd) => !rejected.has(cmd));
-}
-
 function siegeRatio(
   state: GameState,
   map: HexMap,
@@ -1132,7 +1117,7 @@ export class TsBotPlanner implements IBotPlanner {
     }
     const shadow = createBatchShadow(state);
     const strengths = computeFactionStrengths(state);
-    return dropRejectedCommands(state, map, [], this.planSingleBotTurn(state, map, faction, shadow, strengths));
+    return this.planSingleBotTurn(state, map, faction, shadow, strengths, []);
   }
 
   planAllBotsTurn(
@@ -1207,7 +1192,7 @@ export class TsBotPlanner implements IBotPlanner {
           }
         }
         for (const id of lent) shadow.engagedWarbandIds.add(id);
-        const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths);
+        const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths, earlierCommands);
         for (const id of lent) shadow.engagedWarbandIds.delete(id);
         for (const cmd of cmds) {
           allCommands.push(cmd);
@@ -1217,7 +1202,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
     }
 
-    return dropRejectedCommands(state, map, preQueuedCommands ?? [], allCommands);
+    return allCommands;
   }
 
   private planSingleBotTurn(
@@ -1225,7 +1210,8 @@ export class TsBotPlanner implements IBotPlanner {
     map: HexMap,
     faction: FactionState,
     shadow: BatchShadow,
-    strengths: ReadonlyMap<FactionId, number>
+    strengths: ReadonlyMap<FactionId, number>,
+    earlierCommands: readonly GameCommand[]
   ): readonly GameCommand[] {
     const factionId = faction.id;
     const personality = resolveBotPersonality(faction);
@@ -2024,7 +2010,10 @@ export class TsBotPlanner implements IBotPlanner {
       if (!scout && !wb.embarked) {
         const founding = commands.some((c) => c.type === "FOUND_SETTLEMENT")
           ? null
-          : this.planBotFounding(state, map, faction, wb, ownedSettlements, remainingTreasury);
+          : this.planBotFounding(state, map, faction, wb, ownedSettlements, remainingTreasury, [
+              ...earlierCommands,
+              ...commands
+            ]);
         if (founding) {
           commands.push(founding);
           continue;
@@ -3100,7 +3089,8 @@ export class TsBotPlanner implements IBotPlanner {
     faction: FactionState,
     wb: Warband,
     owned: readonly Settlement[],
-    treasury: MutableTreasury
+    treasury: MutableTreasury,
+    ordersBefore: readonly GameCommand[]
   ): GameCommand | null {
     const cost = getFoundingCost(faction);
     if (
@@ -3111,7 +3101,19 @@ export class TsBotPlanner implements IBotPlanner {
     ) {
       return null;
     }
-    const source = owned.find((s) => getFoundingBlock(state, map, faction, wb, s) === null);
+    const candidates = owned.filter((s) => getFoundingBlock(state, map, faction, wb, s) === null);
+    if (candidates.length === 0) return null;
+    const replay = applyTurnBatch(state, { turn: state.turn, commands: ordersBefore }, map, {
+      skipInvalidCommands: true,
+      commandsOnly: true
+    }).state;
+    const factionThen = replay.factions.find((f) => f.id === faction.id)!;
+    const warbandThen = replay.warbands.find((w) => w.id === wb.id);
+    if (!warbandThen) return null;
+    const source = candidates.find((s) => {
+      const then = replay.settlements.find((r) => r.id === s.id);
+      return then !== undefined && getFoundingBlock(replay, map, factionThen, warbandThen, then) === null;
+    });
     if (!source) return null;
     subtractCost(treasury, { timber: cost.timber, iron: 0, stone: 0, silver: cost.silver });
     return { type: "FOUND_SETTLEMENT", factionId: faction.id, warbandId: wb.id, settlementId: source.id };
