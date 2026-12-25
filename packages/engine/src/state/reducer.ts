@@ -2774,6 +2774,7 @@ export function applyTurnBatch(
         if (cmd.type !== "FOUND_SETTLEMENT" || !isValidWithoutRivals(state, cmd, sortedCommands, customMap)) {
           throw err;
         }
+        options?.onCommandSkipped?.(cmd);
         events.push(skippedEvent(state.turn, cmd, err));
       }
       renown.mark(renownSourceOf(cmd));

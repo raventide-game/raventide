@@ -72,7 +72,12 @@ describe("founding that collides with a rival order in the same batch", () => {
     expect(alone.events.map((e) => e.kind)).toContain("SETTLEMENT_FOUNDED");
 
     for (const skipInvalidCommands of [false, true]) {
-      const result = applyTurnBatch(state, { turn: 1, commands: [founding, pillage] }, map, { skipInvalidCommands });
+      const reported: GameCommand[] = [];
+      const result = applyTurnBatch(state, { turn: 1, commands: [founding, pillage] }, map, {
+        skipInvalidCommands,
+        onCommandSkipped: (cmd) => reported.push(cmd)
+      });
+      expect(reported).toEqual([founding]);
       expect(result.events.map((e) => e.kind)).toContain("SETTLEMENT_PILLAGED");
       expect(result.events.filter((e) => e.kind === "COMMAND_SKIPPED").map((e) => e.message)).toEqual([
         `Skipped invalid command FOUND_SETTLEMENT for bot0: ${source.name} needs ${cost} food for the settlers`
