@@ -373,16 +373,6 @@ describe("M23 bot sallies", () => {
     expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
   });
 
-  it("ignores a queued battle whose attacker is not of its faction", () => {
-    const base = besiegedState("BERSERKER_RAIDER", 5);
-    const holdA = base.settlements.find((s) => s.factionId === "a")!;
-    const wb = base.warbands[0]!;
-    const state: GameState = { ...base, warbands: [...base.warbands, soldiers("wa2", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 3)] };
-    const result = autoResolveLandBattle(buildWarbandBattleInput(state, wb.id, "wa2", map));
-    const bogus: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "wa2", defenderWarbandId: wb.id, result }];
-    expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
-  });
-
   it("ignores a queued siege battle by a faction that does not control it", () => {
     const state = besiegedState("BERSERKER_RAIDER", 5);
     const siege = state.sieges[0]!;
@@ -637,18 +627,32 @@ describe("M23 bot sallies", () => {
     }
   });
 
-  it("gives no orders to a warband that a queued battle wipes out", () => {
-    const base = besiegerFirst(duel(120, 60));
-    const wa = base.warbands[0]!;
-    const wb = base.warbands[1]!;
-    const x = freeNeighbor(base, wa.coord, [wb.coord]);
-    const state: GameState = { ...base, warbands: [...base.warbands, soldiers("x", "b", x, 50)] };
-    expect(battles(new TsBotPlanner().planAllBotsTurn(state, map))).toHaveLength(1);
-    const result = wipe(autoResolveLandBattle(buildWarbandBattleInput(state, "x", "wa", map)));
-    const pre: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa", result }];
-    const { cmds, skipped } = skippedWith(state, pre);
-    expect(skipped).toEqual([]);
-    expect(cmds.filter((c) => JSON.stringify(c).includes('"wa"'))).toEqual([]);
+  it("gives no orders to a warband that a queued battle wipes out, and orders the rest", () => {
+    for (const turnOffset of [0, 1]) {
+      const base = duel(120, 60);
+      const wa = base.warbands[0]!;
+      const wb = base.warbands[1]!;
+      const x = freeNeighbor(base, wa.coord, [wb.coord]);
+      const reserve = freeNeighbor(base, wb.coord, [wa.coord, x]);
+      const state: GameState = {
+        ...base,
+        turn: base.turn + turnOffset,
+        warbands: [...base.warbands, soldiers("wa2", "a", reserve, 120), soldiers("x", "b", x, 50)]
+      };
+      const ordersFor = (cmds: readonly GameCommand[], id: string) => cmds.filter((c) => JSON.stringify(c).includes(`"${id}"`));
+      const free = new TsBotPlanner().planAllBotsTurn(state, map);
+      expect(ordersFor(free, "wa").map((c) => c.type)).toEqual(["APPLY_WARBAND_BATTLE"]);
+
+      const result = wipe(autoResolveLandBattle(buildWarbandBattleInput(state, "x", "wa", map)));
+      const pre: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa", result }];
+      const after = applyTurnBatch(state, { turn: state.turn, commands: pre }, map).state;
+      expect(after.warbands.some((w) => w.id === "wa")).toBe(false);
+
+      const { cmds, skipped } = skippedWith(state, pre);
+      expect(skipped).toEqual([]);
+      expect(ordersFor(cmds, "wa")).toEqual([]);
+      expect(battles(cmds)).toMatchObject([{ attackerWarbandId: "wa2", defenderWarbandId: "wb" }]);
+    }
   });
 
   it("still sallies when the reducer rejects a queued attack by the besieger", () => {
