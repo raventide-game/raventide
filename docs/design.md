@@ -42,7 +42,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **First-Turn Guide**: the guide lists three steps on turn 1. It closes after turn 1 or when the player presses *Got it*. The browser remembers *Got it*.
   - The guide is in the bottom-right corner. If no panel is open, the Army and Holds buttons have a highlight ring.
   - If the inspector opens on a screen of 1024 px or more, the guide shows only the steps and *Got it*, and moves beside the inspector.
-  - If a panel is open on a narrower screen, the guide becomes a bar between the top band and the panels. The bar shows only the current step and *Got it*. On phones, the bar shows only the current step. If the screen is 780 px to 1023 px wide and at most 500 px high, the guide hides while a panel is open.
+  - If a panel is open on a narrower screen, the guide becomes a bar between the top band and the panels. The bar shows only the current step and *Got it*. If the screen is 780 px to 1023 px wide and at most 500 px high, the guide hides while a panel is open.
   - If the hold screen is open, the guide is the same bar above the hold screen.
   - The current step is step 3 after the first march. A march counts if a warband of the player has spent movement points this turn. Otherwise, the current step is step 2 after the first order, or while a warband is selected and the hold screen is closed. Otherwise, the current step is step 1.
   - Step 1 names the open hold. If no hold screen is open, step 1 names the capital.

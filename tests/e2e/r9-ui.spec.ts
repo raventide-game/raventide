@@ -242,6 +242,20 @@ test.describe("phone", () => {
     });
   }
 
+  test("the first-turn guide bar keeps Got it above a bottom sheet and the hold screen", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await startDefaultGame(page);
+    const dismiss = page.getByTestId("dismiss-first-turn-guide");
+    await openBandPanel(page, "holds");
+    await expect(dismiss).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("open-settlement-btn").tap();
+    await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+    await expect(dismiss).toBeInViewport({ ratio: 1 });
+    expect(await hitAtCentre(page, '[data-testid="dismiss-first-turn-guide"]')).toBe(true);
+    await dismiss.tap();
+    await expect(page.getByTestId("first-turn-guide")).toHaveCount(0);
+  });
+
   test("the first-turn guide leaves the minimap and the camera bar usable", async ({ page }) => {
     await startDefaultGame(page);
     await showCameraControls(page);

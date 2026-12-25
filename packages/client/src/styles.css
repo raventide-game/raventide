@@ -3547,16 +3547,13 @@ body,
 
 @media (width < 780px) {
   .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
-    --guide-bar: 48px;
+    --guide-bar: 52px;
   }
 
   .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
     right: 8px;
     left: 8px;
-  }
-
-  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide > button {
-    display: none;
+    padding: 0 8px;
   }
 }
 
