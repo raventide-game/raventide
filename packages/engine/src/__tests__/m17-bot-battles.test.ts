@@ -175,6 +175,19 @@ describe("M17 bot assaults", () => {
     expect(assaults(contested(56))).toHaveLength(1);
   });
 
+  it("ignores a ration order for a hold that an earlier assault captures", () => {
+    const base = siegeState(2000);
+    const state = { ...base, turn: base.turn % 2 === 0 ? base.turn : base.turn + 1 };
+    const siege = state.sieges[0]!;
+    const result = autoResolveLandBattle(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+    const assault: GameCommand = { type: "RESOLVE_SIEGE_ASSAULT", factionId: "a", siegeId: siege.id, result };
+    const rations: GameCommand = { type: "SET_SIEGE_RATIONS", factionId: "b", settlementId: siege.settlementId, policy: "HALF" };
+    const run = (commands: readonly GameCommand[]) => applyTurnBatch(state, { turn: state.turn, commands }, map);
+    expect(run([assault]).events.map((e) => e.kind)).toContain("SETTLEMENT_CAPTURED");
+    expect(run([assault, rations]).events).toEqual(run([assault]).events);
+    expect(run([assault, rations]).stateHash).toBe(run([assault]).stateHash);
+  });
+
   it("captures the hold when the assault wins", () => {
     const state = siegeState(2000);
     const cmds = new TsBotPlanner().planAllBotsTurn(state, map);
