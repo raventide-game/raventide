@@ -27,7 +27,7 @@ body,
   height: 100%;
 }
 
-@media (width < 1280px) {
+@media (max-width: 1279.98px) {
   .app-shell {
     --band-height: 80px;
   }
@@ -220,7 +220,7 @@ body,
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
 }
 
-@media (width < 1280px) {
+@media (max-width: 1279.98px) {
   .turn-report {
     bottom: 88px;
   }
@@ -2894,7 +2894,7 @@ body,
   flex: none;
 }
 
-@media (width < 1280px) {
+@media (max-width: 1279.98px) {
   .band-turn {
     left: calc(50% + 58px);
   }
@@ -3376,7 +3376,7 @@ body,
   }
 }
 
-@media (pointer: coarse) and (width < 1280px) {
+@media (pointer: coarse) and (max-width: 1279.98px) {
   .app-shell {
     --band-height: 96px;
   }
@@ -3405,7 +3405,7 @@ body,
   }
 }
 
-@media (width < 780px) {
+@media (max-width: 779.98px) {
   .app-shell {
     --band-height: 140px;
   }
@@ -3488,7 +3488,7 @@ body,
   }
 }
 
-@media (width < 780px) {
+@media (max-width: 779.98px) {
   .app-shell .first-turn-guide {
     top: calc(var(--band-height) + 8px);
     left: 8px;
@@ -3501,14 +3501,14 @@ body,
   }
 }
 
-@media (width < 780px) and (max-height: 500px) {
+@media (max-width: 779.98px) and (max-height: 500px) {
   .app-shell .first-turn-guide {
     left: 248px;
     max-height: calc(100vh - var(--band-height) - 88px);
   }
 }
 
-@media (width < 1024px) {
+@media (max-width: 1023.98px) {
   .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
     --guide-bar: 56px;
   }
@@ -3540,7 +3540,7 @@ body,
   }
 }
 
-@media (min-width: 780px) and (width < 1024px) and (max-height: 500px) {
+@media (min-width: 780px) and (max-width: 1023.98px) and (max-height: 500px) {
   .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
     --guide-bar: 0px;
   }
@@ -3550,7 +3550,7 @@ body,
   }
 }
 
-@media (width < 780px) {
+@media (max-width: 779.98px) {
   .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
     --guide-bar: 52px;
   }
@@ -3595,7 +3595,7 @@ body,
   max-height: min(86vh, calc(100vh - 80px));
 }
 
-@media (width < 780px) {
+@media (max-width: 779.98px) {
   .band-actions {
     justify-content: center;
     overflow: visible;
@@ -3634,7 +3634,7 @@ body,
   }
 }
 
-@media (pointer: coarse) and (width < 360px) {
+@media (pointer: coarse) and (max-width: 359.98px) {
   .band-actions {
     max-width: none;
     margin: 0 -4px;
@@ -3645,7 +3645,7 @@ body,
   }
 }
 
-@media (width < 320px) {
+@media (max-width: 319.98px) {
   .app-shell {
     --band-height: 188px;
   }
