@@ -137,3 +137,44 @@ describe("bot marches in the month of a faith choice", () => {
     }
   });
 });
+
+describe("personality profiles", () => {
+  it("lets a Berserker capture one village and raid the next", () => {
+    const base = game(["BERSERKER_RAIDER", "MERCHANT_JARL"]);
+    const village = base.villages[0]!;
+    const beside = withWarbandAt(
+      base,
+      "bot0-hird",
+      neighbor(village.coord, (t) => isLandPassable(t) && base.settlements.every((s) => hexDistance(s.coord, t) > 0))
+    );
+    const strong = {
+      ...beside,
+      warbands: beside.warbands.map((w) => ({ ...w, regiments: w.regiments.map((r) => ({ ...r, count: 60, maxCount: 60 })) }))
+    };
+    const villageOrders = (state: GameState) =>
+      new TsBotPlanner().planFactionTurn(state, map, "bot0").filter((c) => c.type.endsWith("_VILLAGE")).map((c) => c.type);
+    expect(villageOrders(strong)).toEqual(["CAPTURE_VILLAGE"]);
+
+    const hold = strong.settlements.find((s) => s.factionId === "bot0")!;
+    const held = { ...strong, settlements: [...strong.settlements, { ...hold, id: "held", kind: "VILLAGE" as const, isCapital: false, coord: { q: 0, r: 0 } }] };
+    expect(villageOrders(held)).not.toContain("CAPTURE_VILLAGE");
+    expect(villageOrders(held)).toHaveLength(1);
+  });
+
+  it("lets a Merchant build a Thing Assembly and no Runestone", () => {
+    const base = game(["MERCHANT_JARL", "BERSERKER_RAIDER"]);
+    let state: GameState = {
+      ...base,
+      factions: base.factions.map((f) => ({ ...f, treasury: { timber: 9000, iron: 9000, stone: 9000, silver: 9000 } })),
+      settlements: base.settlements.map((s) => ({ ...s, hallTier: 4 as const, food: 400 }))
+    };
+    const kinds = new Set<string>();
+    for (let t = 0; t < 40; t++) {
+      const commands = new TsBotPlanner().planFactionTurn(state, map, "bot0").filter((c) => c.type === "START_CONSTRUCTION");
+      for (const c of commands) if (c.buildingKind) kinds.add(c.buildingKind);
+      state = applyTurnBatch(state, { turn: state.turn, commands }, map).state;
+    }
+    expect(kinds).toContain("THING_ASSEMBLY");
+    expect(kinds).not.toContain("RUNESTONE");
+  });
+});

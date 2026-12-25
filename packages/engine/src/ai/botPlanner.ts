@@ -246,11 +246,11 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "TRADING_POST",
       "FARMSTEAD",
       "LUMBER_CAMP",
-      "RUNESTONE",
       "GRANARY",
       "PALISADE",
       "IRON_MINE",
-      "WHARF"
+      "WHARF",
+      "THING_ASSEMBLY"
     ],
     hallUpgradePriority: false,
     recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN", "SHIP_CREW"],
@@ -360,7 +360,7 @@ const BOT_TRIBUTE_TARGET: Readonly<Record<BotPersonality, number>> = {
 };
 
 const BOT_VILLAGE_HOLD_TARGET: Readonly<Record<BotPersonality, number>> = {
-  BERSERKER_RAIDER: 0,
+  BERSERKER_RAIDER: 1,
   CUNNING_OPPORTUNIST: 1,
   MERCHANT_JARL: 3,
   STEADFAST_BUILDER: 4,
