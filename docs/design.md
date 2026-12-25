@@ -27,9 +27,21 @@ This document describes the game rules and the architecture. Keep it in line wit
   - **Autumn**: Harvest stockpiled into settlement Granaries.
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure. The event log shows one attrition event per faction and turn, with the total men lost and the warband count.
 - **Controls and March Orders**:
-  - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan.
+  - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan and moves the cursor back to the warband. Escape without a plan removes the cursor. Without a cursor, arrow keys pan the camera.
+    - The key handler is on the browser window (`renderer/worldScene.ts`). The map does not need focus. The handler ignores keys while a text field has focus.
   - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Single-player saves and auto-saves keep the active order. A loaded order stays only if its warband still exists and belongs to the player. A new game clears the order.
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
+- **Top Band**: the band stays at the top of the screen during a match.
+  - *Resource chips* show Timber, Iron, Stone, Silver, thralls, Renown, victory progress and research. If the screen is 1320 px wide or less, one chip replaces the victory and research chips. Hover, focus or a click opens the chip tooltip. Click, Enter or Space toggles the tooltip. Escape closes it. Each chip has a description for screen readers.
+  - *Buttons* open Save / Load, Army, Holds, Progression, Faith, Diplomacy and Settings. Undo and End turn are also in the band. If the screen is 1280 px wide or more, each button shows a text label. On smaller screens, the buttons show icons only. The tooltip and the accessible name always give the full name, for example the chosen faith.
+  - *Phone layout*: if the screen is less than 780 px wide, the band has three rows: chips, turn and End turn, buttons. The buttons fit in one row from a width of 360 px. On narrower touch screens, they wrap to a second row. Touch targets are at least 44 px.
+- **Settings Menu**: the menu sets the hex grid, the fog of war display, the camera buttons and the music. It also opens the Main Menu, Multiplayer, the Tactical Battle Simulator and the Map Editor.
+  - *Debug section*: this section shows the WASM and WebGL status, fog counts and the `stateHash`. It is hidden by default. It shows only in a dev build, with the `?debug` URL parameter, or after a WebGL or WASM load error.
+- **Minimap**: the minimap is in the bottom-left corner. It shows explored terrain, territory colours, settlements, villages and the camera view. Click or tap the minimap to move the camera.
+- **First-Turn Guide**: the guide lists three steps on turn 1. It closes after turn 1 or when the player presses *Got it*. The browser remembers *Got it*.
+  - The guide is in the bottom-right corner. If no panel is open, the Army and Holds buttons have a highlight ring.
+  - If the inspector opens, the guide shows only the steps and *Got it*, and moves beside the inspector. If the screen is 780–1023 px wide and a left panel is also open, the guide moves below the inspector. If that screen is also less than 600 px high, the guide is hidden.
+  - On phones, the guide is below the top band, so the minimap and the camera buttons stay free. If a panel is open, the guide shows only the steps.
 - **Victory Paths** (set at match creation; all paths default on). Multiplayer games use the default rules: all paths on and the default renown target.
   - **High King**: a faction wins with a strict majority of the full holds on the map, and at least 3 of them. If the map has fewer than 3 full holds, the faction needs all of them. Full holds of its vassals count for the overlord.
     - With 2 or 3 full holds, a faction needs all of them.
@@ -422,5 +434,5 @@ Other budgets that tests guard:
 
 ### 4.4 Serverless Hostless P2P Multiplayer
 - **Full Mesh WebRTC `DataChannel`** (up to `16` players, `MAX_MP_PLAYERS`) with room-code signaling. Signaling uses a WebSocket relay (default `wss://relay.raventi.de`, deploy guide in `docs/relay-deploy.md`) or manual SDP copy/paste. Peers use public STUN servers by default.
-- **Simultaneous Turn Commit-Reveal**: Every peer broadcasts `SHA-256(turnCommands + turnNonce)` → once all active peers commit, everyone reveals commands → all peers run the deterministic turn batch and compare `stateHash`.
+- **Simultaneous Turn Commit-Reveal**: Every peer broadcasts `SHA-256(turnCommands + turnNonce)` → once all active peers commit, everyone reveals commands → all peers run the deterministic turn batch. The peers then compare `stateHash` automatically. Players do not compare hashes. The hash is visible only in the Debug section of the Settings menu.
 - **Automatic Host Migration**: Deterministic lowest active `peerId` coordinates late-join/reconnect snapshot handoff. If the original creator disconnects, gameplay continues seamlessly without crashing; disconnected slots wait for reconnect or accept voted AI Bot takeover.

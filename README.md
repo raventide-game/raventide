@@ -56,6 +56,10 @@ The Playwright tests need a test build:
 
 Caution: Do not deploy a build made with `VITE_E2E=1`. It exposes a debug hook that changes the game state.
 
+To show the Debug section in the Settings menu of any build, add `?debug` to the URL.
+The section shows the WASM and WebGL status, fog counts and the state hash.
+It is read-only and does not need `VITE_E2E=1`.
+
 ## License
 
 Raventide is free software under the GNU General Public License v3.0.
