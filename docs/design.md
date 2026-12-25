@@ -285,6 +285,11 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 
   If a sally fails, the bot predicts a capture only if the besieger survives and no defender is left. The defenders include regiments that stay home because of the 12-regiment limit.
 - **Bot Assaults**: A bot assaults a besieged hold if its ratio exceeds the battle ratio by 0.2. The siege must be 21 turns old. The age is 56 turns after any faction holds 2 full holds. If a queued assault or sally targets a hold, the bot gives no orders to the garrison of that hold.
+- **Bot Queued Orders**: A bot plans with the queued orders of the factions that act before it in the turn. It predicts the result of each queued battle and assault. For this, it replays the earlier orders with the rules of the turn:
+  - If a queued assault captures a hold, the bot gives no orders for that hold.
+  - If a queued battle or assault ends a siege, the bot gives no orders for that siege. This includes a siege that another queued order starts in the same turn.
+  - The bot ignores queued orders of a faction that is not in the game.
+  - A queued battle, assault or siege start that the rules reject changes nothing in the prediction.
 - **Bot Coalition**: While a coalition exists, a bot declares war only on the leader. A bot that has no war slot gets one slot. A bot accepts peace with the leader only below 50% of the leader's strength.
 - **Bot Lone Rival**: If a bot has only one rival, it does not propose or accept a military pact. A Zealot then ignores the faith condition for war.
 - **Covert Ops**: Spies & bribed insiders execute *Gather Intel*, *Sabotage Stores* (combos with sieges), *Sow Discord*, *Incite Unrest*, *Bribe Gatekeeper*.
