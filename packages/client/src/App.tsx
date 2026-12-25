@@ -3516,14 +3516,18 @@ export function App() {
             >
               Main Menu
             </button>
-            <DebugDetails
-              wasmStatus={wasmStatus}
-              wasmDetails={wasmDetails}
-              webglStatus={webglStatus}
-              webglDetails={webglDetails}
-              fowSummary={fowSummary}
-              stateHash={stateHash}
-            />
+            {(import.meta.env.DEV ||
+              webglStatus === "error" ||
+              new URLSearchParams(window.location.search).has("debug")) && (
+              <DebugDetails
+                wasmStatus={wasmStatus}
+                wasmDetails={wasmDetails}
+                webglStatus={webglStatus}
+                webglDetails={webglDetails}
+                fowSummary={fowSummary}
+                stateHash={stateHash}
+              />
+            )}
             <button
               type="button"
               className="hud-btn-secondary hud-progression-btn"

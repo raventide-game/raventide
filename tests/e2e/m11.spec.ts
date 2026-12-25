@@ -14,7 +14,7 @@ function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: strin
 test("M11 main menu opens on load and New Game opens the setup screen", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("main-menu")).toBeVisible();
   await expect(page.getByTestId("main-menu-continue-btn")).toBeDisabled();
@@ -31,7 +31,7 @@ test("M11 main menu opens on load and New Game opens the setup screen", async ({
 test("M11 setup starts a game with a chosen map and two bots", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await page.getByTestId("main-menu-new-game-btn").click();
   await page.getByTestId("map-card-north-sea-rim").click();
@@ -119,7 +119,7 @@ test("M11 Main Menu from the band returns to the menu after confirm", async ({ p
 test("M11 Escape closes the main menu back to the running game only", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("main-menu")).toBeVisible();
@@ -271,7 +271,7 @@ test("M11 settlement drawer building tooltip shows cost, build time, and effect"
 test("M11 Continue restores an autosave from a non-default map after reload", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await page.getByTestId("main-menu-new-game-btn").click();
   await page.getByTestId("map-card-north-sea-rim").click();
@@ -321,7 +321,7 @@ test("M11 New Game clears the previous autosave", async ({ page }) => {
 test("M11 main menu moves focus inside and keeps Tab inside", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
 
@@ -339,7 +339,7 @@ test("M11 main menu moves focus inside and keeps Tab inside", async ({ page }) =
 test("M11 Multiplayer cancelled from the main menu returns to the menu", async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
 
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await page.getByTestId("main-menu-multiplayer-btn").click();
   await expect(page.getByTestId("mp-modal")).toBeVisible();

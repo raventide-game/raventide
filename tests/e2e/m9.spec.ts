@@ -80,7 +80,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     // 1. Load app on all 3 peers and wait for WASM + WebGL ready
     await Promise.all(
       pages.map(async (page) => {
-        await page.goto("/");
+        await page.goto("/?debug");
         await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 20_000 });
         await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 20_000 });
         await expect(page.getByTestId("main-menu")).toBeVisible();

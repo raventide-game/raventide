@@ -51,7 +51,7 @@ export const TWIN_FJORDS_SHROUD_TILE: AxialCoord = twinFjordsTiles
 export const DEFAULT_GAME_SEED = "79301";
 
 export async function startDefaultGame(page: Page): Promise<void> {
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.getByTestId("main-menu-new-game-btn").click();

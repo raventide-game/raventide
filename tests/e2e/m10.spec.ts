@@ -267,7 +267,7 @@ test("M10 staged embarked warband starts a raid that resolves at end of turn", a
   writeFileSync(stagedPath, encodeSaveFile(sim, stagedState, { mode: "sp" }));
 
   try {
-    await page.goto("/");
+    await page.goto("/?debug");
     await expect(page.getByTestId("wasm-status")).toHaveText("ready");
     await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 

@@ -40,7 +40,7 @@ async function loadCraftedSave(page: Page, name: string, state: GameState): Prom
   const sim = await loadSimWasm(wasmBytes);
   const stagedPath = `test-results/${name}.raventide`;
   writeFileSync(stagedPath, encodeSaveFile(sim, state, { mode: "sp" }));
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.getByTestId("load-file-input").setInputFiles(stagedPath);
@@ -135,7 +135,7 @@ test("M11b a bot winning at turn 480 shows a defeat overlay that names the winne
 
 test("M11b setup toggles require a victory path and a valid renown target", async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await page.getByTestId("main-menu-new-game-btn").click();
