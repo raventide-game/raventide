@@ -1467,24 +1467,33 @@ describe("M7 Diplomacy & Covert Politics", () => {
       path: [adjLand, retreatTile]
     };
 
+    const staleRations: GameCommand = {
+      type: "SET_SIEGE_RATIONS",
+      factionId: "clan-bjorn",
+      settlementId: bjornHold.id,
+      policy: "HALF"
+    };
+
     // Part A: clan-astrid lifts siege by moving off adjacency; clan-bjorn's SET_SIEGE_RATIONS must skip cleanly
     const batchRes = applyTurnBatch(
       siegeState,
       {
         turn: siegeState.turn,
-        commands: [
-          withdrawCmd,
-          {
-            type: "SET_SIEGE_RATIONS",
-            factionId: "clan-bjorn",
-            settlementId: bjornHold.id,
-            policy: "HALF"
-          }
-        ]
+        commands: [withdrawCmd, staleRations]
       },
       map
     );
     expect(batchRes.state.sieges).toHaveLength(0);
+
+    const reported: GameCommand[] = [];
+    const skipRes = applyTurnBatch(
+      siegeState,
+      { turn: siegeState.turn, commands: [withdrawCmd, staleRations] },
+      map,
+      { skipInvalidCommands: true, onCommandSkipped: (cmd) => reported.push(cmd) }
+    );
+    expect(reported).toEqual([staleRations]);
+    expect(skipRes.events.some((e) => e.kind === "COMMAND_SKIPPED")).toBe(false);
 
     // Part B: botPlanner shadow prunes the lifted siege on pre-queued MOVE_WARBAND so clan-bjorn does not emit SET_SIEGE_RATIONS
     const plannerState: GameState = {
