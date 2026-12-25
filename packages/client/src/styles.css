@@ -305,6 +305,11 @@ body,
   line-height: 1.45;
 }
 
+.first-turn-steps > li[aria-current="step"] {
+  color: #e7c58a;
+  font-weight: 600;
+}
+
 .first-turn-goal {
   margin: 0 0 10px;
   font-size: 13px;
