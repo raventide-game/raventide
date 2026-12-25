@@ -135,16 +135,15 @@ export function TopBand({
               key={key}
               content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
             >
-              <span
+              <button
+                type="button"
                 className="band-res"
-                role="img"
-                tabIndex={0}
                 aria-label={`${BAND_COUNTERS[key].label} ${resources[key]}`}
                 data-testid={`band-res-${key}`}
               >
                 <Icon name={BAND_COUNTERS[key].icon} />
                 <span data-testid={`treasury-${key}`}>{resources[key]}</span>
-              </span>
+              </button>
             </Tooltip>
           ))}
           <Tooltip
@@ -158,16 +157,15 @@ export function TopBand({
               </span>
             }
           >
-            <span
+            <button
+              type="button"
               className="band-res"
-              role="img"
-              tabIndex={0}
               aria-label={`${BAND_COUNTERS.thralls.label} ${thralls}`}
               data-testid="band-thralls"
             >
               <Icon name={BAND_COUNTERS.thralls.icon} />
               <span data-testid="thralls-count">{thralls}</span>
-            </span>
+            </button>
           </Tooltip>
           <Tooltip
             content={
@@ -177,16 +175,15 @@ export function TopBand({
               </span>
             }
           >
-            <span
+            <button
+              type="button"
               className="band-res"
-              role="img"
-              tabIndex={0}
               aria-label={`${BAND_COUNTERS.renown.label} ${renown}`}
               data-testid="band-res-renown"
             >
               <Icon name={BAND_COUNTERS.renown.icon} />
               <span data-testid="treasury-renown">{renown}</span>
-            </span>
+            </button>
           </Tooltip>
           <Tooltip
             content={
@@ -200,16 +197,15 @@ export function TopBand({
               </span>
             }
           >
-            <span
+            <button
+              type="button"
               className="band-res band-progress-full"
-              role="img"
-              tabIndex={0}
               aria-label={BAND_COUNTERS.victory.label}
               data-testid="band-victory"
             >
               <Icon name={BAND_COUNTERS.victory.icon} />
               <span data-testid="treasury-victory">{`${renown}/${renownTarget}`}</span>
-            </span>
+            </button>
           </Tooltip>
           <Tooltip
             content={
@@ -221,10 +217,9 @@ export function TopBand({
               </span>
             }
           >
-            <span
+            <button
+              type="button"
               className="band-res band-progress-full"
-              role="img"
-              tabIndex={0}
               aria-label={`${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
               data-testid="band-res-research"
             >
@@ -232,7 +227,7 @@ export function TopBand({
               <span data-testid="treasury-research">
                 {research} +{researchPerTurn}/t
               </span>
-            </span>
+            </button>
           </Tooltip>
           <Tooltip
             content={
@@ -250,16 +245,15 @@ export function TopBand({
               </span>
             }
           >
-            <span
+            <button
+              type="button"
               className="band-res band-progress-compact"
-              role="img"
-              tabIndex={0}
               aria-label={`${BAND_COUNTERS.victory.label} ${renown}/${renownTarget}, ${BAND_COUNTERS.research.label} ${research}`}
               data-testid="band-progress"
             >
               <Icon name={BAND_COUNTERS.victory.icon} />
               <span data-testid="treasury-progress">{`${renown}/${renownTarget}`}</span>
-            </span>
+            </button>
           </Tooltip>
         </div>
       </div>

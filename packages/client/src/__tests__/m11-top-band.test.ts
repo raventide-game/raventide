@@ -60,12 +60,13 @@ describe("M11 top band", () => {
     expect(tag).not.toMatch(/\sdisabled=""/);
   });
 
-  it("renders resource chips as focusable non-button elements", () => {
+  it("renders resource chips as native buttons", () => {
     const { markup } = render();
     for (const key of ["timber", "iron", "stone", "silver", "renown", "research"]) {
       const tag = openingTag(markup, `band-res-${key}`);
-      expect(tag.startsWith("<span")).toBe(true);
-      expect(tag).toContain('tabindex="0"');
+      expect(tag.startsWith("<button")).toBe(true);
+      expect(tag).toContain('type="button"');
+      expect(tag).not.toContain('role="img"');
     }
   });
 
@@ -114,6 +115,6 @@ describe("R3 top band layout", () => {
 describe("R3 thralls tooltip", () => {
   it("wraps the thrall counter in a tooltip like the other band counters", () => {
     const { markup } = render({ thralls: 3 });
-    expect(markup).toMatch(/class="ui-tooltip-wrap"><span[^>]*data-testid="band-thralls"/);
+    expect(markup).toMatch(/class="ui-tooltip-wrap"><button[^>]*data-testid="band-thralls"/);
   });
 });
