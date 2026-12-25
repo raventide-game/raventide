@@ -89,6 +89,12 @@ test.describe("phone", () => {
       expect(box.y + box.height, id).toBeLessThanOrEqual(band.y + band.height);
       if (BAND_BUTTONS.includes(id)) expect(box.width, id).toBeGreaterThanOrEqual(40);
     }
+    const rows = await page
+      .locator(".band-actions .band-btn-icon")
+      .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(rows).toBe(2);
+    const guide = (await page.getByTestId("first-turn-guide").boundingBox())!;
+    expect(guide.y).toBeGreaterThanOrEqual(band.y + band.height - 0.5);
   });
 
   for (const width of [360, 370]) {
