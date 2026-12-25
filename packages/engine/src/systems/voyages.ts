@@ -1,7 +1,7 @@
 import { hexDistance } from "../hex/coords.js";
 import type { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, Season, TurnEvent, UnlockedShipClass } from "../state/types.js";
-import { canAfford, type ResourceBundle, type Settlement } from "./economy.js";
+import { canAfford, computeSeasonalWarbandMaxMp, type ResourceBundle, type Settlement } from "./economy.js";
 import { applyRegimentLosses, assertWarbandCanSail } from "./expeditions.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
 
@@ -184,6 +184,7 @@ const GOODS_RESOURCES = ["timber", "iron", "stone"] as const;
 export function resolveVoyagesForTurn(input: {
   readonly turn: number;
   readonly season: Season;
+  readonly nextSeason: Season;
   readonly factionMap: Map<FactionId, FactionState>;
   readonly settlements: readonly Settlement[];
   readonly warbands: readonly Warband[];
@@ -222,7 +223,8 @@ export function resolveVoyagesForTurn(input: {
 
     const lootPct = VOYAGE_SHIP_SPECS[ship].lootPct;
     const outcome = rollOutcome(spec.outcomeWeights, rng.nextInt(100));
-    let returned: Warband = { ...voyage.warband, remainingMp: voyage.warband.maxMp };
+    const returnMp = computeSeasonalWarbandMaxMp(voyage.warband, input.nextSeason);
+    let returned: Warband = { ...voyage.warband, remainingMp: returnMp };
     let message: string;
 
     if (outcome === "TREASURE") {
@@ -249,7 +251,7 @@ export function resolveVoyagesForTurn(input: {
       factionMap.set(faction.id, { ...faction, renown: faction.renown + spec.renown });
       message = `${lostName} returned with renown: ${spec.renown}`;
     } else {
-      returned = { ...applyRegimentLosses(returned, VOYAGE_LOSS_PCT), remainingMp: voyage.warband.maxMp };
+      returned = { ...applyRegimentLosses(returned, VOYAGE_LOSS_PCT), remainingMp: returnMp };
       message = `${lostName} returned with losses: ${VOYAGE_LOSS_PCT}% of its strength lost`;
     }
 

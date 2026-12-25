@@ -2974,6 +2974,7 @@ export function applyTurnBatch(
   const voyageResult = resolveVoyagesForTurn({
     turn: state.turn,
     season: state.season,
+    nextSeason,
     factionMap,
     settlements: expeditionResult.settlements,
     warbands: expeditionResult.warbands,

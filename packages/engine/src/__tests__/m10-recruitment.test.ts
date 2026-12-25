@@ -443,7 +443,7 @@ describe("M10 regiment recruitment", () => {
   });
 
   it("caps the movement of a new levy warband that forms in winter", () => {
-    const yard = { ...withTrainingYard(newState()), monthIndex: 3, season: "Summer" as const };
+    const yard = { ...withTrainingYard(newState()), monthIndex: 3, seasonIndex: 1, season: "Summer" as const };
     const full = yard.warbands.map((w) =>
       w.id === "clan-bjorn-hird"
         ? { ...w, regiments: Array.from({ length: 8 }, (_, i) => ({ ...w.regiments[0]!, id: `full-${i}` })) }
@@ -454,6 +454,19 @@ describe("M10 regiment recruitment", () => {
     expect(done.season).toBe("Winter");
     expect(levy.remainingMp).toBe(computeSeasonalWarbandMaxMp(levy, "Winter"));
     expect(levy.remainingMp).toBeLessThan(levy.maxMp);
+  });
+
+  it("keeps the summer movement of a warband that a new regiment joins", () => {
+    const yard = { ...withTrainingYard(newState()), monthIndex: 9, seasonIndex: 3, season: "Winter" as const };
+    const before = yard.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length;
+    let state = recruit(yard, "SPEARMEN");
+    while (state.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length === before) {
+      state = advance(state, 1);
+    }
+    const hird = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    expect(state.season).toBe("Summer");
+    expect(hird.remainingMp).toBe(computeSeasonalWarbandMaxMp(hird, "Summer"));
+    expect(hird.remainingMp).toBeGreaterThan(hird.maxMp);
   });
 
   it("refunds Karls, food, and resources when recruitment is cancelled", () => {

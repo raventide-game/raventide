@@ -1779,7 +1779,7 @@ function placeRecruitedRegiment(
       ...host,
       regiments,
       maxMp,
-      remainingMp: Math.min(host.remainingMp, maxMp)
+      remainingMp: Math.min(host.remainingMp, computeSeasonalWarbandMaxMp({ maxMp }, season))
     };
     return warbands.map((w, i) => (i === idx ? joined : w));
   }

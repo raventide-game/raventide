@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyCommand,
   applyTurnBatch,
+  computeSeasonalWarbandMaxMp,
   computeStateHash,
   createInitialState,
   HexMap,
@@ -295,5 +296,23 @@ describe("M14 off-map voyages: wire and storage safety", () => {
       voyages: after.voyages.map((v) => ({ ...v, destination: "MARS" }))
     };
     expect(isValidGameState(corrupt)).toBe(false);
+  });
+});
+
+describe("M14 off-map voyages: seasonal movement", () => {
+  it("gives a warband that returns in summer the summer movement points", () => {
+    for (let seed = 14003; seed < 14053; seed++) {
+      const summer = { ...embarkedAtHold(newState(seed), "DRAKKAR"), monthIndex: 3, seasonIndex: 1, season: "Summer" as const };
+      const departed = depart(summer, "IRISH_MONASTERIES").state;
+      const voyage = voyageOf(departed);
+      const result = advance(departed, voyage.returnTurn - voyage.departedTurn);
+      const hird = result.state.warbands.find((w) => w.id === BJORN_HIRD);
+      if (!hird) continue;
+      expect(result.state.season).toBe("Summer");
+      expect(hird.remainingMp).toBe(computeSeasonalWarbandMaxMp(hird, "Summer"));
+      expect(hird.remainingMp).toBeGreaterThan(hird.maxMp);
+      return;
+    }
+    throw new Error("no voyage returned");
   });
 });

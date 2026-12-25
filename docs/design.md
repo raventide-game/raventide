@@ -112,7 +112,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 6 → 7 → 8 → 9` in Capital; `2 → 3 → 3 → 4 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
-- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season, so a levy that forms in winter has the winter march penalty. A regiment that joins a warband does not raise the movement points of that warband.
+- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season. A levy that forms on the last autumn turn has the winter march penalty. A regiment that joins a warband caps the movement points of that warband at the seasonal maximum.
 - **Unit Types by Building**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
 
 | Unit | Required building (min tier) | Notes |
@@ -239,6 +239,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Voyages**: An embarked warband beside a friendly hold with a harbour can sail off the map.
   - Start a voyage from the warband panel. Provisions cost `20` food from the hold and `30` Silver.
   - A voyaging warband is off the map. It cannot be attacked or seen, and it pays no upkeep.
+  - A returning warband gets the movement points of the coming season.
   - Trip length is the destination base plus the ship modifier, from `2` to `6` turns. Coastal `+1`, Karve `0`, Knarr `0`, Drakkar `-1`.
   - Destinations:
 
@@ -288,7 +289,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce. A bot waits 20 more turns after a truce ends before it declares war on the same faction. A human player has no wait.
 - **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
 - **Berserker Peace**: A Berserker accepts peace only if its strength is below 65% of the proposer, or if it fights 2 or more wars.
-- **Bot Peace Offers**: A bot offers peace in these cases:
+- **Bot Peace Offers**: A bot offers peace in these cases.
   - Merchant: the war is 80 turns old.
   - Steadfast: the war is 80 turns old, or its strength is below 70% of the enemy.
   - Cunning: the war is 15 turns old and its strength is below 80% of the enemy.
