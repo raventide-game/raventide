@@ -143,6 +143,25 @@ test.describe("phone", () => {
     await expect(page.getByTestId("first-turn-guide")).toHaveCount(0);
   });
 
+  for (const size of [
+    { width: 740, height: 360 },
+    { width: 667, height: 375 }
+  ]) {
+    test(`a landscape phone keeps the minimap and the camera bar usable at ${size.width}x${size.height}`, async ({
+      page
+    }) => {
+      await page.setViewportSize(size);
+      await startDefaultGame(page);
+      await showCameraControls(page);
+      const guide = page.getByTestId("first-turn-guide");
+      await expect(guide).toBeVisible();
+      expect(await hitAtCentre(page, ".map-minimap")).toBe(true);
+      expect(await hitAtCentre(page, '[data-testid="cam-zoom-in"]')).toBe(true);
+      expect(await hitAtCentre(page, '[data-testid="first-turn-guide"]')).toBe(true);
+      await expect(guide.getByRole("listitem").first()).toBeInViewport();
+    });
+  }
+
   test("a short phone can scroll the first-turn guide and still reach the minimap", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await startDefaultGame(page);
