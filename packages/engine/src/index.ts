@@ -275,7 +275,6 @@ export {
   getSiegeYieldModifier,
   hasSiegeDefenders,
   isSettlementCoastalBlockaded,
-  previewSiegeAssaultOutcome,
   resolveSiegesForTurn,
   setSiegeRations,
   startSiege,
