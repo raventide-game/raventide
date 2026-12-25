@@ -287,9 +287,9 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 ### 3.9 Diplomacy, Covert Politics & AI Bots
 - **Treaties**: Non-Aggression, Trade Pact, Defensive Pact, Full Alliance, Vassalage/Tribute, War, Peace Treaty.
 - **Peace Truce**: A Peace Treaty starts a truce of 45 turns. Neither faction can declare war during the truce. A call to arms does not break a truce. A bot waits 20 more turns after a truce ends before it declares war on the same faction. A human player has no wait.
-- **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15.
-- **Berserker Peace**: A Berserker accepts peace only if its strength is below 65% of the proposer, or if it fights 2 or more wars.
-- **Bot Peace Offers**: A bot offers peace in these cases.
+- **Bot Peace**: Merchant and Steadfast bots accept peace only if their strength is below 80% of the proposer, or the war is 30 turns old. Cunning bots use a war age of 15. The rule for the coalition leader has priority.
+- **Berserker Peace**: A Berserker accepts peace only if its strength is below 65% of the proposer, or if it fights 2 or more wars. The rule for the coalition leader has priority.
+- **Bot Peace Offers**: A bot offers peace in these cases. The bot also must not be in its proposal cooldown, unless the war is new. The enemy must hold a settlement. The rule for the coalition leader has priority (see *Bot Coalition*).
   - Merchant: the war is 80 turns old.
   - Steadfast: the war is 80 turns old, or its strength is below 70% of the enemy.
   - Cunning: the war is 15 turns old and its strength is below 80% of the enemy.
