@@ -1,9 +1,9 @@
 # Graph Report - raventide  (2026-12-25)
 
 ## Corpus Check
-- 295 files · ~666,934 words
+- 295 files · ~667,174 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 5 file(s) not represented in the graph (top: (none) 2, .ico 1, .css 1)
+- Unclassified: 6 file(s) not represented in the graph (top: (none) 3, .ico 1, .css 1)
 
 ## Summary
 - 3422 nodes · 11480 edges · 119 communities (112 shown, 7 thin omitted)
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8b1e5b7e`
+- Built from commit: `d8fa2223`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -152,12 +152,12 @@
   tests/e2e/m12-roads.spec.ts → packages/engine/src/hex/coords.ts
 - `nearestVillage()` --calls--> `hexDistance()`  [EXTRACTED]
   tests/e2e/r7-villages-touch.spec.ts → packages/engine/src/hex/coords.ts
-- `TWIN_FJORDS_SHROUD_TILE` --calls--> `hexDistance()`  [EXTRACTED]
+- `villageApproachTile()` --calls--> `isWaterTerrain()`  [EXTRACTED]
+  tests/e2e/helpers.ts → packages/engine/src/hex/terrain.ts
+- `villageApproachTile()` --calls--> `hexNeighbors()`  [EXTRACTED]
   tests/e2e/helpers.ts → packages/engine/src/hex/coords.ts
-- `villageApproachTile()` --calls--> `hexDistance()`  [EXTRACTED]
-  tests/e2e/helpers.ts → packages/engine/src/hex/coords.ts
-- `foundingSiteAwayFrom()` --calls--> `hexDistance()`  [EXTRACTED]
-  tests/e2e/villages.spec.ts → packages/engine/src/hex/coords.ts
+- `stageRefugeeSave()` --calls--> `createInitialState()`  [EXTRACTED]
+  tests/e2e/r7-dilemma.spec.ts → packages/engine/src/state/reducer.ts
 
 ## Import Cycles
 - None detected.
@@ -620,17 +620,17 @@ Nodes (4): MoveMode, Advance, Flee, Kite
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `WebRtcMeshTransport` connect `WebRTC Mesh Transport` to `PeerId`, `.connect`, `.verifyAndDispatchSignal`, `.acceptManualOffer`, `webrtcMesh.ts`, `webrtcMesh.test.ts`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Why does `vitest` connect `worldProps.ts` to `minimap.ts`, `App`, `m17-content.test.ts`, `proceduralGen.ts`, `GameState`, `villages.ts`, `progression.ts`, `m5-progression-xp.test.ts`, `terrainMath.ts`, `devServer.ts`, `warbandRenderer.ts`, `economy.ts`, `client/package.json`, `TWIN_FJORDS_MAP`, `summaries.ts`, `m6-religion-dilemmas.test.ts`, `board.ts`, `hexDistance`, `turnReportLines.ts`, `m14-seat-symmetry.test.ts`, `m22-field-attack.test.ts`, `marchPlanning.ts`, `DiplomacyModal.tsx`, `m12-roads.test.ts`, `m10-undo.test.ts`, `GameSetupScreen.tsx`, `HexMap`, `state/types.ts`, `scripts`, `m12-settlement-overlay.test.ts`, `warbandLayout.ts`, `villageView.ts`, `deployMemory.ts`, `worker.test.ts`, `createInitialState`, `MapDefinition`, `applyTurnBatch`, `TopBand.tsx`, `m14-unit-unlocks.test.ts`, `webrtcMesh.test.ts`, `m14-voyages.test.ts`, `m10-recruitment.test.ts`, `worldScene.ts`, `m14-thralls-feasts.test.ts`, `m11b-victory-ui.test.ts`, `m9-sync-perf.test.ts`, `coords.ts`, `m9-p2p-sync.test.ts`, `FirstTurnGuide.tsx`, `m22-balance.test.ts`, `siege.ts`?**
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
 - **What connects `Advance`, `Flee`, `Kite` to the rest of the system?**
   _56 weakly-connected nodes found - possible missing edges._
 - **Should `minimap.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.13230769230769232 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `worldProps.ts` to `minimap.ts`, `App`, `m17-content.test.ts`, `proceduralGen.ts`, `GameState`, `villages.ts`, `progression.ts`, `m5-progression-xp.test.ts`, `terrainMath.ts`, `devServer.ts`, `warbandRenderer.ts`, `economy.ts`, `client/package.json`, `TWIN_FJORDS_MAP`, `summaries.ts`, `m6-religion-dilemmas.test.ts`, `board.ts`, `hexDistance`, `turnReportLines.ts`, `m14-seat-symmetry.test.ts`, `m22-field-attack.test.ts`, `marchPlanning.ts`, `DiplomacyModal.tsx`, `m12-roads.test.ts`, `m10-undo.test.ts`, `GameSetupScreen.tsx`, `HexMap`, `state/types.ts`, `scripts`, `m12-settlement-overlay.test.ts`, `warbandLayout.ts`, `villageView.ts`, `deployMemory.ts`, `worker.test.ts`, `createInitialState`, `MapDefinition`, `applyTurnBatch`, `TopBand.tsx`, `m14-unit-unlocks.test.ts`, `webrtcMesh.test.ts`, `m14-voyages.test.ts`, `m10-recruitment.test.ts`, `worldScene.ts`, `m14-thralls-feasts.test.ts`, `m11b-victory-ui.test.ts`, `m9-sync-perf.test.ts`, `coords.ts`, `m9-p2p-sync.test.ts`, `FirstTurnGuide.tsx`, `m22-balance.test.ts`, `siege.ts`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `WebRtcMeshTransport` connect `WebRTC Mesh Transport` to `PeerId`, `.connect`, `.verifyAndDispatchSignal`, `.acceptManualOffer`, `webrtcMesh.ts`, `webrtcMesh.test.ts`?**
+  _High betweenness centrality (0.047) - this node is a cross-community bridge._
 - **Should `App` be split into smaller, more focused modules?**
   _Cohesion score 0.09359605911330049 - nodes in this community are weakly interconnected._
 - **Why does `P2PTurnSyncSession` connect `P2PTurnSyncSession` to `HexMap`, `state/types.ts`, `PeerId`, `GameState`, `m9-sync-perf.test.ts`, `m9-p2p-sync.test.ts`, `m5-progression-xp.test.ts`, `compareCodeUnits`, `MapDefinition`, `turnSync.ts`, `webrtcMesh.test.ts`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `m17-content.test.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.10846560846560846 - nodes in this community are weakly interconnected._
