@@ -3844,7 +3844,7 @@ export function App() {
                     onClick={() => openSettlementDrawer(s.id)}
                   >
                     <span className="hud-wb-name">
-                      Manage {s.name} (T{s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
+                      Manage {s.name} (Tier {s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
                     </span>
                     <span className="hud-wb-mp">
                       {s.constructions.length > 0
@@ -3885,6 +3885,7 @@ export function App() {
           {!humanDefeated && (
             <>
               <div className="hud-section-label">Start Holds</div>
+              <div className="hud-muted">Jump the camera to a clan's starting hold.</div>
               <div className="hud-chip-row">
                 {hexMap.starts.map((s) => (
                   <button
