@@ -159,7 +159,6 @@ import {
   type TurnResult
 } from "./types.js";
 import {
-  FOUNDING_CONSTANTS,
   foundSettlement,
   placeVillages,
   regrowVillages,
@@ -541,7 +540,6 @@ interface BatchConflictTracker {
   readonly capturedSettlements: Map<string, FactionId>;
   readonly silverPillagedByVictim: Map<FactionId, number>;
   readonly villagesTakenBy: Map<string, FactionId>;
-  readonly foundedByOthers: { readonly factionId: FactionId; readonly coord: AxialCoord }[];
 }
 
 function createBatchConflictTracker(): BatchConflictTracker {
@@ -559,8 +557,7 @@ function createBatchConflictTracker(): BatchConflictTracker {
     pillagedSettlements: new Map<string, FactionId>(),
     capturedSettlements: new Map<string, FactionId>(),
     silverPillagedByVictim: new Map<FactionId, number>(),
-    villagesTakenBy: new Map<string, FactionId>(),
-    foundedByOthers: []
+    villagesTakenBy: new Map<string, FactionId>()
   };
 }
 
@@ -587,8 +584,7 @@ function cloneBatchConflictTracker(tracker: BatchConflictTracker): BatchConflict
     pillagedSettlements: new Map(tracker.pillagedSettlements),
     capturedSettlements: new Map(tracker.capturedSettlements),
     silverPillagedByVictim: new Map(tracker.silverPillagedByVictim),
-    villagesTakenBy: new Map(tracker.villagesTakenBy),
-    foundedByOthers: [...tracker.foundedByOthers]
+    villagesTakenBy: new Map(tracker.villagesTakenBy)
   };
 }
 
@@ -988,22 +984,9 @@ function executeCommandInPlace(
       throw new Error(`Faction ${cmd.factionId} has no warband ${cmd.warbandId}`);
     }
     const warband = warbandList[wbIdx]!;
-    if (
-      batchTracker?.foundedByOthers.some(
-        (f) =>
-          f.factionId !== cmd.factionId &&
-          hexDistance(f.coord, warband.coord) < FOUNDING_CONSTANTS.minSettlementDistance
-      )
-    ) {
-      return false;
-    }
     const source = settlementList.find((s) => s.id === cmd.settlementId);
     if (!source) {
       throw new Error(`Unknown settlementId in FOUND_SETTLEMENT: ${cmd.settlementId}`);
-    }
-    const siegedBy = batchTracker?.siegedSettlements.get(source.id);
-    if (siegedBy !== undefined && siegedBy !== cmd.factionId) {
-      return false;
     }
     const result = foundSettlement({
       state: { turn: state.turn, settlements: settlementList, villages: land.villages, sieges: siegeList },
@@ -1016,7 +999,6 @@ function executeCommandInPlace(
     warbandList[wbIdx] = result.warband;
     settlementList.splice(0, settlementList.length, ...result.settlements);
     land.ruins = land.ruins.filter((r) => hexDistance(r, warband.coord) !== 0);
-    batchTracker?.foundedByOthers.push({ factionId: cmd.factionId, coord: warband.coord });
     events.push({
       turn: state.turn,
       kind: "SETTLEMENT_FOUNDED",
@@ -2693,6 +2675,38 @@ export function computeSiegeYieldModifiers(
   return siegesBySettlement;
 }
 
+function skippedEvent(turn: number, cmd: GameCommand, err: unknown): TurnEvent {
+  return {
+    turn,
+    kind: "COMMAND_SKIPPED",
+    message: `Skipped invalid command ${cmd.type} for ${cmd.factionId}: ${
+      err instanceof Error ? err.message : String(err)
+    }`
+  };
+}
+
+function isValidWithoutRivals(
+  state: GameState,
+  cmd: GameCommand,
+  commands: readonly GameCommand[],
+  customMap: HexMap | undefined
+): boolean {
+  let valid = true;
+  applyTurnBatch(
+    state,
+    { turn: state.turn, commands: commands.filter((c) => c.factionId === cmd.factionId) },
+    customMap,
+    {
+      skipInvalidCommands: true,
+      commandsOnly: true,
+      onCommandSkipped: (skipped) => {
+        if (skipped === cmd) valid = false;
+      }
+    }
+  );
+  return valid;
+}
+
 export function applyTurnBatch(
   state: GameState,
   batch: TurnBatch,
@@ -2734,26 +2748,33 @@ export function applyTurnBatch(
   const renown = createRenownLedger(factionMap);
   for (const cmd of sortedCommands) {
     if (!skipInvalidCommands) {
-      if (
-        executeCommandInPlace(
-          state,
-          factionMap,
-          settlementList,
-          warbandList,
-          voyageList,
-          siegeList,
-          delayedList,
-          land,
-          m7,
-          exploredMap,
-          cmd,
-          map,
-          events,
-          true,
-          batchTracker
-        )
-      ) {
-        ownershipChanged = true;
+      try {
+        if (
+          executeCommandInPlace(
+            state,
+            factionMap,
+            settlementList,
+            warbandList,
+            voyageList,
+            siegeList,
+            delayedList,
+            land,
+            m7,
+            exploredMap,
+            cmd,
+            map,
+            events,
+            true,
+            batchTracker
+          )
+        ) {
+          ownershipChanged = true;
+        }
+      } catch (err) {
+        if (cmd.type !== "FOUND_SETTLEMENT" || !isValidWithoutRivals(state, cmd, sortedCommands, customMap)) {
+          throw err;
+        }
+        events.push(skippedEvent(state.turn, cmd, err));
       }
       renown.mark(renownSourceOf(cmd));
       continue;
@@ -2830,13 +2851,7 @@ export function applyTurnBatch(
       events.length = snapEventsLen;
       batchTracker = snapBatchTracker;
       options?.onCommandSkipped?.(cmd);
-      events.push({
-        turn: state.turn,
-        kind: "COMMAND_SKIPPED",
-        message: `Skipped invalid command ${cmd.type} for ${cmd.factionId}: ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      });
+      events.push(skippedEvent(state.turn, cmd, err));
     }
   }
 
