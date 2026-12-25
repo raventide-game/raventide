@@ -3646,6 +3646,10 @@ body,
 }
 
 @media (width < 320px) {
+  .app-shell {
+    --band-height: 188px;
+  }
+
   .band-actions {
     flex-wrap: wrap;
     justify-content: center;

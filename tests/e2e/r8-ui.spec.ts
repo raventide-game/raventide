@@ -81,9 +81,13 @@ test.describe("phone", () => {
   test("a 280px phone wraps the band buttons and keeps all of them on screen", async ({ page }) => {
     await page.setViewportSize({ width: 280, height: 653 });
     await startDefaultGame(page);
-    for (const id of BAND_BUTTONS) {
-      await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
-      expect((await page.getByTestId(id).boundingBox())!.width, id).toBeGreaterThanOrEqual(40);
+    const band = (await page.getByTestId("top-band").boundingBox())!;
+    for (const id of [...BAND_BUTTONS, "band-res-timber", "band-progress", "advance-season-btn"]) {
+      if (id !== "band-progress") await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(box.y, id).toBeGreaterThanOrEqual(band.y);
+      expect(box.y + box.height, id).toBeLessThanOrEqual(band.y + band.height);
+      if (BAND_BUTTONS.includes(id)) expect(box.width, id).toBeGreaterThanOrEqual(40);
     }
   });
 
