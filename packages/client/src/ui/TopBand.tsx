@@ -245,6 +245,7 @@ export function TopBand({
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
+                {victoryRows.length === 0 && <span className="band-tip-meaning">{NO_VICTORY_PATH}</span>}
                 {victoryRows.map((row) => (
                   <span key={row.path} className="band-tip-row">
                     {row.label}: {row.detail}
