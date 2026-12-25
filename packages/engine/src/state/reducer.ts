@@ -428,7 +428,7 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
   }
 }
 
-function commandPhase(cmd: GameCommand): number {
+export function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS") {
     return 1;
   }
@@ -2650,6 +2650,8 @@ export function applyCommand(
 
 export interface ApplyTurnBatchOptions {
   readonly skipInvalidCommands?: boolean;
+  readonly commandsOnly?: boolean;
+  readonly onCommandSkipped?: (cmd: GameCommand) => void;
 }
 
 export function computeSiegeYieldModifiers(
@@ -2827,6 +2829,7 @@ export function applyTurnBatch(
       }
       events.length = snapEventsLen;
       batchTracker = snapBatchTracker;
+      options?.onCommandSkipped?.(cmd);
       events.push({
         turn: state.turn,
         kind: "COMMAND_SKIPPED",
@@ -2835,6 +2838,29 @@ export function applyTurnBatch(
         }`
       });
     }
+  }
+
+  if (options?.commandsOnly === true) {
+    const factions = [...factionMap.values()].sort((a, b) => compareCodeUnits(a.id, b.id));
+    const commandsState: GameState = {
+      ...state,
+      prngState: m7.rng.state(),
+      factions,
+      settlements: settlementList,
+      warbands: warbandList,
+      voyages: voyageList,
+      sieges: siegeList,
+      villages: land.villages,
+      ruins: land.ruins,
+      delayedConsequences: delayedList,
+      diplomaticRelations: m7.relations,
+      diplomaticProposals: m7.proposals,
+      covertCooldowns: m7.covertCooldowns,
+      covertLog: m7.covertLog,
+      ownedSettlements: ownershipChanged ? rebuildOwnedSettlements(factions, settlementList) : state.ownedSettlements,
+      exploredByFaction: exploredMap
+    };
+    return { state: commandsState, events, stateHash: "" };
   }
 
   const rng = m7.rng;

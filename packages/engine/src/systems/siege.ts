@@ -556,6 +556,19 @@ export function previewSiegeAssaultOutcome(
   };
 }
 
+export function previewWarbandBattleOutcome(
+  state: GameState,
+  map: HexMap,
+  factionId: FactionId,
+  attackerWarbandId: string,
+  defenderWarbandId: string,
+  result: LandBattleResult
+): ReadonlySet<string> {
+  const sieges = [...state.sieges];
+  applyWarbandBattleOutcome(state.turn, state.settlements, [...state.warbands], sieges, map, factionId, attackerWarbandId, defenderWarbandId, result, []);
+  return new Set(state.sieges.filter((sg) => !sieges.some((left) => left.id === sg.id)).map((sg) => sg.id));
+}
+
 export function buildSiegeAssaultInput(
   state: GameState,
   siege: SiegeState,

@@ -29,6 +29,7 @@ import { getCoalitionLeader } from "../systems/victory.js";
 import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
 import { VOYAGE_PROVISIONS, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
+import { applyTurnBatch, commandPhase } from "../state/reducer.js";
 import { turnFactionRank } from "../state/turnOrder.js";
 import type {
   BotPersonality,
@@ -105,6 +106,7 @@ import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
   previewSiegeAssaultOutcome,
+  previewWarbandBattleOutcome,
   buildWarbandBattleInput,
   hasSiegeDefenders,
   SIEGE_EQUIPMENT_SPECS,
@@ -481,23 +483,47 @@ function createBatchShadow(state: GameState): BatchShadow {
   };
 }
 
-function preQueuedCommandOrder(cmd: GameCommand): number {
-  if (cmd.type === "SET_WARBAND_DRILL") return cmd.enabled ? 3 : 0;
-  if (
-    cmd.type === "DECLARE_WAR" ||
-    cmd.type === "BREAK_TREATY" ||
-    cmd.type === "PROPOSE_TREATY" ||
-    cmd.type === "RESPOND_TREATY" ||
-    cmd.type === "CHOOSE_FAITH_PATH" ||
-    cmd.type === "RESOLVE_DILEMMA" ||
-    cmd.type === "SET_CULT_FOCUS" ||
-    cmd.type === "UNLOCK_SCIENCE" ||
-    cmd.type === "UNLOCK_TRADITION" ||
-    cmd.type === "EXECUTE_COVERT_OP"
-  ) {
-    return 1;
+function queuedBattleWarbandIds(state: GameState, cmd: GameCommand): string[] {
+  if (cmd.type === "ATTACK_WARBAND") return [cmd.attackerWarbandId, cmd.defenderWarbandId];
+  if (cmd.type === "APPLY_WARBAND_BATTLE") {
+    const att = state.warbands.find((w) => w.id === cmd.attackerWarbandId);
+    const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
+    return att?.factionId === cmd.factionId && def && def.factionId !== cmd.factionId ? [att.id, def.id] : [];
   }
-  return 2;
+  if (cmd.type !== "RESOLVE_SIEGE_ASSAULT") return [];
+  const siege = state.sieges.find((sg) => sg.id === cmd.siegeId);
+  const hold = state.settlements.find((s) => s.id === siege?.settlementId);
+  if (!siege || !hold) return [];
+  if ((cmd.isSallyOut ? hold.factionId : siege.besiegerFactionId) !== cmd.factionId) return [];
+  return [siege.besiegerWarbandId, ...holdGarrison(state, hold).map((w) => w.id)];
+}
+
+function applyReplayedOrders(
+  shadow: BatchShadow,
+  state: GameState,
+  map: HexMap,
+  commands: readonly GameCommand[]
+): void {
+  const skipped = new Set<GameCommand>();
+  const replay = applyTurnBatch(state, { turn: state.turn, commands }, map, {
+    skipInvalidCommands: true,
+    commandsOnly: true,
+    onCommandSkipped: (cmd) => skipped.add(cmd)
+  }).state;
+  for (const cmd of commands) {
+    if (skipped.has(cmd)) continue;
+    for (const id of queuedBattleWarbandIds(state, cmd)) shadow.engagedWarbandIds.add(id);
+  }
+  shadow.relations = [...replay.diplomaticRelations];
+  shadow.proposals = [...replay.diplomaticProposals];
+  const liveSiegeIds = new Set(replay.sieges.map((sg) => sg.id));
+  shadow.sieges = shadow.sieges.filter((sg) => liveSiegeIds.has(sg.id));
+  for (const s of replay.settlements) {
+    if (state.settlements.some((before) => before.id === s.id && before.factionId !== s.factionId)) {
+      shadow.fallenSettlementIds.add(s.id);
+      shadow.targetedEnemySettlementIds.add(s.id);
+    }
+  }
 }
 
 function applyPreQueuedCommandToShadow(
@@ -679,33 +705,6 @@ function applyPreQueuedCommandToShadow(
       return;
     }
     if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
-    if (cmd.type === "APPLY_WARBAND_BATTLE" || cmd.type === "ATTACK_WARBAND") {
-      const att = state.warbands.find((w) => w.id === cmd.attackerWarbandId);
-      const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
-      if (att?.factionId !== cmd.factionId || !def || def.factionId === cmd.factionId) return;
-      shadow.engagedWarbandIds.add(cmd.attackerWarbandId).add(cmd.defenderWarbandId);
-      if (
-        !isHostileActionBlockedByTreaty(
-          shadow.relations,
-          cmd.factionId,
-          def.factionId,
-          state.turn
-        ).blocked &&
-        !areAtWar(shadow.relations, cmd.factionId, def.factionId)
-      ) {
-        const warRes = declareWar(
-          shadow.relations,
-          shadow.proposals,
-          cmd.factionId,
-          def.factionId,
-          state.turn,
-          dummyEvents
-        );
-        shadow.relations = warRes.relations;
-        shadow.proposals = warRes.proposals;
-      }
-      return;
-    }
     if (cmd.type === "MOVE_WARBAND" && cmd.path.length >= 2) {
       const dest = cmd.path[cmd.path.length - 1]!;
       const nextCoord = { q: dest.q, r: dest.r };
@@ -1096,8 +1095,9 @@ export class TsBotPlanner implements IBotPlanner {
   planAllBotsTurn(
     state: GameState,
     map: HexMap,
-    preQueuedCommands?: readonly GameCommand[]
+    queuedCommands?: readonly GameCommand[]
   ): readonly GameCommand[] {
+    const preQueuedCommands = queuedCommands?.filter((c) => state.factions.some((f) => f.id === c.factionId));
     const botFactions = state.factions
       .filter((f) => !f.isHuman)
       .sort((a, b) => compareCodeUnits(a.id, b.id));
@@ -1108,24 +1108,6 @@ export class TsBotPlanner implements IBotPlanner {
     const shadow = createBatchShadow(state);
     const strengths = computeFactionStrengths(state);
     const allCommands: GameCommand[] = [];
-    for (const cmd of preQueuedCommands ?? []) {
-      if (cmd.type === "APPLY_WARBAND_BATTLE") {
-        const att = state.warbands.find((w) => w.id === cmd.attackerWarbandId);
-        const def = state.warbands.find((w) => w.id === cmd.defenderWarbandId);
-        if (att?.factionId === cmd.factionId && def && def.factionId !== cmd.factionId) {
-          shadow.engagedWarbandIds.add(att.id).add(def.id);
-        }
-        continue;
-      }
-      if (cmd.type !== "RESOLVE_SIEGE_ASSAULT") continue;
-      const siege = state.sieges.find((sg) => sg.id === cmd.siegeId);
-      const hold = state.settlements.find((s) => s.id === siege?.settlementId);
-      if (!siege || !hold) continue;
-      if ((cmd.isSallyOut ? hold.factionId : siege.besiegerFactionId) !== cmd.factionId) continue;
-      shadow.engagedWarbandIds.add(siege.besiegerWarbandId);
-      for (const w of holdGarrison(state, hold)) shadow.engagedWarbandIds.add(w.id);
-    }
-
     const preQueuedByFaction = new Map<FactionId, GameCommand[]>();
     if (preQueuedCommands && preQueuedCommands.length > 0) {
       for (const cmd of preQueuedCommands) {
@@ -1139,7 +1121,7 @@ export class TsBotPlanner implements IBotPlanner {
       for (const list of preQueuedByFaction.values()) {
         list.sort(
           (a, b) =>
-            preQueuedCommandOrder(a) - preQueuedCommandOrder(b) ||
+            commandPhase(a) - commandPhase(b) ||
             compareCodeUnits(a.type, b.type)
         );
       }
@@ -1154,21 +1136,39 @@ export class TsBotPlanner implements IBotPlanner {
       new Set<FactionId>([...botById.keys(), ...preQueuedByFaction.keys()])
     ).sort((a, b) => (factionRank.get(a) ?? 0) - (factionRank.get(b) ?? 0));
 
+    const earlierCommands: GameCommand[] = [];
+    let queuedEarlier = false;
     for (const fId of orderedIds) {
       const preList = preQueuedByFaction.get(fId);
       if (preList) {
         for (const cmd of preList) {
           applyPreQueuedCommandToShadow(shadow, state, map, cmd);
         }
+        earlierCommands.push(...preList);
+        queuedEarlier = true;
       }
       const botFaction = botById.get(fId);
       if (botFaction) {
         if (preQueuedCommands && preQueuedCommands.length > 0) {
           populateFuturePreQueuedConflicts(shadow, state, preQueuedCommands, fId, factionRank);
         }
+        if (queuedEarlier) {
+          applyReplayedOrders(shadow, state, map, earlierCommands);
+        }
+        const rank = factionRank.get(fId) ?? 0;
+        const lent = new Set<string>();
+        for (const cmd of preQueuedCommands ?? []) {
+          if (cmd.type === "ATTACK_WARBAND" || (factionRank.get(cmd.factionId) ?? 0) <= rank) continue;
+          for (const id of queuedBattleWarbandIds(state, cmd)) {
+            if (!shadow.engagedWarbandIds.has(id)) lent.add(id);
+          }
+        }
+        for (const id of lent) shadow.engagedWarbandIds.add(id);
         const cmds = this.planSingleBotTurn(state, map, botFaction, shadow, strengths);
+        for (const id of lent) shadow.engagedWarbandIds.delete(id);
         for (const cmd of cmds) {
           allCommands.push(cmd);
+          earlierCommands.push(cmd);
           if ("warbandId" in cmd) shadow.orderedWarbandIds.add(cmd.warbandId);
         }
       }
@@ -2301,12 +2301,16 @@ export class TsBotPlanner implements IBotPlanner {
       }
     }
     if (!best) return null;
-    shadow.engagedWarbandIds.add(wb.id).add(best.id);
-    for (const [id, side] of [[wb.id, best.result.attackers], [best.id, best.result.defenders]] as const) {
-      if (side.every((o) => o.remainingCount === 0)) {
-        shadow.sieges = shadow.sieges.filter((sg) => sg.besiegerWarbandId !== id);
-      }
+    let lifted: ReadonlySet<string>;
+    try {
+      lifted = previewWarbandBattleOutcome({ ...state, sieges: shadow.sieges }, map, wb.factionId, wb.id, best.id, best.result);
+    } catch {
+      return null;
     }
+    shadow.engagedWarbandIds.add(wb.id).add(best.id);
+    shadow.sieges = shadow.sieges.filter(
+      (sg) => !lifted.has(sg.id) || (sg.besiegerWarbandId !== wb.id && sg.besiegerWarbandId !== best.id)
+    );
     return {
       type: "APPLY_WARBAND_BATTLE",
       factionId: wb.factionId,

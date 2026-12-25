@@ -12,7 +12,6 @@ import {
   HexMap,
   hexNeighbors,
   isLandPassable,
-  previewSiegeAssaultOutcome,
   proposeTreaty,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -21,6 +20,7 @@ import {
   type GameState,
   type Warband
 } from "../index.js";
+import { previewSiegeAssaultOutcome } from "../systems/siege.js";
 
 const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
 
@@ -379,7 +379,7 @@ describe("M23 bot sallies", () => {
     const wb = base.warbands[0]!;
     const state: GameState = { ...base, warbands: [...base.warbands, soldiers("wa2", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 3)] };
     const result = autoResolveLandBattle(buildWarbandBattleInput(state, wb.id, "wa2", map));
-    const bogus: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "c", attackerWarbandId: wb.id, defenderWarbandId: "wa2", result }];
+    const bogus: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "wa2", defenderWarbandId: wb.id, result }];
     expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
   });
 
@@ -437,6 +437,281 @@ describe("M23 bot sallies", () => {
       liftedSiegeIds: new Set(state.sieges.filter((sg) => !applied.sieges.some((left) => left.id === sg.id)).map((sg) => sg.id))
     });
     expect(preview.captured).toBe(false);
+  });
+
+  const starve = (s: GameState): GameState => ({
+    ...s,
+    settlements: s.settlements.map((h) => (h.factionId === "a" ? { ...h, food: 50 } : h))
+  });
+  const wipe = (r: ReturnType<typeof autoResolveLandBattle>) => ({
+    ...r,
+    winner: "DRAW" as const,
+    attackers: r.attackers.map((o) => ({ ...o, remainingCount: 0 })),
+    defenders: r.defenders.map((o) => ({ ...o, remainingCount: 0 }))
+  });
+  const touches = (cmds: readonly GameCommand[], id: string) =>
+    cmds.filter((c) => ("settlementId" in c && c.settlementId === id) || ("siegeId" in c && c.siegeId === id));
+
+  it("does not plan for a hold that a queued assault captures", () => {
+    for (const turnOffset of [0, 1]) {
+      const base = starve(besiegedState("BERSERKER_RAIDER", 2000));
+      const state = { ...base, turn: base.turn + turnOffset };
+      const siege = state.sieges[0]!;
+      const result = autoResolveLandBattle(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+      const pre: GameCommand[] = [{ type: "RESOLVE_SIEGE_ASSAULT", factionId: "b", siegeId: siege.id, result }];
+      const { cmds, skipped } = skippedWith(state, pre);
+      expect(skipped).toEqual([]);
+      const after = applyTurnBatch(state, { turn: state.turn, commands: [...pre, ...cmds] }, map).state;
+      expect(after.settlements.find((s) => s.id === siege.settlementId)!.factionId).toBe("b");
+      if (state.turn % 2 === 1) expect(touches(cmds, siege.settlementId)).toEqual([]);
+      else expect(touches(cmds, siege.settlementId)).not.toEqual([]);
+    }
+  });
+
+  const twoSieges = () => {
+    const base = starve(besiegedState("BERSERKER_RAIDER", 5));
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const capitalB = base.settlements.find((s) => s.factionId === "b")!;
+    const wb = base.warbands[0]!;
+    const camp = freeNeighbor(base, wb.coord, [holdA.coord]);
+    const post = freeNeighbor(base, camp, [holdA.coord, wb.coord]);
+    const outpost = { ...capitalB, id: "b-outpost", coord: post, isCapital: false };
+    const layout: GameState = {
+      ...base,
+      turn: base.turn % 2 === 1 ? base.turn : base.turn + 1,
+      settlements: [...base.settlements, outpost],
+      warbands: [wb, soldiers("wa", "a", camp, 5)],
+      sieges: [
+        ...base.sieges,
+        { ...base.sieges[0]!, id: "siege-outpost", settlementId: outpost.id, besiegerFactionId: "a", besiegerWarbandId: "wa" }
+      ]
+    };
+    return { layout, holdA, wb, camp, post };
+  };
+  const sieged = (state: GameState, pre: readonly GameCommand[]) =>
+    applyTurnBatch(state, { turn: state.turn, commands: pre }, map, { skipInvalidCommands: true }).state.sieges.map((sg) => sg.id);
+
+  it("drops both sieges a queued battle ends", () => {
+    const { layout, holdA, wb } = twoSieges();
+    const result = wipe(autoResolveLandBattle(buildWarbandBattleInput(layout, wb.id, "wa", map)));
+    const pre: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: wb.id, defenderWarbandId: "wa", result }];
+    for (const turnOffset of [0, 1]) {
+      const state = { ...layout, turn: layout.turn + turnOffset };
+      expect(applyTurnBatch(state, { turn: state.turn, commands: pre }, map).state.sieges).toEqual([]);
+      const { cmds, skipped } = skippedWith(state, pre);
+      expect(skipped).toEqual([]);
+      const planned = [...touches(cmds, holdA.id), ...touches(cmds, "siege-outpost")].filter((c) => c.type !== "START_CONSTRUCTION");
+      if (state.turn % 2 === 1) expect(planned).toEqual([]);
+      else expect(planned.map((c) => c.type).sort()).toEqual(["BUILD_SIEGE_EQUIPMENT", "SET_SIEGE_RATIONS"]);
+    }
+  });
+
+  it("keeps a siege when the reducer rejects a queued attack on the garrison", () => {
+    const base = starve(besiegedState("BERSERKER_RAIDER", 2000));
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const state: GameState = {
+      ...base,
+      turn: base.turn % 2 === 1 ? base.turn : base.turn + 1,
+      warbands: [...base.warbands, soldiers("g", "a", holdA.coord, 80)]
+    };
+    const pre: GameCommand[] = [{ type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "wb", defenderWarbandId: "g" }];
+    expect(sieged(state, pre)).toEqual([state.sieges[0]!.id]);
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(skipped.filter((m) => !m.includes("ATTACK_WARBAND for b"))).toEqual([]);
+    expect(touches(cmds, holdA.id).map((c) => c.type)).toContain("SET_SIEGE_RATIONS");
+  });
+
+  it("drops a siege that a queued attack ends", () => {
+    const { layout, holdA, wb, camp, post } = twoSieges();
+    const x = freeNeighbor(layout, camp, [holdA.coord, wb.coord, post]);
+    const state: GameState = {
+      ...layout,
+      warbands: [...layout.warbands.filter((w) => w.id !== "wa"), soldiers("wa", "a", camp, 1), soldiers("x", "b", x, 2000)]
+    };
+    const pre: GameCommand[] = [{ type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa" }];
+    expect(sieged(state, pre)).toEqual([state.sieges[0]!.id]);
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(skipped).toEqual([]);
+    expect(touches(cmds, "siege-outpost")).toEqual([]);
+    expect(cmds.filter((c) => JSON.stringify(c).includes('"wa"'))).toEqual([]);
+  });
+
+  it("replays only the commands when commandsOnly is set", () => {
+    const { layout, holdA, wb, camp, post } = twoSieges();
+    const x = freeNeighbor(layout, camp, [holdA.coord, wb.coord, post]);
+    const state: GameState = {
+      ...layout,
+      warbands: [...layout.warbands.filter((w) => w.id !== "wa"), soldiers("wa", "a", camp, 1), soldiers("x", "b", x, 2000)]
+    };
+    const pre: GameCommand[] = [{ type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa" }];
+    const replay = applyTurnBatch(state, { turn: state.turn, commands: pre }, map, { commandsOnly: true }).state;
+    expect(replay.turn).toBe(state.turn);
+    expect(replay.sieges).toEqual([state.sieges[0]]);
+    expect(replay.settlements.find((s) => s.id === holdA.id)!.food).toBe(holdA.food);
+  });
+
+  it("keeps a siege when a queued attack has no movement left", () => {
+    const { layout, holdA, wb, camp, post } = twoSieges();
+    const x = freeNeighbor(layout, camp, [holdA.coord, wb.coord, post]);
+    const w0 = freeNeighbor(layout, x, [camp, holdA.coord, wb.coord, post]);
+    const state: GameState = {
+      ...layout,
+      warbands: [
+        ...layout.warbands.filter((w) => w.id !== "wa"),
+        soldiers("wa", "a", camp, 1),
+        soldiers("x", "b", x, 2000),
+        soldiers("w0", "a", w0, 5)
+      ]
+    };
+    const pre: GameCommand[] = [
+      { type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "w0" },
+      { type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa" }
+    ];
+    expect(sieged(state, pre)).toEqual(state.sieges.map((sg) => sg.id));
+    const { cmds } = skippedWith(state, pre);
+    expect(touches(cmds, "siege-outpost").map((c) => c.type)).toContain("BUILD_SIEGE_EQUIPMENT");
+  });
+
+  it("drops a siege started this turn when a queued battle ends it", () => {
+    const three = createInitialState(
+      {
+        seed: 7,
+        mapId: map.id,
+        factions: [
+          { id: "a", name: "A", isHuman: false, botPersonality: "BERSERKER_RAIDER" },
+          { id: "b", name: "B", isHuman: true },
+          { id: "c", name: "C", isHuman: true }
+        ]
+      },
+      map
+    );
+    const holdA = three.settlements.find((s) => s.factionId === "a")!;
+    const near = freeNeighbor(three, holdA.coord, []);
+    const layout: GameState = {
+      ...starve(three),
+      warbands: [soldiers("wb", "b", near, 5), soldiers("wc", "c", freeNeighbor(three, near, [holdA.coord]), 5)]
+    };
+    const result = wipe(autoResolveLandBattle(buildWarbandBattleInput(layout, "wc", "wb", map)));
+    const pre: GameCommand[] = [
+      { type: "START_SIEGE", factionId: "b", warbandId: "wb", settlementId: holdA.id },
+      { type: "APPLY_WARBAND_BATTLE", factionId: "c", attackerWarbandId: "wc", defenderWarbandId: "wb", result }
+    ];
+    const state = { ...layout, turn: layout.turn + ((1 - (layout.turn % 3) + 3) % 3) };
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(skipped).toEqual([]);
+    expect(cmds.filter((c) => c.type === "SET_SIEGE_RATIONS")).toEqual([]);
+  });
+
+  const besiegerFirst = (s: GameState): GameState => ({ ...s, turn: s.turn % 2 === 1 ? s.turn : s.turn + 1 });
+
+  it("drops a siege started this turn when its own battle wipes the besieger", () => {
+    const base = besiegerFirst(starve(besiegedState("BERSERKER_RAIDER", 1)));
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const wb = base.warbands[0]!;
+    const state: GameState = {
+      ...base,
+      sieges: [],
+      warbands: [wb, soldiers("wa", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 100)]
+    };
+    const pre: GameCommand[] = [{ type: "START_SIEGE", factionId: "b", warbandId: "wb", settlementId: holdA.id }];
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(battles(cmds)).toHaveLength(1);
+    expect(skipped).toEqual([]);
+    expect(cmds.filter((c) => c.type === "SET_SIEGE_RATIONS")).toEqual([]);
+  });
+
+  it("drops a siege its own battle ends", () => {
+    for (const turnOffset of [0, 1]) {
+      const base = starve(besiegedState("BERSERKER_RAIDER", 1));
+      const holdA = base.settlements.find((s) => s.factionId === "a")!;
+      const wb = base.warbands[0]!;
+      const state: GameState = {
+        ...base,
+        turn: base.turn + turnOffset,
+        warbands: [wb, soldiers("wa", "a", freeNeighbor(base, wb.coord, [holdA.coord]), 100)]
+      };
+      const { cmds, skipped } = skippedWith(state, []);
+      expect(battles(cmds)).toHaveLength(1);
+      expect(skipped).toEqual([]);
+      expect(cmds.filter((c) => c.type === "SET_SIEGE_RATIONS")).toEqual([]);
+    }
+  });
+
+  it("gives no orders to a warband that a queued battle wipes out", () => {
+    const base = besiegerFirst(duel(120, 60));
+    const wa = base.warbands[0]!;
+    const wb = base.warbands[1]!;
+    const x = freeNeighbor(base, wa.coord, [wb.coord]);
+    const state: GameState = { ...base, warbands: [...base.warbands, soldiers("x", "b", x, 50)] };
+    expect(battles(new TsBotPlanner().planAllBotsTurn(state, map))).toHaveLength(1);
+    const result = wipe(autoResolveLandBattle(buildWarbandBattleInput(state, "x", "wa", map)));
+    const pre: GameCommand[] = [{ type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "x", defenderWarbandId: "wa", result }];
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(skipped).toEqual([]);
+    expect(cmds.filter((c) => JSON.stringify(c).includes('"wa"'))).toEqual([]);
+  });
+
+  it("still sallies when the reducer rejects a queued attack by the besieger", () => {
+    for (const turnOffset of [0, 1]) {
+      const base = besiegedState("BERSERKER_RAIDER", 5);
+      const capitalB = base.settlements.find((s) => s.factionId === "b")!;
+      const state: GameState = {
+        ...base,
+        turn: base.turn + turnOffset,
+        warbands: [...base.warbands, soldiers("far", "a", freeNeighbor(base, capitalB.coord, []), 5)]
+      };
+      const pre: GameCommand[] = [{ type: "ATTACK_WARBAND", factionId: "b", attackerWarbandId: "wb", defenderWarbandId: "far" }];
+      expect(
+        new TsBotPlanner().planAllBotsTurn(state, map, pre).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.isSallyOut === true)
+      ).toHaveLength(1);
+    }
+  });
+
+  it("still sallies when the reducer rejects an earlier queued battle or assault", () => {
+    const base = besiegerFirst(besiegedState("BERSERKER_RAIDER", 5));
+    const capitalB = base.settlements.find((s) => s.factionId === "b")!;
+    const siege = base.sieges[0]!;
+    const result = autoResolveLandBattle(buildSiegeAssaultInput(base, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+    const far = soldiers("far", "a", freeNeighbor(base, capitalB.coord, []), 5);
+    const cases: [GameState, GameCommand][] = [
+      [
+        { ...base, warbands: [...base.warbands, far] },
+        { type: "APPLY_WARBAND_BATTLE", factionId: "b", attackerWarbandId: "wb", defenderWarbandId: "far", result }
+      ],
+      [
+        { ...base, warbands: base.warbands.map((w) => (w.id === siege.besiegerWarbandId ? { ...w, remainingMp: 0 } : w)) },
+        { type: "RESOLVE_SIEGE_ASSAULT", factionId: "b", siegeId: siege.id, isSallyOut: false, result }
+      ]
+    ];
+    for (const [state, cmd] of cases) {
+      const { cmds, skipped } = skippedWith(state, [cmd]);
+      expect(skipped.some((m) => m.includes(`${cmd.type} for b`))).toBe(true);
+      expect(cmds.filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT" && c.isSallyOut === true)).toHaveLength(1);
+    }
+  });
+
+  it("ignores a queued siege start that the reducer rejects", () => {
+    const base = besiegerFirst(starve(besiegedState("BERSERKER_RAIDER", 5)));
+    const holdA = base.settlements.find((s) => s.factionId === "a")!;
+    const capitalB = base.settlements.find((s) => s.factionId === "b")!;
+    const state: GameState = {
+      ...base,
+      sieges: [],
+      warbands: [soldiers("wb", "b", freeNeighbor(base, capitalB.coord, []), 5)]
+    };
+    const pre: GameCommand[] = [{ type: "START_SIEGE", factionId: "b", warbandId: "wb", settlementId: holdA.id }];
+    const { cmds, skipped } = skippedWith(state, pre);
+    expect(skipped.filter((m) => !m.includes("START_SIEGE for b"))).toEqual([]);
+    expect(cmds.filter((c) => c.type === "SET_SIEGE_RATIONS")).toEqual([]);
+  });
+
+  it("ignores queued commands of unknown factions", () => {
+    for (const turnOffset of [0, 1]) {
+      const base = besiegedState("BERSERKER_RAIDER", 5);
+      const state = { ...base, turn: base.turn + turnOffset };
+      const bogus: GameCommand[] = [{ type: "LIFT_SIEGE", factionId: "z", siegeId: state.sieges[0]!.id }];
+      expect(new TsBotPlanner().planAllBotsTurn(state, map, bogus).filter((c) => c.type === "RESOLVE_SIEGE_ASSAULT")).toHaveLength(1);
+    }
   });
 
   it("does not sally against a besieger whose peace offer the bot accepts", () => {
