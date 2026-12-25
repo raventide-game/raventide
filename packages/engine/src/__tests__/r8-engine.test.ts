@@ -249,6 +249,8 @@ describe("hoard upkeep", () => {
 
   it("takes a tenth of the silver above 3000 each month", () => {
     expect(silverAfterMonth(3000)).toBe(3000);
+    expect(silverAfterMonth(3009)).toBe(3009);
+    expect(silverAfterMonth(3010)).toBe(3009);
     expect(silverAfterMonth(13_000)).toBe(12_000);
   });
 });

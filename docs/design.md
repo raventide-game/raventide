@@ -115,7 +115,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Feasts**: A hold holds a feast once every 5 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
-  - **Hoard upkeep**: Each month, a faction loses one tenth of its Silver above `3000`. The amount rounds down.
+  - **Hoard upkeep**: Each month, a faction loses one tenth of its Silver above `3000`. The amount rounds down. The loss applies after income and research. It applies before voyage loot, vassal tribute and village tribute.
   - **Goods** (Timber, Iron/Ore, Stone).
   - **Valuables** (Hacksilver/Silver, Prestige/Renown).
 - **Social Strata**:
