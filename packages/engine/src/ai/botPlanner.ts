@@ -541,6 +541,33 @@ function dropRejectedCommands(
   return planned.filter((cmd) => !rejected.has(cmd));
 }
 
+function siegeRatio(
+  state: GameState,
+  map: HexMap,
+  warbandId: string,
+  hold: Settlement,
+  rams: number,
+  towers: number
+): number {
+  const siege: SiegeState = {
+    id: `siege-${hold.id}-t${state.turn}`,
+    settlementId: hold.id,
+    besiegerFactionId: state.warbands.find((w) => w.id === warbandId)!.factionId,
+    besiegerWarbandId: warbandId,
+    turnsUnderSiege: 0,
+    rationing: "FULL",
+    coastalBlockaded: false,
+    rams,
+    towers
+  };
+  try {
+    const strengths = computeBattleStrengths(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
+    return strengths.attacker / strengths.defender;
+  } catch {
+    return Infinity;
+  }
+}
+
 function applyPreQueuedCommandToShadow(
   shadow: BatchShadow,
   state: GameState,
@@ -1727,6 +1754,13 @@ export class TsBotPlanner implements IBotPlanner {
       ) {
         continue;
       }
+      if (
+        sgTarget &&
+        siegeRatio(state, map, sg.besiegerWarbandId, sgTarget, sg.rams, sg.towers) >=
+          profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO
+      ) {
+        continue;
+      }
 
       if (
         sg.rams < SIEGE_EQUIPMENT_SPECS.RAM.maxCount &&
@@ -1910,6 +1944,14 @@ export class TsBotPlanner implements IBotPlanner {
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&
             !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id);
           const canSiege =
+            siegeRatio(
+              state,
+              map,
+              wb.id,
+              adjEnemy,
+              SIEGE_EQUIPMENT_SPECS.RAM.maxCount,
+              SIEGE_EQUIPMENT_SPECS.TOWER.maxCount
+            ) >= profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO &&
             adjEnemy.lastPillagedTurn !== state.turn &&
             !shadow.pillagedSettlementIds.has(adjEnemy.id) &&
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&

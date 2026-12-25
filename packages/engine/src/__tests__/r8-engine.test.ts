@@ -125,3 +125,36 @@ describe("bot sieges and field battles", () => {
     }
   });
 });
+
+describe("bot siege strength", () => {
+  const camped = (attackers: number, besieging: boolean): GameState => {
+    const base = rich(game(["BERSERKER_RAIDER", "MERCHANT_JARL"]));
+    const hold = base.settlements.find((s) => s.factionId === "bot1")!;
+    const moved = withWarbandAt(base, "bot0-hird", landNeighbor(hold.coord));
+    const state = atWar(
+      {
+        ...moved,
+        warbands: moved.warbands
+          .filter((w) => w.id !== "bot1-scout")
+          .map((w) =>
+            w.id === "bot0-hird"
+              ? { ...w, regiments: w.regiments.slice(0, 1).map((r) => ({ ...r, count: attackers, maxCount: 500 })) }
+              : w
+          )
+      },
+      30
+    );
+    return besieging ? besiegedBy(state, hold.id) : state;
+  };
+  const planned = (state: GameState) =>
+    new TsBotPlanner().planFactionTurn(state, map, "bot0").map((c) => c.type);
+
+  it("starts a siege only with a warband that can storm the hold", () => {
+    expect(planned(camped(2, false))).not.toContain("START_SIEGE");
+    expect(planned(camped(500, false))).toContain("START_SIEGE");
+  });
+
+  it("builds no siege equipment when the besieger can already storm the hold", () => {
+    expect(planned(camped(500, true))).not.toContain("BUILD_SIEGE_EQUIPMENT");
+  });
+});

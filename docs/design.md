@@ -285,6 +285,8 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 
   If a sally fails, the bot predicts a capture only if the besieger survives and no defender is left. The defenders include regiments that stay home because of the 12-regiment limit.
 - **Bot Assaults**: A bot assaults a besieged hold if its ratio exceeds the battle ratio by 0.2. The siege must be 21 turns old. The age is 56 turns after any faction holds 2 full holds. If a queued assault or sally targets a hold, the bot gives no orders to the garrison of that hold.
+- **Bot Siege Starts**: A bot starts a siege only if the besieger can storm the hold. The check counts full siege equipment and uses the assault ratio. If the check fails, the bot can pillage.
+- **Bot Siege Equipment**: A bot builds equipment only while the current equipment does not reach the assault ratio.
 - **Bot Besiegers**: A bot does not attack a field warband if the predicted battle ends its own siege.
 - **Bot Order Check**: The planner tests its orders with the turn rules. It drops each order that the rules reject.
 - **Bot Queued Orders**: A bot plans with the queued orders of the factions that act before it in the turn. It predicts the result of each queued battle and assault. For this, it replays the earlier orders with the rules of the turn:
