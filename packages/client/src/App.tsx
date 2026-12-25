@@ -1318,6 +1318,7 @@ export function App() {
     }
 
     stateGenRef.current += 1;
+    if (enteringMatch) setMatchNonce((n) => n + 1);
     setGameState(session.state);
     setMarchOrder(null);
     setMpQueuedCommandsSynced([]);
