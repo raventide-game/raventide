@@ -17,7 +17,9 @@ import { layoutWarband, type WarbandLayout } from "./warbandLayout";
 import { EMBLEM_KINDS, type FactionEmblem } from "./factionEmblems";
 import { createEmblemGeometry } from "./emblemGeometry";
 
-const FIGURE_SCALE = 1.3;
+const FIGURE_SCALE = 1.5;
+const PULSE_SECONDS = 1.2;
+const SEA_REACHABLE_ALPHA = 0.55;
 const SETTLEMENT_STANDOFF = 0.48;
 
 export interface WarbandRendererBundle {
@@ -70,6 +72,11 @@ export function factionPalette(factionId: FactionId | null | undefined): Faction
 export function factionEmblem(factionId: FactionId | null | undefined): FactionEmblem {
   if (factionId == null) return "neutral";
   return FACTION_EMBLEMS[factionSlot(factionId)]!;
+}
+
+export function selectionPulse(elapsedSeconds: number): { scale: number; opacity: number } {
+  const t = (elapsedSeconds % PULSE_SECONDS) / PULSE_SECONDS;
+  return { scale: 1 + t * 0.55, opacity: 0.9 * (1 - t) };
 }
 
 function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -135,11 +142,11 @@ export function createWarbandRenderer(
     return obj;
   };
 
-  const bodyGeom = track(new THREE.CylinderGeometry(0.05, 0.072, 0.2, 6));
+  const bodyGeom = track(new THREE.CylinderGeometry(0.062, 0.09, 0.2, 6));
   bodyGeom.translate(0, 0.1, 0);
-  const bodyOutlineGeom = track(new THREE.CylinderGeometry(0.066, 0.09, 0.24, 6));
+  const bodyOutlineGeom = track(new THREE.CylinderGeometry(0.082, 0.112, 0.24, 6));
   bodyOutlineGeom.translate(0, 0.1, 0);
-  const headGeom = track(new THREE.SphereGeometry(0.048, 6, 5));
+  const headGeom = track(new THREE.SphereGeometry(0.058, 6, 5));
   headGeom.translate(0, 0.245, 0);
   const shieldGeom = track(new THREE.CylinderGeometry(0.078, 0.078, 0.022, 8));
   shieldGeom.rotateX(Math.PI / 2);
@@ -155,12 +162,14 @@ export function createWarbandRenderer(
   bowGeom.rotateZ(-Math.PI / 2);
   bowGeom.rotateY(Math.PI / 2);
   bowGeom.translate(0.07, 0.16, 0.035);
-  const bannerPoleGeom = track(new THREE.CylinderGeometry(0.012, 0.016, 0.72, 5));
-  bannerPoleGeom.translate(0, 0.36, 0);
-  const bannerClothGeom = track(new THREE.BoxGeometry(0.24, 0.17, 0.018));
-  bannerClothGeom.translate(0.12, -0.085, 0);
+  const bannerPoleGeom = track(new THREE.CylinderGeometry(0.018, 0.022, 0.86, 5));
+  bannerPoleGeom.translate(0, 0.43, 0);
+  const bannerClothGeom = track(new THREE.BoxGeometry(0.34, 0.25, 0.018));
+  bannerClothGeom.translate(0.17, -0.125, 0);
+  const clothOutlineGeom = track(new THREE.BoxGeometry(0.38, 0.29, 0.014));
+  clothOutlineGeom.translate(0.17, -0.125, 0);
   const emblemGeoms = EMBLEM_KINDS.map((emblem) =>
-    track(createEmblemGeometry(emblem, 0.075, 0.12, -0.085, 0.011))
+    track(createEmblemGeometry(emblem, 0.11, 0.17, -0.125, 0.011))
   );
 
   const shipHull = new THREE.BoxGeometry(0.62, 0.13, 0.22);
@@ -206,6 +215,27 @@ export function createWarbandRenderer(
     })
   );
 
+  const shadowGeom = track(new THREE.CircleGeometry(0.42, 16));
+  shadowGeom.rotateX(-Math.PI / 2);
+  shadowGeom.scale(1.15, 1, 0.85);
+  shadowGeom.translate(-0.1, 0, -0.08);
+  const shadowMat = track(
+    new THREE.MeshBasicMaterial({ color: 0x0a0f16, transparent: true, opacity: 0.36, depthWrite: false })
+  );
+  const pulseMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffe07a,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  const pulseRing = new THREE.Mesh(baseRingGeom, pulseMat);
+  pulseRing.name = "selection-pulse";
+  pulseRing.renderOrder = 4;
+  pulseRing.visible = false;
+  group.add(pulseRing);
+
   const outlineMat = track(
     new THREE.MeshBasicMaterial({ color: 0x141920, side: THREE.BackSide })
   );
@@ -250,6 +280,9 @@ export function createWarbandRenderer(
     parts.push(part);
     return part;
   };
+  const shadowPart = makePart(shadowGeom, shadowMat);
+  shadowPart.renderOrder = 3;
+  shadowPart.mesh.renderOrder = 3;
   const bodyPart = makePart(bodyGeom, tintMat);
   const bodyOutlinePart = makePart(bodyOutlineGeom, outlineMat);
   const headPart = makePart(headGeom, ironMat);
@@ -261,6 +294,7 @@ export function createWarbandRenderer(
   baseRingPart.mesh.renderOrder = 4;
   const polePart = makePart(bannerPoleGeom, woodMat);
   const clothPart = makePart(bannerClothGeom, tintMat);
+  const clothOutlinePart = makePart(clothOutlineGeom, outlineMat);
   const emblemParts = new Map<FactionEmblem, InstancedPart>();
   EMBLEM_KINDS.forEach((emblem, i) => {
     emblemParts.set(emblem, makePart(emblemGeoms[i]!, tintMat));
@@ -344,7 +378,7 @@ export function createWarbandRenderer(
 
     const fillRadius = field.hexRadius * 0.86;
     const landColor = new THREE.Color(0x52e096);
-    const seaColor = new THREE.Color(0x4bc8f0);
+    const seaColor = new THREE.Color(0x3f9fbd);
 
     for (let i = 0; i < tiles.length; i++) {
       const entry = tiles[i]!;
@@ -372,12 +406,14 @@ export function createWarbandRenderer(
           unexploredIndices.push(baseVert, baseVert + 1 + nextSide, baseVert + 1 + side);
         }
       } else {
-        const col = isWaterTerrain(tile.terrain) ? seaColor : landColor;
+        const water = isWaterTerrain(tile.terrain);
+        const col = water ? seaColor : landColor;
+        const alpha = water ? SEA_REACHABLE_ALPHA : 1;
         const baseVert = exploredPositions.length / 3;
 
         const cy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(center.x, center.z) + 0.055);
         exploredPositions.push(center.x, cy, center.z);
-        exploredColors.push(col.r, col.g, col.b);
+        exploredColors.push(col.r, col.g, col.b, alpha);
 
         for (let side = 0; side < 6; side++) {
           const angle = Math.PI / 6 + (side * Math.PI) / 3;
@@ -385,7 +421,7 @@ export function createWarbandRenderer(
           const vz = center.z + Math.sin(angle) * fillRadius;
           const vy = Math.max(WATER_LEVEL + 0.04, field.sampleHeight(vx, vz) + 0.055);
           exploredPositions.push(vx, vy, vz);
-          exploredColors.push(col.r, col.g, col.b);
+          exploredColors.push(col.r, col.g, col.b, alpha);
         }
 
         for (let side = 0; side < 6; side++) {
@@ -403,7 +439,7 @@ export function createWarbandRenderer(
       );
       reachableExploredGeom.setAttribute(
         "color",
-        new THREE.Float32BufferAttribute(exploredColors, 3)
+        new THREE.Float32BufferAttribute(exploredColors, 4)
       );
       reachableExploredGeom.setIndex(exploredIndices);
       reachableExploredGeom.computeBoundingSphere();
@@ -528,7 +564,7 @@ export function createWarbandRenderer(
     for (const part of [bodyPart, bodyOutlinePart, headPart, shieldPart, spearPart, bowPart]) {
       ensureCapacity(part, figures);
     }
-    for (const part of [baseRingPart, polePart, clothPart, ...emblemParts.values()]) ensureCapacity(part, visuals.size);
+    for (const part of [shadowPart, baseRingPart, polePart, clothPart, clothOutlinePart, ...emblemParts.values()]) ensureCapacity(part, visuals.size);
     for (const part of [shipWoodPart, shipSailPart, shipAccentPart]) ensureCapacity(part, ships);
   };
 
@@ -571,6 +607,7 @@ export function createWarbandRenderer(
     for (const part of parts) part.count = 0;
     const nowMs = performance.now();
     let idx = 0;
+    pulseRing.visible = false;
     for (const vis of visuals.values()) {
       const phase = elapsedSeconds * 2.2 + idx * 1.1;
       idx += 1;
@@ -592,6 +629,16 @@ export function createWarbandRenderer(
 
       tmpQuat.setFromAxisAngle(yAxis, 0);
       rootMatrix.compose(vis.root.position, tmpQuat, tmpScale.setScalar(FIGURE_SCALE));
+
+      ringMatrix.makeTranslation(vis.root.position.x, vis.root.position.y + 0.015, vis.root.position.z);
+      writeInstance(shadowPart, ringMatrix);
+      if (vis.isSelected) {
+        const pulse = selectionPulse(elapsedSeconds);
+        pulseRing.visible = true;
+        pulseRing.position.set(vis.root.position.x, vis.root.position.y + 0.04, vis.root.position.z);
+        pulseRing.scale.setScalar(pulse.scale);
+        pulseMat.opacity = pulse.opacity;
+      }
 
       if (vis.embarked) {
         const shipScale = vis.layout.ships.length > 1 ? 0.62 : 0.85;
@@ -639,8 +686,9 @@ export function createWarbandRenderer(
 
       const b = vis.layout.banner;
       writeInstance(polePart, placeLocal(b.x, 0, b.z, 0, 1));
-      const clothMatrix = placeLocal(b.x, 0.7, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1);
+      const clothMatrix = placeLocal(b.x, 0.84, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1);
       writeInstance(clothPart, clothMatrix, vis.primary);
+      writeInstance(clothOutlinePart, clothMatrix);
       writeInstance(emblemParts.get(vis.emblem)!, clothMatrix, vis.accent);
     }
 

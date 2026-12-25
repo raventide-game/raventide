@@ -17,8 +17,8 @@ export interface WarbandLayout {
 export const WARBAND_MAX_FIGURES = 9;
 export const WARBAND_MAX_SHIPS = 3;
 const FIGURES_PER_ROW = 3;
-const FIGURE_SPACING = 0.17;
-const ROW_SPACING = 0.15;
+const FIGURE_SPACING = 0.2;
+const ROW_SPACING = 0.17;
 
 const FIGURE_KIND: Readonly<Record<RegimentKind, FigureKind>> = {
   HUSKARLS: "huskarl",
