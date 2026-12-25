@@ -141,7 +141,7 @@ import {
 import { BattleModal } from "./ui/BattleModal";
 import { recallDeployment } from "./ui/deployMemory";
 import { DilemmaModal } from "./ui/DilemmaModal";
-import { FirstTurnGuide } from "./ui/FirstTurnGuide";
+import { FirstTurnGuide, firstTurnStep } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
@@ -1617,6 +1617,7 @@ export function App() {
     [isMpMatch, gameState, mpQueuedCommands, hexMap, undoLog]
   );
   const undoTopCommand: GameCommand | undefined = undoPlan?.removed;
+  const turnOrders = isMpMatch ? mpQueuedCommands : undoLog?.state === gameState ? undoLog.commands : [];
   const canUndo =
     undoPlan !== null &&
     !advancingTurn &&
@@ -3620,6 +3621,12 @@ export function App() {
 
       <FirstTurnGuide
         turn={gameState.turn}
+        step={firstTurnStep({
+          holdOpen: openSettlement !== null,
+          warbandSelected: selectedWarbandId !== null,
+          hasOrders: turnOrders.length > 0,
+          hasMarched: turnOrders.some((command) => command.type === "MOVE_WARBAND")
+        })}
         holdName={
           humanFaction
             ? (gameState.settlements.find((s) => s.factionId === humanFaction.id && s.isCapital)

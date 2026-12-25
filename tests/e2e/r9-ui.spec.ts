@@ -15,6 +15,23 @@ async function expectGuideBeside(page: Page, panelTestId: string): Promise<void>
   expect(a.y).toBeGreaterThanOrEqual(band.y + band.height);
 }
 
+async function expectGuideBar(page: Page, step: number, clearOf: string[]): Promise<void> {
+  const guide = page.getByTestId("first-turn-guide");
+  const steps = guide.getByRole("listitem");
+  await expect(steps).toHaveCount(1);
+  await expect(steps).toHaveAttribute("value", String(step));
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  expect(await hitAtCentre(page, '[data-testid="first-turn-guide"] li[aria-current]')).toBe(true);
+  const a = (await guide.boundingBox())!;
+  expect(await guide.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  for (const selector of clearOf) {
+    const b = (await page.locator(selector).boundingBox())!;
+    const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    expect(overlapX > 0 && overlapY > 0, `guide over ${selector}`).toBe(false);
+  }
+}
+
 async function hitAtCentre(page: Page, selector: string): Promise<boolean> {
   return page.locator(selector).evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -99,8 +116,7 @@ test("Enter on a resource chip does not plan a march", async ({ page }) => {
 
 for (const size of [
   { width: 1280, height: 720 },
-  { width: 1024, height: 720 },
-  { width: 820, height: 1180 }
+  { width: 1024, height: 720 }
 ]) {
   test(`the first-turn guide stays beside open panels at ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -119,19 +135,106 @@ for (const size of [
   });
 }
 
+const MAP_CONTROLS = ['[data-testid="top-band"]', ".map-minimap", '[data-testid="cam-zoom-in"]'];
+
+for (const size of [
+  { width: 780, height: 560 },
+  { width: 900, height: 560 },
+  { width: 820, height: 1180 }
+]) {
+  test(`the first-turn guide is a bar above both panels at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await startDefaultGame(page);
+    await showCameraControls(page);
+    await openBandPanel(page, "army");
+    await expectGuideBar(page, 1, [...MAP_CONTROLS, '[data-testid="band-panel"]']);
+    await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+    await expect(page.getByTestId("hex-inspector")).toBeVisible();
+    await expectGuideBar(page, 2, [
+      ...MAP_CONTROLS,
+      '[data-testid="band-panel"]',
+      '[data-testid="hex-inspector"]'
+    ]);
+    const inspectorMaxHeight = await page
+      .getByTestId("hex-inspector")
+      .evaluate((el) => parseFloat(getComputedStyle(el).maxHeight));
+    expect(inspectorMaxHeight).toBeGreaterThanOrEqual(size.height - 80 - 140);
+    await page.getByTestId("dismiss-first-turn-guide").click();
+    await expect(page.getByTestId("first-turn-guide")).toHaveCount(0);
+  });
+}
+
+async function expectGuideAboveHold(page: Page): Promise<void> {
+  await openBandPanel(page, "holds");
+  await page.getByTestId("open-settlement-btn").click();
+  await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+  await expectGuideBar(page, 1, [".settlement-modal"]);
+  await expect(page.locator(".settlement-modal")).toBeInViewport({ ratio: 1 });
+  expect(await hitAtCentre(page, '[data-testid="close-settlement-btn"]')).toBe(true);
+  await page.getByTestId("close-settlement-btn").click();
+  await expect(page.getByTestId("settlement-drawer")).toHaveCount(0);
+}
+
+for (const size of [
+  { width: 1280, height: 720 },
+  { width: 900, height: 560 }
+]) {
+  test(`the first-turn guide stays above the hold screen at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await startDefaultGame(page);
+    await expectGuideAboveHold(page);
+  });
+}
+
+test("the first-turn guide follows the player to the next step", async ({ page }) => {
+  await startDefaultGame(page);
+  const current = page.getByTestId("first-turn-guide").locator('[aria-current="step"]');
+  await expect(current).toContainText("Recruit a warband");
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await expect(current).toContainText("Select a warband");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-plan-summary")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(current).toContainText("Press End turn");
+});
+
+test("a short wide screen keeps the first-turn guide below the top band", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await startDefaultGame(page);
+  const guide = page.getByTestId("first-turn-guide");
+  const band = (await page.getByTestId("top-band").boundingBox())!;
+  expect((await guide.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height);
+  await page.getByTestId("dismiss-first-turn-guide").click();
+  await expect(guide).toHaveCount(0);
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  for (const height of [844, 664]) {
-    test(`the first-turn guide stays above open bottom sheets at 390x${height}`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height });
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 390, height: 664 },
+    { width: 320, height: 568 },
+    { width: 740, height: 360 },
+    { width: 667, height: 375 }
+  ]) {
+    test(`the first-turn guide is a bar above open bottom sheets at ${size.width}x${size.height}`, async ({ page }) => {
+      await page.setViewportSize(size);
       await startDefaultGame(page);
       await openBandPanel(page, "army");
-      await expectGuideBeside(page, "band-panel");
+      await expectGuideBar(page, 1, ['[data-testid="top-band"]', '[data-testid="band-panel"]']);
       await page.getByTestId("warband-btn-clan-bjorn-hird").tap();
       await page.getByTestId("band-panel-close").tap();
       await expect(page.getByTestId("hex-inspector")).toBeVisible();
-      await expectGuideBeside(page, "hex-inspector");
+      await expectGuideBar(page, 2, ['[data-testid="top-band"]', '[data-testid="hex-inspector"]']);
+    });
+
+    test(`the first-turn guide stays above the hold screen at ${size.width}x${size.height}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await startDefaultGame(page);
+      await expectGuideAboveHold(page);
     });
   }
 

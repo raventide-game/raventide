@@ -21,6 +21,7 @@ body,
 
 .app-shell {
   --band-height: 44px;
+  --guide-bar: 0px;
   position: relative;
   width: 100%;
   height: 100%;
@@ -60,9 +61,9 @@ body,
 
 .hud-panel {
   position: absolute;
-  top: calc(var(--band-height) + 12px);
+  top: calc(var(--band-height) + var(--guide-bar) + 12px);
   width: 312px;
-  max-height: calc(100vh - var(--band-height) - 78px);
+  max-height: calc(100vh - var(--band-height) - var(--guide-bar) - 78px);
   overflow-y: auto;
   padding: 14px 16px;
   background: rgba(11, 18, 26, 0.84);
@@ -77,7 +78,7 @@ body,
 
 .hud-left {
   left: 16px;
-  max-height: calc(100vh - var(--band-height) - 130px);
+  max-height: calc(100vh - var(--band-height) - var(--guide-bar) - 130px);
 }
 
 .hud-right {
@@ -91,7 +92,7 @@ body,
   top: auto;
   bottom: 104px;
   width: 312px;
-  max-height: calc(100vh - var(--band-height) - 130px);
+  max-height: calc(100vh - var(--band-height) - var(--guide-bar) - 130px);
 }
 
 .band-panel-head {
@@ -252,6 +253,8 @@ body,
   right: 16px;
   bottom: 72px;
   width: 320px;
+  max-height: calc(100vh - var(--band-height) - 80px);
+  overflow-y: auto;
   z-index: 15;
   pointer-events: none;
   padding: 14px 16px;
@@ -262,32 +265,19 @@ body,
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
 }
 
-.app-shell:has(.hud-right) .first-turn-guide > :is(.hud-title, .first-turn-goal) {
-  display: none;
-}
-
-@media (min-width: 780px) {
+@media (min-width: 1024px) {
   .app-shell:has(.hud-right) .first-turn-guide {
     right: 352px;
   }
-}
 
-@media (min-width: 780px) and (max-width: 1023px) {
-  .app-shell:has(.hud-left, .hud-mp):has(.hud-right) .first-turn-guide {
+  .app-shell:has(.hud-right) .first-turn-guide > :is(.hud-title, .first-turn-goal) {
     display: none;
   }
 }
 
-@media (min-width: 780px) and (max-width: 1023px) and (min-height: 600px) {
-  .app-shell:has(.hud-left, .hud-mp):has(.hud-right) .first-turn-guide {
-    display: block;
-    right: 16px;
-    max-height: 200px;
-    overflow-y: auto;
-  }
-
-  .app-shell:has(.first-turn-guide):has(.hud-left, .hud-mp) .hud-right {
-    max-height: calc(100vh - var(--band-height) - 296px);
+@media (max-height: 500px) {
+  .first-turn-guide {
+    pointer-events: auto;
   }
 }
 
@@ -3475,7 +3465,7 @@ body,
     left: 0;
     right: 0;
     width: auto;
-    max-height: 55vh;
+    max-height: min(55vh, calc(100vh - var(--band-height) - var(--guide-bar)));
     border-radius: 12px 12px 0 0;
   }
 
@@ -3504,23 +3494,6 @@ body,
     overflow-y: auto;
     pointer-events: auto;
   }
-
-  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
-    max-height: calc(45vh - var(--band-height) - 16px);
-    padding: 6px 10px;
-  }
-
-  .app-shell:has(.hud-left, .hud-right, .hud-mp)
-    .first-turn-guide
-    > :not(.first-turn-steps) {
-    display: none;
-  }
-
-  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-steps {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.35;
-  }
 }
 
 @media (max-width: 779px) and (max-height: 500px) {
@@ -3528,6 +3501,86 @@ body,
     left: 248px;
     max-height: calc(100vh - var(--band-height) - 88px);
   }
+}
+
+@media (max-width: 1023px) {
+  .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
+    --guide-bar: 56px;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
+    top: calc(var(--band-height) + 4px);
+    right: 16px;
+    bottom: auto;
+    left: 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: auto;
+    max-height: none;
+    padding: 4px 10px;
+    pointer-events: auto;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-steps {
+    flex: 1;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp)
+    :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-steps > li:not([aria-current])) {
+    display: none;
+  }
+}
+
+@media (max-width: 779px) {
+  .app-shell:has(.first-turn-guide):has(.hud-left, .hud-right, .hud-mp) {
+    --guide-bar: 48px;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide {
+    right: 8px;
+    left: 8px;
+  }
+
+  .app-shell:has(.hud-left, .hud-right, .hud-mp) .first-turn-guide > button {
+    display: none;
+  }
+}
+
+.app-shell:has([data-testid="settlement-drawer"]) .first-turn-guide {
+  top: 8px;
+  right: max(2.5vw, calc(50vw - 380px));
+  bottom: auto;
+  left: max(2.5vw, calc(50vw - 380px));
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  max-height: none;
+  padding: 4px 10px;
+  pointer-events: auto;
+}
+
+.app-shell:has([data-testid="settlement-drawer"]) .first-turn-steps {
+  flex: 1;
+  margin: 0;
+}
+
+.app-shell:has([data-testid="settlement-drawer"])
+  :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-steps > li:not([aria-current])) {
+  display: none;
+}
+
+.app-shell:has(.first-turn-guide) [data-testid="settlement-drawer"] {
+  padding: 68px 24px 12px;
+}
+
+.app-shell:has(.first-turn-guide) [data-testid="settlement-drawer"] .settlement-modal {
+  max-height: min(86vh, calc(100vh - 80px));
 }
 
 @media (max-width: 779px) {

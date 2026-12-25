@@ -41,8 +41,11 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Minimap**: the minimap is in the bottom-left corner. It shows explored terrain, territory colours, settlements, villages and the camera view. Click or tap the minimap to move the camera.
 - **First-Turn Guide**: the guide lists three steps on turn 1. It closes after turn 1 or when the player presses *Got it*. The browser remembers *Got it*.
   - The guide is in the bottom-right corner. If no panel is open, the Army and Holds buttons have a highlight ring.
-  - If the inspector opens, the guide shows only the steps and *Got it*, and moves beside the inspector. If the screen is 780–1023 px wide and a left panel is also open, the guide moves below the inspector. If that screen is also less than 600 px high, the guide is hidden.
-  - On phones, the guide is below the top band, so the minimap and the camera buttons stay free. If a panel is open, the guide shows only the steps.
+  - If the inspector opens on a screen of 1024 px or more, the guide shows only the steps and *Got it*, and moves beside the inspector.
+  - If a panel is open on a narrower screen, the guide becomes a bar between the top band and the panels. The bar shows only the current step and *Got it*. On phones, the bar shows only the current step.
+  - If the hold screen is open, the guide is the same bar above the hold screen.
+  - The current step is step 1 while the hold screen is open and before the first order. It is step 2 after the first order or while a warband is selected. It is step 3 after the first march.
+  - On phones without an open panel, the guide is below the top band, so the minimap and the camera buttons stay free.
 - **Victory Paths** (set at match creation; all paths default on). Multiplayer games use the default rules: all paths on and the default renown target.
   - **High King**: a faction wins with a strict majority of the full holds on the map, and at least 3 of them. If the map has fewer than 3 full holds, the faction needs all of them. Full holds of its vassals count for the overlord.
     - With 2 or 3 full holds, a faction needs all of them.
