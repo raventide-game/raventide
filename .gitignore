@@ -56,5 +56,7 @@ playwright-report/
 blob-report/
 playwright/.cache/
 
-# graphify (rebuilt locally by git hooks)
-graphify-out/
+# graphify: only the graph and its report are committed
+graphify-out/*
+!graphify-out/graph.json
+!graphify-out/GRAPH_REPORT.md
