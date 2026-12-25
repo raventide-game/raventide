@@ -9,5 +9,6 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - graphify-out/graph.json and graphify-out/GRAPH_REPORT.md are committed. The other files in graphify-out/ are gitignored.
+- In a new clone, run `graphify hook install`. It installs the git hooks and the `graphify` merge driver that `.gitattributes` names for graph.json. Without the driver, git merges graph.json as text and can leave conflict markers.
 - After a commit that changes files outside graphify-out/, the post-commit hook rebuilds the graph in the background. The two graph files then show as changed. Commit them in a separate `chore: refresh the graphify graph` commit before you push. A commit that changes only graphify-out/ does not start a rebuild, so the tree stays clean.
 - A committed graph.json is rewritten whole on every build, so a large diff to it is expected. Do not flag it as churn, and do not suggest skipping the graph rebuild or its hooks.
