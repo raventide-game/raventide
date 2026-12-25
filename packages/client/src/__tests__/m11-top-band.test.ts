@@ -115,6 +115,12 @@ describe("progress chip description", () => {
     const id = openingTag(markup, "band-progress").match(/aria-describedby="([^"]+)"/)![1];
     expect(markup.split(`id="${id}"`)[1]).toMatch(/^[^>]*>Research 4, \+2 per turn</);
   });
+
+  it("says that no victory path is on in the victory chip description", () => {
+    const { markup } = render({ victoryRows: [] });
+    const id = openingTag(markup, "band-victory").match(/aria-describedby="([^"]+)"/)![1];
+    expect(markup.split(`id="${id}"`)[1]).toMatch(/^[^>]*>No victory path is on</);
+  });
 });
 
 describe("M14 thralls counter", () => {
