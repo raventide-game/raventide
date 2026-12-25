@@ -100,11 +100,15 @@ export function createMinimap(
   };
   const canvas = document.createElement("canvas");
   canvas.className = "map-minimap";
-  canvas.width = MINIMAP_PIXELS;
-  canvas.height = MINIMAP_PIXELS;
+  const { offsetX, offsetY } = layout(extent, MINIMAP_PIXELS);
+  const cropX = Math.floor(offsetX);
+  const cropY = Math.floor(offsetY);
+  canvas.width = MINIMAP_PIXELS - 2 * cropX;
+  canvas.height = MINIMAP_PIXELS - 2 * cropY;
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", "Minimap. Click or tap to move the camera.");
   const ctx = canvas.getContext("2d");
+  ctx?.translate(-cropX, -cropY);
 
   const base = document.createElement("canvas");
   base.width = MINIMAP_PIXELS;
@@ -180,8 +184,8 @@ export function createMinimap(
   const onPointerDown = (ev: PointerEvent): void => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const px = ((ev.clientX - rect.left) / rect.width) * MINIMAP_PIXELS;
-    const py = ((ev.clientY - rect.top) / rect.height) * MINIMAP_PIXELS;
+    const px = ((ev.clientX - rect.left) / rect.width) * canvas.width + cropX;
+    const py = ((ev.clientY - rect.top) / rect.height) * canvas.height + cropY;
     const target = minimapToWorld(extent, MINIMAP_PIXELS, px, py);
     ev.preventDefault();
     ev.stopPropagation();
