@@ -201,6 +201,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
     // 2) Attacker Active Sieges panel: build Ram with cap/cost readout & inline feedback
     await openBandPanel(page, "army");
     const siegeCard = page.getByTestId(`siege-card-${bjornSiege.id}`);
+    await expect(siegeCard).toContainText(/Siege of .* \(\d+ turns?\)/);
     await expect(siegeCard).toContainText("Rams 0/3 · Towers 0/2");
     await page.getByTestId(`build-ram-${bjornSiege.id}`).click();
     await expect(siegeCard).toContainText("Rams 1/3 · Towers 0/2");

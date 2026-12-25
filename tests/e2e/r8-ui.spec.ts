@@ -109,7 +109,7 @@ test("resource chips are buttons, holds use plain tier names, minimap has no let
   await startDefaultGame(page);
   await expect(page.getByRole("button", { name: /^Timber \d+$/ })).toBeVisible();
   await openBandPanel(page, "holds");
-  await expect(page.getByTestId("open-settlement-btn")).toContainText("(Tier 1)");
+  await expect(page.getByTestId("open-settlement-btn")).toContainText("(Hall tier 1)");
   await expect(page.getByTestId("band-panel")).toContainText("Jump the camera");
   const frame = await page.locator(".map-minimap").evaluate((el: HTMLCanvasElement) => {
     const rect = el.getBoundingClientRect();

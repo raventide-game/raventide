@@ -3739,7 +3739,8 @@ export function App() {
                   return (
                     <div key={sg.id} className="regiment-order-row" data-testid={`siege-card-${sg.id}`}>
                       <div className="building-name">
-                        Siege of {target?.name ?? sg.settlementId} (T{sg.turnsUnderSiege})
+                        Siege of {target?.name ?? sg.settlementId} ({sg.turnsUnderSiege}{" "}
+                        {sg.turnsUnderSiege === 1 ? "turn" : "turns"})
                       </div>
                       <div className="building-meta">
                         Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
@@ -3845,7 +3846,7 @@ export function App() {
                     onClick={() => openSettlementDrawer(s.id)}
                   >
                     <span className="hud-wb-name">
-                      Manage {s.name} (Tier {s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
+                      Manage {s.name} (Hall tier {s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
                     </span>
                     <span className="hud-wb-mp">
                       {s.constructions.length > 0
