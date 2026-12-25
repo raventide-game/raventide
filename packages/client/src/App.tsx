@@ -3397,7 +3397,8 @@ export function App() {
           onClick: openProgressionModal
         }}
         religion={{
-          label: humanFaction ? `Faith: ${faithLabel}` : "Religion",
+          label: "Faith",
+          name: humanFaction ? `Faith: ${faithLabel}` : undefined,
           disabled: navDisabled,
           status:
             humanFaction?.religion.christianArrivalTriggered &&

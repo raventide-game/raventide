@@ -24,6 +24,7 @@ const RESOURCE_KEYS = Object.keys(RESOURCE_MEANING) as ResourceKey[];
 
 export interface BandButton {
   label: string;
+  name?: string | undefined;
   status?: string | undefined;
   disabled: boolean;
   badge?: ReactNode;
@@ -390,7 +391,8 @@ export function TopBand({
 }
 
 function BandNavButton({ testId, icon, button }: { testId: string; icon: IconName; button: BandButton }) {
-  const name = button.status ? `${button.label}, ${button.status}` : button.label;
+  const fullName = button.name ?? button.label;
+  const name = button.status ? `${fullName}, ${button.status}` : fullName;
   return (
     <Tooltip content={name}>
       <button

@@ -34,7 +34,7 @@ describe("m12 band icons", () => {
         army: { label: "Army", disabled: false, onClick: noop },
         holds: { label: "Holds", disabled: false, onClick: noop },
         progression: { label: "Progression", status: "8 ready", disabled: false, onClick: noop },
-        religion: { label: "Faith: Cult of Odin", disabled: false, onClick: noop },
+        religion: { label: "Faith", name: "Faith: Cult of Odin", disabled: false, onClick: noop },
         diplomacy: { label: "Diplomacy", disabled: false, onClick: noop },
         saveMenu: null,
         settingsMenu: null
@@ -57,6 +57,7 @@ describe("m12 band icons", () => {
       expect(html).toContain(`aria-label="${name}"`);
     }
     expect(html).toContain('<span class="band-btn-label">Progression</span>');
+    expect(html).toContain('<span class="band-btn-label">Faith</span>');
     expect(html).not.toContain("140 Timber");
   });
 });

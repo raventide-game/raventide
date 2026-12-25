@@ -135,3 +135,11 @@ test.describe("phone", () => {
     await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 });
+
+test("the Faith button shows a short label and keeps the full name", async ({ page }) => {
+  await startDefaultGame(page);
+  const label = page.getByTestId("band-btn-religion").locator(".band-btn-label");
+  await expect(label).toHaveText("Faith");
+  expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(page.getByTestId("band-btn-religion")).toHaveAccessibleName("Faith: Choose Cult");
+});
