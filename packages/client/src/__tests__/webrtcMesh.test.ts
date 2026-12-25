@@ -5036,7 +5036,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       handleIncomingMessage: (from: string, payload: unknown) => void;
     };
     bInternalSameHash.handleIncomingMessage("peer-c", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "DESYNC-SAMEHASH",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -5671,7 +5671,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const peerBSlot = pC.getSnapshot().session!.slots.find((s) => s.peerId === "peer-b")!;
     // TURN_COMMIT STALE_TURN spam MUST NOT trigger auto-resync even from both remote peers!
     pCInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "MP-PARTIAL-LAG",
       type: "TURN_COMMIT",
       turn: 3,
@@ -5680,7 +5680,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       commitHash: "a".repeat(64)
     });
     pCInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "MP-PARTIAL-LAG",
       type: "TURN_COMMIT",
       turn: 3,
@@ -5696,7 +5696,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const aheadChainHash = "4".repeat(64);
     const aheadSlotsHash = "5".repeat(64);
     pCInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "MP-PARTIAL-LAG",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -5710,7 +5710,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Second remote human (2 of 2 = strict majority) attesting exact same (turn, stateHash, chainHash, slotsHash) -> MUST auto-trigger RECONNECT_REQUEST once!
     pCInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "MP-PARTIAL-LAG",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -5727,7 +5727,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Second message for the SAME ahead turn 3 MUST NOT trigger a duplicate RECONNECT_REQUEST loop!
     pCInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "MP-PARTIAL-LAG",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -6224,7 +6224,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // STALE_TURN TURN_COMMIT spam from peer-b & peer-c MUST NOT auto-trigger RECONNECT_REQUEST!
     aInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P8-MP-MAJ",
       type: "TURN_COMMIT",
       turn: 50,
@@ -6233,7 +6233,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       commitHash: "1".repeat(64)
     });
     aInternal.handleIncomingMessage("peer-c", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P8-MP-MAJ",
       type: "TURN_COMMIT",
       turn: 50,
@@ -6250,7 +6250,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const c50 = "6".repeat(64);
     const s50 = "7".repeat(64);
     aInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P8-MP-MAJ",
       type: "STATE_HASH_ACK",
       turn: 50,
@@ -6265,7 +6265,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Second remote human peer-c attesting identical (50, h50, c50, s50) -> strict majority (2/2) MUST trigger session.requestReconnect()!
     aInternal.handleIncomingMessage("peer-c", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P8-MP-MAJ",
       type: "STATE_HASH_ACK",
       turn: 50,
@@ -6710,7 +6710,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 1. Single-peer and multi-peer STALE_TURN (TURN_COMMIT) spam MUST NEVER auto-trigger RECONNECT_REQUEST!
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "TURN_COMMIT",
       turn: 10,
@@ -6719,7 +6719,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       commitHash: "a".repeat(64)
     });
     cInternal.handleIncomingMessage("peer-d", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "TURN_COMMIT",
       turn: 10,
@@ -6732,7 +6732,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2. Evicted peer-a bogus Turn 99 STATE_HASH_ACK + minority/disagreeing STATE_HASH_ACKs MUST NOT trigger or poison majority!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 99,
@@ -6742,7 +6742,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       slotsHash: "f".repeat(64)
     });
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -6753,7 +6753,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     });
     // Disagreeing stateHash from peer-a on Turn 2 -> NO strict majority!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -6767,7 +6767,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 3. Strict majority (peer-b + peer-d = 2/3 remote humans) attesting exact same (turn: 2, stateHash, chainHash, slotsHash) at Turn T + 1!
     cInternal.handleIncomingMessage("peer-d", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -6784,7 +6784,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Duplicate Turn 2 ACK MUST NOT trigger another RECONNECT_REQUEST
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -6805,7 +6805,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 5. Majority advances to Turn T + 2 (Turn 3) -> MUST auto-trigger RECONNECT_REQUEST again!
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -6817,7 +6817,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // Still only 1 peer at Turn 3 -> no extra request yet
     expect(countReconnectReqs()).toBe(2);
     cInternal.handleIncomingMessage("peer-d", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P9-BFT-MP",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -7077,7 +7077,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // Honest {peer-b, peer-d} attest Turn 2, AND evicted peer-a echoes the EXACT same Turn 2 STATE_HASH_ACK!
     for (const pid of ["peer-a", "peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P11-FAILOVER",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7169,7 +7169,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-a, peer-b, peer-d} attest Turn 2 with preEvictSlotsHash -> peer-a is coordinator, triggers 1st RECONNECT_REQUEST
     for (const pid of ["peer-a", "peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P12-KEY-RESYNC",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7184,7 +7184,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2. peer-a stalls (stays CONNECTED on transport!). {peer-b, peer-d} evict peer-a on Turn 2 and broadcast updated Turn 2 STATE_HASH_ACK with postEvictSlotsHash!
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P12-KEY-RESYNC",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -7197,7 +7197,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     expect(countReconnectReqs()).toBe(1);
 
     cInternal.handleIncomingMessage("peer-d", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P12-KEY-RESYNC",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -7211,7 +7211,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 3. Duplicate ACK with identical (turn, postEvictSlotsHash, peer-b) MUST NOT spam another RECONNECT_REQUEST
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P12-KEY-RESYNC",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -7339,7 +7339,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Single opponent peer-b sends ahead Turn 2 STATE_HASH_ACK to active host peer-a
     aInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P13-2P-NO-RESYNC",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -7408,7 +7408,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 1. Rogue peer-d puts BOTH ctrlA and ctrlB into DESYNCED at Turn 1
     const bogusDeltaAck = {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P13-DESYNC-CLR",
       type: "STATE_HASH_ACK",
       turn: 1,
@@ -7552,7 +7552,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       const divergedChain = "b".repeat(64);
       const divergedSlots = "c".repeat(64);
       cSess.handleMessage("peer-a", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-VOTE",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7562,7 +7562,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
         slotsHash: divergedSlots
       });
       cSess.handleMessage("peer-b", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-VOTE",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7574,7 +7574,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
       // Deliver peer-a's Turn 1 takeover vote for peer-d to C (1/3 vote)
       cSess.handleMessage("peer-a", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-VOTE",
         type: "VOTE_BOT_TAKEOVER",
         turn: 1,
@@ -7622,7 +7622,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       cSess.handleMessage("peer-b", bC);
       cSess.handleMessage("peer-d", dC);
       cSess.handleMessage("peer-a", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-COMMIT2",
         type: "TURN_REVEAL",
         turn: 1,
@@ -7632,7 +7632,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
         nonce: aNonce
       });
       cSess.handleMessage("peer-b", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-COMMIT2",
         type: "TURN_REVEAL",
         turn: 1,
@@ -7642,7 +7642,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
         nonce: bNonce
       });
       cSess.handleMessage("peer-d", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-COMMIT2",
         type: "TURN_REVEAL",
         turn: 1,
@@ -7657,7 +7657,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       const divergedChain = "b".repeat(64);
       const divergedSlots = "c".repeat(64);
       cSess.handleMessage("peer-a", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-COMMIT2",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7667,7 +7667,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
         slotsHash: divergedSlots
       });
       cSess.handleMessage("peer-b", {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P13-MIN1-COMMIT2",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7748,7 +7748,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 1. Byzantine coordinator peer-a forces peer-b into DESYNCED at Turn 1 without majority attestation
     bInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P14-DESYNC-BOUNCE",
       type: "STATE_HASH_ACK",
       turn: 1,
@@ -7827,7 +7827,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Transition PLANNING -> unattested DESYNCED via mismatching Turn 1 STATE_HASH_ACK from peer-a
     bInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P15-DISARM-DESYNC",
       type: "STATE_HASH_ACK",
       turn: 1,
@@ -7906,7 +7906,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 (coordinatorPeerId initially peer-b) -> fires RECONNECT_REQUEST #1
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P15-DEDUP-KEY",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -7921,7 +7921,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2. peer-a's Turn 2 STATE_HASH_ACK promotes att.coordinatorPeerId from peer-b to peer-a -> Pass 23 MAJOR #2 re-emits RECONNECT_REQUEST #2 (deduplicated) and updates lastAutoResyncKey
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P15-DEDUP-KEY",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -7935,7 +7935,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2b. Duplicate Turn 2 ACK with unchanged coordinatorPeerId MUST NOT fire RECONNECT_REQUEST #3
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P15-DEDUP-KEY",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8016,7 +8016,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 (t2StateA, t2ChainA, t2Slots) -> fires RECONNECT_REQUEST #1
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P16-STALE-COORD",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8043,7 +8043,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 3. Lagging coordinator peer-a catches up to Turn 2 and sends STATE_HASH_ACK matching att -> MUST re-trigger RECONNECT_REQUEST #2!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P16-STALE-COORD",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8056,7 +8056,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 4. Another duplicate Turn 2 ACK from peer-a does NOT re-trigger again!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P16-STALE-COORD",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8078,7 +8078,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const t2ChainB = "5".repeat(64);
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P16-STALE-COORD",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8153,7 +8153,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 -> RECONNECT_REQUEST #1 (att.coordinatorPeerId = peer-b, local expected = peer-a)
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P17-STALE-LIMIT",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8168,7 +8168,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 2. Non-slot unknown peer sends stale Turn 1 SNAPSHOT_SYNC -> rejected, MUST NOT be tracked in staleSnapshotPeersForResync!
     //    Eligible non-coordinator peer-d IS tracked (Pass 26 M4 for f+1 responders) and gets 1 capped retry!
     const strangerSnap1 = {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-STALE-LIMIT",
       type: "SNAPSHOT_SYNC",
       fromCoordinatorId: "peer-stranger",
@@ -8180,7 +8180,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     };
     cInternal.handleIncomingMessage("peer-stranger", strangerSnap1);
     cInternal.handleIncomingMessage("peer-stranger", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-STALE-LIMIT",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8200,7 +8200,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       .outbound.find((m) => m.type === "SNAPSHOT_SYNC")!;
     cInternal.handleIncomingMessage("peer-a", aSnap1);
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-STALE-LIMIT",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8214,7 +8214,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 4. Coordinator peer-a sends stale Turn 1 SNAPSHOT_SYNC a SECOND time + matching Turn 2 ACK for SAME attKey -> MUST be capped at 1 retry!
     cInternal.handleIncomingMessage("peer-a", aSnap1);
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-STALE-LIMIT",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8230,7 +8230,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const t3Chain = "8".repeat(64);
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P17-STALE-LIMIT",
         type: "STATE_HASH_ACK",
         turn: 3,
@@ -8243,7 +8243,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     expect(countReconnectReqs()).toBe(3);
     cInternal.handleIncomingMessage("peer-a", aSnap1);
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-STALE-LIMIT",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -8301,7 +8301,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     cInternal.handlePeerDisconnected("peer-a");
     ctrlC.voteBotTakeover("clan-bjorn");
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P17-BOT-RECONN",
       type: "VOTE_BOT_TAKEOVER",
       turn: 1,
@@ -8386,7 +8386,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 -> coordinatorPeerId = peer-b -> RECONNECT_REQUEST #1
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P23-COORD-KEY",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8401,7 +8401,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2. peer-a's Turn 2 ACK arrives -> promotes coordinatorPeerId to peer-a -> session re-emits RECONNECT_REQUEST #2 (deduplicated, not 3!) and attKey updates!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P23-COORD-KEY",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8415,7 +8415,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 3. Duplicate Turn 2 ACK from peer-a does NOT fire RECONNECT_REQUEST #3
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P23-COORD-KEY",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8503,7 +8503,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     //    Because session was ALREADY awaitingReconnectSync, session.handleMessage("peer-d", ack2) emits RECONNECT_REQUEST directly
     //    -> sessionEmittedReconnect === true!
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P23-SESS-EMIT",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8515,7 +8515,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     expect(countReconnectReqs()).toBe(reqCountBefore);
 
     cInternal.handleIncomingMessage("peer-d", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P23-SESS-EMIT",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8597,7 +8597,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 -> coord = peer-b -> RECONNECT_REQUEST #1
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P24-OSC-CAP",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8616,7 +8616,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 2. peer-a sends matching Turn 2 ACK -> coord flips to peer-a (RECONNECT_REQUEST #2),
     //    AND retriedStaleResyncPeers MUST NOT be cleared because staleBaseKey did NOT change!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P24-OSC-CAP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8631,7 +8631,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 3. Oscillating peer-a's slotsHash flips coord back to peer-b (already in seenAutoResyncKeys!)
     //    and then back to peer-a (already in seenAutoResyncKeys!) -> ZERO extra RECONNECT_REQUESTs & retriedStaleResyncPeers preserved!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P24-OSC-CAP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8641,7 +8641,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       slotsHash: "d".repeat(64)
     });
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P24-OSC-CAP",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -8731,7 +8731,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // Diverged peer-c sends RECONNECT_REQUEST(lastTurn=2, wrong lastChainHash) to peer-a at Turn 4
     const cFactionId = ctrlA.getSnapshot().session!.slots.find((s) => s.peerId === "peer-c")!.factionId;
     aInternal.handleIncomingMessage("peer-c", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P24-UNICAST",
       type: "RECONNECT_REQUEST",
       peerId: "peer-c",
@@ -8823,7 +8823,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
             poisonedBravo = true;
             // First poison peer-b into DESYNCED at Turn 1 with a bogus Turn 1 ACK!
             origCSendToPeer("peer-b", {
-              protocolVersion: 3,
+              protocolVersion: 4,
               roomId: "P25-AUTO-UNFREEZE",
               type: "STATE_HASH_ACK",
               turn: 1,
@@ -8914,7 +8914,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. Form Turn 2 majority via {peer-b, peer-d}
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P25-STALE-KEY",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -8933,7 +8933,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 2. peer-b sends Turn 3 ACK (1/3), then peer-a sends Turn 3 ACK -> forms Turn 3 majority (NEW staleBaseKey!)
     cInternal.handleIncomingMessage("peer-b", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P25-STALE-KEY",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -8943,7 +8943,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
       slotsHash: t3Slots
     });
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P25-STALE-KEY",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -9018,7 +9018,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     //    Connected Byzantine peer-alpha blackholes RECONNECT_REQUEST #1.
     for (const pid of ["peer-alpha", "peer-charlie"] as const) {
       dInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P26-M4-RESPONDER",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -9042,7 +9042,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 3. Peer-bravo catches up and sends matching Turn 2 STATE_HASH_ACK -> peer-delta MUST retry RECONNECT_REQUEST #2!
     dInternal.handleIncomingMessage("peer-bravo", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P26-M4-RESPONDER",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -9115,7 +9115,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer-b, peer-d} attest Turn 2 -> RECONNECT_REQUEST #1
     for (const pid of ["peer-b", "peer-d"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P26-N1-OSCILLATE",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -9137,7 +9137,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 2. peer-a sends stale Turn 1 SNAPSHOT_SYNC + Turn 2 ACK -> RECONNECT_REQUEST #2 (uses up peer-a's 1 retry for base2)
     cInternal.handleIncomingMessage("peer-a", aSnap1);
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P26-N1-OSCILLATE",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -9151,7 +9151,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 3. Attacker oscillates majority to Turn 3 ({peer-a, peer-b}) -> RECONNECT_REQUEST #3, then breaks Turn 3 by having peer-a overwrite Turn 3 ACK with conflicting hash so majority drops back to Turn 2!
     for (const pid of ["peer-a", "peer-b"] as const) {
       cInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P26-N1-OSCILLATE",
         type: "STATE_HASH_ACK",
         turn: 3,
@@ -9165,7 +9165,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // Break Turn 3 majority -> highestMajority falls back to Turn 2!
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P26-N1-OSCILLATE",
       type: "STATE_HASH_ACK",
       turn: 3,
@@ -9178,7 +9178,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 4. Now peer-a sends ANOTHER stale Turn 1 SNAPSHOT_SYNC + Turn 2 ACK -> MUST emit ZERO extra RECONNECT_REQUESTs!
     cInternal.handleIncomingMessage("peer-a", aSnap1);
     cInternal.handleIncomingMessage("peer-a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P26-N1-OSCILLATE",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -9424,7 +9424,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     // 1. {peer:c, peer:a} attest Turn 2 -> RECONNECT_REQUEST #1
     for (const pid of ["peer:c", "peer:a"] as const) {
       dInternal.handleIncomingMessage(pid, {
-        protocolVersion: 3,
+        protocolVersion: 4,
         roomId: "P27-N1-COLON",
         type: "STATE_HASH_ACK",
         turn: 2,
@@ -9462,7 +9462,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
 
     // 4. 'x:peer:a' catches up with matching Turn 2 ACK -> triggers a fresh retry RECONNECT_REQUEST!
     dInternal.handleIncomingMessage("x:peer:a", {
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P27-N1-COLON",
       type: "STATE_HASH_ACK",
       turn: 2,
@@ -9545,7 +9545,7 @@ describe("M9 MultiplayerController security and reconnect fixes", () => {
     const noFoxSlotsHash = computeSlotsHash(mBSess.getSnapshot().slots);
     const turn1Entry = mBSess.getSnapshot().turnHashChain[0]!;
     const makeNoFoxAck1 = (peerId: string) => ({
-      protocolVersion: 3,
+      protocolVersion: 4,
       roomId: "P28-M4-CLIENT",
       type: "STATE_HASH_ACK" as const,
       turn: 1,

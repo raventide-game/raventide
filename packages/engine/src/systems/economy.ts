@@ -84,6 +84,8 @@ export interface HallTierSpec {
 }
 
 export const GRANARY_OVERFLOW_FOOD_PER_SILVER = 2;
+export const HOARD_UPKEEP_FREE_SILVER = 3000;
+export const HOARD_UPKEEP_DIVISOR = 10;
 
 export const HALL_TIER_SPECS: Readonly<Record<HallTier, HallTierSpec>> = {
   1: {
@@ -2062,6 +2064,13 @@ export function resolveEconomyAndSeasonTurn(
         ...fState,
         research: assertSafeInt(fState.research + resGain, `research (${fId})`)
       });
+    }
+  }
+
+  for (const [fId, fState] of factionMap.entries()) {
+    const upkeep = Math.floor(Math.max(0, fState.treasury.silver - HOARD_UPKEEP_FREE_SILVER) / HOARD_UPKEEP_DIVISOR);
+    if (upkeep > 0) {
+      factionMap.set(fId, { ...fState, treasury: { ...fState.treasury, silver: fState.treasury.silver - upkeep } });
     }
   }
 

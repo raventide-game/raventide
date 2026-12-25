@@ -6,6 +6,7 @@ import {
   hexDistance,
   HexMap,
   isLandPassable,
+  resolveEconomyAndSeasonTurn,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
   type AxialCoord,
@@ -176,5 +177,19 @@ describe("treaty proposal cooldown", () => {
         .filter((c) => c.type === "PROPOSE_TREATY");
     expect(proposalsAt(25)).toEqual([]);
     expect(proposalsAt(10).length).toBeGreaterThan(0);
+  });
+});
+
+describe("hoard upkeep", () => {
+  const silverAfterMonth = (silver: number): number => {
+    const faction = game(["MERCHANT_JARL", "MERCHANT_JARL"]).factions[0]!;
+    const factionMap = new Map([[faction.id, { ...faction, treasury: { ...faction.treasury, silver } }]]);
+    resolveEconomyAndSeasonTurn(10, "Summer", 1, "Summer", factionMap, [], [], []);
+    return factionMap.get(faction.id)!.treasury.silver;
+  };
+
+  it("takes a tenth of the silver above 3000 each month", () => {
+    expect(silverAfterMonth(3000)).toBe(3000);
+    expect(silverAfterMonth(13_000)).toBe(12_000);
   });
 });
