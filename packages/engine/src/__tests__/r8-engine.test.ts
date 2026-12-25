@@ -129,7 +129,7 @@ describe("bot sieges and field battles", () => {
 });
 
 describe("bot siege strength", () => {
-  const camped = (attackers: number, besieging: boolean): GameState => {
+  const camped = (attackers: number, besieging: boolean, rationing: "FULL" | "STARVATION" = "FULL"): GameState => {
     const base = rich(game(["BERSERKER_RAIDER", "MERCHANT_JARL"]));
     const hold = base.settlements.find((s) => s.factionId === "bot1")!;
     const moved = withWarbandAt(base, "bot0-hird", landNeighbor(hold.coord));
@@ -146,7 +146,9 @@ describe("bot siege strength", () => {
       },
       30
     );
-    return besieging ? besiegedBy(state, hold.id) : state;
+    if (!besieging) return state;
+    const sieged = besiegedBy(state, hold.id);
+    return { ...sieged, sieges: sieged.sieges.map((sg) => ({ ...sg, rationing })) };
   };
   const planned = (state: GameState) =>
     new TsBotPlanner().planFactionTurn(state, map, "bot0").map((c) => c.type);
@@ -158,6 +160,19 @@ describe("bot siege strength", () => {
 
   it("builds no siege equipment when the besieger can already storm the hold", () => {
     expect(planned(camped(500, true))).not.toContain("BUILD_SIEGE_EQUIPMENT");
+  });
+
+  it("judges the need for equipment with the rationing of the real siege", () => {
+    const builds = (n: number, rationing: "FULL" | "STARVATION") =>
+      planned(camped(n, true, rationing)).includes("BUILD_SIEGE_EQUIPMENT");
+    const counts = Array.from({ length: 100 }, (_, i) => (i + 1) * 5);
+    expect(counts.some((n) => builds(n, "FULL") && !builds(n, "STARVATION"))).toBe(true);
+  });
+
+  it("plans a turn for a siege whose besieger is gone", () => {
+    const state = camped(500, true);
+    const orphan = { ...state, warbands: state.warbands.filter((w) => w.id !== "bot0-hird") };
+    expect(() => planned(orphan)).not.toThrow();
   });
 });
 

@@ -527,30 +527,12 @@ function applyReplayedOrders(
   }
 }
 
-function siegeRatio(
-  state: GameState,
-  map: HexMap,
-  warbandId: string,
-  hold: Settlement,
-  rams: number,
-  towers: number
-): number {
-  const siege: SiegeState = {
-    id: `siege-${hold.id}-t${state.turn}`,
-    settlementId: hold.id,
-    besiegerFactionId: state.warbands.find((w) => w.id === warbandId)!.factionId,
-    besiegerWarbandId: warbandId,
-    turnsUnderSiege: 0,
-    rationing: "FULL",
-    coastalBlockaded: false,
-    rams,
-    towers
-  };
+function siegeRatio(state: GameState, map: HexMap, siege: SiegeState): number {
   try {
     const strengths = computeBattleStrengths(buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL"));
     return strengths.attacker / strengths.defender;
   } catch {
-    return Infinity;
+    return hasSiegeDefenders(state, siege) ? 0 : Infinity;
   }
 }
 
@@ -1743,7 +1725,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
       if (
         sgTarget &&
-        siegeRatio(state, map, sg.besiegerWarbandId, sgTarget, sg.rams, sg.towers) >=
+        siegeRatio(state, map, sg) >=
           profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO
       ) {
         continue;
@@ -1931,18 +1913,21 @@ export class TsBotPlanner implements IBotPlanner {
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&
             !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id);
           const canSiege =
-            siegeRatio(
-              state,
-              map,
-              wb.id,
-              adjEnemy,
-              SIEGE_EQUIPMENT_SPECS.RAM.maxCount,
-              SIEGE_EQUIPMENT_SPECS.TOWER.maxCount
-            ) >= profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO &&
             adjEnemy.lastPillagedTurn !== state.turn &&
             !shadow.pillagedSettlementIds.has(adjEnemy.id) &&
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&
-            !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id);
+            !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id) &&
+            siegeRatio(state, map, {
+              id: `siege-${adjEnemy.id}-t${state.turn}`,
+              settlementId: adjEnemy.id,
+              besiegerFactionId: factionId,
+              besiegerWarbandId: wb.id,
+              turnsUnderSiege: 0,
+              rationing: "FULL",
+              coastalBlockaded: false,
+              rams: SIEGE_EQUIPMENT_SPECS.RAM.maxCount,
+              towers: SIEGE_EQUIPMENT_SPECS.TOWER.maxCount
+            }) >= profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO;
 
           const preferPillage =
             canPillage &&
