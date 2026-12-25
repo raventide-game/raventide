@@ -24,6 +24,22 @@ test.describe("phone", () => {
   });
 });
 
+test.describe("tablet", () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test("the settings menu is not clipped by the band", async ({ page }) => {
+    await startDefaultGame(page);
+    await openBandSettings(page);
+    const close = page.getByTestId("band-menu-settings-close");
+    const box = (await close.boundingBox())!;
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x!, y!)?.closest("[data-testid]")?.getAttribute("data-testid"),
+      [box.x + box.width / 2, box.y + box.height / 2]
+    );
+    expect(hit).toBe("band-menu-settings-close");
+  });
+});
+
 test("desktop band buttons are labelled and at least 36px", async ({ page }) => {
   await startDefaultGame(page);
   for (const id of ["undo-btn", "band-btn-army", "band-btn-holds", "band-btn-settings"]) {
@@ -45,6 +61,10 @@ test("the first-turn guide sits in a corner and rings the matching buttons", asy
   const ring = (id: string) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).animationName);
   expect(await ring("band-btn-army")).toBe("guide-pulse");
   expect(await ring("band-btn-holds")).toBe("guide-pulse");
+  await openBandPanel(page, "army");
+  expect(await ring("band-btn-army")).toBe("none");
+  await page.getByTestId("band-panel-close").click();
+  expect(await ring("band-btn-army")).toBe("guide-pulse");
   await page.getByTestId("dismiss-first-turn-guide").click();
   expect(await ring("band-btn-army")).toBe("none");
 });

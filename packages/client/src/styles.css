@@ -257,7 +257,8 @@ body,
   display: none;
 }
 
-.app-shell:has(.first-turn-guide) :is([data-testid="band-btn-army"], [data-testid="band-btn-holds"]) {
+.app-shell:has(.first-turn-guide):not(:has(.hud-left, .hud-right, .hud-mp))
+  :is([data-testid="band-btn-army"], [data-testid="band-btn-holds"]) {
   box-shadow: 0 0 0 2px #e7c58a;
   animation: guide-pulse 1.6s ease-in-out infinite;
 }
@@ -3474,7 +3475,7 @@ body,
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 779px) {
   .band-actions {
     flex-wrap: wrap;
     justify-content: center;
