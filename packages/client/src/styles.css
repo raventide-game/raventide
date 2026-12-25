@@ -32,6 +32,11 @@ body,
   }
 }
 
+:focus-visible {
+  outline: 2px solid #e7c58a;
+  outline-offset: 2px;
+}
+
 .canvas-host {
   position: absolute;
   inset: var(--band-height) 0 0 0;
@@ -235,10 +240,9 @@ body,
 
 .first-turn-guide {
   position: absolute;
-  top: calc(var(--band-height) + 12px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: clamp(240px, calc(100vw - 720px), 420px);
+  right: 16px;
+  bottom: 72px;
+  width: 320px;
   z-index: 15;
   pointer-events: none;
   padding: 14px 16px;
@@ -247,6 +251,21 @@ body,
   border-radius: 10px;
   color: #e8dcc4;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+.app-shell:has(.hud-right) .first-turn-guide {
+  display: none;
+}
+
+.app-shell:has(.first-turn-guide) :is([data-testid="band-btn-army"], [data-testid="band-btn-holds"]) {
+  box-shadow: 0 0 0 2px #e7c58a;
+  animation: guide-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes guide-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(231, 197, 138, 0.25);
+  }
 }
 
 .first-turn-guide .hud-title {
@@ -2917,10 +2936,60 @@ body,
 }
 
 .band-btn-icon {
-  min-width: 34px;
-  min-height: 30px;
+  min-width: 36px;
+  min-height: 36px;
   justify-content: center;
   padding: 6px 8px;
+}
+
+.top-band:has(.band-menu:not([hidden])) {
+  z-index: 20;
+}
+
+.band-btn-label {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .band-actions {
+    gap: 2px;
+  }
+
+  .band-btn-icon {
+    position: relative;
+    flex-direction: column;
+    gap: 1px;
+    padding: 2px 3px;
+  }
+
+  .band-btn-label {
+    display: block;
+    max-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.62rem;
+    line-height: 1.2;
+  }
+
+  .band-btn-icon .hud-ready-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+  }
+
+  .top-band .band-turn {
+    left: calc(100% + 4px);
+    width: max-content;
+    max-width: 120px;
+    font-size: 0.7rem;
+  }
+
+  .top-band .band-calendar {
+    display: block;
+    padding: 2px 4px;
+    white-space: normal;
+    line-height: 1.2;
+  }
 }
 
 .band-btn-primary {
@@ -3385,6 +3454,45 @@ body,
     max-width: calc(100vw - 16px);
     transform: none;
     overflow-x: auto;
+  }
+}
+
+@media (max-width: 779px) {
+  .first-turn-guide {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 40vh;
+    overflow-y: auto;
+    border-radius: 12px 12px 0 0;
+    pointer-events: auto;
+  }
+
+  .app-shell:has(.hud-left, .hud-mp) .first-turn-guide {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .band-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .band-menu {
+    position: fixed;
+    top: calc(var(--band-height) + 4px);
+    right: 8px;
+    max-height: calc(100vh - var(--band-height) - 16px);
+    overflow-y: auto;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 409px) {
+  .app-shell {
+    --band-height: 192px;
   }
 }
 

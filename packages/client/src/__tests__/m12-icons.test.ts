@@ -56,7 +56,7 @@ describe("m12 band icons", () => {
     ]) {
       expect(html).toContain(`aria-label="${name}"`);
     }
-    expect(html).not.toContain(">Progression<");
+    expect(html).toContain('<span class="band-btn-label">Progression</span>');
     expect(html).not.toContain("140 Timber");
   });
 });

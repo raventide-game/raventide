@@ -312,6 +312,7 @@ export function TopBand({
             onClick={undo.disabled ? undefined : undo.onClick}
           >
             <Icon name="undo" />
+            <span className="band-btn-label">Undo</span>
           </button>
         </Tooltip>
         <div className="band-menu-anchor">
@@ -325,6 +326,7 @@ export function TopBand({
               onClick={() => toggleMenu("save")}
             >
               <Icon name="save" />
+              <span className="band-btn-label">Save / Load</span>
             </button>
           </Tooltip>
           {openMenu === "save" && (
@@ -359,6 +361,7 @@ export function TopBand({
               onClick={() => toggleMenu("settings")}
             >
               <Icon name="settings" />
+              <span className="band-btn-label">Settings</span>
             </button>
           </Tooltip>
           <div className="band-menu" data-testid="band-menu-settings" hidden={openMenu !== "settings"}>
@@ -393,6 +396,7 @@ function BandNavButton({ testId, icon, button }: { testId: string; icon: IconNam
         onClick={button.onClick}
       >
         <Icon name={icon} />
+        <span className="band-btn-label">{button.label}</span>
         {button.badge}
       </button>
     </Tooltip>
