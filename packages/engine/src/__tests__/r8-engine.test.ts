@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  adjustDiplomaticTrust,
   applyTurnBatch,
   createInitialState,
   getFoundingSiteBlock,
@@ -177,23 +178,64 @@ describe("bot siege strength", () => {
 });
 
 describe("treaty proposal cooldown", () => {
-  it("does not repeat a proposal to a faction right after a rejection", () => {
-    const base = { ...game(["MERCHANT_JARL", "MERCHANT_JARL"]), turn: 30 };
-    const proposalsAt = (lastActionTurn: number, treaties: readonly "TRADE_PACT"[] = []) =>
-      new TsBotPlanner()
-        .planFactionTurn(
-          {
-            ...base,
-            factions: [...base.factions, { ...base.factions[1]!, id: "bot2" }],
-            diplomaticRelations: base.diplomaticRelations.map((r) => ({ ...r, lastActionTurn, treaties }))
-          },
-          map,
-          "bot0"
-        )
-        .filter((c) => c.type === "PROPOSE_TREATY");
-    expect(proposalsAt(25)).toEqual([]);
-    expect(proposalsAt(10).length).toBeGreaterThan(0);
-    expect(proposalsAt(25, ["TRADE_PACT"]).length).toBeGreaterThan(0);
+  const threeWay = (): GameState => ({
+    ...game(["MERCHANT_JARL", "MERCHANT_JARL", "MERCHANT_JARL"]),
+    turn: 30
+  });
+  const proposals = (state: GameState) =>
+    new TsBotPlanner()
+      .planFactionTurn(state, map, "bot0")
+      .flatMap((c) => (c.type === "PROPOSE_TREATY" ? [c] : []));
+
+  it("leaves a faction alone after its rejection while the two have no treaty", () => {
+    const base = threeWay();
+    const first = proposals(base);
+    expect(first.length).toBeGreaterThan(0);
+    const offered = applyTurnBatch(base, { turn: base.turn, commands: first }, map).state;
+    const answers: GameCommand[] = offered.diplomaticProposals.map((p) => ({
+      type: "RESPOND_TREATY",
+      factionId: p.toFactionId,
+      proposalId: p.id,
+      accept: false
+    }));
+    const rejected = applyTurnBatch(offered, { turn: offered.turn, commands: answers }, map).state;
+    const refusers = new Set(first.map((c) => c.targetFactionId));
+    expect(proposals(rejected).filter((c) => refusers.has(c.targetFactionId))).toEqual([]);
+    const withTreaty = {
+      ...rejected,
+      diplomaticRelations: rejected.diplomaticRelations.map((r) => ({ ...r, treaties: ["TRADE_PACT" as const] }))
+    };
+    expect(proposals(withTreaty).length).toBeGreaterThan(0);
+  });
+
+  it("does not delay a peace proposal during a war", () => {
+    const base = game(["STEADFAST_BUILDER", "BERSERKER_RAIDER"]);
+    const state: GameState = {
+      ...base,
+      turn: 35,
+      warbands: base.warbands.map((w) =>
+        w.factionId === "bot0" ? { ...w, regiments: w.regiments.slice(0, 1).map((r) => ({ ...r, count: 1 })) } : w
+      ),
+      diplomaticRelations: base.diplomaticRelations.map((r) => ({
+        ...r,
+        status: "WAR" as const,
+        warStartedTurn: 30,
+        lastActionTurn: 30
+      }))
+    };
+    expect(proposals(state).map((c) => c.treaty)).toContain("PEACE_TREATY");
+    const refused = {
+      ...state,
+      diplomaticRelations: state.diplomaticRelations.map((r) => ({ ...r, lastActionTurn: 33 }))
+    };
+    expect(proposals(refused)).toEqual([]);
+  });
+
+  it("does not restart when a third party sours the trust of a pair", () => {
+    const relations = game(["MERCHANT_JARL", "MERCHANT_JARL"]).diplomaticRelations;
+    const [soured] = adjustDiplomaticTrust(relations, "bot0", "bot1", -10, 30);
+    expect(soured!.trust).toBe(relations[0]!.trust - 10);
+    expect(soured!.lastActionTurn).toBe(0);
   });
 });
 

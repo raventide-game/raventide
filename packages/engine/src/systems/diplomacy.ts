@@ -993,8 +993,7 @@ export function adjustDiplomaticTrust(
   }
   const nextRel: DiplomaticRelation = {
     ...rel,
-    trust: clampTrust(rel.trust + delta),
-    lastActionTurn: currentTurn
+    trust: clampTrust(rel.trust + delta)
   };
   return replaceRelation(relations, nextRel);
 }

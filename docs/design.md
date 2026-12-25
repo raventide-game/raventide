@@ -290,7 +290,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Bot Siege Equipment**: A bot builds equipment only while the current equipment does not reach the assault ratio.
 - **Bot Besiegers**: A bot does not attack a field warband if the predicted battle ends its own siege.
 - **Bot Founding Check**: Before a bot founds, it applies the earlier orders of the turn. It founds only if the source hold still has enough food and Karls.
-- **Bot Proposals**: A bot sends no proposal to a faction for 20 turns after the last diplomatic action between the two. This rule applies only while the two have no treaty.
+- **Bot Proposals**: A bot sends no proposal to a faction for 20 turns after the last diplomatic action between the two. This rule applies only while the two have no treaty. A war declaration does not start this wait. A rejected peace proposal starts it. A trust change from a covert operation does not start this wait.
 - **Bot Queued Orders**: A bot plans with the queued orders of the factions that act before it in the turn. It predicts the result of each queued battle and assault. For this, it replays the earlier orders with the rules of the turn:
   - If a queued assault captures a hold, the bot gives no orders for that hold.
   - If a queued battle or assault ends a siege, the bot gives no orders for that siege. This includes a siege that another queued order starts in the same turn.
