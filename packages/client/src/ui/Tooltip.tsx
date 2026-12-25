@@ -27,16 +27,19 @@ export function computeTooltipShift(
 
 interface TooltipProps {
   content: ReactNode;
-  children: ReactElement<{ "aria-describedby"?: string }>;
+  children: ReactElement<{ "aria-describedby"?: string; "aria-expanded"?: boolean }>;
+  description?: string;
 }
 
-export function Tooltip({ content, children }: TooltipProps) {
+export function Tooltip({ content, children, description }: TooltipProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
   const touchRef = useRef(false);
+  const openAtPressRef = useRef<boolean | null>(null);
+  const toggletip = description !== undefined;
 
   useLayoutEffect(() => {
     if (!open) {
@@ -60,14 +63,22 @@ export function Tooltip({ content, children }: TooltipProps) {
       if (event.target instanceof Node && wrapRef.current?.contains(event.target)) return;
       setOpen(false);
     };
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
   }, [open]);
 
   const show = () => setOpen(true);
   const hide = () => setOpen(false);
   const onKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
-    if (event.key === "Escape") hide();
+    openAtPressRef.current = null;
+    if (toggletip && (event.key === "Enter" || event.key === " ")) event.stopPropagation();
   };
 
   return (
@@ -83,7 +94,13 @@ export function Tooltip({ content, children }: TooltipProps) {
       }}
       onPointerDown={(event) => {
         touchRef.current = event.pointerType === "touch";
-        if (touchRef.current) setOpen((prev) => !prev);
+        openAtPressRef.current = open;
+        if (touchRef.current && !toggletip) setOpen((prev) => !prev);
+      }}
+      onClick={() => {
+        if (!toggletip) return;
+        setOpen(!(openAtPressRef.current ?? open));
+        openAtPressRef.current = null;
       }}
       onFocus={() => {
         if (!touchRef.current) show();
@@ -91,7 +108,15 @@ export function Tooltip({ content, children }: TooltipProps) {
       onBlur={hide}
       onKeyDown={onKeyDown}
     >
-      {cloneElement(children, open && content !== null ? { "aria-describedby": id } : {})}
+      {cloneElement(children, {
+        ...(open && content !== null ? { "aria-describedby": id } : toggletip ? { "aria-describedby": `${id}-text` } : {}),
+        ...(toggletip ? { "aria-expanded": open } : {})
+      })}
+      {toggletip && (
+        <span id={`${id}-text`} className="visually-hidden">
+          {description}
+        </span>
+      )}
       {open &&
         content !== null &&
         createPortal(

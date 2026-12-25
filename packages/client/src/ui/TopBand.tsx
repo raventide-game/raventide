@@ -52,6 +52,10 @@ interface TopBandProps {
   settingsMenu: ReactNode;
 }
 
+const THRALLS_MEANING =
+  "Unfree workers add output and revolt risk. A hold sells one for 20 Silver or frees one for 1 Renown.";
+const RESEARCH_MEANING = "Research points unlock science nodes. Scholars add more per turn.";
+
 type BandMenu = "save" | "settings";
 
 function DeltaLine({ label, value }: { label: string; value: number }) {
@@ -106,6 +110,7 @@ export function TopBand({
   saveMenu,
   settingsMenu
 }: TopBandProps) {
+  const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
   const toggleMenu = (menu: BandMenu) => setOpenMenu((prev) => (prev === menu ? null : menu));
 
@@ -133,6 +138,7 @@ export function TopBand({
           {RESOURCE_KEYS.map((key) => (
             <Tooltip
               key={key}
+              description={RESOURCE_MEANING[key]}
               content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
             >
               <button
@@ -147,13 +153,11 @@ export function TopBand({
             </Tooltip>
           ))}
           <Tooltip
+            description={THRALLS_MEANING}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.thralls.label}</span>
-                <span className="band-tip-meaning">
-                  Unfree workers add output and revolt risk. A hold sells one for 20 Silver or frees
-                  one for 1 Renown.
-                </span>
+                <span className="band-tip-meaning">{THRALLS_MEANING}</span>
               </span>
             }
           >
@@ -168,6 +172,7 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
+            description={renownTooltipText(renownTarget)}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.renown.label}</span>
@@ -186,6 +191,7 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
+            description={victoryText}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>
@@ -208,12 +214,11 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
+            description={RESEARCH_MEANING}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.research.label}</span>
-                <span className="band-tip-meaning">
-                  Research points unlock science nodes. Scholars add more per turn.
-                </span>
+                <span className="band-tip-meaning">{RESEARCH_MEANING}</span>
               </span>
             }
           >
@@ -230,6 +235,7 @@ export function TopBand({
             </button>
           </Tooltip>
           <Tooltip
+            description={`${victoryText}. ${BAND_COUNTERS.research.label} ${research}, +${researchPerTurn} per turn`}
             content={
               <span className="band-tip">
                 <span className="band-tip-title">{BAND_COUNTERS.victory.label}</span>

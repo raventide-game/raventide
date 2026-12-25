@@ -37,6 +37,15 @@ body,
   outline-offset: 2px;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .canvas-host {
   position: absolute;
   inset: var(--band-height) 0 0 0;

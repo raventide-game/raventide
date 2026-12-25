@@ -87,6 +87,28 @@ describe("M11 top band", () => {
   });
 });
 
+describe("resource chip toggletips", () => {
+  it("describes every chip with text that is present while the tooltip is closed", () => {
+    const { markup } = render({ victoryRows: [{ path: "HIGH_KING", label: "High King", detail: "1/9 holds" }] });
+    const expected: Record<string, string> = {
+      "band-res-timber": "Wood for buildings and ships.",
+      "band-thralls": "Unfree workers add output and revolt risk.",
+      "band-res-renown": "Saga of Renown is won at 3000 renown",
+      "band-victory": "High King: 1/9 holds",
+      "band-res-research": "Research points unlock science nodes.",
+      "band-progress": "High King: 1/9 holds"
+    };
+    for (const [testId, text] of Object.entries(expected)) {
+      const tag = openingTag(markup, testId);
+      expect(tag).toContain('aria-expanded="false"');
+      const id = tag.match(/aria-describedby="([^"]+)"/)?.[1];
+      expect(id, testId).toBeDefined();
+      const description = markup.split(`id="${id}"`)[1]?.split("</span>")[0];
+      expect(description, testId).toContain(text);
+    }
+  });
+});
+
 describe("M14 thralls counter", () => {
   it("shows the thrall count with the word label in the top band", () => {
     const { markup } = render({ thralls: 12 });
