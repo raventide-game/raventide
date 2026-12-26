@@ -196,7 +196,7 @@ export function computeSiegeFoodDrain(
   const seasonMod = SEASON_MODIFIERS[season];
   const baseBurn =
     Math.ceil(settlement.karls / 10) +
-    Math.ceil(settlement.thralls / 20) +
+    Math.ceil(settlement.thralls / 10) +
     Math.ceil(settlement.refugees / 10) +
     10;
   const winterReliefPct =
