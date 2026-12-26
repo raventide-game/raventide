@@ -18,7 +18,10 @@ const SNOW_MAX_SIZE_SHARE = 0.025;
 const SMOKE_MAX_SIZE_SHARE = 0.1;
 const NEAR_FADE_START = 1.2;
 const NEAR_FADE_END = 2.2;
-const BIRD_ALTITUDE = 4.6;
+export const BIRD_ALTITUDE = 4.6;
+const BIRD_ALTITUDE_PER_CAMERA_HEIGHT = 0.4;
+const BIRD_FULL_SCALE_HEIGHT = 14;
+const BIRD_MIN_SCALE = 0.5;
 const BIRD_FADE_SECONDS = 2;
 export const BIRD_WING_SPAN = 0.48;
 
@@ -36,8 +39,8 @@ export function nearFade(depth: number): number {
 
 export function birdFlight(cameraHeight: number): { altitude: number; scale: number } {
   return {
-    altitude: Math.min(BIRD_ALTITUDE, cameraHeight * 0.4),
-    scale: THREE.MathUtils.clamp(cameraHeight / 14, 0.5, 1)
+    altitude: Math.min(BIRD_ALTITUDE, cameraHeight * BIRD_ALTITUDE_PER_CAMERA_HEIGHT),
+    scale: THREE.MathUtils.clamp(cameraHeight / BIRD_FULL_SCALE_HEIGHT, BIRD_MIN_SCALE, 1)
   };
 }
 
@@ -75,7 +78,14 @@ export interface AtmosphereBundle {
   setVisibility(visibilityTiers: Uint8Array | null): void;
   setSeason(seasonIndex: number): void;
   setPointScale(pixels: number): void;
-  update(elapsedSeconds: number, targetX: number, targetZ: number, reducedMotion: boolean): void;
+  update(
+    elapsedSeconds: number,
+    targetX: number,
+    targetZ: number,
+    reducedMotion: boolean,
+    cameraX?: number,
+    cameraZ?: number
+  ): void;
   dispose(): void;
 }
 
@@ -138,8 +148,8 @@ uniform vec3 uCenter;
 void main() {
   float angle = uTime * 0.28 + aBird.x * 0.19;
   float radius = 5.0 + mod(aBird.x, 3.0) * 0.5;
-  float altitude = min(${BIRD_ALTITUDE}, cameraPosition.y * 0.4);
-  float size = clamp(cameraPosition.y / 14.0, 0.5, 1.0);
+  float altitude = min(${BIRD_ALTITUDE}, cameraPosition.y * ${BIRD_ALTITUDE_PER_CAMERA_HEIGHT});
+  float size = clamp(cameraPosition.y / ${BIRD_FULL_SCALE_HEIGHT.toFixed(1)}, ${BIRD_MIN_SCALE}, 1.0);
   vec3 flockPos = uCenter + vec3(cos(angle) * radius, altitude + sin(aBird.x * 2.3) * 0.4, sin(angle) * radius * 0.7);
   vec3 forward = normalize(vec3(-sin(angle), 0.0, cos(angle) * 0.7));
   vec3 side = vec3(-forward.z, 0.0, forward.x);
@@ -213,9 +223,6 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
 
   const smokePositions = new THREE.BufferAttribute(new Float32Array(MAX_SMOKE_SOURCES * SMOKE_PUFFS * 3), 3);
   const smokePhases = new THREE.BufferAttribute(new Float32Array(MAX_SMOKE_SOURCES * SMOKE_PUFFS), 1);
-  for (let i = 0; i < smokePhases.count; i++) {
-    smokePhases.setX(i, (i % SMOKE_PUFFS) / SMOKE_PUFFS + hash01(Math.floor(i / SMOKE_PUFFS)));
-  }
   const smokeGeometry = new THREE.BufferGeometry();
   smokeGeometry.setAttribute("position", smokePositions);
   smokeGeometry.setAttribute("aPhase", smokePhases);
@@ -250,8 +257,10 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
   let settlements: readonly Settlement[] = [];
   let viewer: FactionId | null = null;
   let season = 0;
+  let tiers: Uint8Array | null = null;
+  const camera = { x: 0, z: 0 };
 
-  const rebuildSmoke = (tiers: Uint8Array | null): void => {
+  const rebuildSmoke = (): void => {
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
     const distanceToTarget = (seat: Settlement): number => {
       const tile = field.hexMap.getTileIndex(seat.coord.q, seat.coord.r);
@@ -264,22 +273,26 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
       (a, b) =>
         Number(b.factionId === viewer) - Number(a.factionId === viewer) || distanceToTarget(a) - distanceToTarget(b)
     );
-    let sources = 0;
-    for (const seat of seats) {
-      if (sources >= MAX_SMOKE_SOURCES) break;
-      const tile = field.hexMap.getTileIndex(seat.coord.q, seat.coord.r);
-      if (tile === -1) continue;
+    const distanceToCamera = (tile: number): number =>
+      Math.hypot(field.tileCenters[tile * 3]! - camera.x, field.tileCenters[tile * 3 + 2]! - camera.z);
+    const chosen = seats
+      .map((seat) => field.hexMap.getTileIndex(seat.coord.q, seat.coord.r))
+      .filter((tile) => tile !== -1)
+      .slice(0, MAX_SMOKE_SOURCES)
+      .sort((a, b) => distanceToCamera(b) - distanceToCamera(a));
+    chosen.forEach((tile, source) => {
       const x = field.tileCenters[tile * 3]!;
       const z = field.tileCenters[tile * 3 + 2]!;
       const y = Math.max(WATER_LEVEL, field.tileCenters[tile * 3 + 1]!) + SMOKE_BASE_LIFT;
       for (let puff = 0; puff < SMOKE_PUFFS; puff++) {
-        smokePositions.setXYZ(sources * SMOKE_PUFFS + puff, x, y, z);
+        smokePositions.setXYZ(source * SMOKE_PUFFS + puff, x, y, z);
+        smokePhases.setX(source * SMOKE_PUFFS + puff, puff / SMOKE_PUFFS + hash01(tile));
       }
-      sources += 1;
-    }
-    smokeGeometry.setDrawRange(0, sources * SMOKE_PUFFS);
-    smoke.visible = sources > 0;
+    });
+    smokeGeometry.setDrawRange(0, chosen.length * SMOKE_PUFFS);
+    smoke.visible = chosen.length > 0;
     smokePositions.needsUpdate = true;
+    smokePhases.needsUpdate = true;
   };
 
   return {
@@ -287,18 +300,27 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
     sync(next, viewerFactionId, visibilityTiers): void {
       settlements = next;
       viewer = viewerFactionId;
-      rebuildSmoke(visibilityTiers);
+      tiers = visibilityTiers;
+      rebuildSmoke();
     },
-    setVisibility: rebuildSmoke,
+    setVisibility(visibilityTiers): void {
+      tiers = visibilityTiers;
+      rebuildSmoke();
+    },
     setSeason(seasonIndex: number): void {
       season = seasonIndex;
     },
     setPointScale(pixels: number): void {
       pointScale.value = pixels;
     },
-    update(elapsedSeconds, targetX, targetZ, reducedMotion): void {
+    update(elapsedSeconds, targetX, targetZ, reducedMotion, cameraX = targetX, cameraZ = targetZ): void {
       time.value = reducedMotion ? 0 : elapsedSeconds;
       center.value.set(targetX, 0, targetZ);
+      if (cameraX !== camera.x || cameraZ !== camera.z) {
+        camera.x = cameraX;
+        camera.z = cameraZ;
+        rebuildSmoke();
+      }
       snow.visible = season === WINTER && !reducedMotion;
       birdOpacity.value = birdFade(elapsedSeconds);
       birds.visible = !reducedMotion && season !== WINTER && birdOpacity.value > 0;

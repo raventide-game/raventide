@@ -165,9 +165,12 @@ describe("atmosphere", () => {
       null
     );
     const positions = child(atmosphere.group, "smoke").geometry.getAttribute("position");
-    const source = (n: number): number[] => [positions.getX(n * SMOKE_PUFFS), positions.getZ(n * SMOKE_PUFFS)];
-    source(0).forEach((v, i) => expect(v).toBeCloseTo(center(own)[i]!, 4));
-    source(1).forEach((v, i) => expect(v).toBeCloseTo(center(near)[i]!, 4));
+    const smoked = Array.from({ length: MAX_SMOKE_SOURCES }, (_, n) => [
+      positions.getX(n * SMOKE_PUFFS),
+      positions.getZ(n * SMOKE_PUFFS)
+    ]);
+    expect(smoked).toContainEqual(center(own));
+    expect(smoked).toContainEqual(center(near));
     atmosphere.dispose();
   });
 

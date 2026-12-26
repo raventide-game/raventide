@@ -1025,7 +1025,7 @@ export function mountWorldScene(
       const still = reducedMotion?.matches ?? false;
       waterBundle.update(elapsed, still);
       warbandBundle.update(elapsed, still);
-      atmosphere.update(elapsed, targetX, targetZ, still);
+      atmosphere.update(elapsed, targetX, targetZ, still, camera.position.x, camera.position.z);
       renderer.render(scene, camera);
       settlementOverlay.updateLabels(camera, dom.clientWidth, dom.clientHeight);
       frameId = 0;
