@@ -113,6 +113,7 @@ export function TopBand({
   saveMenu,
   settingsMenu
 }: TopBandProps) {
+  const income = getDeltas().net;
   const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
   const renownText = renownTarget === null ? String(renown) : `${renown}/${renownTarget}`;
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
@@ -153,6 +154,14 @@ export function TopBand({
               >
                 <Icon name={BAND_COUNTERS[key].icon} />
                 <span data-testid={`treasury-${key}`}>{resources[key]}</span>
+                {income[key] !== 0 && (
+                  <span
+                    className={`band-income band-tone-${formatSignedDelta(income[key]).tone}`}
+                    data-testid={`band-income-${key}`}
+                  >
+                    {formatSignedDelta(income[key]).text}
+                  </span>
+                )}
               </button>
             </Tooltip>
           ))}

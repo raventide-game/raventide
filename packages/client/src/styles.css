@@ -2918,10 +2918,22 @@ body,
   border: 1px solid rgba(196, 158, 94, 0.25);
   background: rgba(18, 30, 42, 0.75);
   color: #e7d5af;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.72rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: help;
+}
+
+.band-res .ui-icon,
+.band-btn .ui-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.band-income {
+  font-size: 0.68rem;
+  font-weight: 500;
 }
 
 .band-progress-compact {

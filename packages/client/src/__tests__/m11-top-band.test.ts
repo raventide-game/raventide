@@ -43,9 +43,9 @@ function openingTag(markup: string, testId: string): string {
 }
 
 describe("M11 top band", () => {
-  it("does not compute resource deltas until a resource tooltip opens", () => {
+  it("reads the resource deltas once per render for the income figures", () => {
     const { getDeltas } = render();
-    expect(getDeltas).not.toHaveBeenCalled();
+    expect(getDeltas).toHaveBeenCalledTimes(1);
   });
 
   it("names the season effect on the calendar", () => {

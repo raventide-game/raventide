@@ -107,10 +107,10 @@ const ICONS = {
   ),
   progression: (
     <>
-      <path d="M12 22V11" fill="none" />
-      <path d="M12 15C8 15 4 13 4 8C8 8 12 10 12 15Z" fill={P.wood} />
-      <path d="M12 11C16 11 20 9 20 4C16 4 12 6 12 11Z" fill={P.wood} />
-      <path d="M12 11C10 8 9 5 12 2C14 5 13 8 12 11Z" fill={P.parchment} />
+      <path d="M10.5 22V13H13.5V22Z" fill={P.wood} />
+      <path d="M12 16C7 16 2.5 13.5 2.5 8C8 8 12 10.5 12 16Z" fill={P.parchment} />
+      <path d="M12 13C17 13 21.5 10.5 21.5 5C16 5 12 7.5 12 13Z" fill={P.parchment} />
+      <path d="M12 11C9 8 9 4 12 1.5C15 4 15 8 12 11Z" fill={P.wood} />
     </>
   ),
   faith: (
