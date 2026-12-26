@@ -3199,7 +3199,8 @@ function partitionRegiments(
 export function applyCommand(
   state: GameState,
   command: GameCommand,
-  customMap?: HexMap
+  customMap?: HexMap,
+  allowOccupancyHalt = false
 ): TurnResult {
   const map = resolveMap(state.mapId, customMap);
   const events: TurnEvent[] = [];
@@ -3236,7 +3237,7 @@ export function applyCommand(
     command,
     map,
     events,
-    false
+    allowOccupancyHalt
   );
   renown.mark(renownSourceOf(command));
   renown.flush(state.turn, events);

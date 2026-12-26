@@ -1899,6 +1899,20 @@ describe("M4 Rust/WASM Combat, Naval & Multi-Turn Siege Engine", () => {
     expect(hirdAfterBatch.coord).toEqual(adjCoord);
     expect(batchRes.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED")).toBe(true);
 
+    const haltRes = applyCommand(
+      staged,
+      {
+        type: "MOVE_WARBAND",
+        factionId: "clan-bjorn",
+        warbandId: bjornHird.id,
+        path: [adjCoord, enemySettlement.coord]
+      },
+      twinFjords,
+      true
+    );
+    expect(haltRes.state.warbands.find((w) => w.id === bjornHird.id)!.coord).toEqual(adjCoord);
+    expect(haltRes.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED")).toBe(true);
+
     // MINOR #2: SIEGE_STARTED and SIEGE_LIFTED must use settlement.name, not raw IDs
     const startRes = applyCommand(
       staged,

@@ -71,9 +71,11 @@ export function isUndoableCommand(command: GameCommand): boolean {
 export function replayCommands(
   base: GameState,
   commands: readonly GameCommand[],
-  hexMap: HexMap
+  hexMap: HexMap,
+  apply: (state: GameState, command: GameCommand) => GameState = (state, command) =>
+    applyCommand(state, command, hexMap).state
 ): GameState {
-  return commands.reduce((state, command) => applyCommand(state, command, hexMap).state, base);
+  return commands.reduce(apply, base);
 }
 
 export function recordCommand(
@@ -92,7 +94,8 @@ export function recordCommand(
 export function planUndo(
   base: GameState,
   commands: readonly GameCommand[],
-  hexMap: HexMap
+  hexMap: HexMap,
+  apply?: (state: GameState, command: GameCommand) => GameState
 ): UndoPlan | null {
   for (let index = commands.length - 1; index >= 0; index--) {
     const command = commands[index]!;
@@ -101,7 +104,7 @@ export function planUndo(
     if (undoClass !== "UNDOABLE") continue;
     const remaining = commands.filter((_, i) => i !== index);
     try {
-      const state = replayCommands(base, remaining, hexMap);
+      const state = replayCommands(base, remaining, hexMap, apply);
       return { removed: command, commands: remaining, state };
     } catch {
       return null;
