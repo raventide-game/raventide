@@ -247,6 +247,8 @@ interface LandBattleContext {
   readonly defenderElevation: number;
   readonly riverCrossing: boolean;
   readonly isLiveSiege: boolean;
+  readonly defenderExhausted: boolean;
+  readonly attackerAmbushStance: boolean;
 }
 
 function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: number): LandBattleContext {
@@ -256,7 +258,9 @@ function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: numbe
       attackerElevation: input.attackerElevation,
       defenderElevation: input.defenderElevation,
       riverCrossing: input.riverCrossing,
-      isLiveSiege: true
+      isLiveSiege: true,
+      defenderExhausted: input.defenderExhausted === true,
+      attackerAmbushStance: input.attackerAmbushStance === true
     };
   }
   return {
@@ -264,7 +268,9 @@ function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: numbe
     attackerElevation: 1,
     defenderElevation: 1,
     riverCrossing: false,
-    isLiveSiege: false
+    isLiveSiege: false,
+    defenderExhausted: false,
+    attackerAmbushStance: false
   };
 }
 
@@ -438,7 +444,9 @@ export function BattleModal({
       attackerElevation: 1,
       defenderElevation: 1,
       riverCrossing: false,
-      isLiveSiege: false
+      isLiveSiege: false,
+      defenderExhausted: false,
+      attackerAmbushStance: false
     });
     setTerrain(preset.terrain);
     setFortificationPct(preset.fortificationPct);
@@ -469,7 +477,9 @@ export function BattleModal({
       attackerElevation: 1,
       defenderElevation: 1,
       riverCrossing: false,
-      isLiveSiege: false
+      isLiveSiege: false,
+      defenderExhausted: false,
+      attackerAmbushStance: false
     });
     setTerrain("FARMLAND");
     setFortificationPct(0);
@@ -516,7 +526,9 @@ export function BattleModal({
     attackerDoctrine,
     defenderDoctrine,
     attackers,
-    defenders
+    defenders,
+    ...(battleContext.defenderExhausted ? { defenderExhausted: true } : {}),
+    ...(battleContext.attackerAmbushStance ? { attackerAmbushStance: true } : {})
   };
   const enemyHidden = battleContext.isLiveSiege && startsHidden(plannedInput, 1);
   const landInput: LandBattleInput = enemyHidden
@@ -529,7 +541,7 @@ export function BattleModal({
   } catch (err) {
     deployError = err instanceof Error ? err.message : String(err);
   }
-  const attackerAmbush = isAmbushing(terrain, attackerDoctrine);
+  const attackerAmbush = isAmbushing(terrain, attackerDoctrine, battleContext.attackerAmbushStance);
   const kindById = new Map<string, Pick<BoardMarker, "side" | "kind" | "maxCount">>([
     ...attackers.map((r) => [r.id, { side: 0, kind: r.kind, maxCount: r.maxCount }] as const),
     ...defenders.map((r) => [r.id, { side: 1, kind: r.kind, maxCount: r.maxCount }] as const)

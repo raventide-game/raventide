@@ -8,19 +8,30 @@ const LOSER_LOSS_PCT = 45;
 const WINNER_LOSS_AT_PARITY_PCT = 35;
 const RIVER_CROSSING_ATTACK_PCT = 80;
 const ELEVATION_DEFENSE_PCT = 10;
+const AMBUSH_ATTACK_BONUS_PCT = 25;
+const FORCED_MARCH_EXHAUSTED_DEFENSE_PCT = 80;
 
 export function computeBattleStrengths(input: LandBattleInput): { attacker: number; defender: number } {
+  const ambushTerrain =
+    input.terrain === "DENSE_FOREST" ||
+    (input.attackerAmbushStance === true &&
+      (input.terrain === "LIGHT_FOREST" || input.terrain === "HILLS"));
+  const ambushPct =
+    input.attackerDoctrine === "FOREST_AMBUSH" && ambushTerrain ? AMBUSH_ATTACK_BONUS_PCT : 0;
   const attacker = Math.floor(
     (computeWarbandPower({ regiments: input.attackers }) *
-      (input.riverCrossing ? RIVER_CROSSING_ATTACK_PCT : 100)) /
-      100
+      (input.riverCrossing ? RIVER_CROSSING_ATTACK_PCT : 100) *
+      (100 + ambushPct)) /
+      10_000
   );
   const heightPct = input.defenderElevation > input.attackerElevation ? ELEVATION_DEFENSE_PCT : 0;
+  const exhaustedScale = input.defenderExhausted === true ? FORCED_MARCH_EXHAUSTED_DEFENSE_PCT : 100;
   const defender = Math.floor(
     (computeWarbandPower({ regiments: input.defenders }) *
       (100 + input.fortificationPct + heightPct) *
-      (100 - input.defenderRationPenaltyPct)) /
-      10_000
+      (100 - input.defenderRationPenaltyPct) *
+      exhaustedScale) /
+      1_000_000
   );
   return { attacker: Math.max(1, attacker), defender: Math.max(1, defender) };
 }

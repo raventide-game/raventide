@@ -450,10 +450,15 @@ export function commandPhase(cmd: GameCommand): number {
   }
   if (cmd.type === "SET_WARBAND_STANCE") {
     if (cmd.stance === "MARCH") return 0;
-    if (cmd.stance === "FIELD_DRILL" || cmd.stance === "ENCAMP") return 4;
+    if (cmd.stance === "ENCAMP") return 3;
+    if (cmd.stance === "FIELD_DRILL") return 4;
     return 1;
   }
+  if (cmd.type === "RECRUIT_REGIMENT" || cmd.type === "CANCEL_RECRUITMENT") {
+    return 4;
+  }
   if (
+    cmd.type === "APPOINT_LORD" ||
     cmd.type === "RAID_VILLAGE" ||
     cmd.type === "CAPTURE_VILLAGE" ||
     cmd.type === "RAZE_VILLAGE" ||
@@ -464,9 +469,9 @@ export function commandPhase(cmd: GameCommand): number {
     return 3;
   }
   if (
+    cmd.type === "RECRUIT_LORD" ||
     cmd.type === "UNLOCK_TRADITION" ||
     cmd.type === "UNLOCK_SCIENCE" ||
-    cmd.type === "APPOINT_LORD" ||
     cmd.type === "UNLOCK_LORD_SKILL" ||
     cmd.type === "SET_CULT_FOCUS" ||
     cmd.type === "CHOOSE_FAITH_PATH" ||
@@ -803,24 +808,6 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in START_CONSTRUCTION: ${cmd.settlementId}`);
     }
     const settlement = settlementList[sIdx]!;
-    if (batchTracker) {
-      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
-      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
-        return false;
-      }
-      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
-      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
-        return false;
-      }
-      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
-      if (
-        lostSilver > 0 &&
-        faction.treasury.silver < LORD_RECRUIT_COST.silver &&
-        faction.treasury.silver + lostSilver >= LORD_RECRUIT_COST.silver
-      ) {
-        return false;
-      }
-    }
     if (settlement.factionId !== cmd.factionId) {
       const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
       if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
@@ -864,24 +851,6 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in CANCEL_CONSTRUCTION: ${cmd.settlementId}`);
     }
     const settlement = settlementList[sIdx]!;
-    if (batchTracker) {
-      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
-      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
-        return false;
-      }
-      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
-      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
-        return false;
-      }
-      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
-      if (
-        lostSilver > 0 &&
-        faction.treasury.silver < LORD_RECRUIT_COST.silver &&
-        faction.treasury.silver + lostSilver >= LORD_RECRUIT_COST.silver
-      ) {
-        return false;
-      }
-    }
     if (settlement.factionId !== cmd.factionId) {
       const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
       if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
@@ -1734,7 +1703,10 @@ function executeCommandInPlace(
       if (siegeList.some((s) => s.besiegerWarbandId === wb.id)) {
         throw new Error("Besieging warbands cannot perform Field Drill");
       }
-      if (wb.remainingMp < seasonalMaxMp) {
+      const currentStance = getWarbandStance(wb);
+      const forcedBonus = currentStance === "FORCED_MARCH" ? Math.floor((seasonalMaxMp * 35) / 100) : 0;
+      const effectiveBaseMp = wb.remainingMp - forcedBonus;
+      if (effectiveBaseMp < seasonalMaxMp) {
         throw new Error("Warband must have full movement points to begin Field Drill");
       }
       warbandList[wbIdx] = {
@@ -2293,6 +2265,9 @@ function executeCommandInPlace(
     const to = warbandList[toIdx]!;
     assertCanReorganise(from, siegeList);
     assertCanReorganise(to, siegeList);
+    if (getWarbandStance(from) === "FORCED_MARCH" && getWarbandStance(to) !== "FORCED_MARCH") {
+      throw new Error(`Cannot transfer regiments from Forced March warband ${from.name} into ${to.name}`);
+    }
     if (hexDistance(from.coord, to.coord) > 1) {
       throw new Error(`${from.name} and ${to.name} must stand on the same or adjacent tiles`);
     }

@@ -60,25 +60,17 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
 
   await openSettlementTab(page, "recruit");
-  await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turns left");
-  await page.getByTestId("close-settlement-btn").click();
-
-  for (let turn = 0; turn < 1; turn++) {
-    await page.getByTestId("advance-season-btn").click();
-  }
-  await page.getByTestId("open-settlement-btn").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("1 turn left");
-  await page.getByTestId("close-settlement-btn").click();
+  await page.getByTestId("jump-army-recruit-clan-bjorn-hird").click();
+  await expect(page.getByTestId("army-recruit-panel")).toBeVisible();
+  await page.getByTestId("recruit-SHIELDMAIDENS").click();
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1.5 turns left");
 
   await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("open-settlement-btn").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
-  await page.getByTestId("close-settlement-btn").click();
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("0.5 turns left");
 
-  await openBandPanel(page, "army");
-  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  await expect(page.getByTestId("warband-panel")).toContainText("Fyrd Spearmen");
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toHaveCount(0);
+  await expect(page.getByTestId("warband-panel")).toContainText("Shieldmaidens");
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -196,20 +188,17 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
   const beforeRecruit = await page.getByTestId("treasury-bar").textContent();
   await openSettlementTab(page, "recruit");
-  await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turns left");
-  await page.getByTestId("close-settlement-btn").click();
+  await page.getByTestId("jump-army-recruit-clan-bjorn-hird").click();
+  await page.getByTestId("recruit-SHIELDMAIDENS").click();
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1.5 turns left");
 
   await page.getByTestId("undo-btn").hover();
   await expect(page.getByRole("tooltip")).toHaveText("Undo: recruit regiment");
   await page.getByTestId("undo-btn").click();
-  await page.getByTestId("open-settlement-btn").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toHaveCount(0);
   await expect(page.getByTestId("treasury-bar")).toHaveText(beforeRecruit!);
 
-  await openSettlementTab(page, "recruit");
-  await page.getByTestId("recruit-SPEARMEN").click();
-  await page.getByTestId("close-settlement-btn").click();
+  await page.getByTestId("recruit-SHIELDMAIDENS").click();
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 

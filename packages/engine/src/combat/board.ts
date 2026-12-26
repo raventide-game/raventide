@@ -27,7 +27,7 @@ export const BOARD_UNIT_STATS: Readonly<Record<RegimentKind, BoardUnitStats>> = 
   SHIELDMAIDENS: { range: 0, speed: 38, ranged: false },
   VALKYRIE_GUARD: { range: 0, speed: 40, ranged: false },
   AXEMEN: { range: 0, speed: 35, ranged: false },
-  HUSKARLS: { range: 0, speed: 24, ranged: false },
+  HUSKARLS: { range: 0, speed: 28, ranged: false },
   BERSERKERS: { range: 0, speed: 44, ranged: false },
   ARCHERS: { range: 7, speed: 54, ranged: true },
   HUNTERS: { range: 8, speed: 54, ranged: true },
@@ -47,14 +47,20 @@ export function cellDistance(ax: number, ay: number, bx: number, by: number): nu
   return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 }
 
-export function isAmbushing(terrain: CombatTerrainKind, doctrine: BattleDoctrine): boolean {
-  return terrain === "DENSE_FOREST" && doctrine === "FOREST_AMBUSH";
+export function isAmbushing(
+  terrain: CombatTerrainKind,
+  doctrine: BattleDoctrine,
+  fromAmbushStance = false
+): boolean {
+  if (doctrine !== "FOREST_AMBUSH") return false;
+  if (terrain === "DENSE_FOREST") return true;
+  return fromAmbushStance && (terrain === "LIGHT_FOREST" || terrain === "HILLS");
 }
 
 function ambushFlags(input: LandBattleInput): readonly [boolean, boolean] {
   return [
-    isAmbushing(input.terrain, input.attackerDoctrine),
-    isAmbushing(input.terrain, input.defenderDoctrine)
+    isAmbushing(input.terrain, input.attackerDoctrine, input.attackerAmbushStance === true),
+    isAmbushing(input.terrain, input.defenderDoctrine, false)
   ];
 }
 

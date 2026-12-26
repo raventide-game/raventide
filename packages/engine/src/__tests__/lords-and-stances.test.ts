@@ -3,13 +3,16 @@ import {
   applyCommand,
   applyTurnBatch,
   awardLordXp,
+  BOARD_UNIT_STATS,
   buildWarbandBattleInput,
+  computeBattleStrengths,
   computeLordCombatBonuses,
   computeWarbandUpkeepSilver,
   createInitialState,
   HexMap,
   hexDistance,
   hexNeighbors,
+  isAmbushing,
   isLandPassable,
   isValidGameState,
   LORD_ARCHETYPE_SPECS,
@@ -459,5 +462,82 @@ describe("Lords, skill trees, stances, replenishment, and upkeep", () => {
     expect(encInput.fortificationPct).toBe(15);
     expect(encInput.attackerAmbushStance).toBe(false);
     expect(encInput.defenderExhausted).toBe(false);
+  });
+
+  it("closes Forced March drill/transfer bypasses, syncs board/autoResolve combat modifiers, and orders ENCAMP + recruit in batches", () => {
+    const base = newState();
+    const hird0 = wb(base, HIRD);
+    const adjLand = hexNeighbors(hird0.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile) && !base.warbands.some((w) => hexDistance(w.coord, c) === 0);
+    })!;
+
+    // FORCED_MARCH -> move 1 tile -> SET_WARBAND_DRILL(true) must be rejected (no MP recharge)
+    const fm = apply(base, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "FORCED_MARCH" });
+    const fmMoved = apply(fm, { type: "MOVE_WARBAND", factionId: BJORN, warbandId: HIRD, path: [hird0.coord, adjLand] });
+    expect(() =>
+      apply(fmMoved, { type: "SET_WARBAND_DRILL", factionId: BJORN, warbandId: HIRD, enabled: true })
+    ).toThrow(/full movement points/i);
+
+    // FORCED_MARCH warband cannot transfer regiments into a MARCH warband
+    const scout = wb(fmMoved, SCOUT);
+    const adjScout: GameState = {
+      ...fmMoved,
+      warbands: fmMoved.warbands.map((w) => (w.id === SCOUT ? { ...w, coord: hird0.coord, embarked: false } : w))
+    };
+    expect(() =>
+      apply(adjScout, {
+        type: "TRANSFER_REGIMENTS",
+        factionId: BJORN,
+        fromWarbandId: HIRD,
+        toWarbandId: scout.id,
+        regimentIds: [hird0.regiments[1]!.id]
+      })
+    ).toThrow(/Forced March/i);
+
+    // BOARD_UNIT_STATS.HUSKARLS.speed matches Rust (28) and isAmbushing supports ambush stance in LightForest/Hills
+    expect(BOARD_UNIT_STATS.HUSKARLS.speed).toBe(28);
+    expect(isAmbushing("LIGHT_FOREST", "FOREST_AMBUSH", false)).toBe(false);
+    expect(isAmbushing("LIGHT_FOREST", "FOREST_AMBUSH", true)).toBe(true);
+    expect(isAmbushing("HILLS", "FOREST_AMBUSH", true)).toBe(true);
+
+    // computeBattleStrengths reflects defenderExhausted and attackerAmbushStance
+    const enemy = base.warbands.find((w) => w.factionId !== BJORN)!;
+    const baseBattle = buildWarbandBattleInput(
+      {
+        ...base,
+        warbands: base.warbands.map((w) => (w.id === enemy.id ? { ...w, coord: adjLand, embarked: false } : w))
+      },
+      HIRD,
+      enemy.id,
+      twinFjords
+    );
+    const freshStr = computeBattleStrengths({ ...baseBattle, terrain: "LIGHT_FOREST" });
+    const exhStr = computeBattleStrengths({ ...baseBattle, terrain: "LIGHT_FOREST", defenderExhausted: true });
+    const ambStr = computeBattleStrengths({
+      ...baseBattle,
+      terrain: "LIGHT_FOREST",
+      attackerDoctrine: "FOREST_AMBUSH",
+      attackerAmbushStance: true
+    });
+    expect(exhStr.defender).toBeLessThan(freshStr.defender);
+    expect(ambStr.attacker).toBeGreaterThan(freshStr.attacker);
+
+    // Same-turn AMBUSH -> ENCAMP + RECRUIT_REGIMENT succeeds in applyTurnBatch
+    const cap = capitalOf(base);
+    const ambushed = apply(base, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "AMBUSH" });
+    const batchRes = applyTurnBatch(
+      ambushed,
+      {
+        turn: ambushed.turn,
+        commands: [
+          { type: "RECRUIT_REGIMENT", factionId: BJORN, warbandId: HIRD, settlementId: cap.id, regimentType: "SCOUTS", count: 1 },
+          { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "ENCAMP" }
+        ]
+      },
+      twinFjords
+    );
+    expect(wb(batchRes.state, HIRD).stance).toBe("ENCAMP");
+    expect(wb(batchRes.state, HIRD).regiments.some((r) => r.kind === "SCOUTS")).toBe(true);
   });
 });
