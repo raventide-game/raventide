@@ -35,6 +35,7 @@ export interface WarbandRendererBundle {
   isAnimating(): boolean;
   getRenderedPosition(warbandId: string): { x: number; z: number } | null;
   update(elapsedSeconds: number, reducedMotion?: boolean): void;
+  setTokenScale(scale: number): void;
   dispose(): void;
 }
 
@@ -603,6 +604,8 @@ export function createWarbandRenderer(
     return outMatrix.multiplyMatrices(rootMatrix, localMatrix);
   };
 
+  let tokenScale = 1;
+
   const update = (elapsedSeconds: number, reducedMotion = false): void => {
     for (const part of parts) part.count = 0;
     const nowMs = performance.now();
@@ -623,21 +626,21 @@ export function createWarbandRenderer(
       const groundY = vis.root.position.y;
       const marching = vis.anim !== null;
       if (vis.embarked) {
-        vis.root.position.y += Math.sin(phase * 1.1) * 0.025;
+        if (!reducedMotion) vis.root.position.y += Math.sin(phase * 1.1) * 0.025;
       } else if (vis.isSelected && !marching) {
-        vis.root.position.y += Math.sin(phase * 1.6) * 0.025 + 0.025;
+        vis.root.position.y += (reducedMotion ? 0 : Math.sin(phase * 1.6) * 0.025) + 0.025;
       }
 
       tmpQuat.setFromAxisAngle(yAxis, 0);
-      rootMatrix.compose(vis.root.position, tmpQuat, tmpScale.setScalar(FIGURE_SCALE));
+      rootMatrix.compose(vis.root.position, tmpQuat, tmpScale.setScalar(FIGURE_SCALE * tokenScale));
 
       ringMatrix.makeTranslation(vis.root.position.x, groundY + 0.015, vis.root.position.z);
-      writeInstance(shadowPart, ringMatrix);
+      writeInstance(shadowPart, ringMatrix.scale(tmpScale.setScalar(tokenScale)));
       if (vis.isSelected) {
         const pulse = selectionPulse(reducedMotion ? 0 : elapsedSeconds);
         pulseRing.visible = true;
         pulseRing.position.set(vis.root.position.x, vis.root.position.y + 0.04, vis.root.position.z);
-        pulseRing.scale.setScalar(pulse.scale);
+        pulseRing.scale.setScalar(pulse.scale * tokenScale);
         pulseMat.opacity = pulse.opacity;
       }
 
@@ -677,7 +680,7 @@ export function createWarbandRenderer(
       ringMatrix.compose(
         tmpPos.set(vis.root.position.x, vis.root.position.y + 0.03, vis.root.position.z),
         tmpQuat.identity(),
-        tmpScale.setScalar(1)
+        tmpScale.setScalar(tokenScale)
       );
       writeInstance(
         baseRingPart,
@@ -687,7 +690,7 @@ export function createWarbandRenderer(
 
       const b = vis.layout.banner;
       writeInstance(polePart, placeLocal(b.x, 0, b.z, 0, 1));
-      const clothMatrix = placeLocal(b.x, 0.84, b.z, vis.heading + Math.sin(phase) * 0.22 + Math.PI, 1);
+      const clothMatrix = placeLocal(b.x, 0.84, b.z, vis.heading + (reducedMotion ? 0 : Math.sin(phase) * 0.22) + Math.PI, 1);
       writeInstance(clothPart, clothMatrix, vis.primary);
       writeInstance(clothOutlinePart, clothMatrix);
       writeInstance(emblemParts.get(vis.emblem)!, clothMatrix, vis.accent);
@@ -716,6 +719,9 @@ export function createWarbandRenderer(
       return vis ? { x: vis.root.position.x, z: vis.root.position.z } : null;
     },
     update,
+    setTokenScale(scale: number): void {
+      tokenScale = scale;
+    },
     dispose(): void {
       clearReachable();
       for (const vis of visuals.values()) {

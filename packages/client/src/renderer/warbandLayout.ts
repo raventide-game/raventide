@@ -87,3 +87,12 @@ export function layoutWarband(
     banner: { x: -0.2, z: Math.min(-0.12, backZ) }
   };
 }
+
+const PHONE_WIDTH = 390;
+const DESKTOP_WIDTH = 720;
+const PHONE_TOKEN_SCALE = 1.35;
+
+export function unitTokenScale(viewWidth: number): number {
+  const narrowness = Math.min(1, Math.max(0, (DESKTOP_WIDTH - viewWidth) / (DESKTOP_WIDTH - PHONE_WIDTH)));
+  return 1 + narrowness * (PHONE_TOKEN_SCALE - 1);
+}

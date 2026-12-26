@@ -30,6 +30,7 @@ import { createSettlementOverlay } from "./settlementOverlay";
 import { createVillageMarkers } from "./villageMarkers";
 import { createMinimap } from "./minimap";
 import { createWarbandRenderer } from "./warbandRenderer";
+import { unitTokenScale } from "./warbandLayout";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
 import { createAtmosphere, pointScaleFor, seasonGrade } from "./atmosphere";
@@ -384,6 +385,9 @@ export function mountWorldScene(
     };
     updatePointScale(height);
 
+    warbandBundle.setTokenScale(unitTokenScale(width));
+    let menuPan = false;
+    let menuPanOrigin: { x: number; z: number; startedAt: number } | null = null;
     let minimapSettlements: readonly Settlement[] = [];
     let minimapVillages: readonly Village[] = [];
     let minimapViewer: FactionId | null = null;
@@ -974,6 +978,7 @@ export function mountWorldScene(
       updatePointScale(h);
       wakeRenderLoop();
     };
+      warbandBundle.setTokenScale(unitTokenScale(w));
 
     let lastTime = performance.now();
     const startTime = lastTime;
