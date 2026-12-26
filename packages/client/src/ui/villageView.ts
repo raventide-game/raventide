@@ -95,7 +95,8 @@ export function formatVillagePreview(preview: VillageActionPreview): string {
   if (preview.block !== null) return preview.block;
   const signed = (value: number): string => (value < 0 ? `\u2212${Math.abs(value)}` : `+${value}`);
   const parts: string[] = [];
-  if (preview.silver !== 0) parts.push(`Silver ${signed(preview.silver)}`);
+  if (preview.silver > 0) parts.push(`Silver ${signed(preview.silver)}`);
+  if (preview.silver < 0) parts.push(`you pay ${-preview.silver} Silver`);
   if (preview.food !== 0) parts.push(`food ${signed(preview.food)}`);
   if (preview.thralls !== 0) parts.push(`thralls ${signed(preview.thralls)}`);
   if (preview.renown !== 0) parts.push(`renown ${signed(preview.renown)}`);

@@ -1,17 +1,16 @@
+import { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import {
-  FOUNDING_CONSTANTS,
-  getFoundingBlock,
-  getFoundingCost,
+  computeWarbandPower,
   getVillageActionPreview,
-  type FactionState,
+  VILLAGE_CONSTANTS,
   type GameState,
-  type HexMap,
-  type Settlement,
   type Village,
   type VillageInteraction,
   type Warband
 } from "@raventide/engine";
-import { Icon } from "./icons";
+import { CostList } from "./CostList";
+import { FoundSettlementModal, type FoundSettlementProps } from "./FoundSettlementModal";
 import { formatVillageFaith, formatVillagePreview, isVillageRaided } from "./villageView";
 
 const ACTION_LABEL: Record<VillageInteraction, string> = {
@@ -36,6 +35,8 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
     ? (state.factions.find((f) => f.id === village.tributaryOf)?.name ?? village.tributaryOf)
     : null;
   const faith = formatVillageFaith(village);
+  const silver = state.factions.find((f) => f.id === warband.factionId)?.treasury.silver;
+  const weak = computeWarbandPower(warband) <= village.militia;
   return (
     <div className="hud-muted" data-testid="village-actions">
       <div className="hud-section-label">
@@ -51,13 +52,34 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
           <div key={action} className="building-row">
             <div>
               <div className="building-name">{ACTION_LABEL[action]}</div>
-              <div className="building-meta" data-testid={`village-${action.toLowerCase()}-preview`}>
-                {formatVillagePreview(preview)}
-              </div>
-              {preview.block !== null && (
+              {action === "TRIBUTE" && village.tributaryOf === undefined && (
+                <div className="building-meta" data-testid="village-tribute-terms">
+                  {weak && (
+                    <div className="village-pay">
+                      Your warband is weaker than the militia. You pay{" "}
+                      <CostList
+                        cost={{ silver: VILLAGE_CONSTANTS.tributeCostSilver }}
+                        have={silver === undefined ? undefined : { silver }}
+                      />{" "}
+                      once.
+                    </div>
+                  )}
+                  <div className="village-income">
+                    The village then pays you +{VILLAGE_CONSTANTS.tributeSilver} Silver and +
+                    {VILLAGE_CONSTANTS.tributeFood} food each month.
+                  </div>
+                </div>
+              )}
+              {preview.block !== null ? (
                 <div className="building-meta" id={reasonId} data-testid={reasonId}>
                   {preview.block}
                 </div>
+              ) : (
+                action !== "TRIBUTE" && (
+                  <div className="building-meta" data-testid={`village-${action.toLowerCase()}-preview`}>
+                    For you: {formatVillagePreview(preview)}
+                  </div>
+                )
               )}
             </div>
             <button
@@ -77,75 +99,21 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
   );
 }
 
-interface FoundSettlementProps {
-  readonly state: GameState;
-  readonly map: HexMap;
-  readonly faction: FactionState;
-  readonly warband: Warband;
-  readonly sources: readonly Settlement[];
-  readonly sourceId: string | null;
-  readonly busy: boolean;
-  readonly onSourceChange: (sourceId: string) => void;
-  readonly onFound: (sourceId: string) => void;
-}
-
-export function FoundSettlementControl({
-  state,
-  map,
-  faction,
-  warband,
-  sources,
-  sourceId,
-  busy,
-  onSourceChange,
-  onFound
-}: FoundSettlementProps) {
-  const source = sources.find((s) => s.id === sourceId) ?? sources[0] ?? null;
-  const cost = getFoundingCost(faction);
-  const reason = source ? getFoundingBlock(state, map, faction, warband, source) : "No own settlement to send settlers";
-  const cooldownEnds = faction.lastFoundedTurn + FOUNDING_CONSTANTS.cooldownTurns;
+export function FoundSettlementControl(props: FoundSettlementProps) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
     <div className="hud-muted" data-testid="found-settlement">
-      <div className="hud-section-label">Found a settlement at {warband.name}&apos;s hex</div>
-      <div className="building-meta" data-testid="found-settlement-cost">
-        Cost: <Icon name="silver" /> {cost.silver} Silver · <Icon name="timber" /> {cost.timber} timber · {cost.food} food ·{" "}
-        {cost.karls} karls to lead the settlers
-      </div>
-      <div className="building-meta" data-testid="found-settlement-cooldown">
-        {faction.lastFoundedTurn > 0 && state.turn < cooldownEnds
-          ? `Cooldown until turn ${cooldownEnds}`
-          : `Cooldown ${FOUNDING_CONSTANTS.cooldownTurns} turns after each founding`}
-      </div>
-      {sources.length > 1 && (
-        <label className="building-meta">
-          Settlers from{" "}
-          <select
-            data-testid="found-settlement-source"
-            value={source?.id ?? ""}
-            onChange={(e) => onSourceChange(e.currentTarget.value)}
-          >
-            {sources.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.karls} karls, {s.food} food)
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {reason !== null && (
-        <div className="building-meta" data-testid="found-settlement-reason">
-          {reason}
-        </div>
-      )}
       <button
         type="button"
         className="hud-btn-secondary"
-        data-testid="found-settlement-btn"
-        disabled={busy || source === null || reason !== null}
-        onClick={() => source && onFound(source.id)}
+        data-testid="found-settlement-open"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
       >
-        Found settlement
+        Found settlement…
       </button>
+      {open && createPortal(<FoundSettlementModal {...props} onClose={close} />, document.getElementById("root")!)}
     </div>
   );
 }

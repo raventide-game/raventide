@@ -117,6 +117,7 @@ test("a warband on open land shows the founding cost and the reason founding is 
   }
   await expect(page.getByTestId("found-settlement")).toBeVisible();
   await advanceTurn(page);
+  await page.getByTestId("found-settlement-open").click();
   await expect(page.getByTestId("found-settlement-cost")).toContainText(`${FOUNDING_CONSTANTS.silver} Silver`);
   await expect(page.getByTestId("found-settlement-cost")).toContainText(`${FOUNDING_CONSTANTS.timber} timber`);
   await expect(page.getByTestId("found-settlement-cooldown")).toContainText(
@@ -139,6 +140,7 @@ test("a warband on open land founds a settlement and the turn report names it", 
   }
   await expect(page.getByTestId("found-settlement")).toBeVisible();
   await advanceTurn(page);
+  await page.getByTestId("found-settlement-open").click();
   const granted = await page.evaluate(() => {
     const grant = (window as VillageDebugWindow).__RAVENTIDE_DEBUG__?.grantFoundingResources;
     grant?.("clan-bjorn");
@@ -149,4 +151,27 @@ test("a warband on open land founds a settlement and the turn report names it", 
   await page.getByTestId("found-settlement-btn").click();
   await advanceTurn(page);
   await expect(page.getByTestId("turn-report")).toContainText("founded");
+});
+
+test("the founding dialog keeps focus inside and closes with Escape", async ({ page }) => {
+  await startDefaultGame(page);
+  const site = foundingSiteAwayFrom((await listVillages(page)).map((v) => v.coord));
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  const target = await tileScreenPoint(page, site);
+  await page.mouse.click(target.x, target.y, { button: "right" });
+  await page.getByTestId("march-warband-btn").click();
+  for (let turn = 0; turn < 4 && (await page.getByTestId("found-settlement").count()) === 0; turn++) {
+    await advanceTurn(page);
+  }
+  await page.getByTestId("found-settlement-open").click();
+  const dialog = page.locator('#root [role="dialog"][aria-modal="true"]');
+  await expect(dialog).toBeFocused();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("found-settlement-open")).toBeFocused();
 });

@@ -11,7 +11,8 @@ import {
   type GameState,
   type Warband
 } from "@raventide/engine";
-import { FoundSettlementControl, VillageActions } from "../ui/VillageActions.js";
+import { VillageActions } from "../ui/VillageActions.js";
+import { FoundSettlementModal } from "../ui/FoundSettlementModal.js";
 
 const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
 
@@ -51,13 +52,44 @@ describe("village action controls", () => {
     }
   });
 
+  it("shows the block reason once per action", () => {
+    const { state, warband } = stateWithWarbandOnVillage();
+    const village = state.villages[0]!;
+    const markup = renderToStaticMarkup(
+      createElement(VillageActions, { state, warband, village, busy: false, onAction: () => undefined })
+    );
+    expect(markup.split("has no remaining MP")).toHaveLength(5);
+  });
+
+  it("says a weak warband pays for tribute and the village pays each month", () => {
+    const { state, warband: stranded } = stateWithWarbandOnVillage();
+    const warband = { ...stranded, remainingMp: 4 };
+    const village = { ...state.villages[0]!, militia: 100_000 };
+    const withStrongVillage = {
+      ...state,
+      villages: [village],
+      warbands: state.warbands.map((w) => (w.id === warband.id ? warband : w))
+    };
+    const markup = renderToStaticMarkup(
+      createElement(VillageActions, {
+        state: withStrongVillage,
+        warband,
+        village,
+        busy: false,
+        onAction: () => undefined
+      })
+    );
+    expect(markup).toContain("You pay");
+    expect(markup).toContain("The village then pays you +4 Silver");
+  });
+
   it("shows the founding cost with its resource icons and the disabled reason", () => {
     const { state, warband: stranded } = stateWithWarbandOnVillage();
     const warband = { ...stranded, remainingMp: 4 };
     const p1 = { ...state.factions.find((f) => f.id === "p1")!, treasury: { timber: 0, iron: 0, stone: 0, silver: 0 } };
     const source = state.settlements.find((s) => s.factionId === "p1")!;
     const markup = renderToStaticMarkup(
-      createElement(FoundSettlementControl, {
+      createElement(FoundSettlementModal, {
         state,
         map,
         faction: p1,
@@ -66,11 +98,12 @@ describe("village action controls", () => {
         sourceId: source.id,
         busy: false,
         onSourceChange: () => undefined,
-        onFound: () => undefined
+        onFound: () => undefined,
+        onClose: () => undefined
       })
     );
     const cost = getFoundingCost(p1);
-    expect(markup).toContain(`${cost.silver} Silver`);
+    expect(markup).toContain(`not enough: need ${cost.silver}, have 0`);
     expect(markup).toContain('data-testid="found-settlement-btn"');
     const reason = getFoundingBlock(state, map, p1, warband, source);
     expect(reason).toContain("Founding needs");

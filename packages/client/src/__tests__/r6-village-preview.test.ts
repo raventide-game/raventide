@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { formatVillagePreview } from "../ui/villageView";
 
 describe("village action preview text", () => {
-  it("lists only the changes the action makes, with signed silver", () => {
+  it("lists only the changes the action makes, with a payment worded as a payment", () => {
     expect(
       formatVillagePreview({ block: null, silver: -50, food: 3, thralls: 0, renown: 0, menLost: 0, karls: 0 })
-    ).toBe("Silver −50, food +3");
+    ).toBe("you pay 50 Silver, food +3");
   });
 
   it("names renown, thralls, lost men and karls", () => {
