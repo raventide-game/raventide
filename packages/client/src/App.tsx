@@ -55,7 +55,6 @@ import {
   loadSimWasm,
   parseMapJson,
   MAX_COMMANDS_PER_REVEAL,
-  MAX_REGIMENTS_PER_WARBAND,
   MOVE_COST_SCALE,
   commandPhase,
   orderTurnCommands,
@@ -320,6 +319,16 @@ const SPLIT_DIRECTIONS = [
   { name: "north-west", arrow: "↖" },
   { name: "north-east", arrow: "↗" }
 ] as const;
+
+function queuedOrderBlock(state: GameState, queue: readonly GameCommand[], hexMap: HexMap): string | undefined {
+  let sim = state;
+  try {
+    for (const command of orderTurnCommands(queue)) sim = applyCommand(sim, command, hexMap).state;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  return undefined;
+}
 
 function warbandReorganiseBlock(state: GameState, warband: Warband): string | undefined {
   if (warband.embarked) return "Embarked warbands cannot reorganise";
@@ -785,16 +794,9 @@ export function App() {
         };
       }
       const nextQueue = [...mpQueuedCommandsRef.current, command];
-      let simState = gameState;
-      try {
-        for (const c of orderTurnCommands(nextQueue)) {
-          simState = applyCommand(simState, c, hexMap).state;
-        }
-      } catch (err) {
-        return {
-          ok: false,
-          message: err instanceof Error ? err.message : String(err)
-        };
+      const queueBlock = queuedOrderBlock(gameState, nextQueue, hexMap);
+      if (queueBlock !== undefined) {
+        return { ok: false, message: queueBlock };
       }
       setMpQueuedCommandsSynced(nextQueue);
       return { ok: true, message: "Queued for simultaneous turn commit" };
@@ -1475,6 +1477,17 @@ export function App() {
     return [reorganiseSim ?? sim, sim];
   }, [isMpMatch, gameState, mpQueuedCommands, hexMap]);
   const orderTreasury = (orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction)?.treasury;
+  const candidateBlock = useMemo(() => {
+    const queue = isMpMatch ? mpQueuedCommands : [];
+    const seenState = { ...gameState, warbands: visibleWarbands };
+    const base = queue.length > 0 && queuedOrderBlock(seenState, queue, hexMap) !== undefined ? [] : queue;
+    const cache = new Map<string, string | undefined>();
+    return (command: GameCommand): string | undefined => {
+      const key = JSON.stringify(command);
+      if (!cache.has(key)) cache.set(key, queuedOrderBlock(seenState, [...base, command], hexMap));
+      return cache.get(key);
+    };
+  }, [isMpMatch, gameState, visibleWarbands, mpQueuedCommands, hexMap]);
   const plannedWarband = activeWarband ? reorganiseState.warbands.find((w) => w.id === activeWarband.id) : undefined;
   const activeReorganiseBlock =
     activeWarband && activeWarband.factionId === activeFactionId
@@ -1634,7 +1647,8 @@ export function App() {
         (w) =>
           w.id !== activeWarband.id &&
           w.factionId === activeFactionId &&
-          hexDistance(w.coord, from.coord) <= 1
+          hexDistance(w.coord, from.coord) <= 1 &&
+          gameState.warbands.some((g) => g.id === w.id)
       )
       .map((partner) => {
         const command: GameCommand = {
@@ -1643,15 +1657,9 @@ export function App() {
           fromWarbandId: activeWarband.id,
           toWarbandId: partner.id
         };
-        if (!plannedWarband) return { partner, command, block: activeReorganiseBlock };
-        try {
-          applyCommand(reorganiseState, command, hexMap);
-          return { partner, command, block: undefined };
-        } catch (err) {
-          return { partner, command, block: err instanceof Error ? err.message : String(err) };
-        }
+        return { partner, command, block: plannedWarband ? candidateBlock(command) : activeReorganiseBlock };
       });
-  }, [activeWarband, activeFactionId, plannedWarband, activeReorganiseBlock, reorganiseState, hexMap]);
+  }, [activeWarband, activeFactionId, plannedWarband, activeReorganiseBlock, reorganiseState, gameState.warbands, candidateBlock]);
 
   const handleUniteWarbands = (command: GameCommand, partner: Warband) => {
     handleReorganiseCommand(command, (res) => {
@@ -4696,24 +4704,15 @@ export function App() {
                         const block =
                           reorganiseIds.length === 0
                             ? "Select regiments to split off"
-                            : reorganiseIds.length >= plannedWarband.regiments.length
-                              ? "At least one regiment must stay"
-                              : cost === null
-                                ? "No passable land"
-                                : cost > plannedWarband.remainingMp
-                                  ? "Not enough movement points"
-                                  : visibleWarbands.some(
-                                        (w) => w.factionId !== activeFactionId && axialEquals(w.coord, to)
-                                      ) ||
-                                    reorganiseState.warbands.some(
-                                      (w) => w.factionId === activeFactionId && axialEquals(w.coord, to)
-                                    )
-                                    ? "A warband holds this tile"
-                                    : gameState.settlements.some(
-                                          (st) => st.factionId !== activeFactionId && axialEquals(st.coord, to)
-                                        )
-                                      ? "Foreign settlement"
-                                      : undefined;
+                            : cost === null
+                              ? "No passable land"
+                              : candidateBlock({
+                                  type: "SPLIT_WARBAND",
+                                  factionId: activeFactionId,
+                                  warbandId: plannedWarband.id,
+                                  regimentIds: reorganiseIds,
+                                  to
+                                });
                         const label = `Split off selected regiments to the ${SPLIT_DIRECTIONS[dir]!.name}`;
                         return (
                           <button
@@ -4745,8 +4744,16 @@ export function App() {
                       )
                       .map((w) => {
                         const targetBlock = warbandReorganiseBlock(reorganiseState, w);
-                        const targetFull =
-                          w.regiments.length + reorganiseIds.length > MAX_REGIMENTS_PER_WARBAND;
+                        const queueBlock =
+                          reorganiseIds.length > 0 && targetBlock === undefined
+                            ? candidateBlock({
+                                type: "TRANSFER_REGIMENTS",
+                                factionId: activeFactionId,
+                                fromWarbandId: plannedWarband.id,
+                                toWarbandId: w.id,
+                                regimentIds: reorganiseIds
+                              })
+                            : undefined;
                         return (
                           <button
                             key={w.id}
@@ -4756,17 +4763,16 @@ export function App() {
                             aria-label={`Send to ${w.name}`}
                             title={
                               targetBlock ??
-                              (targetFull
-                                ? `${w.name} is full (${MAX_REGIMENTS_PER_WARBAND} regiments)`
-                                : reorganiseIds.length === 0
-                                  ? "Select regiments to send"
-                                  : `Send selected regiments to ${w.name}`)
+                              queueBlock ??
+                              (reorganiseIds.length === 0
+                                ? "Select regiments to send"
+                                : `Send selected regiments to ${w.name}`)
                             }
                             disabled={
                               advancingTurn ||
                               reorganiseIds.length === 0 ||
-                              targetFull ||
-                              targetBlock !== undefined
+                              targetBlock !== undefined ||
+                              queueBlock !== undefined
                             }
                             onClick={() => handleTransferRegiments(plannedWarband, w, reorganiseIds)}
                           >

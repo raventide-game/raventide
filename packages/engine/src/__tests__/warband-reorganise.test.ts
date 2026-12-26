@@ -150,6 +150,16 @@ describe("warband reorganisation", () => {
     expect(batch.state.warbands.find((w) => w.id === fresh.id)!.coord).toEqual(target);
   });
 
+  it("resolves same-phase reorganisation in canonical order, not click order", () => {
+    const base = newState();
+    const scoutTile = wb(base, SCOUT).coord;
+    const absorb = transfer(SCOUT, HIRD, [`${BJORN}-scout-r1`]);
+    const splitOntoScout = split(base, [`${HIRD}-r3`], scoutTile);
+    expect(() => apply(apply(base, absorb), splitOntoScout)).not.toThrow();
+    expect(orderTurnCommands([absorb, splitOntoScout])).toEqual([splitOntoScout, absorb]);
+    expect(() => apply(base, splitOntoScout)).toThrow(/transfer regiments instead/);
+  });
+
   it("rejects invalid splits", () => {
     const base = newState();
     expect(() => apply(base, split(base, []))).toThrow();
