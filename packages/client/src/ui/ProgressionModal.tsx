@@ -118,7 +118,6 @@ const BRANCH_ICONS: Readonly<Record<TraditionBranch | ScienceBranch, IconName>> 
 };
 
 const STATE_BADGES = {
-  unlocked: { label: "Owned", icon: "check" },
   ready: { label: "Ready", icon: "renown" },
   available: { label: "Too costly", icon: null },
   locked: { label: "Locked", icon: "lock" }
@@ -704,9 +703,6 @@ export function ProgressionModal({
                   key={node.id}
                   className={`tree-node-card ${node.isKeystone ? "keystone" : ""} ${stateClass}`}
                   data-testid={`${node.kind}-node-${node.id}`}
-                  tabIndex={node.isReady ? undefined : 0}
-                  aria-label={`${node.label}, ${STATE_BADGES[stateClass].label}. ${node.description}`}
-                  role="group"
                   style={{
                     left: `${node.x}px`,
                     top: `${node.y}px`,
@@ -735,10 +731,12 @@ export function ProgressionModal({
                       </div>
                     )}
 
-                    <span className="tree-state-badge">
-                      {STATE_BADGES[stateClass].icon && <Icon name={STATE_BADGES[stateClass].icon} />}
-                      {STATE_BADGES[stateClass].label}
-                    </span>
+                    {stateClass !== "unlocked" && (
+                      <span className="tree-state-badge">
+                        {STATE_BADGES[stateClass].icon && <Icon name={STATE_BADGES[stateClass].icon} />}
+                        {STATE_BADGES[stateClass].label}
+                      </span>
+                    )}
                     <div className="tree-node-desc">{node.description}</div>
                   </div>
 
