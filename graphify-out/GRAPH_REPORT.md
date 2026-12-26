@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `012a6589`
+- Built from commit: `d3354973`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -670,7 +670,7 @@ Cohesion: 0.50
 Nodes (4): MoveMode, Advance, Flee, Kite
 
 ## Knowledge Gaps
-- **56 isolated node(s):** `Advance`, `Flee`, `Kite`, `../../tsconfig.base.json`, `Archers` (+51 more)
+- **56 isolated node(s):** `raventide-sim-wasm`, `Advance`, `Flee`, `Kite`, `../../tsconfig.base.json` (+51 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1052 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **9 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -678,16 +678,16 @@ Nodes (4): MoveMode, Advance, Flee, Kite
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `vitest` connect `vitest` to `minimap.ts`, `m21-battle-board.test.ts`, `worldScene.ts`, `warbands.ts`, `proceduralGen.ts`, `terrain.ts`, `villages.ts`, `m6-religion-dilemmas.test.ts`, `progression.ts`, `winter.ts`, `terrainMath.ts`, `devServer.ts`, `protocol.ts`, `HexMap`, `FirstTurnGuide.tsx`, `MapDefinition`, `applyTurnBatch`, `client/package.json`, `App`, `m24-renderer-minor.test.ts`, `worker.ts`, `m17-content.test.ts`, `economy.ts`, `icons.tsx`, `TsBotPlanner`, `hexNeighbors`, `TopBand.tsx`, `TWIN_FJORDS_MAP`, `m10-undo.test.ts`, `GameSetupScreen.tsx`, `DiplomacyModal.tsx`, `m14-unit-unlocks.test.ts`, `package.json`, `m5-progression-xp.test.ts`, `MapDefinition`, `deployMemory.ts`, `createInitialState`, `battleView.ts`, `m11-income-projection.test.ts`, `determinism.test.ts`, `m11b-victory-ui.test.ts`, `m24-renderer-minor.test.ts`, `marchDestinations.ts`, `webrtcMesh.test.ts`, `warbandLayout.ts`, `hexDistance`, `m2-warbands-fow.test.ts`, `m9-p2p-sync.test.ts`, `m14-voyages.test.ts`, `prng.ts`, `m10-recruitment.test.ts`, `m22-field-attack.test.ts`, `m14-thralls-feasts.test.ts`?**
-  _High betweenness centrality (0.059) - this node is a cross-community bridge._
-- **What connects `Advance`, `Flee`, `Kite` to the rest of the system?**
+  _High betweenness centrality (0.083) - this node is a cross-community bridge._
+- **What connects `raventide-sim-wasm`, `Advance`, `Flee` to the rest of the system?**
   _56 weakly-connected nodes found - possible missing edges._
 - **Should `minimap.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.08819345661450925 - nodes in this community are weakly interconnected._
-- **Why does `WebRtcMeshTransport` connect `WebRTC Mesh Transport` to `mpController.ts`, `PeerId`, `parseManualSdpToken`, `.connect`, `.createManualOffer`, `webrtcMesh.ts`, `webrtcMesh.test.ts`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **Why does `P2PTurnSyncSession` connect `P2PTurnSyncSession` to `mpController.ts`, `PeerId`, `PeerId`, `MapDefinition`, `reducer.ts`, `createInitialState`, `m9-p2p-sync.test.ts`, `.processStateHashAck`, `HexMap`, `turnSync.ts`, `webrtcMesh.test.ts`, `GameState`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **Should `App.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.017699115044247787 - nodes in this community are weakly interconnected._
-- **Why does `P2PTurnSyncSession` connect `P2PTurnSyncSession` to `mpController.ts`, `PeerId`, `PeerId`, `MapDefinition`, `reducer.ts`, `createInitialState`, `m9-p2p-sync.test.ts`, `.processStateHashAck`, `HexMap`, `turnSync.ts`, `webrtcMesh.test.ts`, `GameState`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `worldScene.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.0734006734006734 - nodes in this community are weakly interconnected._
+- **Should `isValidGameState` be split into smaller, more focused modules?**
+  _Cohesion score 0.10522496371552975 - nodes in this community are weakly interconnected._
