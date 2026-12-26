@@ -57,6 +57,7 @@ test.describe("phone touch at 390x844", () => {
     await openBandPanel(page, "holds");
     await page.getByTestId("open-settlement-btn").tap();
     await expect(page.getByTestId("settlement-drawer")).toBeVisible();
+    await page.getByTestId("settlement-tab-build").tap();
     await page.locator('[data-testid^="build-"]:not([disabled])').first().tap();
     await page.getByTestId("close-settlement-btn").tap();
     await page.getByTestId("advance-season-btn").tap();

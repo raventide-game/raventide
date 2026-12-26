@@ -163,3 +163,27 @@ export function BuildingSymbol({ kind }: { kind: BuildingKind }) {
     </svg>
   );
 }
+
+export function HallSymbol({ tier }: { tier: number }) {
+  return (
+    <svg
+      className="building-symbol"
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      focusable="false"
+      fill="none"
+      stroke={SYMBOL_INK}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 28V17L16 8L27 17V28Z" fill={SYMBOL_PALETTE.wood} />
+      <path d="M3 18L16 6L29 18" />
+      <path d="M13 28V21H19V28" fill={SYMBOL_PALETTE.woodDark} />
+      {tier >= 2 && <path d="M2 30L2 23L4 21L6 23V30M26 30V23L28 21L30 23V30" fill={SYMBOL_PALETTE.woodDark} />}
+      {tier >= 3 && <path d="M1 30H31" stroke={SYMBOL_PALETTE.stone} strokeWidth={4} />}
+      {tier >= 4 && <path d="M16 8V1L23 3L16 5" fill={SYMBOL_PALETTE.blood} />}
+      {tier >= 5 && <path d="M7 9L6 3L9 6L11 2L12 7Z" fill={SYMBOL_PALETTE.parchment} />}
+    </svg>
+  );
+}

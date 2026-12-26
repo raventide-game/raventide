@@ -1,9 +1,8 @@
 import type { BuildingKind, ResourceBundle } from "@raventide/engine";
 import { BuildingSymbol } from "./buildingSymbols";
-import { Icon } from "./icons";
+import { CostList, type CostAmounts } from "./CostList";
 
 const TIER_PIPS = 5;
-const COST_ORDER: (keyof ResourceBundle)[] = ["timber", "iron", "stone", "silver"];
 
 export const BUILDING_FLAVOUR: Record<BuildingKind, string> = {
   FARMSTEAD: "Fields around the hall, tended by the household.",
@@ -23,19 +22,6 @@ export const BUILDING_FLAVOUR: Record<BuildingKind, string> = {
   THING_ASSEMBLY: "The ring where the clan meets to judge and decide.",
   HOUSES: "Low turf huts. More roofs raise more thralls, and more mouths."
 };
-
-export function CostIcons({ cost }: { cost: ResourceBundle }) {
-  return (
-    <span className="cost-icons">
-      {COST_ORDER.filter((key) => cost[key] > 0).map((key) => (
-        <span key={key} className="cost-icon">
-          <Icon name={key} />
-          {cost[key]}
-        </span>
-      ))}
-    </span>
-  );
-}
 
 export function TierPips({ tier }: { tier: number }) {
   return (
@@ -60,12 +46,13 @@ export interface BuildingTileProps {
   label: string;
   tier: number;
   cost: ResourceBundle;
+  have?: CostAmounts | undefined;
   locked: boolean;
   unavailable: boolean;
   requirement?: string | undefined;
 }
 
-export function BuildingTile({ kind, label, tier, cost, locked, unavailable, requirement }: BuildingTileProps) {
+export function BuildingTile({ kind, label, tier, cost, have, locked, unavailable, requirement }: BuildingTileProps) {
   const state = locked ? " is-locked" : unavailable ? " is-unavailable" : "";
   return (
     <div className={`building-tile${state}`} data-testid={`tile-${kind}-${tier}`}>
@@ -79,7 +66,7 @@ export function BuildingTile({ kind, label, tier, cost, locked, unavailable, req
         )}
       </div>
       <div className="building-name">{label}</div>
-      <CostIcons cost={cost} />
+      <CostList cost={cost} have={have} />
       {requirement && <div className="building-requirement">{requirement}</div>}
     </div>
   );

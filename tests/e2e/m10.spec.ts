@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, openBandPanel, startDefaultGame } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, openBandPanel, startDefaultGame, openSettlementTab } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -34,6 +34,7 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
 
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-TRAINING_YARD").click();
   await expect(page.getByTestId("active-military-banner")).toContainText("Training Yard");
   await expect(page.getByTestId("build-LUMBER_CAMP")).toBeEnabled();
@@ -54,9 +55,11 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   }
 
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
   await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
 
+  await openSettlementTab(page, "recruit");
   await page.getByTestId("recruit-SPEARMEN").click();
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
   await page.getByTestId("close-settlement-btn").click();
@@ -163,6 +166,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
 
   await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-FARMSTEAD").click();
   await expect(page.getByTestId("active-construction-banner")).toContainText("Farmstead");
   await page.getByTestId("close-settlement-btn").click();
@@ -179,6 +183,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("active-construction-banner")).toHaveCount(0);
   await expect(page.getByTestId("build-FARMSTEAD")).toBeEnabled();
 
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-TRAINING_YARD").click();
   await page.getByTestId("close-settlement-btn").click();
   for (let turn = 0; turn < 3; turn++) {
@@ -187,8 +192,10 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
   const beforeRecruit = await page.getByTestId("treasury-bar").textContent();
+  await openSettlementTab(page, "recruit");
   await page.getByTestId("recruit-SPEARMEN").click();
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
   await page.getByTestId("close-settlement-btn").click();
@@ -200,6 +207,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toHaveCount(0);
   await expect(page.getByTestId("treasury-bar")).toHaveText(beforeRecruit!);
 
+  await openSettlementTab(page, "recruit");
   await page.getByTestId("recruit-SPEARMEN").click();
   await page.getByTestId("close-settlement-btn").click();
   await page.getByTestId("advance-season-btn").click();

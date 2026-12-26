@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openBandPanel } from "./helpers";
+import { openBandPanel, openSettlementTab } from "./helpers";
 
 test.use({
   launchOptions: {
@@ -173,6 +173,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     await openBandPanel(survivorB, "holds");
     await survivorB.getByTestId("open-settlement-btn").click();
     await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
+    await openSettlementTab(survivorB, "build");
     await survivorB.getByTestId("build-GRANARY").click();
     await survivorB.getByTestId("close-settlement-btn").click();
     await expect(survivorB.getByTestId("settlement-drawer")).toHaveCount(0);
@@ -226,6 +227,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
         await openBandPanel(survivorB, "holds");
         await survivorB.getByTestId("open-settlement-btn").click();
         await expect(survivorB.getByTestId("settlement-drawer")).toBeVisible();
+        await openSettlementTab(survivorB, "build");
         await expect(survivorB.getByTestId("built-GRANARY")).toBeVisible();
         await survivorB.getByTestId("close-settlement-btn").click();
         await expect(survivorB.getByTestId("settlement-drawer")).toHaveCount(0);

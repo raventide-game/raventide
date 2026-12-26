@@ -160,3 +160,10 @@ export async function tileScreenPoint(page: Page, coord: AxialCoord): Promise<{ 
   expect(pos).not.toBeNull();
   return pos!;
 }
+
+export async function openSettlementTab(
+  page: Page,
+  tab: "overview" | "build" | "recruit" | "population" | "defense"
+): Promise<void> {
+  await page.getByTestId(`settlement-tab-${tab}`).click();
+}

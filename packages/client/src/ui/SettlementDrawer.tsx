@@ -1,8 +1,11 @@
-import { describeRecruitGear } from "./recruitGear";
 import { Fragment, useEffect, useRef } from "react";
 import { Tooltip } from "./Tooltip";
 import { trapTabFocus } from "./modalShared";
-import { buildRegimentTypeSummary, describeBuildingTier, formatCost } from "./summaries";
+import { describeBuildingTier, garrisonStrength } from "./summaries";
+import { CostList } from "./CostList";
+import { HoldUpgradeCard } from "./HoldUpgradeCard";
+import { RecruitTab } from "./RecruitTab";
+import { SettlementTabs } from "./SettlementTabs";
 import {
   BUILDING_KINDS,
   BUILDING_SPECS,
@@ -10,19 +13,12 @@ import {
   computeFeastCost,
   FEAST_CONSTANTS,
   getMaxHallTier,
-  getRecruitmentLock,
-  isRecruitmentStarted,
-  MAX_RECRUIT_QUEUE,
-  HALF_TURNS_PER_TURN,
   THRALL_CONSTANTS,
   canBuildFaithBuilding,
   computeSettlementCapacity,
   countPendingBuilds,
   getBuildingTrack,
   hasTrackStartedThisTurn,
-  RECRUITABLE_REGIMENT_KINDS,
-  REGIMENT_RECRUIT_SPECS,
-  REGIMENT_SPECS,
   computeMonthlySettlementYield,
   computeSettlementYield,
   seasonalShare,
@@ -37,7 +33,6 @@ import {
   HALL_TIER_SPECS,
   isWorkshopBuilding,
   MAX_WORKSHOP_MASTERY_XP,
-  MOVE_COST_SCALE,
   RATIONING_POLICIES,
   RATIONING_SPECS,
   WORKSHOP_IDLE_GRACE_TURNS,
@@ -51,38 +46,12 @@ import {
   type HallTier,
   type RationingPolicy,
   type RecruitableRegimentKind,
-  type ResourceBundle,
   type Season,
   type Settlement,
   type SiegeState
 } from "@raventide/engine";
 import { formatStarvationCountdown } from "./turnReportLines";
 import { BUILDING_FLAVOUR, BuildingTile, ChainArrow } from "./BuildingTile";
-
-function regimentTypeTip(kind: RecruitableRegimentKind) {
-  const detail = buildRegimentTypeSummary(kind);
-  const cost = formatCost({
-    timber: 0,
-    iron: detail.iron,
-    stone: 0,
-    silver: detail.silver
-  });
-  return (
-    <>
-      <span className="band-tip-meaning">{detail.label}</span>
-      <span>
-        Base MP {(detail.baseMp / MOVE_COST_SCALE).toFixed(1)} · Max {detail.maxCount} · Vision{" "}
-        {detail.visionBonus >= 0 ? `+${detail.visionBonus}` : detail.visionBonus}
-      </span>
-      <span>
-        Cost {detail.karls} Karls · {detail.food} Food · {cost}
-      </span>
-      <span>
-        Build time {detail.turns} turns at {detail.building}
-      </span>
-    </>
-  );
-}
 
 export interface SettlementDrawerProps {
   readonly settlement: Settlement;
@@ -203,6 +172,15 @@ export function SettlementDrawer({
   const cancelRefundLabel = (active: ActiveConstruction): string =>
     active.startedTurn === currentTurn ? "Full Refund" : "50% Refund";
 
+  const palisade = settlement.buildings.find((b) => b.kind === "PALISADE");
+  const hallDisabledReasons: string[] = [];
+  if (nextHallSpec) {
+    const civilBusy = trackBusyReason("CIVIL");
+    if (civilBusy) hallDisabledReasons.push(civilBusy);
+    if (hallUpgradeInProgress) hallDisabledReasons.push("Already under construction");
+    if (!canAfford(treasury, nextHallSpec.upgradeCost)) hallDisabledReasons.push("Insufficient resources");
+  }
+
   const builtKinds = new Set(settlement.buildings.map((b) => b.kind));
   const buildableKinds = BUILDING_KINDS.filter(
     (k) => !builtKinds.has(k) && (!BUILDING_SPECS[k].requiresHarbor || settlement.hasHarbor)
@@ -258,50 +236,6 @@ export function SettlementDrawer({
           >
             Close
           </button>
-        </div>
-
-        <div className="settlement-metrics">
-          <div className="metric-card">
-            <div className="metric-label">Granary Food</div>
-            <div className="metric-val" data-testid="settlement-food">
-              {settlement.food} / {capacity.granaryCap}{" "}
-              <span className={yieldInfo.netFood >= 0 ? "ok" : "err"}>
-                ({formatSigned(yieldInfo.netFood)}/t)
-              </span>
-            </div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Population</div>
-            <div className="metric-val" data-testid="settlement-pop">
-              {totalPop} / {capacity.popCap} (K:{settlement.karls} T:{settlement.thralls} R:
-              {settlement.refugees})
-            </div>
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Cohesion / Revolt Risk</div>
-            <div className="metric-val">
-              {settlement.cohesion}/100 ·{" "}
-              <span className={yieldInfo.slaveRevoltRiskPct >= 25 ? "err" : "ok"}>
-                {yieldInfo.slaveRevoltRiskPct}% Risk
-              </span>
-            </div>
-            {faction && faction.religion.religiousUnrestTurns > 0 && (
-              <div
-                className="drill-pill decay"
-                data-testid="settlement-religious-unrest"
-                style={{ marginTop: 4, textAlign: "left" }}
-              >
-                Religious Unrest ({faction.religion.religiousUnrestTurns}t · -
-                {CONVERSION_UNREST_COHESION_PENALTY} Coh)
-              </div>
-            )}
-          </div>
-          <div className="metric-card">
-            <div className="metric-label">Turn Output</div>
-            <div className="metric-val" data-testid="settlement-output">
-              +{yieldInfo.timber} timber · +{yieldInfo.iron} iron · +{yieldInfo.stone} stone · +{yieldInfo.silver} silver
-            </div>
-          </div>
         </div>
 
         {activeSiege && (
@@ -413,37 +347,65 @@ export function SettlementDrawer({
           ))
         )}
 
-        <div className="settlement-section">
-          <div className="hud-section-label">Central Hold Chain</div>
-          <div className="building-row">
-            <div>
-              <div className="building-name">
-                {hallSpec.label} → {nextHallSpec ? nextHallSpec.label : "Max Tier"}
-              </div>
-              <div className="building-meta">
-                {nextHallSpec
-                  ? `Unlocks ${settlement.isCapital ? nextHallSpec.capitalSlots : nextHallSpec.colonySlots} slots, ${nextHallSpec.popCap} pop, ${nextHallSpec.granaryCap} granary · ${formatCost(nextHallSpec.upgradeCost)} (${nextHallSpec.buildTurns}t)`
-                  : "Maximum settlement rank achieved"}
-              </div>
+        <SettlementTabs
+          panels={{
+            overview: (
+        <div className="settlement-metrics">
+          <div className="metric-card">
+            <div className="metric-label">Granary Food</div>
+            <div className="metric-val" data-testid="settlement-food">
+              {settlement.food} / {capacity.granaryCap}{" "}
+              <span className={yieldInfo.netFood >= 0 ? "ok" : "err"}>
+                ({formatSigned(yieldInfo.netFood)}/t)
+              </span>
             </div>
-            {nextHallSpec && (
-              <button
-                type="button"
-                className="hud-btn-secondary"
-                data-testid="upgrade-hall-btn"
-                disabled={
-                  trackBusyReason("CIVIL") !== null ||
-                  hallUpgradeInProgress ||
-                  !canAfford(treasury, nextHallSpec.upgradeCost)
-                }
-                onClick={onUpgradeHall}
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Population</div>
+            <div className="metric-val" data-testid="settlement-pop">
+              {totalPop} / {capacity.popCap} (K:{settlement.karls} T:{settlement.thralls} R:
+              {settlement.refugees})
+            </div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Cohesion / Revolt Risk</div>
+            <div className="metric-val">
+              {settlement.cohesion}/100 ·{" "}
+              <span className={yieldInfo.slaveRevoltRiskPct >= 25 ? "err" : "ok"}>
+                {yieldInfo.slaveRevoltRiskPct}% Risk
+              </span>
+            </div>
+            {faction && faction.religion.religiousUnrestTurns > 0 && (
+              <div
+                className="drill-pill decay"
+                data-testid="settlement-religious-unrest"
+                style={{ marginTop: 4, textAlign: "left" }}
               >
-                Upgrade Hold
-              </button>
+                Religious Unrest ({faction.religion.religiousUnrestTurns}t · -
+                {CONVERSION_UNREST_COHESION_PENALTY} Coh)
+              </div>
             )}
           </div>
+          <div className="metric-card">
+            <div className="metric-label">Turn Output</div>
+            <div className="metric-val" data-testid="settlement-output">
+              +{yieldInfo.timber} timber · +{yieldInfo.iron} iron · +{yieldInfo.stone} stone · +{yieldInfo.silver} silver
+            </div>
+          </div>
         </div>
-
+            ),
+            build: (
+              <>
+                <div className="settlement-section">
+                  <div className="hud-section-label">Central Hold Chain</div>
+                  <HoldUpgradeCard
+                    settlement={settlement}
+                    treasury={treasury}
+                    faction={faction}
+                    disabledReasons={hallDisabledReasons}
+                    onUpgrade={onUpgradeHall}
+                  />
+                </div>
         {settlement.buildings.length > 0 && (
           <div className="settlement-section">
             <div className="hud-section-label">
@@ -507,6 +469,7 @@ export function SettlementDrawer({
                             {faithCheck.reason}
                           </div>
                         )}
+                        <CostList cost={nextSpec.cost} have={treasury} />
                         <button
                           type="button"
                           className="hud-btn-secondary"
@@ -519,7 +482,7 @@ export function SettlementDrawer({
                           }
                           onClick={() => onUpgradeBuilding(b.kind)}
                         >
-                          Upgrade: {nextSpec.label} ({formatCost(nextSpec.cost)})
+                          Upgrade: {nextSpec.label}
                         </button>
                       </>
                     ) : (
@@ -598,6 +561,7 @@ export function SettlementDrawer({
                                     label={tierSpec.label}
                                     tier={tierSpec.tier}
                                     cost={tierSpec.cost}
+                                    have={treasury}
                                     locked={index > 0 || !faithCheck.allowed}
                                     unavailable={index === 0 && faithCheck.allowed && disabledReasons.length > 0}
                                     requirement={
@@ -634,7 +598,18 @@ export function SettlementDrawer({
             );
           })}
         </div>
-
+              </>
+            ),
+            recruit: (
+              <RecruitTab
+                settlement={settlement}
+                treasury={treasury}
+                faction={faction}
+                onRecruit={onRecruit}
+                onCancelRecruitment={onCancelRecruitment}
+              />
+            ),
+            population: (
         <div className="settlement-section" data-testid="hold-section">
           <div className="hud-section-label">Hold</div>
           <div className="building-meta" data-testid="hold-thralls">Thralls: {settlement.thralls}</div>
@@ -676,8 +651,13 @@ export function SettlementDrawer({
             return (
               <>
                 <div className="building-meta" data-testid="feast-cost">
-                  Feast: {feastCost.food} Food, {feastCost.silver} Silver · +{FEAST_CONSTANTS.renown} renown · +
-                  {FEAST_CONSTANTS.cohesionGain} cohesion · once every {FEAST_CONSTANTS.cooldownTurns} turns
+                  Feast:{" "}
+                  <CostList
+                    cost={{ food: feastCost.food, silver: feastCost.silver }}
+                    have={{ food: settlement.food, silver: treasury.silver }}
+                  />{" "}
+                  · +{FEAST_CONSTANTS.renown} renown · +{FEAST_CONSTANTS.cohesionGain} cohesion · once every{" "}
+                  {FEAST_CONSTANTS.cooldownTurns} turns
                 </div>
                 <button
                   type="button"
@@ -693,88 +673,21 @@ export function SettlementDrawer({
             );
           })()}
         </div>
-
-        <div className="settlement-section" data-testid="recruitment-section">
-          <div className="hud-section-label">Recruit Regiments</div>
-          <div className="building-grid">
-            {RECRUITABLE_REGIMENT_KINDS.map((kind) => {
-              const spec = REGIMENT_RECRUIT_SPECS[kind];
-              const buildingLabel = buildRegimentTypeSummary(kind).building;
-              const lock = getRecruitmentLock(settlement, kind);
-              const cost: ResourceBundle = {
-                timber: 0,
-                iron: spec.iron,
-                stone: 0,
-                silver: spec.silver
-              };
-              const disabledReasons: string[] = [];
-              if (lock !== null) {
-                disabledReasons.push(`Requires ${lock}`);
-              }
-              if (settlement.recruitments.length >= MAX_RECRUIT_QUEUE) {
-                disabledReasons.push("Recruit queue is full");
-              }
-              if (settlement.karls < spec.karls) {
-                disabledReasons.push("Insufficient Karls");
-              }
-              if (settlement.food < spec.food) {
-                disabledReasons.push("Insufficient food");
-              }
-              if (!canAfford(treasury, cost)) {
-                disabledReasons.push("Insufficient resources");
-              }
-              return (
-                <div key={kind} className="building-card" data-testid={`recruit-card-${kind}`}>
-                  <Tooltip content={regimentTypeTip(kind)}>
-                    <div className="building-name">{REGIMENT_SPECS[kind].label}</div>
-                  </Tooltip>
-                  <div className="building-meta">
-                    {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
-                    {spec.halfTurns / HALF_TURNS_PER_TURN}t
-                  </div>
-                  <div className="building-meta" data-testid={`recruit-gear-${kind}`}>
-                    {describeRecruitGear(settlement, faction, kind).text}
-                  </div>
-                  {lock !== null && (
-                    <div className="building-requirement" data-testid={`recruit-locked-${kind}`}>
-                      Requires {lock}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    className="hud-btn-secondary"
-                    data-testid={`recruit-${kind}`}
-                    disabled={disabledReasons.length > 0}
-                    title={disabledReasons.length > 0 ? disabledReasons.join(" · ") : undefined}
-                    onClick={() => onRecruit(kind)}
-                  >
-                    Recruit
-                  </button>
+            ),
+            defense: (
+              <div className="settlement-section" data-testid="defense-section">
+                <div className="hud-section-label">Defense</div>
+                <div className="building-meta">Fortification bonus +{effectiveDefenseBonusPct}%</div>
+                <div className="building-meta">
+                  Garrison {garrisonStrength(settlement)} / {capacity.garrisonCap}
                 </div>
-              );
-            })}
-          </div>
-          {settlement.recruitments.map((order) => (
-            <div
-              key={order.id}
-              className="construction-banner"
-              data-testid={`recruitment-banner-${order.regimentKind}`}
-            >
-              <div>
-                <strong>Training:</strong> {REGIMENT_SPECS[order.regimentKind].label} (
-                {order.halfTurnsLeft / HALF_TURNS_PER_TURN} turn(s) remaining)
+                <div className="building-meta">
+                  {palisade ? `${BUILDING_SPECS.PALISADE.tiers[palisade.tier - 1]!.label} (tier ${palisade.tier})` : "No wall built"}
+                </div>
               </div>
-              <button
-                type="button"
-                className="cam-btn"
-                data-testid={`cancel-recruit-${order.regimentKind}`}
-                onClick={() => onCancelRecruitment(order.id)}
-              >
-                Cancel ({isRecruitmentStarted(order) ? "50% Refund" : "Full Refund"})
-              </button>
-            </div>
-          ))}
-        </div>
+            )
+          }}
+        />
       </div>
     </div>
   );

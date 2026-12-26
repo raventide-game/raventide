@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { NORTH_SEA_RIM_LABEL, TWIN_FJORDS_START, TWIN_FJORDS_TILE_COORDS, openBandPanel, openBandSettings, returnToMainMenuFromBand, startDefaultGame } from "./helpers";
+import { NORTH_SEA_RIM_LABEL, TWIN_FJORDS_START, TWIN_FJORDS_TILE_COORDS, openBandPanel, openBandSettings, returnToMainMenuFromBand, startDefaultGame, openSettlementTab } from "./helpers";
 
 function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
   const consoleErrors: string[] = [];
@@ -258,7 +258,8 @@ test("M11 settlement drawer building tooltip shows cost, build time, and effect"
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
 
-  const buildCard = page.locator('[data-testid="settlement-drawer"] .building-card:not(.built) .building-name').first();
+  await openSettlementTab(page, "build");
+  const buildCard = page.locator('[data-testid="track-section-CIVIL"] .building-card .building-name').first();
   await buildCard.hover();
   const tooltip = page.getByRole("tooltip");
   await expect(tooltip).toContainText(/Build time \d+ turns/);

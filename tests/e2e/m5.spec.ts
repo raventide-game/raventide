@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame, openBandPanel, openBandSettings, openBandMenu } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandSettings, openBandMenu, openSettlementTab } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -70,6 +70,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   // Queue Lumber Camp in Hrafnsvik so Workshop Mastery accumulates over upcoming turns
   await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-LUMBER_CAMP").click();
   await page.getByTestId("close-settlement-btn").click();
 
@@ -87,6 +88,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Verify Workshop Mastery badge (M1, 30/400 XP) in Settlement Drawer & queue Runestone
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("mastery-LUMBER_CAMP")).toBeVisible();
   await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M1 · +0% Output · 30/400 XP");
   await page.getByTestId("build-RUNESTONE").click();
@@ -268,6 +270,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("mastery-LUMBER_CAMP")).toContainText("M2 · +5% Output · 60/400 XP");
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("built-RUNESTONE")).toBeVisible();
   await page.getByTestId("close-settlement-btn").click();
 

@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame, openBandPanel, openBandMenu } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandMenu, openSettlementTab } from "./helpers";
 import { createInitialState, encodeSaveFile, loadSimWasm } from "@raventide/engine";
 
 test("M3 settlements build structures, cycle 4 seasons with winter snow, save/load encrypted .raventide files, and reject tampered saves", async ({
@@ -30,6 +30,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await page.getByTestId("open-settlement-btn").click();
   await expect(page.getByTestId("settlement-drawer")).toBeVisible();
   await expect(page.getByTestId("settlement-drawer-title")).toHaveText("Hrafnsvik");
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-TRAINING_YARD").click();
   await expect(page.getByTestId("active-military-banner")).toContainText("Training Yard");
   await expect(page.getByTestId("band-res-timber")).toHaveAccessibleName(/^Timber 85(,|$)/);
@@ -61,6 +62,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   // Verify Lumber Camp completed inside Hrafnsvik
   await openBandPanel(page, "holds");
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("built-LUMBER_CAMP")).toBeVisible();
   await page.getByTestId("close-settlement-btn").click();
 

@@ -1,7 +1,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startDefaultGame, openBandPanel, openBandMenu } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandMenu, openSettlementTab } from "./helpers";
 import {
   createInitialState,
   encodeSaveFile,
@@ -136,6 +136,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     "title",
     /Christian doctrine forbids new Thrall Quarters/
   );
+  await openSettlementTab(page, "build");
   await page.getByTestId("build-CHURCH").click();
   await page.getByTestId("close-settlement-btn").click();
 
@@ -149,6 +150,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
 
   // Verify completed Stave Church (+1 Scholar) in Settlement Drawer
   await page.getByTestId("open-settlement-btn").click();
+  await openSettlementTab(page, "build");
   await expect(page.getByTestId("built-CHURCH")).toBeVisible();
   await expect(page.getByTestId("built-CHURCH")).toContainText("+1 Scholar");
   await page.getByTestId("close-settlement-btn").click();
@@ -342,6 +344,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await page.getByTestId("load-file-input").setInputFiles(syncreticSavePath);
     await expect(page.getByTestId("band-btn-religion")).toHaveAccessibleName("Faith: Freedom of Faith");
     await page.getByTestId("open-settlement-btn").click();
+    await openSettlementTab(page, "build");
     await expect(page.getByTestId("built-CHURCH")).toBeVisible();
     await expect(page.getByTestId("built-SHRINE")).toBeVisible();
     await expect(page.getByTestId("upgrade-building-CHURCH")).toBeDisabled();
