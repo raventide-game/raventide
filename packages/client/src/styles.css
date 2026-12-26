@@ -3222,12 +3222,17 @@ body,
   padding: 28px;
   border-radius: 10px;
   background: rgba(10, 18, 28, 0.95);
-  border: 1px solid rgba(125, 168, 212, 0.25);
+  border: 1px solid rgba(196, 158, 94, 0.45);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
 }
 
 .main-menu-title {
-  font-size: 28px;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 34px;
+  letter-spacing: 0.08em;
   text-align: center;
+  color: #efe2bd;
 }
 
 .main-menu-actions {

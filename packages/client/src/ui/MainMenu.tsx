@@ -81,6 +81,18 @@ export function MainMenu({
         aria-modal="true"
         aria-labelledby="main-menu-title"
       >
+        <svg className="main-menu-emblem" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <circle cx="60" cy="60" r="55" fill="#1d2b3a" stroke="#c49e5e" strokeWidth="4" />
+          <circle cx="60" cy="60" r="47" fill="none" stroke="#c49e5e" strokeWidth="1.5" strokeDasharray="3 5" />
+          <circle cx="76" cy="42" r="17" fill="#efe2bd" />
+          <path
+            d="M22 66C34 50 46 46 58 50C62 38 74 34 82 40L98 44L84 49C86 66 74 78 58 80L44 98L45 80C35 79 27 74 22 66ZM40 66C50 64 58 66 66 58C60 72 50 74 40 66Z"
+            fill="#0d1116"
+            fillRule="evenodd"
+          />
+          <circle cx="77" cy="44" r="2" fill="#efe2bd" />
+          <path d="M20 96Q34 86 48 96T76 96T104 92" fill="none" stroke="#8fb0c8" strokeWidth="3" />
+        </svg>
         <div id="main-menu-title" className="hud-title main-menu-title">
           Raventide
         </div>
