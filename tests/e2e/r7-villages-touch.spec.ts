@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hexDistance, type AxialCoord } from "@raventide/engine";
-import { openBandPanel, openBandSettings, startDefaultGame, TWIN_FJORDS_START, villageApproachTile, tileScreenPoint, type VillageDebugWindow } from "./helpers";
+import { openBandPanel, startDefaultGame, TWIN_FJORDS_START, villageApproachTile, tileScreenPoint, type VillageDebugWindow } from "./helpers";
 
 async function nearestVillage(page: Page): Promise<{ id: string; name: string; coord: AxialCoord }> {
   const villages = await page.evaluate(() => (window as VillageDebugWindow).__RAVENTIDE_DEBUG__!.getVillages());
@@ -53,11 +53,8 @@ test.describe("phone touch", () => {
   });
 
   test("the March to picker plans a route to a village without tapping hexes", async ({ page }) => {
-    await startDefaultGame(page);
+    await startDefaultGame(page, { fog: false });
     const village = await nearestVillage(page);
-    await openBandSettings(page);
-    await page.getByTestId("fow-toggle-btn").click();
-    await page.getByTestId("band-btn-settings").click();
     await openBandPanel(page, "army");
     await page.getByTestId("warband-btn-clan-bjorn-hird").click();
     await page.getByTestId("band-panel-close").click();

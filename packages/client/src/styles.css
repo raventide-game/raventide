@@ -4454,3 +4454,10 @@ body,
   display: block;
   width: 100%;
 }
+
+.setup-fog-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}

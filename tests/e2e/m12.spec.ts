@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame, openBandMenu, tileScreenPoint, showCameraControls } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, openBandPanel, startDefaultGame, restartDefaultGame, tileScreenPoint, showCameraControls } from "./helpers";
 
 interface RenderStats {
   initMs: number;
@@ -39,12 +39,6 @@ async function warbandRenderState(page: Page, id: string): Promise<WarbandRender
   );
 }
 
-async function closeBandMenu(page: Page, menu: "save" | "settings"): Promise<void> {
-  if (await page.getByTestId(`band-menu-${menu}`).isVisible()) {
-    await page.getByTestId(`band-btn-${menu}`).click();
-  }
-}
-
 test("M12 art direction renders overview and close-up without errors", async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
@@ -66,10 +60,7 @@ test("M12 art direction renders overview and close-up without errors", async ({ 
   await page.screenshot({ path: "test-results/m12-closeup.png" });
   const foggedPlates = await page.locator(".settlement-nameplate").count();
 
-  await openBandMenu(page, "settings");
-  await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: Off");
-  await closeBandMenu(page, "settings");
+  await restartDefaultGame(page, { fog: false });
   await page.getByTestId("cam-reset").click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-overview.png" });

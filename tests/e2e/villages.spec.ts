@@ -81,10 +81,7 @@ test("a warband next to a village razes it and the village becomes ruins", async
 });
 
 test("hovering a village shows its population, militia and raid state", async ({ page }) => {
-  await startDefaultGame(page);
-  await page.getByTestId("band-btn-settings").click();
-  await page.getByTestId("fow-toggle-btn").click();
-  await page.getByTestId("band-btn-settings").click();
+  await startDefaultGame(page, { fog: false });
   const village = await nearestVillage(page);
   const pos = await tileScreenPoint(page, village.coord);
   await page.mouse.move(pos.x, pos.y);

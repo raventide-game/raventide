@@ -152,7 +152,8 @@ const WIRE_MESSAGE_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
     "mapId",
     "mapDefinition",
     "slots",
-    "initialStateHash"
+    "initialStateHash",
+    "fogOfWar"
   ]),
   TURN_COMMIT: new Set([
     "protocolVersion",
@@ -850,6 +851,7 @@ export function validateWireMessage(raw: unknown): P2PWireMessage | null {
       if (!isSafeString(raw.mapId, 128)) return null;
       if (!validateInitialLobbySlots(raw.slots)) return null;
       if (!isValidHex64(raw.initialStateHash)) return null;
+      if (raw.fogOfWar !== undefined && typeof raw.fogOfWar !== "boolean") return null;
       if (raw.mapDefinition !== undefined) {
         const mapVal = validateMap(raw.mapDefinition);
         if (!mapVal.valid) return null;
@@ -986,6 +988,7 @@ export function buildLobbyStartMessage(params: {
   readonly mapDefinition?: MapDefinition;
   readonly slots: readonly PeerSlot[];
   readonly startYear?: number;
+  readonly fogOfWar?: boolean;
 }): {
   readonly message: LobbyStartMessage;
   readonly initialState: GameState;
@@ -1036,7 +1039,8 @@ export function buildLobbyStartMessage(params: {
       seed: params.seed,
       mapId: params.mapId,
       ...(params.startYear !== undefined ? { startYear: params.startYear } : {}),
-      factions: slotsToNewGameFactions(params.slots)
+      factions: slotsToNewGameFactions(params.slots),
+      ...(params.fogOfWar === false ? { fogOfWar: false } : {})
     },
     hexMap
   );
@@ -1052,7 +1056,8 @@ export function buildLobbyStartMessage(params: {
           mapId: params.mapId,
           mapDefinition: sanitizedMapDef,
           slots: params.slots.map((s) => ({ ...s })),
-          initialStateHash
+          initialStateHash,
+          ...(params.fogOfWar === false ? { fogOfWar: false } : {})
         }
       : {
           protocolVersion: MP_PROTOCOL_VERSION,
@@ -1061,7 +1066,8 @@ export function buildLobbyStartMessage(params: {
           seed: params.seed >>> 0,
           mapId: params.mapId,
           slots: params.slots.map((s) => ({ ...s })),
-          initialStateHash
+          initialStateHash,
+          ...(params.fogOfWar === false ? { fogOfWar: false } : {})
         };
 
   return sanitizedMapDef !== undefined
@@ -1140,7 +1146,8 @@ export function verifyAndConstructLobbyStart(
     {
       seed: validated.seed,
       mapId: validated.mapId,
-      factions: slotsToNewGameFactions(validated.slots)
+      factions: slotsToNewGameFactions(validated.slots),
+      ...(validated.fogOfWar === false ? { fogOfWar: false } : {})
     },
     hexMap
   );

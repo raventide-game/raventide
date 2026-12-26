@@ -400,7 +400,7 @@ export class MultiplayerController {
     return { epoch, transport };
   }
 
-  startMatch(mapDefinition: MapDefinition, seed: number): void {
+  startMatch(mapDefinition: MapDefinition, seed: number, fogOfWar = true): void {
     if (this.mode !== "lobby") {
       this.errorMessage = "Match can only be started from an active lobby.";
       this.notify();
@@ -448,6 +448,7 @@ export class MultiplayerController {
 
     try {
       const built = buildLobbyStartMessage({
+        fogOfWar,
         roomId: this.roomId,
         seed: normalizedSeed,
         mapId: mapDefinition.id,

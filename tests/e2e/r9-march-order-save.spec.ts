@@ -1,11 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { openBandMenu, openBandPanel, openBandSettings, startDefaultGame } from "./helpers";
+import { openBandMenu, openBandPanel, startDefaultGame } from "./helpers";
 
 test("a multi-turn march order survives saving to a file and loading it back", async ({ page }) => {
-  await startDefaultGame(page);
-  await openBandSettings(page);
-  await page.getByTestId("fow-toggle-btn").click();
-  await page.getByTestId("band-btn-settings").click();
+  await startDefaultGame(page, { fog: false });
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
 

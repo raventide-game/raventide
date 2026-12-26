@@ -77,10 +77,7 @@ test("M3 settlements build structures, cycle 4 seasons with winter snow, save/lo
   await expect(page.getByTestId("warband-btn-clan-bjorn-scout")).toContainText("5.0/5.0 MP");
   await expect(page.getByTestId("warband-mp")).toHaveText("5.0 / 5.0 MP");
 
-  await openBandMenu(page, "settings");
-  await page.getByTestId("fow-toggle-btn").click(); // briefly view full winter snow terrain
   await page.screenshot({ path: "test-results/m3-winter-snow.png" });
-  await page.getByTestId("fow-toggle-btn").click();
 
   // Record Turn 10 stateHash, then download real encrypted .raventide save file
   const savedHash = (await page.getByTestId("state-hash").textContent())?.trim() ?? "";

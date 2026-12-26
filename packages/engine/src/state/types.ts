@@ -111,6 +111,7 @@ export interface GameState {
   readonly exploredByFaction: Readonly<Record<FactionId, readonly number[]>>;
   readonly victoryRules: VictoryRules;
   readonly victory: VictoryResult | null;
+  readonly fogOfWar?: boolean;
 }
 
 export interface NewGameConfig {
@@ -118,6 +119,7 @@ export interface NewGameConfig {
   readonly mapId: string;
   readonly startYear?: number;
   readonly victory?: VictoryConfig;
+  readonly fogOfWar?: boolean;
   readonly factions: readonly {
     readonly id: FactionId;
     readonly name: string;

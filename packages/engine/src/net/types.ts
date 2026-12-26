@@ -81,6 +81,7 @@ export interface LobbyStartMessage {
   readonly mapDefinition?: MapDefinition;
   readonly slots: readonly PeerSlot[];
   readonly initialStateHash: string;
+  readonly fogOfWar?: boolean;
 }
 
 export interface TurnCommitMessage {

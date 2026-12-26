@@ -1075,6 +1075,7 @@ export function isValidGameState(state: unknown): state is GameState {
   if (!isValidLand(state.villages, state.ruins, settlementCoordKeys, state.turn, factionIds)) return false;
 
   if (!isValidVictoryRules(state.victoryRules)) return false;
+  if (state.fogOfWar !== undefined && typeof state.fogOfWar !== "boolean") return false;
   if (
     state.victory !== null &&
     !isValidVictoryResult(state.victory, factionIds, state.victoryRules, state.turn)

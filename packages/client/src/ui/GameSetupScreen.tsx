@@ -146,6 +146,7 @@ export function GameSetupScreen({
     renownTargetText: ""
   });
   const [renownEdited, setRenownEdited] = useState<boolean>(false);
+  const [fogOfWar, setFogOfWar] = useState<boolean>(true);
 
   const [procSize, setProcSize] = useState<MapSizePreset>("small");
   const [procClimate, setProcClimate] = useState<MapClimate>("fjord");
@@ -307,7 +308,8 @@ export function GameSetupScreen({
       playerName,
       seedText: seedInput,
       botPersonalities: botPersonalities.slice(0, botTotal),
-      victory: setupVictory
+      victory: setupVictory,
+      fogOfWar
     });
 
   const handleSelectTab = (nextTab: SetupTab): void => {
@@ -873,6 +875,15 @@ export function GameSetupScreen({
               }}
             />
           </div>
+          <label className="setup-fog-option">
+            <input
+              type="checkbox"
+              data-testid="setup-fog-of-war"
+              checked={fogOfWar}
+              onChange={(ev) => setFogOfWar(ev.target.checked)}
+            />
+            Fog of war
+          </label>
         </section>
 
         <section className="settlement-section">

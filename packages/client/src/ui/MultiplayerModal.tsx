@@ -27,7 +27,7 @@ export interface MultiplayerModalProps {
     playerName: string,
     relayUrl: string | null | undefined
   ) => Promise<void>;
-  readonly onStartMatch: (seed: number) => void;
+  readonly onStartMatch: (seed: number, fogOfWar: boolean) => void;
   readonly onCommitTurn: () => void;
   readonly onVoteBotTakeover: (factionId: FactionId) => void;
   readonly onRequestResync: () => void;
@@ -91,6 +91,7 @@ export function MultiplayerModal({
   const [relayUrlInput, setRelayUrlInput] = useState<string>("");
   const [relayEnabled, setRelayEnabled] = useState<boolean>(true);
   const [matchSeedInput, setMatchSeedInput] = useState<string>(String(defaultSeed));
+  const [fogOfWar, setFogOfWar] = useState<boolean>(true);
   const [isJoining, setIsJoining] = useState<boolean>(false);
 
   const [sdpOfferOut, setSdpOfferOut] = useState<string>("");
@@ -355,7 +356,7 @@ export function MultiplayerModal({
 
   const handleStartMatch = (): void => {
     clearLocalFeedback();
-    onStartMatch(parseSeed(matchSeedInput, defaultSeed));
+    onStartMatch(parseSeed(matchSeedInput, defaultSeed), fogOfWar);
   };
 
   const handleCommitTurn = (): void => {
@@ -708,6 +709,17 @@ export function MultiplayerModal({
                         }
                       />
                     </div>
+
+                    <label className="setup-fog-option">
+                      <input
+                        type="checkbox"
+                        data-testid="mp-fog-of-war"
+                        checked={fogOfWar}
+                        disabled={!snapshot.isLocalCoordinator}
+                        onChange={(ev) => setFogOfWar(ev.target.checked)}
+                      />
+                      Fog of war
+                    </label>
                   </div>
 
                   {!snapshot.isLocalCoordinator ? (

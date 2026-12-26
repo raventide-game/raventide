@@ -368,7 +368,8 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
     ownedSettlements,
     exploredByFaction,
     victoryRules,
-    victory: null
+    victory: null,
+    ...(config.fogOfWar === false ? { fogOfWar: false } : {})
   };
 
   if (!map) {

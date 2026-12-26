@@ -34,6 +34,7 @@ export interface GameSetupInput {
   readonly seedText: string;
   readonly botPersonalities: readonly BotPersonalityChoice[];
   readonly victory: VictorySetupInput;
+  readonly fogOfWar?: boolean;
 }
 
 export type GameSetupResult =
@@ -160,7 +161,8 @@ export function buildGameConfigFromSetup(input: GameSetupInput): GameSetupResult
         faithHegemony: victory.faithHegemony,
         sagaOfRenown: victory.sagaOfRenown,
         renownTarget
-      }
+      },
+      ...(input.fogOfWar === false ? { fogOfWar: false } : {})
     }
   };
 }

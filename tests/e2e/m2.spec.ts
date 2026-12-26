@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, showCameraControls, startDefaultGame, openBandMenu, tileScreenPoint } from "./helpers";
+import { TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, openBandPanel, showCameraControls, startDefaultGame, tileScreenPoint } from "./helpers";
 
 test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud, and replenish MP on season advance", async ({
   page
@@ -21,9 +21,6 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
 
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
-  await openBandMenu(page, "settings");
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: On");
-
   // Initial load automatically selects the human faction's starting Hird at Hrafnsvik (2, 4)
   await openBandPanel(page, "holds");
   await page.getByTestId("focus-start-0").click();
@@ -93,13 +90,6 @@ test("M2 warbands move, embark, reveal 3-tier Fog of War, mask unexplored shroud
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("turn-label")).toHaveText("Turn 4 · Early Summer, Year 793");
   await expect(page.getByTestId("warband-mp")).toHaveText("7.0 / 7.0 MP");
-
-  // Verify FoW toggle works cleanly
-  await openBandMenu(page, "settings");
-  await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: Off");
-  await page.getByTestId("fow-toggle-btn").click();
-  await expect(page.getByTestId("fow-toggle-btn")).toHaveText("Fog of war: On");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

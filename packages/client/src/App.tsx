@@ -488,7 +488,7 @@ export function App() {
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
-  const [fogEnabled, setFogEnabled] = useState<boolean>(true);
+  const fogEnabled = gameState.fogOfWar !== false;
   const [moveFeedback, setMoveFeedback] = useState<string>("");
   const [showCameraControls, setShowCameraControls] = useState<boolean>(readCameraControlsVisible);
   const toggleCameraControls = () => {
@@ -3595,15 +3595,6 @@ export function App() {
             <button
               type="button"
               className="hud-chip"
-              data-testid="fow-toggle-btn"
-              onClick={() => setFogEnabled((prev) => !prev)}
-              title="Toggle 3-Tier Fog of War Shader"
-            >
-              Fog of war: {fogEnabled ? "On" : "Off"}
-            </button>
-            <button
-              type="button"
-              className="hud-chip"
               data-testid="band-main-menu-btn"
               disabled={mpSnapshot.mode !== "idle"}
               title={
@@ -5270,8 +5261,8 @@ export function App() {
         onJoinRoom={async (roomCode, playerName, relayUrl) => {
           await mpControllerRef.current?.joinRoom({ roomCode, playerName, relayUrl });
         }}
-        onStartMatch={(seed) => {
-          mpControllerRef.current?.startMatch(activeMapDef, seed);
+        onStartMatch={(seed, fogOfWar) => {
+          mpControllerRef.current?.startMatch(activeMapDef, seed, fogOfWar);
         }}
         onCommitTurn={handleMpCommitTurn}
         onVoteBotTakeover={(factionId) => {

@@ -5,7 +5,8 @@ import {
   startDefaultGame,
   TWIN_FJORDS_START,
   TWIN_FJORDS_TILE_COORDS,
-  showCameraControls
+  showCameraControls,
+  restartDefaultGame
 } from "./helpers";
 
 interface RoadsDebug {
@@ -39,12 +40,6 @@ async function findRoadTile(page: Page): Promise<{ q: number; r: number }> {
   throw new Error("no road tile within three hexes of the start");
 }
 
-async function toggleFog(page: Page): Promise<void> {
-  await page.getByTestId("band-btn-settings").click();
-  await page.getByTestId("fow-toggle-btn").click();
-  await page.getByTestId("band-btn-settings").click();
-}
-
 test("M12 roads render under fog of war and carry a warband further than open land", async ({
   page
 }) => {
@@ -65,7 +60,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-roads-fog.png" });
 
-  await toggleFog(page);
+  await restartDefaultGame(page, { fog: false });
   expect(await roadSegmentCount(page)).toBeGreaterThan(explored);
   await page.getByTestId("cam-reset").click();
   await page.waitForTimeout(800);
@@ -81,7 +76,7 @@ test("M12 roads render under fog of war and carry a warband further than open la
   await page.getByTestId("cam-zoom-in").click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: "test-results/m12-roads-closeup.png" });
-  await toggleFog(page);
+  await restartDefaultGame(page, { fog: true });
   await page.getByTestId("cam-reset").click();
   await page.getByTestId("cam-pan-left").click();
   await page.getByTestId("cam-pan-left").click();
