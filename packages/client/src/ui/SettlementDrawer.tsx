@@ -4,7 +4,7 @@ import { trapTabFocus } from "./modalShared";
 import { describeBuildingTier, garrisonStrength } from "./summaries";
 import { CostList } from "./CostList";
 import { HoldUpgradeCard } from "./HoldUpgradeCard";
-import { RecruitTab } from "./RecruitTab";
+import { RecruitLordPanel } from "./RecruitLordPanel";
 import { SettlementTabs } from "./SettlementTabs";
 import {
   BUILDING_KINDS,
@@ -44,11 +44,12 @@ import {
   type FactionTreasury,
   type FaithBuildingCheckResult,
   type HallTier,
+  type LordArchetype,
   type RationingPolicy,
-  type RecruitableRegimentKind,
   type Season,
   type Settlement,
-  type SiegeState
+  type SiegeState,
+  type Warband
 } from "@raventide/engine";
 import { formatStarvationCountdown } from "./turnReportLines";
 import { BUILDING_FLAVOUR, BuildingTile, ChainArrow } from "./BuildingTile";
@@ -63,13 +64,14 @@ export interface SettlementDrawerProps {
   readonly currentTurn: number;
   readonly activeSiege?: SiegeState | null;
   readonly hasSiegeDefenders?: boolean | undefined;
+  readonly nearbyArmies?: readonly Warband[] | undefined;
   readonly constructionMessage?: { readonly kind: "ok" | "err" | ""; readonly message: string };
   readonly onBuild: (kind: BuildingKind) => void;
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
   readonly onCancelConstruction: (buildingKind: BuildingKind | undefined) => void;
-  readonly onRecruit: (regimentType: RecruitableRegimentKind, count: number) => void;
-  readonly onCancelRecruitment: (orderId: string) => void;
+  readonly onRecruitLord: (archetype: LordArchetype) => void;
+  readonly onOpenArmyRecruit?: ((warbandId: string) => void) | undefined;
   readonly onHoldFeast: () => void;
   readonly onSellThrall: () => void;
   readonly onFreeThrall: () => void;
@@ -99,13 +101,14 @@ export function SettlementDrawer({
   currentTurn,
   activeSiege = null,
   hasSiegeDefenders = true,
+  nearbyArmies = [],
   constructionMessage,
   onBuild,
   onUpgradeBuilding,
   onUpgradeHall,
   onCancelConstruction,
-  onRecruit,
-  onCancelRecruitment,
+  onRecruitLord,
+  onOpenArmyRecruit,
   onHoldFeast,
   onSellThrall,
   onFreeThrall,
@@ -601,14 +604,14 @@ export function SettlementDrawer({
               </>
             ),
             recruit: (
-              <RecruitTab
+              <RecruitLordPanel
                 key={settlement.id}
                 settlement={settlement}
                 treasury={treasury}
-                faction={faction}
-                currentTurn={currentTurn}
-                onRecruit={onRecruit}
-                onCancelRecruitment={onCancelRecruitment}
+                nearbyArmies={nearbyArmies}
+                besieged={activeSiege !== null}
+                onSelectArchetype={onRecruitLord}
+                onOpenArmyRecruit={onOpenArmyRecruit}
               />
             ),
             population: (

@@ -3,7 +3,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 export const SETTLEMENT_TABS = [
   { id: "overview", label: "Overview" },
   { id: "build", label: "Build" },
-  { id: "recruit", label: "Recruit" },
+  { id: "recruit", label: "Muster" },
   { id: "population", label: "Population" },
   { id: "defense", label: "Defense" }
 ] as const;

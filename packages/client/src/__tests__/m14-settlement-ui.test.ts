@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettlementDrawer, type SettlementDrawerProps } from "../ui/SettlementDrawer.js";
-import type { Settlement } from "@raventide/engine";
+import { ArmyRecruitPanel } from "../ui/ArmyRecruitPanel.js";
+import { createLord, type Settlement, type Warband } from "@raventide/engine";
 
 const TREASURY = { timber: 500, iron: 500, stone: 500, silver: 900 };
 
@@ -48,8 +49,7 @@ function render(overrides: Partial<SettlementDrawerProps> = {}): string {
     onUpgradeBuilding: noop,
     onUpgradeHall: noop,
     onCancelConstruction: noop,
-    onRecruit: noop,
-    onCancelRecruitment: noop,
+    onRecruitLord: noop,
     onHoldFeast: noop,
     onSellThrall: noop,
     onFreeThrall: noop,
@@ -66,17 +66,48 @@ function openingTag(markup: string, testId: string): string {
 }
 
 describe("M14 settlement UI", () => {
-  it("shows a locked unit with the building it requires and disables its recruit button", () => {
-    const markup = render();
+  it("shows a locked unit with the building it requires in the Army Recruit panel and unlocks it when built", () => {
+    const warband: Warband = {
+      id: "wb-1",
+      factionId: "clan-bjorn",
+      name: "Clan Bjorn Hird",
+      coord: { q: 2, r: 4 },
+      regiments: [
+        { id: "r1", kind: "HIRD_WARRIORS", count: 80, maxCount: 80, xp: 0, gearTier: 0, turnsSinceCombat: 0, peakRank: 1 }
+      ],
+      commander: createLord("lord-1", "Jarl Bjorn", "WARLORD"),
+      maxMp: 40,
+      remainingMp: 40,
+      embarked: false,
+      fleetMode: "naval_shallow",
+      fieldDrill: false
+    };
+    const renderArmyRecruit = (hold: Settlement) =>
+      renderToStaticMarkup(
+        createElement(ArmyRecruitPanel, {
+          warband,
+          supplyingSettlements: [hold],
+          treasury: TREASURY,
+          onRecruit: () => undefined,
+          onClose: () => undefined
+        })
+      );
+    const markup = renderArmyRecruit(settlement());
     expect(markup).toContain("Requires Bog Iron Pit");
     expect(openingTag(markup, "recruit-AXEMEN")).toContain("disabled");
-    const withMine = render({
-      settlement: settlement({
+    const withMine = renderArmyRecruit(
+      settlement({
         buildings: [{ kind: "IRON_MINE", tier: 1, masteryXp: 0, idleTurns: 0 }]
       })
-    });
+    );
     expect(withMine).not.toContain("Requires Bog Iron Pit");
     expect(openingTag(withMine, "recruit-AXEMEN")).not.toContain("disabled");
+  });
+
+  it("offers raising Lords in the Settlement Muster tab", () => {
+    const markup = render();
+    expect(markup).toContain('data-testid="recruit-lord-WARLORD"');
+    expect(markup).toContain('data-testid="recruit-lord-SHIELDMAIDEN_CAPTAIN"');
   });
 
   it("offers a hold feast and shows its cost and cooldown", () => {

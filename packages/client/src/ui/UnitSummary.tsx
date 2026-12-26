@@ -21,6 +21,7 @@ export function WarbandSummary({ summary }: { summary: WarbandStats }) {
       <span className="band-tip-meaning">
         {summary.name} · <FactionBadge factionId={summary.factionId} name={summary.owner} />
       </span>
+      {summary.lordLabel && <span>Lord: {summary.lordLabel}</span>}
       <span>Soldiers {summary.soldiers}</span>
       {summary.power !== null && summary.remainingMp !== null && summary.maxMp !== null && (
         <span>

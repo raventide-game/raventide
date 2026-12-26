@@ -121,6 +121,7 @@ describe("M11 warband summary", () => {
       factionId: "clan-harald",
       name: "Clan Bjorn Hird",
       owner: "Clan Harald",
+      lordLabel: null,
       soldiers: 40,
       regiments: [
         { id: "reg-1", label: REGIMENT_SPECS.ARCHERS.label, count: 30, maxCount: 60, rank: null, xp: null, gearTier: null, combatRating: null, trait: null },
@@ -218,7 +219,7 @@ describe("M11 building and regiment type details", () => {
       label: REGIMENT_SPECS.ARCHERS.label,
       baseMp: REGIMENT_SPECS.ARCHERS.baseMp,
       maxCount: REGIMENT_SPECS.ARCHERS.maxCount,
-      turns: REGIMENT_RECRUIT_SPECS.ARCHERS.halfTurns / 2
+      turns: REGIMENT_RECRUIT_SPECS.ARCHERS.quarterTurns / 4
     });
   });
 });

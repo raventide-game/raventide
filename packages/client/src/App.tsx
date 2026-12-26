@@ -28,6 +28,7 @@ import {
   dilemmaTurnsRemaining,
   encodeSaveFile,
   FAITH_PATH_SPECS,
+  findSupplyingSettlementsForWarband,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
   getBuiltinMap,
   EXPEDITION_RANGE_BY_SHIP,
@@ -87,6 +88,9 @@ import {
   type FactionVisibility,
   type GameCommand,
   type GameState,
+  type LordArchetype,
+  type LordSkillId,
+  type WarbandStance,
   type ISimEngine,
   type RecruitableRegimentKind,
   type SavedMarchOrder,
@@ -169,6 +173,8 @@ import { excludesTribute, incomeProjectionState } from "./ui/TopBandIncome";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
+import { ArmyBar } from "./ui/ArmyBar";
+import { LordSkillTreeModal } from "./ui/LordSkillTreeModal";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
 import { CoalitionBanner } from "./ui/CoalitionBanner";
 import { buildVillageSummary, observeLand, type LandMemory } from "./ui/villageView";
@@ -477,6 +483,8 @@ export function App() {
 
   const [selectedTile, setSelectedTile] = useState<MapTile | null>(null);
   const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
+  const [armyRecruitOpen, setArmyRecruitOpen] = useState<boolean>(false);
+  const [lordSkillModalWarbandId, setLordSkillModalWarbandId] = useState<string | null>(null);
   const [foundSourceId, setFoundSourceId] = useState<string | null>(null);
   const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
@@ -2185,6 +2193,166 @@ export function App() {
     }
   };
 
+  const handleRecruitLord = (settlementId: string, archetype: LordArchetype) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "RECRUIT_LORD",
+      factionId: activeFactionId,
+      settlementId,
+      archetype
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const prevIds = new Set(gameState.warbands.map((w) => w.id));
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      const created = res.state.warbands.find(
+        (w) => w.factionId === activeFactionId && !prevIds.has(w.id)
+      );
+      if (created) {
+        setSelectedWarbandId(created.id);
+        setSelectedTile(hexMap.getTile(created.coord) ?? null);
+        closeSettlementDrawer();
+        setArmyRecruitOpen(true);
+      }
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Lord recruited"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleAppointLord = (warbandId: string, settlementId: string, archetype: LordArchetype) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "APPOINT_LORD",
+      factionId: activeFactionId,
+      warbandId,
+      settlementId,
+      archetype
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Lord appointed"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleUnlockLordSkill = (warbandId: string, skillId: LordSkillId) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "UNLOCK_LORD_SKILL",
+      factionId: activeFactionId,
+      warbandId,
+      skillId
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Lord skill unlocked"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleSetWarbandStance = (warbandId: string, stance: WarbandStance) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "SET_WARBAND_STANCE",
+      factionId: activeFactionId,
+      warbandId,
+      stance
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Stance updated"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleDisbandRegiment = (warbandId: string, regimentId: string) => {
+    if (advancingTurnRef.current) return;
+    const cmd: GameCommand = {
+      type: "DISBAND_REGIMENT",
+      factionId: activeFactionId,
+      warbandId,
+      regimentId
+    };
+    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      return;
+    }
+    try {
+      const res = applyLocalCommand(cmd);
+      stateGenRef.current += 1;
+      setGameState(res.state);
+      if (!res.state.warbands.some((w) => w.id === warbandId)) {
+        setSelectedWarbandId(null);
+        setArmyRecruitOpen(false);
+        setLordSkillModalWarbandId(null);
+      }
+      setConstructionMessage({
+        kind: "ok",
+        message: res.events[0]?.message ?? "Regiment disbanded"
+      });
+    } catch (err) {
+      setConstructionMessage({
+        kind: "err",
+        message: err instanceof Error ? err.message : String(err)
+      });
+    }
+  };
+
+  const handleJumpToArmyRecruit = (warbandId: string) => {
+    const wb = gameState.warbands.find((w) => w.id === warbandId);
+    if (!wb) return;
+    closeSettlementDrawer();
+    setSelectedWarbandId(wb.id);
+    setSelectedTile(hexMap.getTile(wb.coord) ?? null);
+    setArmyRecruitOpen(true);
+  };
+
   const handleSetSiegeRations = (settlementId: string, policy: RationingPolicy) => {
     if (advancingTurnRef.current) return;
     const cmd: GameCommand = {
@@ -3818,6 +3986,8 @@ export function App() {
                   >
                     <span className="hud-wb-name">
                       {wb.name}
+                      {wb.commander ? ` · Lv ${wb.commander.level}` : ""}
+                      {wb.commander && wb.commander.skillPoints > 0 ? ` (+${wb.commander.skillPoints} SP)` : ""}
                       {wb.embarked ? " · Sea" : stealthed ? " · Ambush" : ""}
                     </span>
                     <span className="hud-wb-mp">
@@ -4249,6 +4419,14 @@ export function App() {
                 </span>
               </Tooltip>
             </div>
+            {activeWarband.commander && (
+              <div className="hud-row">
+                <span>Lord</span>
+                <span className="hud-value" data-testid="warband-lord-name">
+                  {activeWarband.commander.name} (Lv {activeWarband.commander.level})
+                </span>
+              </div>
+            )}
             <div className="hud-row">
               <span>Movement</span>
               <span className="hud-value ok" data-testid="warband-mp">
@@ -5153,6 +5331,58 @@ export function App() {
         </div>
       </div>
 
+      {activeWarband &&
+        activeWarband.factionId === activeFactionId &&
+        humanFaction &&
+        openSettlement === null &&
+        !battleModalOpen &&
+        !progressionModalOpen &&
+        !religionModalOpen &&
+        !diplomacyModalOpen && (
+          <ArmyBar
+            warband={orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband}
+            supplyingSettlements={findSupplyingSettlementsForWarband(
+              orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband,
+              orderState.settlements,
+              orderState.sieges
+            )}
+            treasury={orderTreasury ?? humanFaction.treasury}
+            faction={humanFaction}
+            season={gameState.season}
+            currentTurn={gameState.turn}
+            isBesieging={orderState.sieges.some((sg) => sg.besiegerWarbandId === activeWarband.id)}
+            recruitOpen={armyRecruitOpen}
+            busy={advancingTurn}
+            onToggleRecruit={() => setArmyRecruitOpen((v) => !v)}
+            onOpenLordSkills={() => setLordSkillModalWarbandId(activeWarband.id)}
+            onRecruit={(settlementId, regimentType, count) =>
+              handleRecruit(settlementId, regimentType, count, activeWarband.id)
+            }
+            onCancelRecruitment={(orderId) => handleCancelRecruitment(activeWarband.id, orderId)}
+            onSetStance={(stance) => handleSetWarbandStance(activeWarband.id, stance)}
+            onDisbandRegiment={(regimentId) => handleDisbandRegiment(activeWarband.id, regimentId)}
+            onAppointLord={(settlementId, archetype) =>
+              handleAppointLord(activeWarband.id, settlementId, archetype)
+            }
+          />
+        )}
+
+      {lordSkillModalWarbandId && (() => {
+        const modalWb =
+          orderState.warbands.find((w) => w.id === lordSkillModalWarbandId) ??
+          gameState.warbands.find((w) => w.id === lordSkillModalWarbandId);
+        if (!modalWb?.commander) return null;
+        return (
+          <LordSkillTreeModal
+            lord={modalWb.commander}
+            warbandName={modalWb.name}
+            busy={advancingTurn}
+            onUnlockSkill={(skillId) => handleUnlockLordSkill(modalWb.id, skillId)}
+            onClose={() => setLordSkillModalWarbandId(null)}
+          />
+        );
+      })()}
+
       {openSettlement && humanFaction && (
         <SettlementDrawer
           settlement={orderState.settlements.find((s) => s.id === openSettlement.id) ?? openSettlement}
@@ -5166,13 +5396,20 @@ export function App() {
           hasSiegeDefenders={
             openSettlementSiege ? hasSiegeDefenders(gameState, openSettlementSiege) : false
           }
+          nearbyArmies={orderState.warbands.filter(
+            (w) =>
+              w.factionId === activeFactionId &&
+              w.commander !== undefined &&
+              !w.embarked &&
+              hexDistance(w.coord, openSettlement.coord) <= 1
+          )}
           constructionMessage={constructionMessage}
           onBuild={(kind) => handleBuildStructure(openSettlement.id, kind)}
           onUpgradeBuilding={(kind) => handleUpgradeStructure(openSettlement.id, kind)}
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
           onCancelConstruction={(buildingKind) => handleCancelConstruction(openSettlement.id, buildingKind)}
-          onRecruit={(regimentType, count) => handleRecruit(openSettlement.id, regimentType, count)}
-          onCancelRecruitment={(orderId) => handleCancelRecruitment(openSettlement.id, orderId)}
+          onRecruitLord={(archetype) => handleRecruitLord(openSettlement.id, archetype)}
+          onOpenArmyRecruit={handleJumpToArmyRecruit}
           onHoldFeast={() =>
             handleHoldAction({ type: "HOLD_FEAST", factionId: activeFactionId, settlementId: openSettlement.id })
           }

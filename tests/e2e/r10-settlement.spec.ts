@@ -25,11 +25,11 @@ test("settlement tabs follow the arrow keys and are remembered for the session",
   await expect(page.getByRole("tab", { name: "Defense" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("a recruit option shows its unit stats on keyboard focus", async ({ page }) => {
+test("a recruit option in the army view shows its unit stats on keyboard focus", async ({ page }) => {
   await startDefaultGame(page);
-  await openBandPanel(page, "holds");
-  await page.getByTestId("open-settlement-btn").click();
-  await page.getByTestId("settlement-tab-recruit").click();
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.getByTestId("toggle-army-recruit-btn").click();
   await page.getByTestId("unit-stats-SPEARMEN").focus();
   const tip = page.getByRole("tooltip");
   await expect(tip).toContainText("Attack");

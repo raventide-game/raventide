@@ -1,35 +1,36 @@
 import { expect, test } from "@playwright/test";
-import { openBandPanel, openSettlementTab, startDefaultGame } from "./helpers";
+import { openBandPanel, startDefaultGame } from "./helpers";
 
-test("hires scouts in batches, shows the queue with turns left and cancels one order", async ({ page }) => {
+test("hires scouts in batches from the army view, shows fractional turns left and cancels one order", async ({ page }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
   await startDefaultGame(page);
 
-  await openBandPanel(page, "holds");
-  await page.getByTestId("open-settlement-btn").click();
-  await openSettlementTab(page, "recruit");
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await expect(page.getByTestId("army-bar")).toBeVisible();
+  await page.getByTestId("toggle-army-recruit-btn").click();
+  await expect(page.getByTestId("army-recruit-panel")).toBeVisible();
 
   await page.getByTestId("hire-scouts-3").click();
   const rows = page.getByTestId("recruitment-banner-SCOUTS");
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("0.5 turns left");
-  await expect(rows.nth(1)).toContainText("1 turn left");
-  await expect(rows.nth(2)).toContainText("1.5 turns left");
+  await expect(rows.nth(0)).toContainText("0.25 turns left");
+  await expect(rows.nth(1)).toContainText("0.5 turns left");
+  await expect(rows.nth(2)).toContainText("0.75 turns left");
 
   await page.getByTestId("cancel-recruit-SCOUTS").nth(2).click();
   await expect(rows).toHaveCount(2);
 
-  await page.getByTestId("recruit-qty-SCOUTS").selectOption("2");
+  await page.getByTestId("recruit-qty-SCOUTS").selectOption("3");
   await page.getByTestId("recruit-SCOUTS").click();
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
 
-  await page.getByTestId("close-settlement-btn").click();
+  await page.getByTestId("close-army-recruit-btn").click();
   await page.getByTestId("advance-season-btn").click();
-  await page.getByTestId("open-settlement-btn").click();
-  await openSettlementTab(page, "recruit");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText("0.5 turns left");
+  // 4 quarter-turn scouts finish in 1 turn, leaving 1 queued at 0.25 turns left!
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0)).toContainText("0.25 turns left");
 
   expect(pageErrors).toEqual([]);
 });

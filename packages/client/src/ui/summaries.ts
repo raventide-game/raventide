@@ -6,8 +6,10 @@ import {
   computeSettlementCapacity,
   computeWarbandPower,
   getRegimentRank,
+  getWarbandStance,
   isScoutWarband,
   MOVE_COST_SCALE,
+  QUARTER_TURNS_PER_TURN,
   RANK_SPECS,
   REGIMENT_RECRUIT_SPECS,
   HALF_TURNS_PER_TURN,
@@ -53,6 +55,7 @@ export interface WarbandStats {
   readonly name: string;
   readonly owner: string;
   readonly factionId: FactionId;
+  readonly lordLabel: string | null;
   readonly regiments: readonly RegimentStats[];
   readonly soldiers: number;
   readonly power: number | null;
@@ -101,11 +104,15 @@ const EXPEDITION_LABEL: Readonly<Record<ExpeditionKind, string>> = {
 };
 
 export function describeWarbandStatus(warband: Warband, stealthed: boolean): string {
-  if (warband.fieldDrill) return "Field Drilling (Locked)";
+  const stance = getWarbandStance(warband);
+  if (warband.fieldDrill || stance === "FIELD_DRILL") return "Field Drilling (Locked)";
   if (warband.embarked) {
     return warband.fleetMode === "naval_ocean" ? "Embarked (Ocean Ship)" : "Embarked (Fjord Boat)";
   }
-  if (stealthed) return "Hidden in Dense Forest";
+  if (stance === "FORCED_MARCH") return "Forced March (+35% MP)";
+  if (stance === "ENCAMP") return "Encamped & Mustering";
+  if (stealthed) return stance === "AMBUSH" ? "Ambush (Hidden)" : "Hidden in Dense Forest";
+  if (stance === "AMBUSH") return "Ambush Stance";
   if (isScoutWarband(warband)) return "Scout · Detects Stealth";
   return "March Ready";
 }
@@ -161,6 +168,7 @@ export function buildWarbandSummary(
     name: warband.name,
     owner: view.owner,
     factionId: warband.factionId,
+    lordLabel: isOwn && warband.commander ? `${warband.commander.name} (Lv ${warband.commander.level})` : null,
     regiments: warband.regiments.map(isOwn ? buildRegimentStats : buildHiddenRegimentStats),
     soldiers: warband.regiments.reduce((sum, reg) => sum + reg.count, 0),
     power: isOwn ? computeWarbandPower(warband) : null,
@@ -264,6 +272,6 @@ export function buildRegimentTypeSummary(kind: RecruitableRegimentKind): Regimen
     food: spec.food,
     iron: spec.iron,
     silver: spec.silver,
-    turns: spec.halfTurns / HALF_TURNS_PER_TURN
+    turns: spec.quarterTurns / QUARTER_TURNS_PER_TURN
   };
 }

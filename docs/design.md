@@ -136,31 +136,17 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Costs**: A resource that you cannot pay is red. Point at it to see how much you need and how much you have.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thrall Huts/Turf Longhouses, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
-- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and training time. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season. A levy that forms on the last autumn turn has the winter march penalty. A regiment that joins a warband caps the movement points of that warband at the seasonal maximum.
-- **Recruit Queue**: A settlement queues up to `12` regiments. One order can queue `1` to `5` regiments of one type. The settlement pays the full cost when it queues them.
-  - Each training building trains its own orders in queue order. Scouts have their own lane.
-  - A lane gets `1` turn of progress each turn. Unused progress goes to the next order in the same lane.
-  - Cancel gives a full refund in the turn of the order. Cancel gives a 50% refund in a later turn, also for a queued order.
-  - The Recruit tab shows the queue in order. Each order shows its progress bar and the turns left.
-  - Set the quantity of a unit, then select *Recruit*. To hire scouts with one click, use *Hire scouts ×1* or *×3*.
-- **Scouts**: Every settlement can hire Scouts. Scouts need no building. Scouts form their own warband (*<Settlement> Scouts*) and do not join an army.
-
-| Unit | Training time (turns) |
-|------|-----------------------|
-| Raven Scouts | 0.5 |
-| Spearmen | 2 |
-| Archers, Axemen, Ship Crew | 2.5 |
-| Huskarls | 4 |
-
-- **Unit Types by Building**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
-
-| Unit | Required building (min tier) | Notes |
-| :--- | :--- | :--- |
-| Spearmen | Training Yard (1) | |
-| Archers | Archery Range (1) | Bowmen |
-| Huskarls | Huskarl Mead Hall (2) | |
-| Axemen | Bog Iron Pit (1) | Deep Iron Mine (2) recruits better armour |
-| Ship Crews | Shipyard (1) | Lower loss risk on voyages |
+- **Army Recruitment (Total War Style)**: Troops are recruited directly inside the **Army View** by any Lord-led army stationed in or adjacent to (`hexDistance <= 1`) a friendly, unbesieged settlement. Moving out of range cancels active recruitment with a refund (100% same-turn, 50% later).
+  - **Fractional-Turn Recruitment**: Recruitment runs in quarter-turns (`4` quarter-turns = 1 turn, boosted by Lord Blue-Line *Muster Master*, *Encamp* stance, and Hall Tier 3+/5). Unused progress carries over to the next queued unit so multiple light units finish in 1 turn, while apex evolutions take at most 3 turns. Completed regiments spawn at full strength into the recruiting army (up to `12` regiments per warband).
+  - **Unit Families & Evolutions** (15 distinct Norse units across 6 families, all with distinct Rust/WASM combat stats, mounted charges, and anti-mounted spear defense):
+    - *Shield Line*: Fyrd Spearmen (`0.5t`, Training Yard 1) → Shieldmaidens (`1.0t`, Training Yard 1) → Valkyrie Chosen (`2.5t`, Huskarl Mead Hall 2).
+    - *Heavy Infantry*: Hird Warriors (`0.5t`, Hall 1) → Dane-Axe Raiders (`1.25t`, Bog Iron Pit 1) → Royal Huskarls (`2.5t`, Huskarl Mead Hall 2) & Ulfhednar Berserkers (`2.0t`, Huskarl Mead Hall 2).
+    - *Ranged*: Norse Archers (`0.75t`, Archery Range 1) → Fjord Longbowmen (`1.5t`, Fletcher's Guild 2).
+    - *Mounted*: Steppe Outriders (`0.75t`, Paddock & Stables 1) → Jarl's Cataphracts (`2.0t`, Warhorse Stud 2) → Valkyrie Lancers (`3.0t`, Royal Riding Hall 3).
+    - *Recon*: Raven Scouts (`0.25t`, Hall 1).
+    - *Seafarers*: Ship Crews (`0.75t`, Shipyard 1) → Drakkar Reavers (`1.75t`, Great Longship Yard 2).
+  - **Lords, Leveling & 3-Line Skill Tree**: Armies are led by Lords (`Jarl Warlord`, `Shield-Valkyrie`, `Seidr-Skald`, `Sea-King Outrider`), raised from the Hold's *Muster* tab or appointed to leaderless bands. Lords gain XP from battles, captures, raids, and turns (up to Level 15) and spend skill points across 3 vertical lines: **Blue** (Campaign & Logistics), **Red** (Army Mastery), and **Yellow** (Martial & Command), directly feeding combat bonuses into the Rust/WASM simulator and auto-resolve.
+  - **Army Stances & Casualty Replenishment**: Armies switch among *March*, *Forced March* (+35% MP), *Encamp & Muster* (heals anywhere on land, avoids winter attrition, +0.25t/turn recruitment speed), *Field Drill*, and *Ambush*. Damaged regiments replenish automatically near friendly holds (outside winter) or when encamped. Tier II/III units carry silver upkeep reduced by Lord *Quartermaster*.
 
 - **Gear by Building Tier**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
 - **Thralls**: A hold stores thralls. Voyages and raids add thralls. Thralls add crop and timber output and revolt risk. Every `10` thralls eat `1` Food each season. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.

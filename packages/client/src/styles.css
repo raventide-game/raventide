@@ -4484,3 +4484,873 @@ body,
   gap: 8px;
   min-height: 28px;
 }
+
+
+/* ==========================================================================
+   Total War-Style Army Bar, Unit Cards, Army Recruitment Drawer & Lord Tree
+   Namespaced strictly under .army-*, .lord-*, .muster-* for clean merges.
+   ========================================================================== */
+
+.hud-regiment-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hud-regiment-label-wrap .unit-glyph {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.army-bar-shell {
+  position: fixed;
+  left: 200px;
+  right: 296px;
+  bottom: 10px;
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.army-bar-shell > * {
+  pointer-events: auto;
+}
+
+.army-bar-main {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr) 128px;
+  gap: 10px;
+  align-items: stretch;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, rgba(20, 25, 34, 0.96), rgba(12, 16, 23, 0.98));
+  border: 1px solid rgba(214, 174, 96, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.army-bar-lord {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(214, 174, 96, 0.22);
+}
+
+.army-lord-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lord-portrait-frame {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 2px solid #d6ae60;
+  background: radial-gradient(circle at 35% 25%, rgba(214, 174, 96, 0.28), rgba(18, 22, 30, 0.95));
+}
+
+.lord-portrait-frame.arch-warlord {
+  border-color: #d97a4a;
+}
+
+.lord-portrait-frame.arch-shieldmaiden_captain {
+  border-color: #6ab0e8;
+}
+
+.lord-portrait-frame.arch-seidr_skald {
+  border-color: #b785f0;
+}
+
+.lord-portrait-frame.arch-raider_captain {
+  border-color: #54c7a8;
+}
+
+.lord-portrait-svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: #f5e6c4;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.army-lord-lvl {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #d6ae60;
+  color: #13161c;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 1px solid #1d222c;
+}
+
+.army-lord-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.army-lord-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f6e7c5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.army-lord-title {
+  font-size: 11px;
+  color: #a9b4c4;
+}
+
+.army-lord-xp-bar {
+  width: 100%;
+  height: 5px;
+  margin-top: 4px;
+  accent-color: #d6ae60;
+}
+
+.army-no-lord {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.army-skills-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid rgba(214, 174, 96, 0.4);
+  background: rgba(34, 42, 56, 0.9);
+  color: #f3e4c3;
+  cursor: pointer;
+}
+
+.army-skills-btn.has-points {
+  border-color: #f2c85b;
+  background: linear-gradient(180deg, rgba(128, 92, 26, 0.65), rgba(66, 48, 16, 0.85));
+  box-shadow: 0 0 12px rgba(242, 200, 91, 0.35);
+}
+
+.army-sp-pill,
+.army-queue-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f2c85b;
+  color: #151922;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.army-stance-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.army-stance-btn {
+  padding: 4px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid rgba(154, 170, 194, 0.28);
+  background: rgba(24, 30, 41, 0.9);
+  color: #c2ccd9;
+  cursor: pointer;
+}
+
+.army-stance-btn.is-active {
+  border-color: #e6ba5c;
+  background: rgba(182, 134, 46, 0.35);
+  color: #fff3d1;
+}
+
+.army-stance-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.army-bar-roster-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.army-bar-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #c4cedb;
+}
+
+.army-meta-name {
+  font-weight: 700;
+  color: #f4e2bc;
+}
+
+.army-unit-cards {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.army-unit-card {
+  position: relative;
+  width: 82px;
+  min-width: 82px;
+  border-radius: 7px;
+  border: 1px solid rgba(173, 187, 206, 0.3);
+  background: linear-gradient(180deg, rgba(31, 38, 52, 0.94), rgba(18, 22, 31, 0.98));
+  padding: 5px 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.army-unit-card.family-shield_line { border-top: 3px solid #5ea5e6; }
+.army-unit-card.family-heavy_infantry { border-top: 3px solid #d95d52; }
+.army-unit-card.family-ranged { border-top: 3px solid #59be7a; }
+.army-unit-card.family-mounted { border-top: 3px solid #e6b44c; }
+.army-unit-card.family-recon { border-top: 3px solid #96a4b8; }
+.army-unit-card.family-seafarers { border-top: 3px solid #48b8c4; }
+
+.army-unit-card.is-recruiting {
+  width: 96px;
+  min-width: 96px;
+  border: 1px dashed #e6ba5c;
+  background: linear-gradient(180deg, rgba(58, 46, 22, 0.72), rgba(24, 22, 18, 0.96));
+}
+
+.army-unit-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  outline: none;
+}
+
+.army-unit-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.army-card-tier {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(214, 174, 96, 0.22);
+  color: #f3d285;
+}
+
+.army-card-rank {
+  color: #f0c259;
+}
+
+.army-card-turns {
+  color: #f7d98a;
+  font-size: 9.5px;
+}
+
+.army-unit-card-icon {
+  position: relative;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+
+.army-unit-card-icon .unit-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.army-card-gear {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(94, 165, 230, 0.28);
+  color: #b5ddff;
+}
+
+.army-unit-card-name {
+  font-size: 10px;
+  font-weight: 600;
+  color: #e8edf5;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.army-unit-hp-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.army-unit-hp-fill {
+  height: 100%;
+}
+
+.army-unit-hp-fill.hp-high { background: #56c271; }
+.army-unit-hp-fill.hp-mid { background: #e3b34c; }
+.army-unit-hp-fill.hp-low { background: #dc5b52; }
+
+.army-unit-card-count {
+  font-size: 10px;
+  color: #aeb8c7;
+  text-align: center;
+}
+
+.army-card-disband {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1px solid rgba(220, 91, 82, 0.7);
+  background: #2b1618;
+  color: #f7b0aa;
+  font-size: 11px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.army-unit-card:hover .army-card-disband,
+.army-unit-card:focus-within .army-card-disband {
+  opacity: 1;
+}
+
+.army-card-progress {
+  width: 100%;
+  height: 5px;
+  accent-color: #e6ba5c;
+}
+
+.army-card-cancel {
+  padding: 2px 4px;
+  font-size: 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(220, 91, 82, 0.5);
+  background: rgba(88, 28, 28, 0.65);
+  color: #ffd3cf;
+  cursor: pointer;
+}
+
+.army-bar-actions {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.army-recruit-toggle {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Army Recruitment Browser Drawer */
+.army-recruit-drawer,
+.army-appoint-drawer {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, rgba(19, 24, 34, 0.98), rgba(12, 16, 24, 0.99));
+  border: 1px solid rgba(214, 174, 96, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.army-recruit-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(214, 174, 96, 0.25);
+}
+
+.army-recruit-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.army-recruit-sub {
+  font-size: 11px;
+  color: #b7c2d0;
+}
+
+.army-recruit-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.army-quick-btn {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.army-recruit-notice {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(164, 96, 36, 0.24);
+  border: 1px solid rgba(230, 162, 76, 0.45);
+  color: #f6d59e;
+  font-size: 12px;
+}
+
+.army-recruit-families {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.army-family-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid rgba(214, 174, 96, 0.4);
+}
+
+.army-family-row.family-shield_line { border-left-color: #5ea5e6; }
+.army-family-row.family-heavy_infantry { border-left-color: #d95d52; }
+.army-family-row.family-ranged { border-left-color: #59be7a; }
+.army-family-row.family-mounted { border-left-color: #e6b44c; }
+.army-family-row.family-recon { border-left-color: #96a4b8; }
+.army-family-row.family-seafarers { border-left-color: #48b8c4; }
+
+.army-family-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #d8e0eb;
+  display: flex;
+  align-items: center;
+}
+
+.army-evolution-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.army-evo-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.army-evo-arrow {
+  font-size: 16px;
+  font-weight: 800;
+  color: rgba(214, 174, 96, 0.7);
+}
+
+.army-recruit-card {
+  width: 210px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(173, 187, 206, 0.25);
+  background: rgba(21, 27, 38, 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.army-recruit-card.is-locked {
+  opacity: 0.74;
+  border-color: rgba(164, 96, 96, 0.35);
+}
+
+.army-recruit-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.army-recruit-card-top .unit-glyph {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.army-tier-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(214, 174, 96, 0.24);
+  color: #f3d285;
+}
+
+.army-time-pill {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(84, 199, 168, 0.2);
+  color: #9be8d4;
+}
+
+.army-recruit-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  color: #a9b5c6;
+}
+
+/* Muster / Recruit Lord Panel */
+.muster-info-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(34, 42, 58, 0.65);
+  border: 1px solid rgba(214, 174, 96, 0.28);
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.muster-army-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.muster-army-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.lord-archetype-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.lord-archetype-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lord-archetype-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lord-archetype-trait {
+  font-size: 12px;
+  color: #d7e1ef;
+}
+
+/* Vertical 3-Column Lord Skill Tree Modal (Warhammer 3 aligned) */
+.lord-tree-modal {
+  max-width: 980px;
+  width: min(980px, 95vw);
+}
+
+.lord-tree-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(214, 174, 96, 0.3);
+}
+
+.lord-tree-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lord-tree-trait {
+  font-size: 12px;
+  color: #e4d4b0;
+  margin-top: 3px;
+}
+
+.lord-tree-xp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #aeb8c7;
+  margin-top: 4px;
+}
+
+.lord-tree-xp-row progress {
+  width: 140px;
+  height: 6px;
+  accent-color: #d6ae60;
+}
+
+.lord-tree-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lord-tree-sp-badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid rgba(173, 187, 206, 0.35);
+  background: rgba(28, 34, 46, 0.9);
+  color: #c2ccd9;
+}
+
+.lord-tree-sp-badge.has-points {
+  border-color: #f2c85b;
+  background: rgba(182, 134, 46, 0.32);
+  color: #ffe8a3;
+}
+
+.lord-tree-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.lord-tree-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 9px;
+  background: rgba(18, 24, 34, 0.85);
+  border: 1px solid rgba(164, 178, 198, 0.24);
+}
+
+.lord-tree-col.lord-line-blue { border-top: 4px solid #4d9be6; }
+.lord-tree-col.lord-line-red { border-top: 4px solid #d9534f; }
+.lord-tree-col.lord-line-yellow { border-top: 4px solid #e6b44c; }
+
+.lord-tree-col-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lord-tree-col-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f5e6c4;
+}
+
+.lord-tree-col-sub {
+  font-size: 11px;
+  color: #a9b5c6;
+}
+
+.lord-tree-col-pts {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e6ba5c;
+  margin-top: 2px;
+}
+
+.lord-tree-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lord-tree-tier-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lord-tree-connector {
+  position: relative;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #8896a9;
+  padding: 2px 0;
+}
+
+.lord-tree-connector.is-unlocked {
+  color: #e6ba5c;
+}
+
+.lord-tree-tier-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lord-tree-node {
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(164, 178, 198, 0.25);
+  background: rgba(28, 35, 48, 0.9);
+  color: #e6edf7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.lord-tree-node.is-available {
+  border-color: rgba(230, 186, 92, 0.72);
+  background: rgba(42, 48, 62, 0.96);
+}
+
+.lord-tree-node.is-available:hover {
+  border-color: #f7d98a;
+  background: rgba(62, 58, 42, 0.95);
+}
+
+.lord-tree-node.is-learned {
+  border-color: #6ab0e8;
+}
+
+.lord-tree-node.is-maxed {
+  border-color: #56c271;
+  background: rgba(26, 56, 40, 0.62);
+}
+
+.lord-tree-node.is-capstone {
+  border-width: 2px;
+}
+
+.lord-tree-node:disabled:not(.is-maxed) {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.lord-tree-node-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.lord-tree-node-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lord-tree-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.lord-tree-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 186, 92, 0.65);
+  background: transparent;
+}
+
+.lord-tree-pip.is-filled {
+  background: #f2c85b;
+}
+
+.lord-tree-node-desc {
+  font-size: 11px;
+  color: #c2ccd9;
+}
+
+.lord-tree-node-lock {
+  font-size: 10px;
+  color: #f09e98;
+}
+
+@media (max-width: 1080px) {
+  .army-bar-shell {
+    left: 12px;
+    right: 12px;
+    bottom: 8px;
+  }
+  .army-bar-main {
+    grid-template-columns: 1fr;
+  }
+  .army-bar-lord {
+    padding-right: 0;
+    padding-bottom: 8px;
+    border-right: none;
+    border-bottom: 1px solid rgba(214, 174, 96, 0.22);
+  }
+  .lord-tree-columns {
+    grid-template-columns: 1fr;
+  }
+  .army-family-row {
+    grid-template-columns: 1fr;
+  }
+}
