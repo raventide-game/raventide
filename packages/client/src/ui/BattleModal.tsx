@@ -1078,9 +1078,11 @@ export function BattleModal({
                     <span data-testid="battle-atk-casualties">
                       Your Losses: <strong>{landResult.attackerCasualties}</strong>
                     </span>
-                    <span data-testid="battle-def-casualties">
-                      Enemy Losses: <strong>{landResult.defenderCasualties}</strong>
-                    </span>
+                    {!defendersHiddenNow && (
+                      <span data-testid="battle-def-casualties">
+                        Enemy Losses: <strong>{landResult.defenderCasualties}</strong>
+                      </span>
+                    )}
                     {landResult.skippedOpeningVolley && (
                       <span className="ambush-pill" data-testid="ambush-badge">
                         Ambush · Opening Volley Skipped
