@@ -1523,7 +1523,7 @@ describe("M7 Diplomacy & Covert Politics", () => {
     ).toBe(false);
   });
 
-  it("skips EXECUTE_COVERT_OP, START_CONSTRUCTION, and CANCEL_CONSTRUCTION cleanly when another faction captured the settlement in the same batch", () => {
+  it("fails EXECUTE_COVERT_OP as an ordinary paid attempt and skips START_CONSTRUCTION and CANCEL_CONSTRUCTION when another faction captured the settlement in the same batch", () => {
     const { state, map } = makeThreeFactionState(7211);
     const bjornHold = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
     const haraldHold = state.settlements.find((s) => s.factionId === "clan-harald")!;
@@ -1626,6 +1626,24 @@ describe("M7 Diplomacy & Covert Politics", () => {
       map
     );
     expect(res1.state.settlements.find((s) => s.id === bjornHold.id)!.factionId).toBe("clan-astrid");
+    const covertAfterCapture = { ...baseSiegeState, turn: 6 };
+    const covertCmd: GameCommand = {
+      type: "EXECUTE_COVERT_OP",
+      factionId: "clan-harald",
+      targetFactionId: "clan-bjorn",
+      targetSettlementId: bjornHold.id,
+      mission: "GATHER_INTEL"
+    };
+    const resCovert = applyTurnBatch(
+      covertAfterCapture,
+      { turn: 6, commands: [covertCmd, captureCmd] },
+      map
+    );
+    const haraldBefore = covertAfterCapture.factions.find((f) => f.id === "clan-harald")!;
+    const haraldAfter = resCovert.state.factions.find((f) => f.id === "clan-harald")!;
+    expect(resCovert.state.settlements.find((s) => s.id === bjornHold.id)!.factionId).toBe("clan-astrid");
+    expect(haraldAfter.treasury.silver).toBeLessThan(haraldBefore.treasury.silver);
+    expect(resCovert.state.covertLog.find((e) => e.actorFactionId === "clan-harald")?.succeeded).toBe(false);
 
     // 2. clan-astrid captures bjornHold (with active construction); clan-bjorn CANCEL_CONSTRUCTION skips cleanly
     const withActiveConstruction: GameState = {
@@ -2165,5 +2183,52 @@ describe("M7 Diplomacy & Covert Politics", () => {
     expect(hasExistingOverlord(vassalState.diplomaticRelations, "clan-bjorn")).toBe(false);
     expect(hasAnyVassals(vassalState.diplomaticRelations, "clan-bjorn")).toBe(true);
     expect(hasAnyVassals(vassalState.diplomaticRelations, "clan-astrid")).toBe(false);
+  });
+
+  it("treats a covert op on a hold that changed owner unseen as an ordinary failure, not a free ownership probe", () => {
+    const { state, map } = makeThreeFactionState(7003);
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const captured: GameState = {
+      ...withFaction(state, "clan-bjorn", {
+        treasury: { timber: 200, iron: 100, stone: 100, silver: 500 }
+      }),
+      settlements: state.settlements.map((s) =>
+        s.id === astridHold.id ? { ...s, factionId: "clan-harald" } : s
+      )
+    };
+    const res = applyCommand(
+      captured,
+      {
+        type: "EXECUTE_COVERT_OP",
+        factionId: "clan-bjorn",
+        targetFactionId: "clan-astrid",
+        targetSettlementId: astridHold.id,
+        mission: "GATHER_INTEL"
+      },
+      map
+    );
+    expect(res.state.factions.find((f) => f.id === "clan-bjorn")!.treasury.silver).toBe(475);
+    expect(res.state.covertLog).toHaveLength(1);
+    expect(res.state.covertLog[0]).toMatchObject({
+      targetFactionId: "clan-astrid",
+      targetSettlementId: astridHold.id,
+      succeeded: false
+    });
+    expect(res.state.covertLog[0]!.intel).toBeUndefined();
+    expect(res.state.covertCooldowns).toHaveLength(1);
+    expect(res.state.settlements).toEqual(captured.settlements);
+    const live = applyCommand(
+      { ...captured, settlements: state.settlements },
+      {
+        type: "EXECUTE_COVERT_OP",
+        factionId: "clan-bjorn",
+        targetFactionId: "clan-astrid",
+        targetSettlementId: astridHold.id,
+        mission: "GATHER_INTEL"
+      },
+      map
+    );
+    expect(res.state.prngState).not.toEqual(captured.prngState);
+    expect(res.state.prngState).toEqual(live.state.prngState);
   });
 });

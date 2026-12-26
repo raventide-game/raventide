@@ -2918,17 +2918,10 @@ function executeCommandInPlace(
     if (!targetFaction) {
       throw new Error(`Unknown target faction: ${cmd.targetFactionId}`);
     }
-    const sIdx = settlementList.findIndex(
-      (s) => s.id === cmd.targetSettlementId && s.factionId === cmd.targetFactionId
-    );
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.targetSettlementId);
+    const staleTarget = sIdx === -1 || settlementList[sIdx]!.factionId !== cmd.targetFactionId;
     if (sIdx === -1) {
-      const capturedBy = batchTracker?.capturedSettlements.get(cmd.targetSettlementId);
-      if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
-        return false;
-      }
-      throw new Error(
-        `Settlement ${cmd.targetSettlementId} is not owned by target faction ${cmd.targetFactionId}`
-      );
+      throw new Error(`Unknown settlement: ${cmd.targetSettlementId}`);
     }
     const readyTurn = getCovertCooldownReadyTurn(
       m7.covertCooldowns,
@@ -2997,7 +2990,12 @@ function executeCommandInPlace(
       covertBonuses.successBonusPct,
       targetSettlement.cohesion
     );
-    const outcome = rollCovertOutcome(m7.rng, spec, successPct, covertBonuses.detectionScalePct);
+    const outcome = rollCovertOutcome(
+      m7.rng,
+      spec,
+      staleTarget ? 0 : successPct,
+      covertBonuses.detectionScalePct
+    );
 
     let nextActor: FactionState = {
       ...faction,
