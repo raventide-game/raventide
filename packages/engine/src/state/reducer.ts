@@ -428,7 +428,7 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
   }
 }
 
-function commandPhase(cmd: GameCommand): number {
+export function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS" || cmd.type === "MERGE_WARBANDS") {
     return 1;
   }

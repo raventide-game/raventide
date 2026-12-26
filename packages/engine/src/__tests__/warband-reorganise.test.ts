@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyCommand,
   applyTurnBatch,
+  commandPhase,
   createInitialState,
   HexMap,
   hexDistance,
@@ -143,6 +144,8 @@ describe("warband reorganisation", () => {
     expect(apply(afterSplit, move).warbands.find((w) => w.id === fresh.id)!.coord).toEqual(target);
 
     expect(orderTurnCommands([move, split(base, [`${HIRD}-r3`])]).map((c) => c.type)).toEqual(["SPLIT_WARBAND", "MOVE_WARBAND"]);
+    expect(commandPhase(split(base, [`${HIRD}-r3`]))).toBeLessThanOrEqual(1);
+    expect(commandPhase(move)).toBeGreaterThan(1);
     const batch = applyTurnBatch(base, { turn: base.turn, commands: [move, split(base, [`${HIRD}-r3`])] }, twinFjords);
     expect(batch.state.warbands.find((w) => w.id === fresh.id)!.coord).toEqual(target);
   });

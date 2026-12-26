@@ -23,6 +23,7 @@ export {
 export {
   applyCommand,
   applyTurnBatch,
+  commandPhase,
   createInitialState,
   orderTurnCommands,
   type ApplyTurnBatchOptions

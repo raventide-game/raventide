@@ -57,6 +57,7 @@ import {
   MAX_COMMANDS_PER_REVEAL,
   MAX_REGIMENTS_PER_WARBAND,
   MOVE_COST_SCALE,
+  commandPhase,
   orderTurnCommands,
   REGIMENT_SPECS,
   SCIENCE_TREES,
@@ -559,15 +560,6 @@ export function App() {
 
   const activeWarband =
     selectedWarband ?? (warbandOnSelectedTile?.factionId === activeFactionId ? warbandOnSelectedTile : null);
-  const activeReorganiseBlock =
-    activeWarband && activeWarband.factionId === activeFactionId
-      ? warbandReorganiseBlock(gameState, activeWarband)
-      : undefined;
-  const reorganiseOpen = activeWarband?.factionId === activeFactionId && activeReorganiseBlock === undefined;
-  const reorganiseIds =
-    activeWarband && reorganiseSelection?.warbandId === activeWarband.id
-      ? reorganiseSelection.regimentIds.filter((id) => activeWarband.regiments.some((r) => r.id === id))
-      : [];
 
   const keyboardCursorCoord =
     activeWarband && activeWarband.factionId === activeFactionId ? activeWarband.coord : null;
@@ -1468,19 +1460,33 @@ export function App() {
     [gameState.settlements, activeFactionId]
   );
 
-  const orderState = useMemo(() => {
-    if (!isMpMatch) return gameState;
+  const [reorganiseState, orderState] = useMemo(() => {
+    if (!isMpMatch) return [gameState, gameState];
     let sim = gameState;
-    for (const command of mpQueuedCommands) {
+    let reorganiseSim: GameState | undefined;
+    for (const command of orderTurnCommands(mpQueuedCommands)) {
+      if (reorganiseSim === undefined && commandPhase(command) > 1) reorganiseSim = sim;
       try {
         sim = applyCommand(sim, command, hexMap).state;
       } catch {
         break;
       }
     }
-    return sim;
+    return [reorganiseSim ?? sim, sim];
   }, [isMpMatch, gameState, mpQueuedCommands, hexMap]);
   const orderTreasury = (orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction)?.treasury;
+  const plannedWarband = activeWarband ? reorganiseState.warbands.find((w) => w.id === activeWarband.id) : undefined;
+  const activeReorganiseBlock =
+    activeWarband && activeWarband.factionId === activeFactionId
+      ? plannedWarband
+        ? warbandReorganiseBlock(reorganiseState, plannedWarband)
+        : "Queued to join another warband"
+      : undefined;
+  const reorganiseOpen = activeWarband?.factionId === activeFactionId && activeReorganiseBlock === undefined;
+  const reorganiseIds =
+    plannedWarband && reorganiseSelection?.warbandId === plannedWarband.id
+      ? reorganiseSelection.regimentIds.filter((id) => plannedWarband.regiments.some((r) => r.id === id))
+      : [];
 
   const openSettlement = useMemo(
     () =>
@@ -1622,8 +1628,8 @@ export function App() {
 
   const unitePartners = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
-    const from = orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband;
-    return orderState.warbands
+    const from = plannedWarband ?? activeWarband;
+    return reorganiseState.warbands
       .filter(
         (w) =>
           w.id !== activeWarband.id &&
@@ -1637,14 +1643,15 @@ export function App() {
           fromWarbandId: activeWarband.id,
           toWarbandId: partner.id
         };
+        if (!plannedWarband) return { partner, command, block: activeReorganiseBlock };
         try {
-          applyCommand(orderState, command, hexMap);
+          applyCommand(reorganiseState, command, hexMap);
           return { partner, command, block: undefined };
         } catch (err) {
           return { partner, command, block: err instanceof Error ? err.message : String(err) };
         }
       });
-  }, [activeWarband, activeFactionId, orderState, hexMap]);
+  }, [activeWarband, activeFactionId, plannedWarband, activeReorganiseBlock, reorganiseState, hexMap]);
 
   const handleUniteWarbands = (command: GameCommand, partner: Warband) => {
     handleReorganiseCommand(command, (res) => {
@@ -3833,13 +3840,17 @@ export function App() {
                   const siegeCraftBonus = humanFaction
                     ? computeFactionSiegeRamBonus(humanFaction)
                     : 0;
+                  const plannedSiege = orderState.sieges.find((s) => s.id === sg.id);
+                  const shownSiege = plannedSiege ?? sg;
                   const canBuildRam =
                     humanFaction !== null &&
-                    sg.rams < ramSpec.maxCount &&
+                    plannedSiege !== undefined &&
+                    plannedSiege.rams < ramSpec.maxCount &&
                     orderTreasury !== undefined && canAfford(orderTreasury, ramSpec.cost);
                   const canBuildTower =
                     humanFaction !== null &&
-                    sg.towers < towerSpec.maxCount &&
+                    plannedSiege !== undefined &&
+                    plannedSiege.towers < towerSpec.maxCount &&
                     orderTreasury !== undefined && canAfford(orderTreasury, towerSpec.cost);
                   const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
                   const assaultedThisTurn =
@@ -3857,7 +3868,7 @@ export function App() {
                         {sg.turnsUnderSiege === 1 ? "turn" : "turns"})
                       </div>
                       <div className="building-meta">
-                        Rams {sg.rams}/{ramSpec.maxCount} · Towers {sg.towers}/{towerSpec.maxCount} ·{" "}
+                        Rams {shownSiege.rams}/{ramSpec.maxCount} · Towers {shownSiege.towers}/{towerSpec.maxCount} ·{" "}
                         {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
                       </div>
                       {target && target.gateSabotagedUntilTurn > gameState.turn && (
@@ -4242,7 +4253,8 @@ export function App() {
                     regiment={reg}
                     selector={
                       exchangeOpen &&
-                      reorganiseOpen && (
+                      reorganiseOpen &&
+                      plannedWarband?.regiments.some((r) => r.id === reg.id) && (
                         <input
                           type="checkbox"
                           data-testid={`regiment-select-${reg.id}`}
@@ -4666,8 +4678,8 @@ export function App() {
                   <div className="hud-reorganise-actions">
                     <div className="hud-split-dirs" role="group" aria-label="Split off selected regiments">
                       <Icon name="split" />
-                      {hexNeighbors(activeWarband.coord).map((to, dir) => {
-                        const fromTile = hexMap.getTile(activeWarband.coord);
+                      {plannedWarband && hexNeighbors(plannedWarband.coord).map((to, dir) => {
+                        const fromTile = hexMap.getTile(plannedWarband.coord);
                         const toTile = hexMap.getTile(to);
                         const cost =
                           fromTile && toTile && isLandPassable(toTile)
@@ -4676,13 +4688,18 @@ export function App() {
                         const block =
                           reorganiseIds.length === 0
                             ? "Select regiments to split off"
-                            : reorganiseIds.length >= activeWarband.regiments.length
+                            : reorganiseIds.length >= plannedWarband.regiments.length
                               ? "At least one regiment must stay"
                               : cost === null
                                 ? "No passable land"
-                                : cost > activeWarband.remainingMp
+                                : cost > plannedWarband.remainingMp
                                   ? "Not enough movement points"
-                                  : visibleWarbands.some((w) => axialEquals(w.coord, to))
+                                  : visibleWarbands.some(
+                                        (w) => w.factionId !== activeFactionId && axialEquals(w.coord, to)
+                                      ) ||
+                                    reorganiseState.warbands.some(
+                                      (w) => w.factionId === activeFactionId && axialEquals(w.coord, to)
+                                    )
                                     ? "A warband holds this tile"
                                     : gameState.settlements.some(
                                           (st) => st.factionId !== activeFactionId && axialEquals(st.coord, to)
@@ -4699,7 +4716,7 @@ export function App() {
                             aria-label={label}
                             title={block ?? label}
                             disabled={advancingTurn || block !== undefined}
-                            onClick={() => handleSplitWarband(activeWarband, reorganiseIds, to)}
+                            onClick={() => handleSplitWarband(plannedWarband, reorganiseIds, to)}
                           >
                             <span
                               className="hud-split-arrow"
@@ -4711,15 +4728,15 @@ export function App() {
                         );
                       })}
                     </div>
-                    {gameState.warbands
+                    {plannedWarband && reorganiseState.warbands
                       .filter(
                         (w) =>
-                          w.id !== activeWarband.id &&
+                          w.id !== plannedWarband.id &&
                           w.factionId === activeFactionId &&
-                          hexDistance(w.coord, activeWarband.coord) <= 1
+                          hexDistance(w.coord, plannedWarband.coord) <= 1
                       )
                       .map((w) => {
-                        const targetBlock = warbandReorganiseBlock(gameState, w);
+                        const targetBlock = warbandReorganiseBlock(reorganiseState, w);
                         const targetFull =
                           w.regiments.length + reorganiseIds.length > MAX_REGIMENTS_PER_WARBAND;
                         return (
@@ -4743,7 +4760,7 @@ export function App() {
                               targetFull ||
                               targetBlock !== undefined
                             }
-                            onClick={() => handleTransferRegiments(activeWarband, w, reorganiseIds)}
+                            onClick={() => handleTransferRegiments(plannedWarband, w, reorganiseIds)}
                           >
                             <Icon name="transfer" />
                             <span>{w.name}</span>
