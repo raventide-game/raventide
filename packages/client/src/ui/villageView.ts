@@ -1,27 +1,89 @@
-import { VILLAGE_CONSTANTS, type Village, type VillageActionPreview } from "@raventide/engine";
+import {
+  VILLAGE_CONSTANTS,
+  type AxialCoord,
+  type FactionId,
+  type HexMap,
+  type Village,
+  type VillageActionPreview
+} from "@raventide/engine";
+import { isSettlementNameplateVisible } from "../renderer/territory";
+
+export type KnownVillage = Pick<Village, "id" | "name" | "coord" | "tributaryOf" | "lastRaidedTurn" | "faith" | "realm"> &
+  Partial<Pick<Village, "population" | "militia">>;
+
+export interface KnownSite {
+  readonly coord: AxialCoord;
+  readonly village: KnownVillage | null;
+}
+
+export type LandMemory = Map<number, KnownSite>;
+
+export function observeLand(
+  memory: LandMemory,
+  hexMap: HexMap,
+  villages: readonly Village[],
+  ruins: readonly AxialCoord[],
+  viewerFactionId: FactionId,
+  tiers: Uint8Array | null
+): KnownSite[] {
+  const tileOf = (coord: AxialCoord): number => hexMap.getTileIndex(coord.q, coord.r);
+  const villageAt = new Map(villages.map((v) => [tileOf(v.coord), v]));
+  const ruinAt = new Map(ruins.map((r) => [tileOf(r), r]));
+  const sites: KnownSite[] = [];
+  for (const tile of new Set([...memory.keys(), ...villageAt.keys(), ...ruinAt.keys()])) {
+    if (tile === -1) continue;
+    const village = villageAt.get(tile);
+    const ruin = ruinAt.get(tile);
+    let site = memory.get(tile);
+    if (isSettlementNameplateVisible(tile, tiers, village?.tributaryOf === viewerFactionId)) {
+      site = village ? { coord: village.coord, village } : ruin ? { coord: ruin, village: null } : undefined;
+    } else if ((tiers?.[tile] ?? 0) === 0) {
+      continue;
+    } else if (!site) {
+      const coord = village?.coord ?? ruin;
+      if (coord) {
+        site = { coord, village: { id: `site-${coord.q},${coord.r}`, name: "Village", coord, lastRaidedTurn: 0 } };
+      }
+    } else if (site.village?.tributaryOf === viewerFactionId) {
+      const { tributaryOf: _lost, ...kept } = site.village;
+      site = { coord: site.coord, village: kept };
+    }
+    if (!site) {
+      memory.delete(tile);
+      continue;
+    }
+    memory.set(tile, site);
+    sites.push(site);
+  }
+  return sites;
+}
 
 export interface VillageSummary {
   readonly name: string;
-  readonly population: number;
-  readonly militia: number;
-  readonly raidReadyInTurns: number;
+  readonly population?: number;
+  readonly militia?: number;
+  readonly raidReadyInTurns?: number;
   readonly faith?: string;
 }
 
-export function formatVillageFaith(village: Village): string | null {
+export function formatVillageFaith(village: Pick<Village, "name" | "faith" | "realm">): string | null {
   if (village.faith !== "CHRISTIAN") return null;
   return village.realm === undefined ? "Christian" : `Christian, ${village.realm}`;
 }
 
-export function buildVillageSummary(village: Village, turn: number): VillageSummary {
+export function buildVillageSummary(village: KnownVillage, turn: number): VillageSummary {
   const sinceRaid = village.lastRaidedTurn > 0 ? turn - village.lastRaidedTurn : Infinity;
   const faith = formatVillageFaith(village);
   return {
     ...(faith !== null ? { faith } : {}),
     name: village.name,
-    population: village.population,
-    militia: village.militia,
-    raidReadyInTurns: Math.max(0, VILLAGE_CONSTANTS.raidCooldownTurns - sinceRaid)
+    ...(village.population !== undefined && village.militia !== undefined
+      ? {
+          population: village.population,
+          militia: village.militia,
+          raidReadyInTurns: Math.max(0, VILLAGE_CONSTANTS.raidCooldownTurns - sinceRaid)
+        }
+      : {})
   };
 }
 

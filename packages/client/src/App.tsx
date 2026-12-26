@@ -169,7 +169,8 @@ import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
 import { CoalitionBanner } from "./ui/CoalitionBanner";
-import { buildVillageSummary } from "./ui/villageView";
+import { buildVillageSummary, observeLand, type LandMemory } from "./ui/villageView";
+import { isSettlementNameplateVisible, seatsVisibleTo } from "./renderer/territory";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
@@ -329,12 +330,6 @@ function undoLabel(command: GameCommand): string {
     return `start ${BUILDING_SPECS[command.buildingKind].tiers[0]!.label}`;
   }
   return command.type.toLowerCase().replace(/_/g, " ");
-}
-
-function isCoordExplored(map: HexMap, tiers: Uint8Array | null, coord: AxialCoord): boolean {
-  if (tiers === null) return true;
-  const idx = map.getTileIndex(coord.q, coord.r);
-  return idx !== -1 && (tiers[idx] ?? 0) > 0;
 }
 
 const SEA_ICE_REASON = "Sea ice this month: no voyages or expeditions";
@@ -1242,8 +1237,36 @@ export function App() {
 
   useEffect(() => {
     villagesRef.current = gameState.villages;
-    sceneRef.current?.syncVillages(gameState.villages, gameState.ruins, gameState.turn);
-  }, [gameState.villages, gameState.ruins, gameState.turn, hexMap]);
+  }, [gameState.villages]);
+
+  const landMemoryRef = useRef<{ matchNonce: number; hexMap: HexMap; byFaction: Map<FactionId, LandMemory> } | null>(
+    null
+  );
+  const knownSites = useMemo(() => {
+    let store = landMemoryRef.current;
+    if (store?.matchNonce !== matchNonce || store.hexMap !== hexMap) {
+      store = { matchNonce, hexMap, byFaction: new Map() };
+      landMemoryRef.current = store;
+    }
+    let memory = store.byFaction.get(activeFactionId);
+    if (!memory) {
+      memory = new Map();
+      store.byFaction.set(activeFactionId, memory);
+    }
+    return observeLand(
+      memory,
+      hexMap,
+      gameState.villages,
+      gameState.ruins,
+      activeFactionId,
+      fogEnabled ? playerVisibility.tiers : null
+    );
+  }, [matchNonce, hexMap, activeFactionId, gameState.villages, gameState.ruins, playerVisibility, fogEnabled]);
+  const knownVillages = useMemo(() => knownSites.flatMap((site) => (site.village ? [site.village] : [])), [knownSites]);
+
+  useEffect(() => {
+    sceneRef.current?.syncVillages(knownSites, gameState.turn);
+  }, [knownSites, gameState.turn]);
 
   useEffect(() => {
     const activeVis = fogEnabled ? playerVisibility : null;
@@ -1470,22 +1493,27 @@ export function App() {
     const tiers = fogEnabled ? playerVisibility.tiers : null;
     return (
       gameState.villages.find(
-        (v) => hexDistance(v.coord, activeWarband.coord) <= 1 && isCoordExplored(hexMap, tiers, v.coord)
+        (v) =>
+          hexDistance(v.coord, activeWarband.coord) <= 1 &&
+          isSettlementNameplateVisible(
+            hexMap.getTileIndex(v.coord.q, v.coord.r),
+            tiers,
+            v.tributaryOf === activeFactionId
+          )
       ) ?? null
     );
-  }, [activeWarband, gameState.villages, hexMap, playerVisibility, fogEnabled]);
+  }, [activeWarband, activeFactionId, gameState.villages, hexMap, playerVisibility, fogEnabled]);
 
   const marchDestinations = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
     const tiers = fogEnabled ? playerVisibility.tiers : null;
-    const explored = (p: { coord: AxialCoord }) => isCoordExplored(hexMap, tiers, p.coord);
     return listMarchDestinations(
       activeWarband.coord,
       gameState.settlements.filter((s) => s.factionId === activeFactionId),
-      gameState.villages.filter(explored),
-      hostileSettlements.filter(explored)
+      knownVillages,
+      seatsVisibleTo(hexMap, hostileSettlements, activeFactionId, tiers)
     );
-  }, [activeWarband, activeFactionId, gameState.settlements, gameState.villages, hostileSettlements, hexMap, playerVisibility, fogEnabled]);
+  }, [activeWarband, activeFactionId, gameState.settlements, knownVillages, hostileSettlements, hexMap, playerVisibility, fogEnabled]);
 
   const handleMarchToDestination = (key: string) => {
     const dest = marchDestinations.find((d) => d.key === key);
@@ -3233,15 +3261,14 @@ export function App() {
       });
       return stats ? [stats] : [];
     });
-    const village = gameState.villages.find((v) => sameHex(v.coord));
-    const explored = isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, hoveredTile);
+    const site = knownSites.find((s) => sameHex(s.coord));
     return {
       settlement: settlementStats,
       warbands,
-      village: village && explored ? buildVillageSummary(village, gameState.turn) : null,
-      ruin: explored && gameState.ruins.some((r) => sameHex(r))
+      village: site?.village ? buildVillageSummary(site.village, gameState.turn) : null,
+      ruin: site !== undefined && site.village === null
     };
-  }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId]);
+  }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId, knownSites]);
 
   const activeWarbandStats = useMemo(
     () =>
@@ -3881,13 +3908,11 @@ export function App() {
             </>
           )}
 
-          {gameState.villages.some((v) => isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, v.coord)) && (
+          {knownVillages.length > 0 && (
             <>
               <div className="hud-section-label">Villages</div>
               <div className="hud-warband-list">
-                {gameState.villages
-                  .filter((v) => isCoordExplored(hexMap, fogEnabled ? playerVisibility.tiers : null, v.coord))
-                  .map((v) => (
+                {knownVillages.map((v) => (
                     <button
                       key={v.id}
                       type="button"
@@ -3899,7 +3924,7 @@ export function App() {
                         {v.name}
                         {v.tributaryOf !== undefined && " · tributary"}
                       </span>
-                      <span className="hud-wb-mp">{v.population} people</span>
+                      {v.population !== undefined && <span className="hud-wb-mp">{v.population} people</span>}
                     </button>
                   ))}
               </div>

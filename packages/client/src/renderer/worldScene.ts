@@ -8,7 +8,6 @@ import {
   type MapTile,
   type ReachableTile,
   type Settlement,
-  type Village,
   hexNeighbors,
   type Warband,
   worldToAxial
@@ -27,6 +26,7 @@ import { cameraDistanceLimits, menuPanOffset } from "./cameraLimits";
 import { createTerrainPatternSet } from "./terrainPatterns";
 import { createRoads } from "./roads";
 import { createSettlementOverlay } from "./settlementOverlay";
+import type { KnownSite } from "../ui/villageView";
 import { createVillageMarkers } from "./villageMarkers";
 import { createMinimap } from "./minimap";
 import { createWarbandRenderer } from "./warbandRenderer";
@@ -89,7 +89,7 @@ export interface WorldSceneHandle {
   ): void;
   setReachableTiles(tiles: readonly ReachableTile[], visibility: FactionVisibility | null): void;
   syncSettlements(settlements: readonly Settlement[], viewerFactionId: FactionId): void;
-  syncVillages(villages: readonly Village[], ruins: readonly AxialCoord[], turn: number): void;
+  syncVillages(sites: readonly KnownSite[], turn: number): void;
   animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void;
   getWarbandRenderState(warbandId: string): { coord: AxialCoord; animating: boolean } | null;
   setHexGridMode(mode: HexGridMode): void;
@@ -390,8 +390,7 @@ export function mountWorldScene(
     let menuPanOrigin: { x: number; z: number; startedAt: number } | null = null;
 
     let minimapSettlements: readonly Settlement[] = [];
-    let minimapVillages: readonly Village[] = [];
-    let minimapRuins: readonly AxialCoord[] = [];
+    let minimapSites: readonly KnownSite[] = [];
     let minimapViewer: FactionId | null = null;
     const minimap = track(
       createMinimap(field, container, (x, z) => {
@@ -413,7 +412,7 @@ export function mountWorldScene(
       roadsBundle.updateVisibility(currentVisibilityTiers);
     }
 
-    minimap.update(minimapSettlements, currentVisibilityTiers, minimapVillages, minimapViewer, minimapRuins);
+    minimap.update(minimapSettlements, currentVisibilityTiers, minimapSites, minimapViewer);
 
     let currentSelectedCoord: AxialCoord | null = null;
     let currentHoveredCoord: AxialCoord | null = null;
@@ -1204,9 +1203,9 @@ export function mountWorldScene(
         propsBundle.updateVisibility(tiers);
         roadsBundle.updateVisibility(tiers);
         settlementOverlay.setVisibility(tiers);
-        villageMarkers.setVisibility(tiers, minimapViewer);
+        villageMarkers.setVisibility(tiers);
         atmosphere.setVisibility(tiers);
-        minimap.update(minimapSettlements, tiers, minimapVillages, minimapViewer, minimapRuins);
+        minimap.update(minimapSettlements, tiers, minimapSites, minimapViewer);
         selectedRing.updateForCoord(
           currentSelectedCoord,
           field,
@@ -1237,16 +1236,14 @@ export function mountWorldScene(
         atmosphere.sync(settlements, viewerFactionId, currentVisibilityTiers);
         minimapSettlements = settlements;
         minimapViewer = viewerFactionId;
-        villageMarkers.setVisibility(currentVisibilityTiers, viewerFactionId);
-        minimap.update(settlements, currentVisibilityTiers, minimapVillages, minimapViewer, minimapRuins);
+        minimap.update(settlements, currentVisibilityTiers, minimapSites, minimapViewer);
         wakeRenderLoop();
       },
-      syncVillages(villages: readonly Village[], ruins: readonly AxialCoord[], turn: number): void {
+      syncVillages(sites: readonly KnownSite[], turn: number): void {
         if (disposed) return;
-        villageMarkers.sync(villages, ruins, turn);
-        minimapVillages = villages;
-        minimapRuins = ruins;
-        minimap.update(minimapSettlements, currentVisibilityTiers, villages, minimapViewer, ruins);
+        villageMarkers.sync(sites, turn);
+        minimapSites = sites;
+        minimap.update(minimapSettlements, currentVisibilityTiers, sites, minimapViewer);
         wakeRenderLoop();
       },
       animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {

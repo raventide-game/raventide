@@ -33,10 +33,13 @@ export function HoverCard({ settlement, warbands, village = null, ruin = false }
       {village && (
         <div className="band-tip-meaning" data-testid="hover-village">
           <strong>{village.name}</strong> · Village
-          {village.faith !== undefined ? ` · ${village.faith}` : ""} · population {village.population} · militia {village.militia}
-          {village.raidReadyInTurns > 0
-            ? ` · raid ready in ${village.raidReadyInTurns} turns`
-            : " · raid ready"}
+          {village.faith !== undefined ? ` · ${village.faith}` : ""}
+          {village.population !== undefined ? ` · population ${village.population} · militia ${village.militia}` : ""}
+          {village.raidReadyInTurns === undefined
+            ? ""
+            : village.raidReadyInTurns > 0
+              ? ` · raid ready in ${village.raidReadyInTurns} turns`
+              : " · raid ready"}
         </div>
       )}
       {ruin && (

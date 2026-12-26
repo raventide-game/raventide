@@ -7,7 +7,8 @@ import { createWarbandRenderer, factionPalette } from "../renderer/warbandRender
 import { unitTokenScale } from "../renderer/warbandLayout";
 import type { TerrainPatternSet } from "../renderer/terrainPatterns";
 import { FOG_OF_WAR_GLSL, FOG_WOBBLE } from "../renderer/terrainMesh";
-import { createVillageMarkers, knownLand } from "../renderer/villageMarkers";
+import { createVillageMarkers } from "../renderer/villageMarkers";
+import { buildVillageSummary, observeLand, type KnownSite, type LandMemory } from "../ui/villageView";
 import { createMinimap } from "../renderer/minimap";
 import { seatsVisibleTo } from "../renderer/territory";
 import { MENU_PAN_REACH, menuPanOffset } from "../renderer/cameraLimits";
@@ -105,6 +106,88 @@ describe("fog edge wobble", () => {
   });
 });
 
+describe("villages on fogged tiles", () => {
+  const tiersWith = (visible: number[], tier = 1): Uint8Array => {
+    const tiers = new Uint8Array(hexMap.tiles.length).fill(tier);
+    for (const i of visible) tiers[i] = VISIBILITY_VISIBLE;
+    return tiers;
+  };
+  const observe = (
+    memory: LandMemory,
+    villages: Village[],
+    ruins: number[],
+    tiers: Uint8Array | null
+  ): KnownSite[] => observeLand(memory, hexMap, villages, ruins.map(coordOf), "clan-bjorn", tiers);
+  const named = (tile: number, extra: Partial<Village> = {}): Village => ({
+    ...village(tile),
+    name: `n${tile}`,
+    population: 40,
+    militia: 6,
+    ...extra
+  });
+
+  it("keeps what the viewer last saw, also after the engine drops the ruin", () => {
+    const memory: LandMemory = new Map();
+    observe(memory, [named(0)], [1], tiersWith([0, 1]));
+    const later = observe(memory, [], [], tiersWith([]));
+    expect(later.map((s) => [s.coord, s.village?.name ?? null])).toEqual([
+      [coordOf(0), "n0"],
+      [coordOf(1), null]
+    ]);
+    expect(observe(memory, [], [], tiersWith([0, 1]))).toEqual([]);
+  });
+
+  it("does not take over changes made out of sight", () => {
+    const memory: LandMemory = new Map();
+    observe(memory, [named(0)], [], tiersWith([0]));
+    const [site] = observe(
+      memory,
+      [named(0, { population: 5, tributaryOf: "clan-astrid", lastRaidedTurn: 3 })],
+      [],
+      tiersWith([])
+    );
+    expect(site!.village).toMatchObject({ population: 40, lastRaidedTurn: 0 });
+    expect(site!.village!.tributaryOf).toBeUndefined();
+  });
+
+  it("shows a never-seen site the same whether it holds a village or a ruin, even once the ruin is gone", () => {
+    const memory: LandMemory = new Map();
+    const sites = observe(memory, [named(0, { tributaryOf: "clan-astrid" })], [1], tiersWith([]));
+    expect(sites.map((s) => s.village)).toEqual(
+      [0, 1].map((i) => ({ id: expect.any(String), name: "Village", coord: coordOf(i), lastRaidedTurn: 0 }))
+    );
+    expect(observe(memory, [], [], tiersWith([]))).toEqual(sites);
+    expect(buildVillageSummary(sites[0]!.village!, 9)).toEqual({ name: "Village" });
+  });
+
+  it("stays live for the viewer's tributaries and drops a lost tribute", () => {
+    const memory: LandMemory = new Map();
+    const own = named(0, { tributaryOf: "clan-bjorn" });
+    expect(observe(memory, [own], [], tiersWith([]))[0]!.village).toEqual(own);
+    const [lost] = observe(memory, [named(0, { tributaryOf: "clan-astrid" })], [], tiersWith([]));
+    expect(lost!.village!.tributaryOf).toBeUndefined();
+  });
+
+  it("hides unexplored sites and shows everything without fog", () => {
+    expect(observe(new Map(), [named(0)], [1], tiersWith([], 0))).toEqual([]);
+    expect(observe(new Map(), [named(0)], [1], null).map((s) => s.village?.name ?? null)).toEqual(["n0", null]);
+  });
+
+  it("keeps the marker meshes while nothing visible about them changes", () => {
+    const markers = createVillageMarkers(field);
+    const sites = observe(new Map(), [named(0)], [1], null);
+    markers.sync(sites, 4);
+    const meshes = [...markers.group.children];
+    markers.setVisibility(tiersWith([0]));
+    markers.sync([...sites], 5);
+    expect(markers.group.children).toHaveLength(meshes.length);
+    markers.group.children.forEach((mesh, i) => expect(mesh).toBe(meshes[i]));
+    markers.sync(sites.slice(0, 1), 5);
+    expect(markers.group.children).not.toContain(meshes[0]);
+    markers.dispose();
+  });
+});
+
 describe("smoke rebuild throttle", () => {
   it("uploads only when the chosen halls or their draw order change", () => {
     const atmosphere = createAtmosphere(field);
@@ -122,37 +205,6 @@ describe("smoke rebuild throttle", () => {
     atmosphere.update(1, 0, 0, false, ...at(last));
     expect(version()).toBe(before + 1);
     atmosphere.dispose();
-  });
-});
-
-describe("villages on fogged tiles", () => {
-  const tiers = new Uint8Array(hexMap.tiles.length).fill(1);
-  tiers[2] = VISIBILITY_VISIBLE;
-  const villages = [village(0, "clan-astrid", 3), village(1, "clan-bjorn", 3), village(2, "clan-astrid", 3)];
-
-  it("shows live state only for own or visible villages and hides razing", () => {
-    const land = knownLand(hexMap, villages, [coordOf(3)], "clan-bjorn", tiers);
-    expect(land.villages.map((v) => [v.tributaryOf, v.lastRaidedTurn])).toEqual([
-      [undefined, 0],
-      ["clan-bjorn", 3],
-      ["clan-astrid", 3],
-      [undefined, 0]
-    ]);
-    expect(land.ruins).toEqual([]);
-    expect(knownLand(hexMap, villages, [coordOf(3)], "clan-bjorn", null)).toEqual({ villages, ruins: [coordOf(3)] });
-  });
-
-  it("applies the rule to the map markers", () => {
-    const markers = createVillageMarkers(field);
-    markers.sync(villages, [], 4);
-    const tributeRings = () =>
-      markers.group.children
-        .filter((m) => (m as THREE.InstancedMesh).geometry.type === "TorusGeometry")
-        .reduce((n, m) => n + (m as THREE.InstancedMesh).count, 0);
-    expect(tributeRings()).toBe(3);
-    markers.setVisibility(tiers, "clan-bjorn");
-    expect(tributeRings()).toBe(2);
-    markers.dispose();
   });
 });
 
@@ -196,10 +248,11 @@ describe("minimap drawing", () => {
     expect(drawn).not.toContain(hex(factionPalette("clan-astrid").accent));
   });
 
-  it("keeps a razed village's dot until its tile is visible", () => {
-    const tiers = new Uint8Array(hexMap.tiles.length).fill(1);
+  it("dots remembered villages but not ruins", () => {
     const { minimap, drawn } = fills();
-    minimap.update([], tiers, [], "clan-bjorn", [coordOf(0)]);
+    const ruin = { coord: coordOf(0), village: null };
+    const site = { coord: coordOf(1), village: { id: "v", name: "v", coord: coordOf(1), lastRaidedTurn: 0 } };
+    minimap.update([], null, [ruin, site], "clan-bjorn");
     expect(drawn.length).toBe(hexMap.tiles.length + 1);
   });
 });

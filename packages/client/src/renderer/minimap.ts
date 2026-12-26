@@ -1,8 +1,8 @@
-import type { AxialCoord, FactionVisibility, HexMap, Settlement, TerrainType, Village, Warband } from "@raventide/engine";
+import type { FactionVisibility, HexMap, Settlement, TerrainType, Warband } from "@raventide/engine";
 import { isWarbandVisibleToFaction, isWaterTerrain } from "@raventide/engine";
 import { computeTerritoryOwners, seatsVisibleTo } from "./territory";
 import type { TerrainField } from "./terrainMath";
-import { knownLand } from "./villageMarkers";
+import type { KnownSite } from "../ui/villageView";
 import { factionPalette } from "./warbandRenderer";
 
 export interface MinimapExtent {
@@ -17,9 +17,8 @@ export interface MinimapBundle {
   update(
     settlements: readonly Settlement[],
     tiers: Uint8Array | null,
-    villages: readonly Village[],
-    viewerFactionId: string | null,
-    ruins?: readonly AxialCoord[]
+    sites: readonly KnownSite[],
+    viewerFactionId: string | null
   ): void;
   setViewport(corners: readonly { x: number; z: number }[]): void;
   dispose(): void;
@@ -194,9 +193,8 @@ export function createMinimap(
   const update = (
     settlements: readonly Settlement[],
     tiers: Uint8Array | null,
-    villages: readonly Village[],
-    viewerFactionId: string | null,
-    ruins: readonly AxialCoord[] = []
+    sites: readonly KnownSite[],
+    viewerFactionId: string | null
   ): void => {
     if (!baseCtx) return;
     const seats = viewerFactionId === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewerFactionId, tiers);
@@ -223,8 +221,9 @@ export function createMinimap(
       baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
       baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
     }
-    for (const v of knownLand(field.hexMap, villages, ruins, viewerFactionId, tiers).villages) {
-      const idx = field.hexMap.getTileIndex(v.coord.q, v.coord.r);
+    for (const site of sites) {
+      if (!site.village) continue;
+      const idx = field.hexMap.getTileIndex(site.coord.q, site.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
       const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
       baseCtx.fillStyle = cssColour(VILLAGE_MINIMAP_COLOUR);
