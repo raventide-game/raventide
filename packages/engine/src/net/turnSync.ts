@@ -93,8 +93,8 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   MOVE_WARBAND: new Set(["type", "factionId", "warbandId", "path"]),
   START_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "action", "buildingKind"]),
   CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "buildingKind"]),
-  RECRUIT_REGIMENT: new Set(["type", "factionId", "settlementId", "regimentType", "count"]),
-  CANCEL_RECRUITMENT: new Set(["type", "factionId", "settlementId", "orderId"]),
+  RECRUIT_REGIMENT: new Set(["type", "factionId", "warbandId", "settlementId", "regimentType", "count"]),
+  CANCEL_RECRUITMENT: new Set(["type", "factionId", "warbandId", "orderId"]),
   START_SIEGE: new Set(["type", "factionId", "warbandId", "settlementId"]),
   SET_SIEGE_RATIONS: new Set(["type", "factionId", "settlementId", "policy"]),
   BUILD_SIEGE_EQUIPMENT: new Set(["type", "factionId", "siegeId", "equipment"]),
@@ -665,13 +665,14 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
       );
     case "RECRUIT_REGIMENT":
       return (
+        isSafeString(raw.warbandId, 128) &&
         isSafeString(raw.settlementId, 128) &&
         isKnownRegimentKind(raw.regimentType) &&
         (raw.count === undefined ||
           (isSafeInt(raw.count) && raw.count >= 1 && raw.count <= MAX_RECRUIT_BATCH))
       );
     case "CANCEL_RECRUITMENT":
-      return isSafeString(raw.settlementId, 128) && isSafeString(raw.orderId, 128);
+      return isSafeString(raw.warbandId, 128) && isSafeString(raw.orderId, 128);
     case "START_EXPEDITION":
       return (
         isSafeString(raw.warbandId, 128) &&

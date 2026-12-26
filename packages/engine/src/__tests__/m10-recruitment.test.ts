@@ -100,6 +100,7 @@ function recruit(state: GameState, regimentType: "SPEARMEN" | "ARCHERS" | "HUSKA
     {
       type: "RECRUIT_REGIMENT",
       factionId: "clan-bjorn",
+      warbandId: "clan-bjorn-hird",
       settlementId: capitalOf(state).id,
       regimentType
     },
@@ -107,17 +108,15 @@ function recruit(state: GameState, regimentType: "SPEARMEN" | "ARCHERS" | "HUSKA
   ).state;
 }
 
+function hirdOf(state: GameState) {
+  return state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+}
+
 function withTrainingYard(state: GameState, tier = 1): GameState {
   const capital = capitalOf(state);
   return withSettlement(state, capital.id, {
     buildings: [{ kind: "TRAINING_YARD", tier, masteryXp: 0, idleTurns: 0 }]
   });
-}
-
-function bjornRegimentCount(state: GameState): number {
-  return state.warbands
-    .filter((w) => w.factionId === "clan-bjorn")
-    .reduce((sum, w) => sum + w.regiments.length, 0);
 }
 
 describe("M10 construction tracks", () => {
@@ -395,86 +394,63 @@ describe("M10 regiment recruitment", () => {
     const recruiting = recruit(yard, "SPEARMEN");
     const after = capitalOf(recruiting);
     expect(after.karls).toBe(capital.karls - 20);
-    expect(after.food).toBe(capital.food - 30);
-    expect(treasuryOf(recruiting).silver).toBe(treasuryOf(yard).silver - 40);
-    expect(after.recruitments).toHaveLength(1);
-    expect(after.recruitments[0]!.regimentKind).toBe("SPEARMEN");
+    expect(after.food).toBe(capital.food - 20);
+    expect(treasuryOf(recruiting).silver).toBe(treasuryOf(yard).silver - 35);
+    expect(hirdOf(recruiting).recruitments).toHaveLength(1);
+    expect(hirdOf(recruiting).recruitments![0]!.regimentKind).toBe("SPEARMEN");
   });
 
-  it("queues a second regiment at a busy military building", () => {
+  it("queues a second regiment on the army", () => {
     const recruiting = recruit(recruit(withTrainingYard(newState()), "SPEARMEN"), "SPEARMEN");
-    expect(capitalOf(recruiting).recruitments).toHaveLength(2);
+    expect(hirdOf(recruiting).recruitments).toHaveLength(2);
   });
 
-  it("spawns the regiment after exactly its duration and joins the stationed warband", () => {
+  it("spawns the regiment after its fractional duration at full strength and joins the army", () => {
     const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");
-    const hirdBefore = recruiting.warbands.find((w) => w.id === "clan-bjorn-hird")!;
-    const duration = 2;
+    const hirdBefore = hirdOf(recruiting);
 
-    const almost = advance(recruiting, duration - 1);
-    expect(bjornRegimentCount(almost)).toBe(bjornRegimentCount(recruiting));
-    expect(capitalOf(almost).recruitments).toHaveLength(1);
-
-    const done = advance(almost, 1);
-    expect(capitalOf(done).recruitments).toHaveLength(0);
-    const hird = done.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const done = advance(recruiting, 1);
+    expect(hirdOf(done).recruitments ?? []).toHaveLength(0);
+    const hird = hirdOf(done);
     expect(hird.regiments).toHaveLength(hirdBefore.regiments.length + 1);
     const levy = hird.regiments.at(-1)!;
     expect(levy.kind).toBe("SPEARMEN");
-    expect(levy.count).toBe(20);
+    expect(levy.count).toBe(80);
     expect(levy.xp).toBe(0);
     expect(levy.peakRank).toBe(1);
     expect(done.warbands.length).toBe(recruiting.warbands.length);
     expect(isValidGameState(done)).toBe(true);
   });
 
-  it("forms a new warband on the settlement hex when no stationed warband can take the regiment", () => {
+  it("rejects recruiting when the army is already at maximum regiment capacity", () => {
     const yard = withTrainingYard(newState());
-    const capital = capitalOf(yard);
     const full = yard.warbands.map((w) =>
       w.id === "clan-bjorn-hird"
         ? {
             ...w,
-            regiments: Array.from({ length: 8 }, (_, i) => ({
+            regiments: Array.from({ length: 12 }, (_, i) => ({
               ...w.regiments[0]!,
               id: `full-${i}`
             }))
           }
         : w
     );
-    const recruiting = recruit({ ...yard, warbands: full }, "SPEARMEN");
-    const done = advance(recruiting, 2);
-    const newWarband = done.warbands.find((w) => w.id.startsWith("warband-rec-"))!;
-    expect(newWarband.factionId).toBe("clan-bjorn");
-    expect(newWarband.coord).toEqual(capital.coord);
-    expect(newWarband.regiments).toHaveLength(1);
-    expect(newWarband.regiments[0]!.kind).toBe("SPEARMEN");
-    expect(newWarband.remainingMp).toBe(newWarband.maxMp);
-    expect(done.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments).toHaveLength(8);
+    expect(() => recruit({ ...yard, warbands: full }, "SPEARMEN")).toThrow(/capacity/);
   });
 
-  it("caps the movement of a new levy warband that forms in winter", () => {
-    const yard = { ...withTrainingYard(newState()), monthIndex: 7, seasonIndex: 2, season: "Autumn" as const };
-    const full = yard.warbands.map((w) =>
-      w.id === "clan-bjorn-hird"
-        ? { ...w, regiments: Array.from({ length: 8 }, (_, i) => ({ ...w.regiments[0]!, id: `full-${i}` })) }
-        : w
-    );
-    const done = advance(recruit({ ...yard, warbands: full }, "SPEARMEN"), 2);
-    const levy = done.warbands.find((w) => w.id.startsWith("warband-rec-"))!;
+  it("keeps the winter movement cap of a warband when a new regiment finishes in winter", () => {
+    const yard = { ...withTrainingYard(newState()), monthIndex: 8, seasonIndex: 2, season: "Autumn" as const };
+    const done = advance(recruit(yard, "SPEARMEN"), 1);
+    const hird = hirdOf(done);
     expect(done.season).toBe("Winter");
-    expect(levy.remainingMp).toBe(computeSeasonalWarbandMaxMp(levy, "Winter"));
-    expect(levy.remainingMp).toBeLessThan(levy.maxMp);
+    expect(hird.remainingMp).toBe(computeSeasonalWarbandMaxMp(hird, "Winter"));
+    expect(hird.remainingMp).toBeLessThan(hird.maxMp);
   });
 
   it("keeps the summer movement of a warband that a new regiment joins", () => {
-    const yard = { ...withTrainingYard(newState()), monthIndex: 1, seasonIndex: 0, season: "Spring" as const };
-    const before = yard.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length;
-    let state = recruit(yard, "SPEARMEN");
-    while (state.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length === before) {
-      state = advance(state, 1);
-    }
-    const hird = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+    const yard = { ...withTrainingYard(newState()), monthIndex: 2, seasonIndex: 0, season: "Spring" as const };
+    const state = advance(recruit(yard, "SPEARMEN"), 1);
+    const hird = hirdOf(state);
     expect(state.season).toBe("Summer");
     expect(hird.remainingMp).toBe(computeSeasonalWarbandMaxMp(hird, "Summer"));
     expect(hird.remainingMp).toBeGreaterThan(hird.maxMp);
@@ -490,41 +466,41 @@ describe("M10 regiment recruitment", () => {
       {
         type: "CANCEL_RECRUITMENT",
         factionId: "clan-bjorn",
-        settlementId: capital.id,
-        orderId: capitalOf(recruiting).recruitments[0]!.id
+        warbandId: "clan-bjorn-hird",
+        orderId: hirdOf(recruiting).recruitments![0]!.id
       },
       twinFjords
     ).state;
     const after = capitalOf(cancelled);
     expect(after.karls).toBe(capital.karls);
     expect(after.food).toBe(capital.food);
-    expect(after.recruitments).toHaveLength(0);
+    expect(hirdOf(cancelled).recruitments ?? []).toHaveLength(0);
     expect(treasuryOf(cancelled).silver).toBe(silverBefore);
   });
 
   it("refunds a recruitment cancel in full in the start turn and half after that", () => {
-    const yard = withTrainingYard(newState());
-    const queued = recruit(yard, "SPEARMEN");
+    const yard = withTrainingYard(newState(), 2);
+    const queued = recruit(yard, "HUSKARLS");
     const cancel = (state: GameState): GameState =>
       applyCommand(
         state,
         {
           type: "CANCEL_RECRUITMENT",
           factionId: "clan-bjorn",
-          settlementId: capitalOf(state).id,
-          orderId: capitalOf(state).recruitments[0]!.id
+          warbandId: "clan-bjorn-hird",
+          orderId: hirdOf(state).recruitments![0]!.id
         },
         twinFjords
       ).state;
 
-    const order = capitalOf(queued).recruitments[0]!;
+    const order = hirdOf(queued).recruitments![0]!;
     const sameTurn = cancel(queued);
     expect(treasuryOf(sameTurn).silver).toBe(treasuryOf(queued).silver + order.costPaid.silver);
     expect(treasuryOf(sameTurn).iron).toBe(treasuryOf(queued).iron + order.costPaid.iron);
     expect(capitalOf(sameTurn).karls).toBe(capitalOf(queued).karls + order.costPaid.karls);
 
     const later = advance(queued, 1);
-    const laterOrder = capitalOf(later).recruitments[0]!;
+    const laterOrder = hirdOf(later).recruitments![0]!;
     const laterCancel = cancel(later);
     expect(treasuryOf(laterCancel).silver).toBe(treasuryOf(later).silver + Math.floor(laterOrder.costPaid.silver / 2));
     expect(treasuryOf(laterCancel).iron).toBe(treasuryOf(later).iron + Math.floor(laterOrder.costPaid.iron / 2));
@@ -637,6 +613,7 @@ describe("M10 save validation and multiplayer command validation", () => {
         revealWith({
           type: "RECRUIT_REGIMENT",
           factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
           settlementId: "clan-bjorn-hold-1_1",
           regimentType: "SPEARMEN"
         })
@@ -647,7 +624,7 @@ describe("M10 save validation and multiplayer command validation", () => {
         revealWith({
           type: "CANCEL_RECRUITMENT",
           factionId: "clan-bjorn",
-          settlementId: "clan-bjorn-hold-1_1",
+          warbandId: "clan-bjorn-hird",
           orderId: "HUSKARLS-t1-0"
         })
       )
@@ -677,6 +654,7 @@ describe("M10 save validation and multiplayer command validation", () => {
         revealWith({
           type: "RECRUIT_REGIMENT",
           factionId: "clan-bjorn",
+          warbandId: "clan-bjorn-hird",
           settlementId: "clan-bjorn-hold-1_1",
           regimentType: "SPEARMEN",
           extra: true
@@ -690,7 +668,7 @@ describe("M10 save validation and multiplayer command validation", () => {
       for (const regimentType of ["BOGUS", "__proto__", "constructor"]) {
         expect(
           validateWireMessage(
-            revealWith({ type, factionId: "clan-bjorn", settlementId: "clan-bjorn-hold-1_1", regimentType })
+            revealWith({ type, factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", settlementId: "clan-bjorn-hold-1_1", regimentType })
           )
         ).toBeNull();
       }
@@ -722,10 +700,10 @@ describe("M10 save validation and multiplayer command validation", () => {
     const state = withTrainingYard(newState());
     const settlementId = capitalOf(state).id;
     expect(() =>
-      applyCommand(state, { type: "RECRUIT_REGIMENT", factionId: "clan-bjorn", settlementId, regimentType: "BOGUS" as never }, twinFjords)
+      applyCommand(state, { type: "RECRUIT_REGIMENT", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", settlementId, regimentType: "BOGUS" as never }, twinFjords)
     ).toThrow(/Unknown regiment type: BOGUS/);
     expect(() =>
-      applyCommand(state, { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId, orderId: "BOGUS" }, twinFjords)
+      applyCommand(state, { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", orderId: "BOGUS" }, twinFjords)
     ).toThrow(/no recruitment order BOGUS/);
   });
 
@@ -734,12 +712,20 @@ describe("M10 save validation and multiplayer command validation", () => {
     expect(isValidGameState(recruiting)).toBe(true);
 
     const capital = capitalOf(recruiting);
-    const tamperedCost = withSettlement(recruiting, capital.id, {
-      recruitments: capital.recruitments.map((r) => ({
-        ...r,
-        costPaid: { ...r.costPaid, karls: 1 }
-      }))
-    });
+    const tamperedCost: GameState = {
+      ...recruiting,
+      warbands: recruiting.warbands.map((w) =>
+        w.id === "clan-bjorn-hird"
+          ? {
+              ...w,
+              recruitments: w.recruitments!.map((r) => ({
+                ...r,
+                costPaid: { ...r.costPaid, karls: 1 }
+              }))
+            }
+          : w
+      )
+    };
     expect(isValidGameState(tamperedCost)).toBe(false);
 
     const withoutYard = withSettlement(recruiting, capital.id, { buildings: [] });

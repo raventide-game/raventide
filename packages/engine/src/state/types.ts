@@ -162,6 +162,7 @@ export type GameCommand =
   | {
       readonly type: "RECRUIT_REGIMENT";
       readonly factionId: FactionId;
+      readonly warbandId: string;
       readonly settlementId: string;
       readonly regimentType: RecruitableRegimentKind;
       readonly count?: number;
@@ -169,7 +170,7 @@ export type GameCommand =
   | {
       readonly type: "CANCEL_RECRUITMENT";
       readonly factionId: FactionId;
-      readonly settlementId: string;
+      readonly warbandId: string;
       readonly orderId: string;
     }
   | {

@@ -34,6 +34,7 @@ import {
   BUILDING_SPECS,
   computeSettlementCapacity,
   getBuildingTrack,
+  getRecruitmentLock,
   type BuildingKind,
   type Settlement,
   type SettlementBuilding,
@@ -570,7 +571,47 @@ function isValidCommander(value: unknown): boolean {
   return true;
 }
 
-function isValidWarband(value: unknown): boolean {
+function isValidWarbandRecruitments(value: unknown, currentCount: number, turn: number): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > MAX_RECRUIT_QUEUE) return false;
+  if (currentCount + value.length > MAX_REGIMENTS_PER_WARBAND) return false;
+  const ids = new Set<string>();
+  for (const entry of value) {
+    if (!isPlainObject(entry)) return false;
+    if (!isNonEmptyString(entry.id) || entry.id.length > 64 || ids.has(entry.id)) return false;
+    ids.add(entry.id);
+    if (typeof entry.regimentKind !== "string" || !Object.hasOwn(REGIMENT_RECRUIT_SPECS, entry.regimentKind)) {
+      return false;
+    }
+    const spec = REGIMENT_RECRUIT_SPECS[entry.regimentKind as RecruitableRegimentKind];
+    if (!isNonEmptyString(entry.settlementId)) return false;
+    if (!isSafeInt(entry.startedTurn) || entry.startedTurn < 0 || entry.startedTurn > turn) return false;
+    if (entry.totalQuarterTurns !== spec.quarterTurns) return false;
+    if (
+      !isSafeInt(entry.quarterTurnsLeft) ||
+      entry.quarterTurnsLeft < 1 ||
+      entry.quarterTurnsLeft > spec.quarterTurns
+    ) {
+      return false;
+    }
+    if (entry.quarterTurnsLeft < spec.quarterTurns && entry.startedTurn === turn) return false;
+    const paid = entry.costPaid;
+    if (
+      !isPlainObject(paid) ||
+      paid.karls !== spec.karls ||
+      paid.food !== spec.food ||
+      paid.iron !== spec.iron ||
+      !isSafeInt(paid.silver) ||
+      paid.silver < 1 ||
+      paid.silver > spec.silver
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidWarband(value: unknown, turn?: number): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
     return false;
@@ -595,6 +636,9 @@ function isValidWarband(value: unknown): boolean {
     return false;
   }
   if (value.fieldDrill && value.remainingMp !== 0) return false;
+  if (!isValidWarbandRecruitments(value.recruitments, (value.regiments as Regiment[]).length, turn ?? Number.MAX_SAFE_INTEGER)) {
+    return false;
+  }
   if (value.expedition !== undefined && !isValidExpedition(value.expedition)) return false;
   return true;
 }
@@ -1016,7 +1060,7 @@ export function isValidGameState(state: unknown): state is GameState {
     seenReportIds.add(rep.id);
   }
 
-  if (!Array.isArray(state.warbands) || !state.warbands.every(isValidWarband)) {
+  if (!Array.isArray(state.warbands) || !state.warbands.every((w) => isValidWarband(w, state.turn as number))) {
     return false;
   }
   const warbandById = new Map<string, Warband>();
@@ -1030,6 +1074,15 @@ export function isValidGameState(state: unknown): state is GameState {
       if (!w.embarked) return false;
       const target = w.expedition.targetSettlementId;
       if (target !== undefined && !settlementById.has(target)) return false;
+    }
+    if (w.recruitments && w.recruitments.length > 0) {
+      if (!w.commander || w.embarked) return false;
+      for (const order of w.recruitments) {
+        const supply = settlementById.get(order.settlementId);
+        if (!supply || supply.factionId !== w.factionId) return false;
+        if (hexDistance(w.coord, supply.coord) > 1) return false;
+        if (getRecruitmentLock(supply, order.regimentKind) !== null) return false;
+      }
     }
     if (warbandById.has(w.id)) return false;
     warbandById.set(w.id, w);

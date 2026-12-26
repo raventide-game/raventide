@@ -2112,11 +2112,29 @@ export function App() {
     }
   };
 
-  const handleRecruit = (settlementId: string, regimentType: RecruitableRegimentKind, count: number) => {
+  const handleRecruit = (settlementId: string, regimentType: RecruitableRegimentKind, count: number, warbandId?: string) => {
     if (advancingTurnRef.current) return;
+    const targetWarbandId =
+      warbandId ??
+      selectedWarband?.id ??
+      gameState.warbands.find(
+        (w) =>
+          w.factionId === activeFactionId &&
+          w.commander !== undefined &&
+          !w.embarked &&
+          hexDistance(w.coord, gameState.settlements.find((s) => s.id === settlementId)?.coord ?? w.coord) <= 1
+      )?.id;
+    if (!targetWarbandId) {
+      setConstructionMessage({
+        kind: "err",
+        message: "Select or move a Lord-led warband next to this hold to recruit units."
+      });
+      return;
+    }
     const cmd: GameCommand = {
       type: "RECRUIT_REGIMENT",
       factionId: activeFactionId,
+      warbandId: targetWarbandId,
       settlementId,
       regimentType,
       count
@@ -2140,12 +2158,12 @@ export function App() {
     }
   };
 
-  const handleCancelRecruitment = (settlementId: string, orderId: string) => {
+  const handleCancelRecruitment = (warbandId: string, orderId: string) => {
     if (advancingTurnRef.current) return;
     const cmd: GameCommand = {
       type: "CANCEL_RECRUITMENT",
       factionId: activeFactionId,
-      settlementId,
+      warbandId,
       orderId
     };
     if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {

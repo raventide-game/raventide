@@ -26,11 +26,19 @@ describe("default group orders", () => {
     expect(orders).toEqual({
       HIRD_WARRIORS: "FLANK",
       SPEARMEN: "HOLD",
-      ARCHERS: "SKIRMISH",
-      SCOUTS: "SKIRMISH",
-      HUSKARLS: "FLANK",
+      SHIELDMAIDENS: "HOLD",
+      VALKYRIE_GUARD: "HOLD",
       AXEMEN: "FLANK",
-      SHIP_CREW: "FLANK"
+      HUSKARLS: "FLANK",
+      BERSERKERS: "FLANK",
+      ARCHERS: "SKIRMISH",
+      HUNTERS: "SKIRMISH",
+      OUTRIDERS: "SKIRMISH",
+      HEAVY_CAVALRY: "FLANK",
+      SLEIPNIR_RIDERS: "FLANK",
+      SCOUTS: "SKIRMISH",
+      SHIP_CREW: "FLANK",
+      DRAKKAR_MARINES: "FLANK"
     });
   });
 

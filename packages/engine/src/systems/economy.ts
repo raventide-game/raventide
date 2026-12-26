@@ -42,15 +42,19 @@ import { canBuildFaithBuilding, computeReligionThrallOutputBonusPct } from "./re
 import {
   awardLordXp,
   computeLordRaidLootBonusPct,
+  computeLordRecruitQuarterTurnBonus,
+  computeLordRecruitSilverDiscountPct,
   computeLordReplenishmentBonusPct,
   computeLordWinterAttritionReliefPct,
-  LORD_XP_AWARDS
+  LORD_XP_AWARDS,
+  type Commander
 } from "./lords.js";
 import {
   computeWarbandMaxMp,
   computeWarbandUpkeepSilver,
   getWarbandStance,
   MAX_REGIMENTS_PER_WARBAND,
+  QUARTER_TURNS_PER_TURN,
   RECRUIT_GEAR_PER_BUILDING_TIER,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
@@ -58,7 +62,8 @@ import {
   type RecruitableRegimentKind,
   type Regiment,
   type RegimentRecruitSpec,
-  type Warband
+  type Warband,
+  type WarbandRecruitmentOrder
 } from "./warbands.js";
 import type { SiegeState } from "./siege.js";
 
@@ -1544,6 +1549,300 @@ export function getRecruitmentLock(
   return BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
 }
 
+export function findSupplyingSettlementsForWarband(
+  warband: Pick<Warband, "factionId" | "coord" | "embarked">,
+  settlements: readonly Settlement[],
+  sieges: readonly SiegeState[] = []
+): Settlement[] {
+  if (warband.embarked) return [];
+  const besieged = new Set(sieges.map((s) => s.settlementId));
+  return settlements
+    .filter(
+      (s) =>
+        s.factionId === warband.factionId &&
+        !besieged.has(s.id) &&
+        hexDistance(warband.coord, s.coord) <= 1
+    )
+    .sort((a, b) => {
+      const distDiff = hexDistance(warband.coord, a.coord) - hexDistance(warband.coord, b.coord);
+      if (distDiff !== 0) return distDiff;
+      if (b.hallTier !== a.hallTier) return b.hallTier - a.hallTier;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+}
+
+export function computeArmyRecruitCost(
+  regimentKind: RecruitableRegimentKind,
+  commander?: Commander
+): RecruitmentCost {
+  const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  const discountPct = computeLordRecruitSilverDiscountPct(commander);
+  const silver = Math.max(1, Math.floor((spec.silver * (100 - discountPct)) / 100));
+  return {
+    karls: spec.karls,
+    food: spec.food,
+    silver,
+    iron: spec.iron
+  };
+}
+
+export function getWarbandRecruitQuarterTurnsPerTurn(
+  warband: Pick<Warband, "commander" | "stance" | "fieldDrill">,
+  supplyingSettlement?: Pick<Settlement, "hallTier">
+): number {
+  const stance = getWarbandStance(warband);
+  const hallBonus =
+    supplyingSettlement === undefined
+      ? 0
+      : supplyingSettlement.hallTier >= 5
+        ? 2
+        : supplyingSettlement.hallTier >= 3
+          ? 1
+          : 0;
+  return (
+    QUARTER_TURNS_PER_TURN +
+    computeLordRecruitQuarterTurnBonus(warband.commander) +
+    WARBAND_STANCE_SPECS[stance].bonusRecruitQuarterTurns +
+    hallBonus
+  );
+}
+
+export function startWarbandRecruitment(
+  faction: FactionState,
+  warband: Warband,
+  settlement: Settlement,
+  regimentKind: RecruitableRegimentKind,
+  turn: number,
+  count = 1,
+  sieges: readonly SiegeState[] = []
+): { faction: FactionState; warband: Warband; settlement: Settlement; label: string } {
+  if (warband.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own warband ${warband.id}`);
+  }
+  if (settlement.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
+  }
+  if (!warband.commander) {
+    throw new Error(`${warband.name} must be led by a Lord to recruit units`);
+  }
+  if (warband.embarked) {
+    throw new Error(`Embarked warband ${warband.name} cannot recruit units`);
+  }
+  if (warband.expedition) {
+    throw new Error(`${warband.name} cannot recruit while on an expedition`);
+  }
+  if (sieges.some((s) => s.besiegerWarbandId === warband.id)) {
+    throw new Error(`${warband.name} cannot recruit while maintaining a siege`);
+  }
+  const stance = getWarbandStance(warband);
+  if (!WARBAND_STANCE_SPECS[stance].canRecruit) {
+    throw new Error(`${warband.name} cannot recruit in ${WARBAND_STANCE_SPECS[stance].label} stance`);
+  }
+  if (sieges.some((s) => s.settlementId === settlement.id)) {
+    throw new Error(`Cannot recruit from besieged settlement ${settlement.name}`);
+  }
+  if (hexDistance(warband.coord, settlement.coord) > 1) {
+    throw new Error(`${warband.name} must be in or adjacent to ${settlement.name} to recruit`);
+  }
+  if (!Object.hasOwn(REGIMENT_RECRUIT_SPECS, regimentKind)) {
+    throw new Error(`Unknown regiment type: ${regimentKind}`);
+  }
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RECRUIT_BATCH) {
+    throw new RangeError(`Recruit count must be 1 to ${MAX_RECRUIT_BATCH}, got ${count}`);
+  }
+
+  const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  const label = REGIMENT_SPECS[regimentKind].label;
+  const requiredBuilding = getRecruitmentLock(settlement, regimentKind);
+  if (requiredBuilding !== null) {
+    throw new Error(`${settlement.name} needs a ${requiredBuilding} to recruit ${label}`);
+  }
+
+  const existingOrders = warband.recruitments ?? [];
+  if (warband.regiments.length + existingOrders.length + count > MAX_REGIMENTS_PER_WARBAND) {
+    throw new Error(
+      `${warband.name} lacks army capacity (${warband.regiments.length + existingOrders.length}/${MAX_REGIMENTS_PER_WARBAND})`
+    );
+  }
+  if (existingOrders.length + count > MAX_RECRUIT_QUEUE) {
+    throw new Error(`${warband.name} recruit queue is full (${MAX_RECRUIT_QUEUE})`);
+  }
+
+  const unitCost = computeArmyRecruitCost(regimentKind, warband.commander);
+  if (settlement.karls < unitCost.karls * count) {
+    throw new Error(`Insufficient Karls at ${settlement.name} to recruit ${label}`);
+  }
+  if (settlement.food < unitCost.food * count) {
+    throw new Error(`Insufficient food at ${settlement.name} to recruit ${label}`);
+  }
+  const treasuryCost: ResourceBundle = {
+    timber: 0,
+    iron: unitCost.iron * count,
+    stone: 0,
+    silver: unitCost.silver * count
+  };
+  if (!canAfford(faction.treasury, treasuryCost)) {
+    throw new Error(`Insufficient resources to recruit ${label}`);
+  }
+
+  const recruitments: WarbandRecruitmentOrder[] = [...existingOrders];
+  let serial = 0;
+  for (let i = 0; i < count; i++) {
+    let id: string;
+    do {
+      id = `${regimentKind}-t${turn}-${serial++}`;
+    } while (recruitments.some((r) => r.id === id));
+    recruitments.push({
+      id,
+      regimentKind,
+      settlementId: settlement.id,
+      startedTurn: turn,
+      quarterTurnsLeft: spec.quarterTurns,
+      totalQuarterTurns: spec.quarterTurns,
+      costPaid: unitCost
+    });
+  }
+
+  return {
+    faction: { ...faction, treasury: subtractResources(faction.treasury, treasuryCost) },
+    warband: { ...warband, recruitments },
+    settlement: {
+      ...settlement,
+      karls: settlement.karls - unitCost.karls * count,
+      food: settlement.food - unitCost.food * count
+    },
+    label: count === 1 ? label : `${label} ×${count}`
+  };
+}
+
+export function cancelWarbandRecruitment(
+  faction: FactionState,
+  warband: Warband,
+  settlements: readonly Settlement[],
+  orderId: string,
+  turn: number
+): {
+  faction: FactionState;
+  warband: Warband;
+  settlements: Settlement[];
+  label: string;
+  fullRefund: boolean;
+} {
+  if (warband.factionId !== faction.id) {
+    throw new Error(`Faction ${faction.id} does not own warband ${warband.id}`);
+  }
+  const orders = warband.recruitments ?? [];
+  const order = orders.find((r) => r.id === orderId);
+  if (!order) {
+    throw new Error(`${warband.name} has no recruitment order ${orderId}`);
+  }
+  const fullRefund = order.startedTurn === turn;
+  const refundShare = (amount: number): number => (fullRefund ? amount : Math.floor(amount / 2));
+  const refund: ResourceBundle = {
+    timber: 0,
+    iron: refundShare(order.costPaid.iron),
+    stone: 0,
+    silver: refundShare(order.costPaid.silver)
+  };
+  const nextSettlements = settlements.map((s) =>
+    s.id === order.settlementId && s.factionId === faction.id
+      ? {
+          ...s,
+          karls: s.karls + refundShare(order.costPaid.karls),
+          food: s.food + refundShare(order.costPaid.food)
+        }
+      : s
+  );
+  const remaining = orders.filter((r) => r !== order);
+  const nextWarband: Warband = remaining.length > 0
+    ? { ...warband, recruitments: remaining }
+    : (() => {
+        const { recruitments: _dropped, ...rest } = warband;
+        return rest;
+      })();
+
+  return {
+    faction: { ...faction, treasury: addResources(faction.treasury, refund) },
+    warband: nextWarband,
+    settlements: nextSettlements,
+    label: REGIMENT_SPECS[order.regimentKind].label,
+    fullRefund
+  };
+}
+
+export function cancelInvalidWarbandRecruitments(
+  faction: FactionState,
+  warband: Warband,
+  settlements: Settlement[],
+  turn: number,
+  sieges: readonly SiegeState[],
+  events: TurnEvent[]
+): { faction: FactionState; warband: Warband } {
+  const orders = warband.recruitments ?? [];
+  if (orders.length === 0) return { faction, warband };
+
+  const stance = getWarbandStance(warband);
+  const warbandBlocked =
+    !warband.commander ||
+    warband.embarked ||
+    warband.expedition !== undefined ||
+    !WARBAND_STANCE_SPECS[stance].canRecruit ||
+    sieges.some((sg) => sg.besiegerWarbandId === warband.id);
+
+  let nextFaction = faction;
+  const kept: WarbandRecruitmentOrder[] = [];
+  for (const order of orders) {
+    const sIdx = settlements.findIndex((s) => s.id === order.settlementId);
+    const supply = sIdx >= 0 ? settlements[sIdx] : undefined;
+    const valid =
+      !warbandBlocked &&
+      supply !== undefined &&
+      supply.factionId === warband.factionId &&
+      !sieges.some((sg) => sg.settlementId === supply.id) &&
+      hexDistance(warband.coord, supply.coord) <= 1 &&
+      getRecruitmentLock(supply, order.regimentKind) === null;
+    if (valid) {
+      kept.push(order);
+      continue;
+    }
+    const fullRefund = order.startedTurn === turn;
+    const share = (amount: number): number => (fullRefund ? amount : Math.floor(amount / 2));
+    nextFaction = {
+      ...nextFaction,
+      treasury: addResources(nextFaction.treasury, {
+        timber: 0,
+        iron: share(order.costPaid.iron),
+        stone: 0,
+        silver: share(order.costPaid.silver)
+      })
+    };
+    if (supply && supply.factionId === warband.factionId) {
+      settlements[sIdx] = {
+        ...supply,
+        karls: supply.karls + share(order.costPaid.karls),
+        food: supply.food + share(order.costPaid.food)
+      };
+    }
+    events.push({
+      turn,
+      kind: "RECRUITMENT_CANCELLED",
+      factionId: warband.factionId,
+      message: `${warband.name} cancelled recruiting ${REGIMENT_SPECS[order.regimentKind].label} (${fullRefund ? "full refund" : "50% refunded"})`
+    });
+  }
+
+  if (kept.length === orders.length) {
+    return { faction: nextFaction, warband };
+  }
+  const nextWarband: Warband = kept.length > 0
+    ? { ...warband, recruitments: kept }
+    : (() => {
+        const { recruitments: _dropped, ...rest } = warband;
+        return rest;
+      })();
+  return { faction: nextFaction, warband: nextWarband };
+}
+
 export function startRecruitment(
   faction: FactionState,
   settlement: Settlement,
@@ -1799,7 +2098,10 @@ export function pillageSettlement(
   if (warband.factionId !== faction.id) {
     throw new Error(`Warband ${warband.id} not owned by faction ${faction.id}`);
   }
-  if (warband.fieldDrill || getWarbandStance(warband) === "FORCED_MARCH" || getWarbandStance(warband) === "ENCAMP") {
+  if (warband.fieldDrill) {
+    throw new Error(`Cannot pillage with ${warband.name} while Field Drill is active`);
+  }
+  if (getWarbandStance(warband) === "FORCED_MARCH" || getWarbandStance(warband) === "ENCAMP") {
     throw new Error(`Cannot pillage with ${warband.name} in its current stance`);
   }
   if (warband.embarked) {
@@ -2003,17 +2305,101 @@ export function resolveRecruitmentForTurn(
   settlements: readonly Settlement[],
   warbands: readonly Warband[],
   events: TurnEvent[],
-  season: Season
+  season: Season,
+  sieges: readonly SiegeState[] = []
 ): { settlements: Settlement[]; warbands: Warband[] } {
-  let nextWarbands: Warband[] = [...warbands];
-  const nextSettlements: Settlement[] = [];
+  const nextSettlements: Settlement[] = [...settlements];
+  let nextWarbands: Warband[] = [];
 
-  for (const s of settlements) {
-    const faction = factionMap.get(s.factionId);
-    if (!faction || s.recruitments.length === 0) {
-      nextSettlements.push(s);
+  for (const wb of warbands) {
+    const faction = factionMap.get(wb.factionId);
+    const orders = wb.recruitments ?? [];
+    if (!faction || orders.length === 0) {
+      nextWarbands.push(wb);
       continue;
     }
+
+    const cleaned = cancelInvalidWarbandRecruitments(
+      faction,
+      wb,
+      nextSettlements,
+      turn,
+      sieges,
+      events
+    );
+    factionMap.set(faction.id, cleaned.faction);
+    const activeOrders = cleaned.warband.recruitments ?? [];
+    if (activeOrders.length === 0) {
+      nextWarbands.push(cleaned.warband);
+      continue;
+    }
+
+    const firstSupply = nextSettlements.find((s) => s.id === activeOrders[0]!.settlementId);
+    let budget = getWarbandRecruitQuarterTurnsPerTurn(cleaned.warband, firstSupply);
+    const remainingOrders: WarbandRecruitmentOrder[] = [];
+    const regiments = [...cleaned.warband.regiments];
+
+    for (const order of activeOrders) {
+      if (budget <= 0 || regiments.length >= MAX_REGIMENTS_PER_WARBAND) {
+        remainingOrders.push(order);
+        continue;
+      }
+      const spent = Math.min(budget, order.quarterTurnsLeft);
+      budget -= spent;
+      if (order.quarterTurnsLeft > spent) {
+        remainingOrders.push({ ...order, quarterTurnsLeft: order.quarterTurnsLeft - spent });
+        continue;
+      }
+      const supply = nextSettlements.find((s) => s.id === order.settlementId);
+      const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
+      const regSpec = REGIMENT_SPECS[order.regimentKind];
+      const trainedAt =
+        supply?.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
+      const regiment: Regiment = {
+        id: `rec-${wb.id}-${order.id}`,
+        kind: order.regimentKind,
+        count: regSpec.maxCount,
+        maxCount: regSpec.maxCount,
+        xp: 0,
+        gearTier: Math.min(
+          cleaned.faction.unlockedGearTier,
+          Math.max(0, (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER)
+        ),
+        turnsSinceCombat: 0,
+        peakRank: 1
+      };
+      regiments.push(regiment);
+      events.push({
+        turn,
+        kind: "RECRUITMENT_COMPLETED",
+        factionId: wb.factionId,
+        message: `${wb.name} recruited ${regSpec.label}${supply ? ` from ${supply.name}` : ""}`
+      });
+    }
+
+    const mpBonus = computeFactionWarbandMpBonus(cleaned.faction, cleaned.warband.embarked);
+    const maxMp = computeWarbandMaxMp(regiments, cleaned.warband.commander, mpBonus);
+    const stance = getWarbandStance(cleaned.warband);
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp }, season);
+    const stanceCap =
+      stance === "FIELD_DRILL"
+        ? 0
+        : Math.floor((baseSeasonalMp * WARBAND_STANCE_SPECS[stance].mpMultPct) / 100);
+    const { recruitments: _prev, ...baseWb } = cleaned.warband;
+    nextWarbands.push({
+      ...baseWb,
+      regiments,
+      maxMp,
+      remainingMp: Math.min(cleaned.warband.remainingMp, stanceCap),
+      ...(remainingOrders.length > 0 ? { recruitments: remainingOrders } : {})
+    });
+  }
+
+  // Legacy settlement recruitments (always empty for new games, kept safe for any synthetic tests)
+  for (let si = 0; si < nextSettlements.length; si++) {
+    const s = nextSettlements[si]!;
+    const faction = factionMap.get(s.factionId);
+    if (!faction || s.recruitments.length === 0) continue;
 
     const remainingOrders: RecruitmentOrder[] = [];
     const laneBudget = new Map<RecruitmentOrder["buildingKind"], number>();
@@ -2025,18 +2411,18 @@ export function resolveRecruitmentForTurn(
         remainingOrders.push(spent === 0 ? order : { ...order, halfTurnsLeft: order.halfTurnsLeft - spent });
         continue;
       }
-      const label = REGIMENT_SPECS[order.regimentKind].label;
+      const regSpec = REGIMENT_SPECS[order.regimentKind];
       const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
       const trainedAt = s.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
       const regiment: Regiment = {
         id: `rec-${s.id}-${order.id}`,
         kind: order.regimentKind,
-        count: order.costPaid.karls,
-        maxCount: REGIMENT_SPECS[order.regimentKind].maxCount,
+        count: regSpec.maxCount,
+        maxCount: regSpec.maxCount,
         xp: 0,
         gearTier: Math.min(
           faction.unlockedGearTier,
-          (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER
+          Math.max(0, (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER)
         ),
         turnsSinceCombat: 0,
         peakRank: 1
@@ -2045,10 +2431,10 @@ export function resolveRecruitmentForTurn(
       events.push({
         turn,
         kind: "RECRUITMENT_COMPLETED",
-        message: `${s.name} recruited ${label}`
+        message: `${s.name} recruited ${regSpec.label}`
       });
     }
-    nextSettlements.push({ ...s, recruitments: remainingOrders });
+    nextSettlements[si] = { ...s, recruitments: remainingOrders };
   }
 
   return { settlements: nextSettlements, warbands: nextWarbands };
@@ -2350,11 +2736,14 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
-    // Casualty replenishment when near a friendly unbesieged hold or in ENCAMP stance (not Forced March / embarked)
+    // Casualty replenishment when near a friendly unbesieged hold (not exposed in winter!) or in ENCAMP stance
     const canReplenish =
       !wb.embarked &&
       stance !== "FORCED_MARCH" &&
-      (stance === "ENCAMP" || (nearbyFriendlyHold !== undefined && nearbyFriendlyHold.food > 0));
+      (stance === "ENCAMP" ||
+        (nearbyFriendlyHold !== undefined &&
+          nearbyFriendlyHold.food > 0 &&
+          (resolvingSeason !== "Winter" || sheltered)));
     if (canReplenish) {
       const baseReplenishPct =
         (nearbyFriendlyHold !== undefined ? 12 : 0) +
@@ -2389,7 +2778,7 @@ export function resolveEconomyAndSeasonTurn(
     const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
     const stanceSeasonalMp =
       stance === "FIELD_DRILL"
-        ? 0
+        ? baseSeasonalMp
         : Math.floor((baseSeasonalMp * stanceSpec.mpMultPct) / 100);
     nextWarbands.push({
       ...wb,

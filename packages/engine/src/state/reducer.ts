@@ -53,8 +53,9 @@ import {
 import {
   BUILDING_SPECS,
   cancelDisallowedFaithConstructions,
-  cancelRecruitment,
+  cancelInvalidWarbandRecruitments,
   cancelSettlementConstruction,
+  cancelWarbandRecruitment,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
@@ -71,8 +72,8 @@ import {
   resolveEconomyAndSeasonTurn,
   resolveRecruitmentForTurn,
   sellThralls,
-  startRecruitment,
   startSettlementConstruction,
+  startWarbandRecruitment,
   THRALL_CONSTANTS,
   type BuildingKind,
   type HallTier,
@@ -457,6 +458,8 @@ export function commandPhase(cmd: GameCommand): number {
   if (
     cmd.type === "UNLOCK_TRADITION" ||
     cmd.type === "UNLOCK_SCIENCE" ||
+    cmd.type === "UNLOCK_LORD_SKILL" ||
+    cmd.type === "SET_WARBAND_STANCE" ||
     cmd.type === "SET_CULT_FOCUS" ||
     cmd.type === "CHOOSE_FAITH_PATH" ||
     cmd.type === "RESOLVE_DILEMMA" ||
@@ -850,39 +853,49 @@ function executeCommandInPlace(
   }
 
   if (cmd.type === "RECRUIT_REGIMENT") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
     const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in RECRUIT_REGIMENT: ${cmd.settlementId}`);
     }
-    const result = startRecruitment(
+    const result = startWarbandRecruitment(
       faction,
+      warbandList[wbIdx]!,
       settlementList[sIdx]!,
       cmd.regimentType,
       state.turn,
-      cmd.count
+      cmd.count,
+      siegeList
     );
     factionMap.set(cmd.factionId, result.faction);
+    warbandList[wbIdx] = result.warband;
     settlementList[sIdx] = result.settlement;
     events.push({
       turn: state.turn,
       kind: "RECRUITMENT_STARTED",
-      message: `${result.settlement.name} began recruiting ${result.label}`
+      factionId: cmd.factionId,
+      message: `${result.warband.name} began recruiting ${result.label} from ${result.settlement.name}`
     });
     return false;
   }
 
   if (cmd.type === "CANCEL_RECRUITMENT") {
-    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
-    if (sIdx === -1) {
-      throw new Error(`Unknown settlementId in CANCEL_RECRUITMENT: ${cmd.settlementId}`);
-    }
-    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.orderId, state.turn);
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const result = cancelWarbandRecruitment(
+      faction,
+      warbandList[wbIdx]!,
+      settlementList,
+      cmd.orderId,
+      state.turn
+    );
     factionMap.set(cmd.factionId, result.faction);
-    settlementList[sIdx] = result.settlement;
+    warbandList[wbIdx] = result.warband;
+    settlementList.splice(0, settlementList.length, ...result.settlements);
     events.push({
       turn: state.turn,
       kind: "RECRUITMENT_CANCELLED",
-      message: `${result.settlement.name} cancelled recruiting ${result.label} (${result.fullRefund ? "full refund" : "50% refunded"})`
+      factionId: cmd.factionId,
+      message: `${result.warband.name} cancelled recruiting ${result.label} (${result.fullRefund ? "full refund" : "50% refunded"})`
     });
     return false;
   }
@@ -1710,12 +1723,22 @@ function executeCommandInPlace(
       nextRemainingMp = Math.min(wb.remainingMp, baseSeasonalMp);
     }
 
-    warbandList[wbIdx] = {
+    const stanceUpdatedWb: Warband = {
       ...wb,
       stance: cmd.stance,
       fieldDrill: cmd.stance === "FIELD_DRILL",
       remainingMp: nextRemainingMp
     };
+    const cleanedRec = cancelInvalidWarbandRecruitments(
+      faction,
+      stanceUpdatedWb,
+      settlementList,
+      state.turn,
+      siegeList,
+      events
+    );
+    factionMap.set(cmd.factionId, cleanedRec.faction);
+    warbandList[wbIdx] = cleanedRec.warband;
     events.push({
       turn: state.turn,
       kind: "WARBAND_STANCE_CHANGED",
@@ -2331,7 +2354,16 @@ function executeCommandInPlace(
       remainingMp: nextRemainingMp,
       embarked: resolved.embarked
     };
-    warbandList[wbIdx] = movedWarband;
+    const cleanedAfterMove = cancelInvalidWarbandRecruitments(
+      faction,
+      movedWarband,
+      settlementList,
+      state.turn,
+      siegeList,
+      events
+    );
+    factionMap.set(cmd.factionId, cleanedAfterMove.faction);
+    warbandList[wbIdx] = cleanedAfterMove.warband;
 
     // Lift any siege whose besieger moved out of land adjacency or embarked, and refresh live blockades
     const prevSieges = [...siegeList];
@@ -3320,7 +3352,8 @@ export function applyTurnBatch(
     siegeResult.settlements,
     experiencedWarbands,
     events,
-    nextSeason
+    nextSeason,
+    siegeResult.sieges
   );
 
   const expeditionResult = resolveExpeditionsForTurn({

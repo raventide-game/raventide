@@ -174,6 +174,7 @@ describe("undo by replay", () => {
     const command: GameCommand = {
       type: "RECRUIT_REGIMENT",
       factionId: BJORN,
+      warbandId: BJORN_HIRD,
       settlementId: capitalOf(before).id,
       regimentType: "SPEARMEN"
     };

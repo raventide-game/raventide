@@ -66,12 +66,14 @@ import {
 import {
   BUILDING_SPECS,
   canAfford,
+  computeArmyRecruitCost,
   computeFeastCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
   FEAST_CONSTANTS,
   getBuildingTrack,
+  getRecruitmentLock,
   HALL_TIER_SPECS,
   type BuildingKind,
   type ConstructionTrack,
@@ -79,6 +81,12 @@ import {
   type ResourceBundle,
   type Settlement
 } from "../systems/economy.js";
+import {
+  getLordSkillUnlockBlock,
+  LORD_RECRUIT_COST,
+  type LordArchetype,
+  type LordSkillId
+} from "../systems/lords.js";
 import {
   computeFactionTrainingCap,
   computeFactionWarbandMpBonus,
@@ -115,9 +123,12 @@ import {
   computeWarbandMaxMp,
   computeWarbandPower,
   getWarbandMovementMode,
+  getWarbandStance,
   isScoutWarband,
   isWarbandStealthed,
+  MAX_REGIMENTS_PER_WARBAND,
   REGIMENT_RECRUIT_SPECS,
+  WARBAND_STANCE_SPECS,
   type RecruitableRegimentKind,
   type Warband,
   validateWarbandMove
@@ -191,6 +202,8 @@ interface PersonalityProfile {
   readonly buildingPriority: readonly BuildingKind[];
   readonly hallUpgradePriority: boolean;
   readonly recruitOrder: readonly RecruitableRegimentKind[];
+  readonly lordArchetype: LordArchetype;
+  readonly lordSkillPriority: readonly LordSkillId[];
   readonly recruitSilverReserve: number;
   readonly covertMinSilver: number;
   readonly maxSimultaneousWars: number;
@@ -207,6 +220,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "IRON_MINE",
       "LUMBER_CAMP",
       "HOUSES",
+      "STABLES",
       "PALISADE",
       "FARMSTEAD",
       "SHRINE",
@@ -214,7 +228,33 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "RUNESTONE"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["HUSKARLS", "AXEMEN", "ARCHERS", "SPEARMEN"],
+    recruitOrder: [
+      "SLEIPNIR_RIDERS",
+      "BERSERKERS",
+      "HUSKARLS",
+      "VALKYRIE_GUARD",
+      "HEAVY_CAVALRY",
+      "SHIELDMAIDENS",
+      "AXEMEN",
+      "HUNTERS",
+      "OUTRIDERS",
+      "ARCHERS",
+      "SPEARMEN",
+      "HIRD_WARRIORS"
+    ],
+    lordArchetype: "WARLORD",
+    lordSkillPriority: [
+      "YELLOW_IRON_SINEW",
+      "YELLOW_WAR_CRY",
+      "YELLOW_SIEGE_BREAKER",
+      "YELLOW_UNDYING_WILL",
+      "YELLOW_CHAMPION",
+      "RED_SHIELDWALL",
+      "RED_HORSE_LORDS",
+      "RED_WAR_DRUMS",
+      "BLUE_ROUTE_MARCHER",
+      "BLUE_MUSTER_MASTER"
+    ],
     recruitSilverReserve: 0,
     covertMinSilver: 400,
     maxSimultaneousWars: 1,
@@ -228,6 +268,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "RUNESTONE",
       "FARMSTEAD",
       "PALISADE",
+      "STABLES",
       "HOUSES",
       "LUMBER_CAMP",
       "IRON_MINE",
@@ -236,7 +277,29 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "ARCHERY_RANGE"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["ARCHERS", "SPEARMEN", "HUSKARLS", "SHIP_CREW"],
+    recruitOrder: [
+      "HUNTERS",
+      "SLEIPNIR_RIDERS",
+      "HEAVY_CAVALRY",
+      "OUTRIDERS",
+      "SHIELDMAIDENS",
+      "ARCHERS",
+      "HUSKARLS",
+      "SPEARMEN",
+      "DRAKKAR_MARINES",
+      "SHIP_CREW"
+    ],
+    lordArchetype: "RAIDER_CAPTAIN",
+    lordSkillPriority: [
+      "BLUE_ROUTE_MARCHER",
+      "BLUE_MUSTER_MASTER",
+      "BLUE_QUARTERMASTER",
+      "BLUE_FIELD_MEDIC",
+      "BLUE_EAGLE_EYES",
+      "RED_FLETCHERS",
+      "RED_HORSE_LORDS",
+      "YELLOW_WAR_CRY"
+    ],
     recruitSilverReserve: 60,
     covertMinSilver: 150,
     maxSimultaneousWars: 1,
@@ -257,7 +320,27 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "THING_ASSEMBLY"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["SPEARMEN", "ARCHERS", "HUSKARLS", "AXEMEN", "SHIP_CREW"],
+    recruitOrder: [
+      "VALKYRIE_GUARD",
+      "SHIELDMAIDENS",
+      "DRAKKAR_MARINES",
+      "HUNTERS",
+      "SPEARMEN",
+      "ARCHERS",
+      "HUSKARLS",
+      "AXEMEN",
+      "SHIP_CREW"
+    ],
+    lordArchetype: "SEIDR_SKALD",
+    lordSkillPriority: [
+      "BLUE_ROUTE_MARCHER",
+      "BLUE_QUARTERMASTER",
+      "BLUE_FIELD_MEDIC",
+      "BLUE_MUSTER_MASTER",
+      "BLUE_EAGLE_EYES",
+      "RED_SHIELDWALL",
+      "RED_WAR_DRUMS"
+    ],
     recruitSilverReserve: 100,
     covertMinSilver: 220,
     maxSimultaneousWars: 1,
@@ -273,13 +356,33 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "TRAINING_YARD",
       "HOUSES",
       "ARCHERY_RANGE",
+      "STABLES",
       "LUMBER_CAMP",
       "IRON_MINE",
       "RUNESTONE",
       "TRADING_POST"
     ],
     hallUpgradePriority: true,
-    recruitOrder: ["HUSKARLS", "SPEARMEN", "ARCHERS", "AXEMEN"],
+    recruitOrder: [
+      "VALKYRIE_GUARD",
+      "HUSKARLS",
+      "SHIELDMAIDENS",
+      "HUNTERS",
+      "HEAVY_CAVALRY",
+      "SPEARMEN",
+      "ARCHERS",
+      "AXEMEN"
+    ],
+    lordArchetype: "SHIELDMAIDEN_CAPTAIN",
+    lordSkillPriority: [
+      "RED_SHIELDWALL",
+      "RED_FLETCHERS",
+      "RED_WAR_DRUMS",
+      "RED_VETERAN_DRILL",
+      "BLUE_FIELD_MEDIC",
+      "BLUE_ROUTE_MARCHER",
+      "YELLOW_UNDYING_WILL"
+    ],
     recruitSilverReserve: 0,
     covertMinSilver: 220,
     maxSimultaneousWars: 1,
@@ -294,13 +397,32 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "FARMSTEAD",
       "GRANARY",
       "HOUSES",
+      "STABLES",
       "LUMBER_CAMP",
       "IRON_MINE",
       "SHRINE",
       "CHURCH"
     ],
     hallUpgradePriority: false,
-    recruitOrder: ["SPEARMEN", "HUSKARLS", "ARCHERS"],
+    recruitOrder: [
+      "VALKYRIE_GUARD",
+      "BERSERKERS",
+      "HUSKARLS",
+      "SHIELDMAIDENS",
+      "HEAVY_CAVALRY",
+      "SPEARMEN",
+      "ARCHERS"
+    ],
+    lordArchetype: "WARLORD",
+    lordSkillPriority: [
+      "YELLOW_IRON_SINEW",
+      "YELLOW_WAR_CRY",
+      "YELLOW_UNDYING_WILL",
+      "YELLOW_CHAMPION",
+      "RED_SHIELDWALL",
+      "RED_WAR_DRUMS",
+      "BLUE_ROUTE_MARCHER"
+    ],
     recruitSilverReserve: 80,
     covertMinSilver: 100,
     maxSimultaneousWars: 1,
@@ -1589,6 +1711,31 @@ export class TsBotPlanner implements IBotPlanner {
     }
 
     // -----------------------------------------------------------------------
+    // PHASE 2B.5: Spend unspent Lord skill points according to personality
+    // -----------------------------------------------------------------------
+    for (const wb of ownedWarbands) {
+      let lord = wb.commander;
+      if (!lord || lord.skillPoints < 1) continue;
+      let points = lord.skillPoints;
+      const skills: Record<string, number> = { ...lord.skills };
+      while (points > 0) {
+        const simLord = { ...lord, skillPoints: points, skills };
+        const pick = profile.lordSkillPriority.find(
+          (skillId) => getLordSkillUnlockBlock(simLord, skillId) === null
+        );
+        if (!pick) break;
+        skills[pick] = (skills[pick] ?? 0) + 1;
+        points -= 1;
+        commands.push({
+          type: "UNLOCK_LORD_SKILL",
+          factionId,
+          warbandId: wb.id,
+          skillId: pick
+        });
+      }
+    }
+
+    // -----------------------------------------------------------------------
     // PHASE 2C: START_CONSTRUCTION (respecting shadowReligion & remainingTreasury)
     // -----------------------------------------------------------------------
     const shadowFactionForCap: FactionState = {
@@ -1598,9 +1745,6 @@ export class TsBotPlanner implements IBotPlanner {
       unlockedSciences: [...unlockedSciences]
     };
 
-    const wantsScout =
-      !ownedWarbands.some(isScoutWarband) &&
-      !ownedSettlements.some((s) => s.recruitments.some((r) => r.regimentKind === "SCOUTS"));
     for (const s of ownedSettlements) {
       let occupiedSlots = s.buildings.length + countPendingBuilds(s);
       for (const track of CONSTRUCTION_TRACKS) {
@@ -1620,17 +1764,6 @@ export class TsBotPlanner implements IBotPlanner {
             occupiedSlots += 1;
           }
         }
-      }
-      if (faction.pendingDilemmas.length === 0) {
-        commands.push(
-          ...this.planSettlementRecruitment(
-            s,
-            faction.id,
-            profile,
-            remainingTreasury,
-            s.isCapital && wantsScout
-          )
-        );
       }
       const availableThralls = Math.max(0, s.thralls - (thrallLossByHold.get(s.id) ?? 0));
       commands.push(
@@ -1712,6 +1845,11 @@ export class TsBotPlanner implements IBotPlanner {
       }
 
       if (effectiveRemainingMp <= 0) {
+        continue;
+      }
+
+      // If this Lord-led army is already recruiting near a friendly hold, stay in range to finish mustering!
+      if (!wb.embarked && wb.commander && (wb.recruitments?.length ?? 0) > 0) {
         continue;
       }
 
@@ -1837,7 +1975,48 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
-      if (!wb.embarked && !scout) {
+      if (
+        !wb.embarked &&
+        wb.commander &&
+        faction.pendingDilemmas.length === 0 &&
+        wb.regiments.length < 7 &&
+        WARBAND_STANCE_SPECS[getWarbandStance(wb)].canRecruit &&
+        !shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id)
+      ) {
+        const supplyHold = ownedSettlements.find(
+          (s) =>
+            hexDistance(wb.coord, s.coord) <= 1 &&
+            !shadow.sieges.some((sg) => sg.settlementId === s.id)
+        );
+        if (supplyHold) {
+          const needsScoutNow =
+            supplyHold.isCapital &&
+            !ownedWarbands.some(isScoutWarband) &&
+            !ownedWarbands.some((w) => (w.recruitments ?? []).some((r) => r.regimentKind === "SCOUTS"));
+          const canRecruitHere = (kind: RecruitableRegimentKind): boolean => {
+            if (getRecruitmentLock(supplyHold, kind) !== null) return false;
+            const cost = computeArmyRecruitCost(kind, wb.commander);
+            return (
+              supplyHold.karls >= cost.karls &&
+              supplyHold.food - cost.food >= RECRUIT_FOOD_FLOOR &&
+              remainingTreasury.silver - cost.silver >= profile.recruitSilverReserve &&
+              remainingTreasury.iron >= cost.iron
+            );
+          };
+          const hasWantedUnit =
+            (needsScoutNow && canRecruitHere("SCOUTS")) ||
+            profile.recruitOrder.some((kind) => {
+              const spec = REGIMENT_RECRUIT_SPECS[kind];
+              if (spec.buildingKind === null && (supplyHold.buildings.length > 0 || state.turn < 3)) return false;
+              return canRecruitHere(kind);
+            });
+          if (hasWantedUnit) {
+            continue;
+          }
+        }
+      }
+
+      if (!wb.embarked && !scout && (wb.regiments.length >= 5 || activeWarIds.size > 0 || state.turn >= 8)) {
         const boarding = this.planBotBoarding(state, map, { ...wb, remainingMp: effectiveRemainingMp }, rng);
         if (boarding) {
           commands.push(boarding);
@@ -1918,10 +2097,10 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
-      // Defensive / peacetime behavior: return near home or drill
+      // Defensive / peacetime behavior: return within recruitment & replenishment range (<= 1 hex) of home hold
       if (homeSettlement) {
         const distHome = hexDistance(wb.coord, homeSettlement.coord);
-        if (distHome > 2) {
+        if (distHome > 1) {
           const returnPath = this.planPathToCoord(
             state,
             map,
@@ -1969,6 +2148,136 @@ export class TsBotPlanner implements IBotPlanner {
       for (const s of ownedSettlements) {
         const sally = this.planBotSally(state, map, s, profile, shadow, commands);
         if (sally) commands.push(sally);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // PHASE 4: ARMY RECRUITMENT & LORD MUSTERING (after all movement/voyages/founding)
+    // -----------------------------------------------------------------------
+    if (faction.pendingDilemmas.length === 0) {
+      const wantsScout =
+        !ownedWarbands.some(isScoutWarband) &&
+        !ownedWarbands.some((w) => (w.recruitments ?? []).some((r) => r.regimentKind === "SCOUTS"));
+      const reservedSlotsByWarband = new Map<string, number>();
+      let scoutQueuedThisTurn = false;
+      let lordCount = ownedWarbands.filter((w) => w.commander !== undefined).length;
+      const busyWarbandIds = new Set<string>();
+      const settlementFoodUsed = new Map<string, number>();
+      const settlementKarlsUsed = new Map<string, number>();
+      const moveDestByWarband = new Map<string, AxialCoord>();
+      for (const cmd of commands) {
+        if (cmd.type === "MOVE_WARBAND" && cmd.path.length > 0) {
+          moveDestByWarband.set(cmd.warbandId, cmd.path[cmd.path.length - 1]!);
+        }
+        if (
+          cmd.type === "START_VOYAGE" ||
+          cmd.type === "START_EXPEDITION" ||
+          cmd.type === "START_SIEGE" ||
+          cmd.type === "APPLY_WARBAND_BATTLE" ||
+          cmd.type === "FOUND_SETTLEMENT"
+        ) {
+          if ("warbandId" in cmd) busyWarbandIds.add(cmd.warbandId);
+          if (cmd.type === "APPLY_WARBAND_BATTLE") busyWarbandIds.add(cmd.attackerWarbandId);
+        }
+        if (cmd.type === "HOLD_FEAST") {
+          const hold = ownedSettlements.find((s) => s.id === cmd.settlementId);
+          if (hold) {
+            const fc = computeFeastCost(hold.karls);
+            settlementFoodUsed.set(hold.id, (settlementFoodUsed.get(hold.id) ?? 0) + fc.food);
+          }
+        }
+        if (cmd.type === "FOUND_SETTLEMENT") {
+          const fc = getFoundingCost(faction);
+          settlementFoodUsed.set(cmd.settlementId, (settlementFoodUsed.get(cmd.settlementId) ?? 0) + fc.food);
+          settlementKarlsUsed.set(cmd.settlementId, (settlementKarlsUsed.get(cmd.settlementId) ?? 0) + fc.karls);
+        }
+        if (cmd.type === "START_VOYAGE") {
+          const wb = ownedWarbands.find((w) => w.id === cmd.warbandId);
+          if (wb) {
+            const pos = moveDestByWarband.get(wb.id) ?? wb.coord;
+            const home = ownedSettlements.find((s) => s.hasHarbor && hexDistance(s.coord, pos) === 1);
+            if (home) {
+              settlementFoodUsed.set(home.id, (settlementFoodUsed.get(home.id) ?? 0) + VOYAGE_PROVISIONS.food);
+            }
+          }
+        }
+      }
+
+      for (const s of ownedSettlements) {
+        if (shadow.sieges.some((sg) => sg.settlementId === s.id) || shadow.fallenSettlementIds.has(s.id)) {
+          continue;
+        }
+        const availFood = Math.max(0, s.food - (settlementFoodUsed.get(s.id) ?? 0));
+        const availKarls = Math.max(0, s.karls - (settlementKarlsUsed.get(s.id) ?? 0));
+        const effectiveHold: Settlement = { ...s, food: availFood, karls: availKarls };
+
+        const nearLordWarbands = ownedWarbands.filter((w) => {
+          if (!w.commander || w.expedition) return false;
+          if (busyWarbandIds.has(w.id) || shadow.engagedWarbandIds.has(w.id)) return false;
+          if (!WARBAND_STANCE_SPECS[getWarbandStance(w)].canRecruit) return false;
+          if (shadow.sieges.some((sg) => sg.besiegerWarbandId === w.id)) return false;
+          const movedTo = moveDestByWarband.get(w.id);
+          if (movedTo === undefined && w.embarked) return false;
+          const pos = movedTo ?? w.coord;
+          const tile = map.getTile(pos);
+          if (!tile || !isLandPassable(tile)) return false;
+          return hexDistance(pos, s.coord) <= 1;
+        });
+
+        if (nearLordWarbands.length > 0) {
+          const targetWb = nearLordWarbands[0]!;
+          const recCmds = this.planArmyRecruitment(
+            effectiveHold,
+            targetWb,
+            faction.id,
+            profile,
+            remainingTreasury,
+            reservedSlotsByWarband,
+            s.isCapital && wantsScout && !scoutQueuedThisTurn,
+            state.turn
+          );
+          if (recCmds.some((c) => c.type === "RECRUIT_REGIMENT" && c.regimentType === "SCOUTS")) {
+            scoutQueuedThisTurn = true;
+          }
+          commands.push(...recCmds);
+        } else if (
+          (lordCount === 0 ||
+            (lordCount < 2 &&
+              s.buildings.some((b) => getBuildingTrack(b.kind) === "MILITARY") &&
+              remainingTreasury.silver >= LORD_RECRUIT_COST.silver + profile.recruitSilverReserve + 80)) &&
+          availKarls >= LORD_RECRUIT_COST.karls + 40 &&
+          availFood >= LORD_RECRUIT_COST.food + RECRUIT_FOOD_FLOOR &&
+          remainingTreasury.silver >= LORD_RECRUIT_COST.silver + profile.recruitSilverReserve &&
+          remainingTreasury.iron >= LORD_RECRUIT_COST.iron
+        ) {
+          const occupiedAfterMoves = new Set(
+            state.warbands.map((w) => {
+              const c = moveDestByWarband.get(w.id) ?? shadow.warbandCoords.get(w.id) ?? w.coord;
+              return `${c.q},${c.r}`;
+            })
+          );
+          const holdFree =
+            !occupiedAfterMoves.has(`${s.coord.q},${s.coord.r}`) ||
+            hexNeighbors(s.coord).some((n) => {
+              const t = map.getTile(n);
+              return t !== undefined && isLandPassable(t) && !occupiedAfterMoves.has(`${n.q},${n.r}`);
+            });
+          if (holdFree) {
+            subtractCost(remainingTreasury, {
+              timber: 0,
+              iron: LORD_RECRUIT_COST.iron,
+              stone: 0,
+              silver: LORD_RECRUIT_COST.silver
+            });
+            lordCount += 1;
+            commands.push({
+              type: "RECRUIT_LORD",
+              factionId: faction.id,
+              settlementId: s.id,
+              archetype: profile.lordArchetype
+            });
+          }
+        }
       }
     }
 
@@ -2592,48 +2901,68 @@ export class TsBotPlanner implements IBotPlanner {
     return null;
   }
 
-  private planSettlementRecruitment(
+  private planArmyRecruitment(
     settlement: Settlement,
+    warband: Warband,
     factionId: FactionId,
     profile: PersonalityProfile,
     treasury: MutableTreasury,
-    wantsScout: boolean
+    reservedSlotsByWarband: Map<string, number>,
+    wantsScout: boolean,
+    stateTurn: number
   ): GameCommand[] {
     const commands: GameCommand[] = [];
     let karls = settlement.karls;
     let food = settlement.food;
-    let queued = settlement.recruitments.length;
+    const existingOrders = warband.recruitments ?? [];
+    let queued = existingOrders.length + (reservedSlotsByWarband.get(warband.id) ?? 0);
+    const totalUsed = (): number => warband.regiments.length + queued;
     const enqueue = (regimentKind: RecruitableRegimentKind): void => {
-      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
-      subtractCost(treasury, { timber: 0, iron: spec.iron, stone: 0, silver: spec.silver });
-      karls -= spec.karls;
-      food -= spec.food;
+      const cost = computeArmyRecruitCost(regimentKind, warband.commander);
+      subtractCost(treasury, { timber: 0, iron: cost.iron, stone: 0, silver: cost.silver });
+      karls -= cost.karls;
+      food -= cost.food;
       queued += 1;
+      reservedSlotsByWarband.set(warband.id, (reservedSlotsByWarband.get(warband.id) ?? 0) + 1);
       commands.push({
         type: "RECRUIT_REGIMENT",
         factionId,
+        warbandId: warband.id,
         settlementId: settlement.id,
         regimentType: regimentKind
       });
     };
+    const cap = computeSettlementCapacity(settlement);
+    const hallUpgradeReserve =
+      warband.regiments.length >= 5 &&
+      settlement.hallTier === 1 &&
+      settlement.buildings.length + countPendingBuilds(settlement) >= cap.maxSlots &&
+      !settlement.constructions.some((c) => c.action === "UPGRADE_HALL")
+        ? HALL_TIER_SPECS[2].upgradeCost.silver
+        : 0;
+    const effectiveSilverReserve = Math.max(profile.recruitSilverReserve, hallUpgradeReserve);
     const affordable = (regimentKind: RecruitableRegimentKind): boolean => {
-      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+      if (getRecruitmentLock(settlement, regimentKind) !== null) return false;
+      const cost = computeArmyRecruitCost(regimentKind, warband.commander);
       return (
         queued < MAX_RECRUIT_QUEUE &&
-        karls >= spec.karls &&
-        food - spec.food >= RECRUIT_FOOD_FLOOR &&
-        treasury.silver - spec.silver >= profile.recruitSilverReserve &&
-        treasury.iron >= spec.iron
+        queued < BOT_QUEUE_DEPTH &&
+        totalUsed() < MAX_REGIMENTS_PER_WARBAND &&
+        karls >= cost.karls &&
+        food - cost.food >= RECRUIT_FOOD_FLOOR &&
+        treasury.silver - cost.silver >= effectiveSilverReserve &&
+        treasury.iron >= cost.iron
       );
     };
     if (wantsScout && affordable("SCOUTS")) enqueue("SCOUTS");
-    for (const building of settlement.buildings) {
-      if (settlement.recruitments.filter((r) => r.buildingKind === building.kind).length >= BOT_QUEUE_DEPTH) continue;
-      const regimentKind = profile.recruitOrder.find((kind) => {
-        const spec = REGIMENT_RECRUIT_SPECS[kind];
-        return spec.buildingKind === building.kind && building.tier >= spec.buildingMinTier && affordable(kind);
-      });
-      if (regimentKind) enqueue(regimentKind);
+    for (const regimentKind of profile.recruitOrder) {
+      if (queued >= BOT_QUEUE_DEPTH || totalUsed() >= MAX_REGIMENTS_PER_WARBAND) break;
+      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+      if (spec.buildingKind === null && (settlement.buildings.length > 0 || stateTurn < 3)) continue;
+      if (affordable(regimentKind)) {
+        enqueue(regimentKind);
+        break;
+      }
     }
     return commands;
   }

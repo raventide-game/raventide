@@ -11,7 +11,6 @@ import {
   HexMap,
   isScoutWarband,
   isValidGameState,
-  MAX_RECRUIT_QUEUE,
   REGIMENT_RECRUIT_SPECS,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -74,6 +73,7 @@ function recruit(state: GameState, regimentType: RecruitableRegimentKind, count?
     {
       type: "RECRUIT_REGIMENT",
       factionId: "clan-bjorn",
+      warbandId: "clan-bjorn-hird",
       settlementId: capitalOf(state).id,
       regimentType,
       ...(count === undefined ? {} : { count })
@@ -85,9 +85,18 @@ function recruit(state: GameState, regimentType: RecruitableRegimentKind, count?
 function cancel(state: GameState, orderId: string): GameState {
   return applyCommand(
     state,
-    { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId: capitalOf(state).id, orderId },
+    { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", orderId },
     map
   ).state;
+}
+
+const hirdOf = (state: GameState) => state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
+
+function patchHird(state: GameState, change: Partial<GameState["warbands"][number]>): GameState {
+  return {
+    ...state,
+    warbands: state.warbands.map((w) => (w.id === "clan-bjorn-hird" ? { ...w, ...change } : w))
+  };
 }
 
 const regimentsOfKind = (state: GameState, kind: string): number =>
@@ -143,35 +152,39 @@ describe("thrall houses", () => {
 });
 
 describe("recruit queue", () => {
-  it("trains a scout in half a turn without any military building, as its own warband", () => {
+  it("trains a scout in a quarter turn without any military building and joins the recruiting army", () => {
     const state = advance(recruit(rich(newState()), "SCOUTS"), 1);
-    expect(capitalOf(state).recruitments).toEqual([]);
-    const fresh = state.warbands.find((w) => w.regiments.some((r) => r.id.startsWith("rec-")))!;
-    expect(isScoutWarband(fresh)).toBe(true);
-    expect(fresh.regiments.every((r) => r.kind === "SCOUTS")).toBe(true);
+    expect(hirdOf(state).recruitments ?? []).toEqual([]);
+    const fresh = hirdOf(state).regiments.find((r) => r.id.startsWith("rec-"))!;
+    expect(fresh.kind).toBe("SCOUTS");
   });
 
-  it("queues a batch and finishes two half-turn scouts per turn", () => {
-    let state = recruit(rich(newState()), "SCOUTS", 3);
+  it("queues a batch and finishes four quarter-turn scouts in a single turn", () => {
+    let state = recruit(rich(newState()), "SCOUTS", 5);
     const before = regimentsOfKind(state, "SCOUTS");
-    expect(capitalOf(state).recruitments).toHaveLength(3);
+    expect(hirdOf(state).recruitments).toHaveLength(5);
     state = advance(state, 1);
-    expect(regimentsOfKind(state, "SCOUTS")).toBe(before + 2);
-    expect(capitalOf(state).recruitments).toHaveLength(1);
+    expect(regimentsOfKind(state, "SCOUTS")).toBe(before + 4);
+    expect(hirdOf(state).recruitments).toHaveLength(1);
     state = advance(state, 1);
-    expect(regimentsOfKind(state, "SCOUTS")).toBe(before + 3);
+    expect(regimentsOfKind(state, "SCOUTS")).toBe(before + 5);
   });
 
   it("carries leftover progress into the next queued unit", () => {
-    let state = recruit(withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD"), "SPEARMEN", 2);
-    const { halfTurns } = REGIMENT_RECRUIT_SPECS.SPEARMEN;
-    state = advance(state, 1);
-    expect(capitalOf(state).recruitments.map((r) => r.halfTurnsLeft)).toEqual([halfTurns - 2, halfTurns]);
-    state = patch(state, {
-      recruitments: capitalOf(state).recruitments.map((r, i) => (i === 0 ? { ...r, halfTurnsLeft: 1 } : r))
+    // Shieldmaidens take 4 qt (1 turn), Axemen take 5 qt (1.25 turns). Two Shieldmaidens or two Axemen show carryover!
+    let state = recruit(
+      withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD"),
+      "SHIELDMAIDENS",
+      2
+    );
+    const { quarterTurns } = REGIMENT_RECRUIT_SPECS.SHIELDMAIDENS;
+    expect(quarterTurns).toBe(4);
+    state = patchHird(state, {
+      recruitments: hirdOf(state).recruitments!.map((r, i) => (i === 0 ? { ...r, quarterTurnsLeft: 2 } : r))
     });
     state = advance(state, 1);
-    expect(capitalOf(state).recruitments.map((r) => r.halfTurnsLeft)).toEqual([halfTurns - 1]);
+    // 4 qt budget finishes order 0 (2 qt left) and spends 2 qt on order 1 (4 -> 2 qt left)
+    expect(hirdOf(state).recruitments!.map((r) => r.quarterTurnsLeft)).toEqual([2]);
   });
 
   it("charges each queued unit up front and rejects a batch it cannot pay in full", () => {
@@ -179,53 +192,61 @@ describe("recruit queue", () => {
     const spec = REGIMENT_RECRUIT_SPECS.SPEARMEN;
     const queued = recruit(yard, "SPEARMEN", 2);
     expect(capitalOf(queued).karls).toBe(capitalOf(yard).karls - 2 * spec.karls);
-    expect(() => recruit(yard, "SPEARMEN", 5)).toThrow(/Insufficient/);
+    expect(() => recruit(yard, "SHIELDMAIDENS", 5)).toThrow(/Insufficient/);
   });
 
   it("refunds in full only in the order turn and by half after that, queued or started", () => {
-    const yard = withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD");
-    const spec = REGIMENT_RECRUIT_SPECS.SPEARMEN;
-    const ordered = recruit(yard, "SPEARMEN", 2);
-    expect(silverOf(cancel(ordered, capitalOf(ordered).recruitments[1]!.id))).toBe(silverOf(ordered) + spec.silver);
+    const yard = withBuildings(rich(patch(newState(), { food: 300 })), "TRAINING_YARD");
+    // Upgrade Training Yard to tier 2 so we can queue Huskarls (10 qt = 2.5 turns)
+    const meadHall = patch(yard, {
+      buildings: [{ kind: "TRAINING_YARD", tier: 2, masteryXp: 0, idleTurns: 0 }]
+    });
+    const spec = REGIMENT_RECRUIT_SPECS.HUSKARLS;
+    const ordered = recruit(meadHall, "HUSKARLS", 2);
+    expect(silverOf(cancel(ordered, hirdOf(ordered).recruitments![1]!.id))).toBe(silverOf(ordered) + spec.silver);
     const later = advance(ordered, 1);
-    const [started, waiting] = capitalOf(later).recruitments;
+    const [started, waiting] = hirdOf(later).recruitments!;
     const silver = silverOf(later);
     expect(silverOf(cancel(later, waiting!.id))).toBe(silver + Math.floor(spec.silver / 2));
     expect(silverOf(cancel(later, started!.id))).toBe(silver + Math.floor(spec.silver / 2));
   });
 
-  it("rejects bad batch sizes, a full queue and unknown orders", () => {
+  it("rejects bad batch sizes, a full army and unknown orders", () => {
     const state = rich(patch(newState(), { karls: 500, food: 500 }));
     for (const count of [0, 6, 1.5, -1]) {
       expect(() => recruit(state, "SCOUTS", count)).toThrow();
     }
-    const full = recruit(recruit(recruit(state, "SCOUTS", 5), "SCOUTS", 5), "SCOUTS", MAX_RECRUIT_QUEUE - 10);
-    expect(() => recruit(full, "SCOUTS")).toThrow(/queue is full/);
-    expect(new Set(capitalOf(full).recruitments.map((r) => r.id)).size).toBe(MAX_RECRUIT_QUEUE);
+    // Hird starts with 3 regiments -> 9 free slots up to MAX_REGIMENTS_PER_WARBAND (12)
+    const full = recruit(recruit(state, "SCOUTS", 5), "SCOUTS", 4);
+    expect(() => recruit(full, "SCOUTS")).toThrow(/capacity/);
+    expect(new Set(hirdOf(full).recruitments!.map((r) => r.id)).size).toBe(9);
     expect(() => cancel(full, "nope")).toThrow();
   });
 
   it("round-trips a queue through save validation with a stable hash", () => {
-    const state = advance(recruit(rich(patch(newState(), { food: 200 })), "SCOUTS", 3), 1);
+    const state = advance(recruit(rich(patch(newState(), { food: 200 })), "SCOUTS", 5), 1);
     const copy = JSON.parse(JSON.stringify(state)) as GameState;
     expect(isValidGameState(copy)).toBe(true);
     expect(computeStateHash(copy)).toBe(computeStateHash(state));
-    const order = capitalOf(state).recruitments[0]!;
+    const order = hirdOf(state).recruitments![0]!;
     const tamper = (recruitments: unknown) =>
-      isValidGameState(patch(state, { recruitments: recruitments as Settlement["recruitments"] }));
-    expect(tamper([{ ...order, halfTurnsLeft: 0 }])).toBe(false);
-    expect(tamper([{ ...order, halfTurnsLeft: 0.5 }])).toBe(false);
+      isValidGameState(patchHird(state, { recruitments: recruitments as NonNullable<GameState["warbands"][number]["recruitments"]> }));
+    expect(tamper([{ ...order, quarterTurnsLeft: 0 }])).toBe(false);
+    expect(tamper([{ ...order, quarterTurnsLeft: 0.5 }])).toBe(false);
     expect(tamper([order, order])).toBe(false);
     expect(tamper([{ ...order, startedTurn: state.turn }])).toBe(true);
     expect(tamper([{ ...order, startedTurn: state.turn + 1 }])).toBe(false);
   });
 
   it("rejects a saved order that progressed in the turn it started", () => {
-    const state = advance(recruit(withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD"), "SPEARMEN"), 1);
-    const order = capitalOf(state).recruitments[0]!;
-    expect(order.halfTurnsLeft).toBeLessThan(REGIMENT_RECRUIT_SPECS.SPEARMEN.halfTurns);
+    const meadHall = patch(rich(patch(newState(), { food: 300 })), {
+      buildings: [{ kind: "TRAINING_YARD", tier: 2, masteryXp: 0, idleTurns: 0 }]
+    });
+    const state = advance(recruit(meadHall, "HUSKARLS"), 1);
+    const order = hirdOf(state).recruitments![0]!;
+    expect(order.quarterTurnsLeft).toBeLessThan(REGIMENT_RECRUIT_SPECS.HUSKARLS.quarterTurns);
     const tamper = (startedTurn: number) =>
-      isValidGameState(patch(state, { recruitments: [{ ...order, startedTurn }] }));
+      isValidGameState(patchHird(state, { recruitments: [{ ...order, startedTurn }] }));
     expect(tamper(state.turn - 1)).toBe(true);
     expect(tamper(state.turn)).toBe(false);
     expect(tamper(state.turn + 1)).toBe(false);
@@ -240,12 +261,12 @@ describe("recruit queue", () => {
         turn: 1,
         peerId: "peer-alpha",
         factionId: "clan-bjorn",
-        commands: [{ factionId: "clan-bjorn", settlementId: "hold-1", ...command }],
+        commands: [{ factionId: "clan-bjorn", warbandId: "clan-bjorn-hird", ...command }],
         nonce: "nonce-0123456789abcdef"
       });
-    expect(wire({ type: "RECRUIT_REGIMENT", regimentType: "SCOUTS", count: 3 })).not.toBeNull();
-    expect(wire({ type: "RECRUIT_REGIMENT", regimentType: "SCOUTS", count: 6 })).toBeNull();
-    expect(wire({ type: "RECRUIT_REGIMENT", regimentType: "SCOUTS", count: 1.5 })).toBeNull();
+    expect(wire({ type: "RECRUIT_REGIMENT", settlementId: "hold-1", regimentType: "SCOUTS", count: 3 })).not.toBeNull();
+    expect(wire({ type: "RECRUIT_REGIMENT", settlementId: "hold-1", regimentType: "SCOUTS", count: 6 })).toBeNull();
+    expect(wire({ type: "RECRUIT_REGIMENT", settlementId: "hold-1", regimentType: "SCOUTS", count: 1.5 })).toBeNull();
     expect(wire({ type: "CANCEL_RECRUITMENT", orderId: "SCOUTS-t1-0" })).not.toBeNull();
     expect(wire({ type: "CANCEL_RECRUITMENT", regimentType: "SCOUTS" })).toBeNull();
   });

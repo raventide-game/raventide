@@ -580,6 +580,23 @@ export interface Regiment {
   readonly peakRank: 1 | 2 | 3 | 4 | 5;
 }
 
+export interface WarbandRecruitmentCost {
+  readonly karls: number;
+  readonly food: number;
+  readonly silver: number;
+  readonly iron: number;
+}
+
+export interface WarbandRecruitmentOrder {
+  readonly id: string;
+  readonly regimentKind: RecruitableRegimentKind;
+  readonly settlementId: string;
+  readonly startedTurn: number;
+  readonly quarterTurnsLeft: number;
+  readonly totalQuarterTurns: number;
+  readonly costPaid: WarbandRecruitmentCost;
+}
+
 export interface Warband {
   readonly id: string;
   readonly factionId: FactionId;
@@ -593,6 +610,7 @@ export interface Warband {
   readonly fleetMode: "naval_shallow" | "naval_ocean";
   readonly fieldDrill: boolean;
   readonly stance?: WarbandStance;
+  readonly recruitments?: readonly WarbandRecruitmentOrder[];
   readonly expedition?: WarbandExpedition;
 }
 

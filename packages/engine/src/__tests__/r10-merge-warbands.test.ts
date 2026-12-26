@@ -69,7 +69,7 @@ describe("MERGE_WARBANDS", () => {
         id: `full-${i}`
       }))
     });
-    expect(() => apply(full, merge())).toThrow(/at most 8 regiments/);
+    expect(() => apply(full, merge())).toThrow(/at most 12 regiments/);
   });
 
   it("follows the exchange rules", () => {

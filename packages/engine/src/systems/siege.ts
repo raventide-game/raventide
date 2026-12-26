@@ -314,7 +314,10 @@ export function startSiege(
   if (!warband || warband.factionId !== factionId) {
     throw new Error(`Warband ${warbandId} not owned by faction ${factionId}`);
   }
-  if (warband.fieldDrill || getWarbandStance(warband) === "FORCED_MARCH") {
+  if (warband.fieldDrill) {
+    throw new Error(`Cannot lay siege with ${warband.name} while Field Drill is active`);
+  }
+  if (getWarbandStance(warband) === "FORCED_MARCH" || getWarbandStance(warband) === "ENCAMP") {
     throw new Error(`Cannot lay siege with ${warband.name} in its current stance`);
   }
   if (warband.embarked) {
@@ -1417,7 +1420,10 @@ export function applyWarbandBattleOutcome(
   if (atk.factionId !== factionId) {
     throw new Error(`Faction ${factionId} does not own attacking warband ${attackerWarbandId}`);
   }
-  if (atk.fieldDrill || getWarbandStance(atk) === "FORCED_MARCH" || getWarbandStance(atk) === "ENCAMP") {
+  if (atk.fieldDrill) {
+    throw new Error(`Cannot attack with ${atk.name} while Field Drill is active`);
+  }
+  if (getWarbandStance(atk) === "FORCED_MARCH" || getWarbandStance(atk) === "ENCAMP") {
     throw new Error(`Cannot attack with ${atk.name} in its current stance`);
   }
   if (atk.factionId === def.factionId) {

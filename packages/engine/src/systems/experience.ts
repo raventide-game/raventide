@@ -325,10 +325,12 @@ export function resolveWarbandExperienceTurn(
 
     // Keep remainingMp at 0 while Field Drill remains active across turn end (1-for-1 MP restored on toggle off)
     const nextRemainingMp = nextFieldDrill ? 0 : wb.remainingMp;
+    const nextStance = !nextFieldDrill && wb.stance === "FIELD_DRILL" ? "MARCH" : wb.stance;
 
     nextWarbands.push({
       ...wb,
       fieldDrill: nextFieldDrill,
+      ...(nextStance !== undefined ? { stance: nextStance } : {}),
       regiments: nextRegiments,
       remainingMp: nextRemainingMp
     });
