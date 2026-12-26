@@ -17,6 +17,7 @@ import {
   isAmbushing,
   startsHidden,
   visibleBoardUnits,
+  withDefaultOrders,
   type BattleDoctrine,
   type CombatRegimentInput,
   type CombatTerrainKind,
@@ -475,15 +476,15 @@ export function BattleModal({
     setAttackerDoctrine("WEDGE_CHARGE");
     setDefenderDoctrine("SHIELD_WALL");
     setAttackers(
-      activeRegiments.map((r) => ({
+      withDefaultOrders(activeRegiments.map((r) => ({
         id: r.id,
         kind: r.kind,
         count: r.count,
         maxCount: r.maxCount,
         xp: r.xp,
         gearTier: Math.max(r.gearTier, playerGearTier),
-        order: r.kind === "ARCHERS" ? "SKIRMISH" : "FLANK"
-      }))
+        order: "HOLD"
+      })))
     );
     setDefenders(LAND_PRESETS[1]!.defenders);
     setLandResult(null);

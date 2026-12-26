@@ -22,6 +22,19 @@ const BATTLE_STYLES: Readonly<Record<BotPersonality, BattleStyle>> = {
   FAITH_ZEALOT: { doctrine: "WEDGE_CHARGE", melee: "FLANK", ranged: "FOCUS_RANGED" }
 };
 
+export function defaultGroupOrder(kind: CombatRegimentInput["kind"]): GroupOrder {
+  if (BOARD_UNIT_STATS[kind].ranged) return "SKIRMISH";
+  return kind === "SPEARMEN" ? "HOLD" : "FLANK";
+}
+
+export function withDefaultOrders(
+  regiments: readonly CombatRegimentInput[],
+  order?: GroupOrder
+): CombatRegimentInput[] {
+  const stalls = regiments.every((r) => defaultGroupOrder(r.kind) === "HOLD");
+  return regiments.map((r) => ({ ...r, order: order ?? (stalls ? "FLANK" : defaultGroupOrder(r.kind)) }));
+}
+
 export function isAggressiveBot(personality: BotPersonality): boolean {
   return personality === "BERSERKER_RAIDER" || personality === "FAITH_ZEALOT";
 }

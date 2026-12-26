@@ -58,6 +58,7 @@ import {
 } from "./progression.js";
 import { canBuildFaithBuilding } from "./religion.js";
 import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
+import { withDefaultOrders } from "../combat/deployment.js";
 
 function assertSafeInt(val: number, label: string): number {
   if (!Number.isSafeInteger(val)) {
@@ -575,7 +576,7 @@ export function buildSiegeAssaultInput(
   map: HexMap,
   attackerDoctrine: BattleDoctrine,
   defenderDoctrine: BattleDoctrine,
-  attackerOrder: GroupOrder = "FLANK"
+  attackerOrder?: GroupOrder
 ): LandBattleInput {
   const besieger = state.warbands.find((w) => w.id === siege.besiegerWarbandId);
   const settlement = state.settlements.find((s) => s.id === siege.settlementId);
@@ -622,7 +623,7 @@ export function buildSiegeAssaultInput(
       maxCount: r.maxCount,
       xp: r.xp,
       gearTier: r.gearTier,
-      order: attackerOrder
+      order: "HOLD"
     });
   }
   if (attackers.length === 0) {
@@ -653,7 +654,7 @@ export function buildSiegeAssaultInput(
     defenderRationPenaltyPct: rationPenaltyPct,
     attackerDoctrine,
     defenderDoctrine,
-    attackers,
+    attackers: withDefaultOrders(attackers, attackerOrder),
     defenders
   };
 }
@@ -664,7 +665,7 @@ export function buildSiegeSallyOutInput(
   map: HexMap,
   sallyDoctrine: BattleDoctrine,
   besiegerDoctrine: BattleDoctrine,
-  sallyOrder: GroupOrder = "FLANK"
+  sallyOrder?: GroupOrder
 ): LandBattleInput {
   const besieger = state.warbands.find((w) => w.id === siege.besiegerWarbandId);
   const settlement = state.settlements.find((s) => s.id === siege.settlementId);
@@ -687,7 +688,7 @@ export function buildSiegeSallyOutInput(
   }
 
   const usedIds = new Set<string>();
-  const attackers = collectSiegeDefenderRegiments(state, settlement, sallyOrder, usedIds);
+  const attackers = collectSiegeDefenderRegiments(state, settlement, "HOLD", usedIds);
   if (attackers.length === 0) {
     throw new Error(`Settlement ${settlement.name} has no active garrison to sally out`);
   }
@@ -731,7 +732,7 @@ export function buildSiegeSallyOutInput(
     defenderRationPenaltyPct: 0,
     attackerDoctrine: sallyDoctrine,
     defenderDoctrine: besiegerDoctrine,
-    attackers,
+    attackers: withDefaultOrders(attackers, sallyOrder),
     defenders
   };
 }
@@ -779,7 +780,7 @@ export function buildWarbandBattleInput(
     defenderRationPenaltyPct: 0,
     attackerDoctrine: "SHIELD_WALL",
     defenderDoctrine: "SHIELD_WALL",
-    attackers: toCombat(attacker, "FLANK"),
+    attackers: withDefaultOrders(toCombat(attacker, "HOLD")),
     defenders: toCombat(defender, "HOLD")
   };
 }

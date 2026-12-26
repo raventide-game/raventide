@@ -661,5 +661,5 @@ export {
   type WinterSeverity
 } from "./systems/winter.js";
 export { autoResolveLandBattle, computeBattleStrengths } from "./combat/autoResolve.js";
-export { applyBotBattlePlan, botBattleDoctrine } from "./combat/deployment.js";
+export { applyBotBattlePlan, botBattleDoctrine, defaultGroupOrder, withDefaultOrders } from "./combat/deployment.js";
 export { RENOWN_SOURCES, type RenownSource } from "./state/renownLedger.js";
