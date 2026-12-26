@@ -83,6 +83,7 @@ import {
   type BuildingKind,
   type ChosenFaithPath,
   type CovertMissionKind,
+  type Settlement,
   type DecodedSaveFile,
   type EncodeSaveOptions,
   type FactionId,
@@ -170,7 +171,7 @@ import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
 import { CoalitionBanner } from "./ui/CoalitionBanner";
 import { buildVillageSummary, observeLand, type LandMemory } from "./ui/villageView";
-import { isSettlementNameplateVisible, seatsVisibleTo } from "./renderer/territory";
+import { isSettlementNameplateVisible, rememberSeats } from "./renderer/territory";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
 import { VictoryOverlay } from "./ui/VictoryOverlay";
@@ -1239,13 +1240,16 @@ export function App() {
     villagesRef.current = gameState.villages;
   }, [gameState.villages]);
 
-  const landMemoryRef = useRef<{ matchNonce: number; hexMap: HexMap; byFaction: Map<FactionId, LandMemory> } | null>(
-    null
-  );
+  const landMemoryRef = useRef<{
+    matchNonce: number;
+    hexMap: HexMap;
+    byFaction: Map<FactionId, LandMemory>;
+    holdsByFaction: Map<FactionId, Map<number, Settlement>>;
+  } | null>(null);
   const knownSites = useMemo(() => {
     let store = landMemoryRef.current;
     if (store?.matchNonce !== matchNonce || store.hexMap !== hexMap) {
-      store = { matchNonce, hexMap, byFaction: new Map() };
+      store = { matchNonce, hexMap, byFaction: new Map(), holdsByFaction: new Map() };
       landMemoryRef.current = store;
     }
     let memory = store.byFaction.get(activeFactionId);
@@ -1263,6 +1267,15 @@ export function App() {
     );
   }, [matchNonce, hexMap, activeFactionId, gameState.villages, gameState.ruins, playerVisibility, fogEnabled]);
   const knownVillages = useMemo(() => knownSites.flatMap((site) => (site.village ? [site.village] : [])), [knownSites]);
+  const knownHostileHolds = useMemo(() => {
+    const store = landMemoryRef.current!;
+    let memory = store.holdsByFaction.get(activeFactionId);
+    if (!memory) {
+      memory = new Map();
+      store.holdsByFaction.set(activeFactionId, memory);
+    }
+    return rememberSeats(memory, hexMap, hostileSettlements, activeFactionId, fogEnabled ? playerVisibility.tiers : null);
+  }, [knownSites, hexMap, hostileSettlements, activeFactionId, playerVisibility, fogEnabled]);
 
   useEffect(() => {
     sceneRef.current?.syncVillages(knownSites, gameState.turn);
@@ -1506,14 +1519,13 @@ export function App() {
 
   const marchDestinations = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
-    const tiers = fogEnabled ? playerVisibility.tiers : null;
     return listMarchDestinations(
       activeWarband.coord,
       gameState.settlements.filter((s) => s.factionId === activeFactionId),
       knownVillages,
-      seatsVisibleTo(hexMap, hostileSettlements, activeFactionId, tiers)
+      knownHostileHolds
     );
-  }, [activeWarband, activeFactionId, gameState.settlements, knownVillages, hostileSettlements, hexMap, playerVisibility, fogEnabled]);
+  }, [activeWarband, activeFactionId, gameState.settlements, knownVillages, knownHostileHolds]);
 
   const handleMarchToDestination = (key: string) => {
     const dest = marchDestinations.find((d) => d.key === key);

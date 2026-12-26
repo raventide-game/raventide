@@ -106,3 +106,18 @@ export function seatsVisibleTo<T extends TerritorySeat>(
     )
   );
 }
+
+export function rememberSeats<T extends TerritorySeat>(
+  memory: Map<number, T>,
+  hexMap: HexMap,
+  seats: readonly T[],
+  viewerFactionId: FactionId,
+  visibilityTiers: Uint8Array | null
+): T[] {
+  const tileOf = (seat: T): number => hexMap.getTileIndex(seat.coord.q, seat.coord.r);
+  for (const tile of memory.keys()) {
+    if (isSettlementNameplateVisible(tile, visibilityTiers, false)) memory.delete(tile);
+  }
+  for (const seat of seatsVisibleTo(hexMap, seats, viewerFactionId, visibilityTiers)) memory.set(tileOf(seat), seat);
+  return [...memory.values()];
+}

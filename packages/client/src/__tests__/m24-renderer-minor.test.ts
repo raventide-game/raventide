@@ -10,7 +10,7 @@ import { FOG_OF_WAR_GLSL, FOG_WOBBLE } from "../renderer/terrainMesh";
 import { createVillageMarkers } from "../renderer/villageMarkers";
 import { buildVillageSummary, observeLand, type KnownSite, type LandMemory } from "../ui/villageView";
 import { createMinimap } from "../renderer/minimap";
-import { seatsVisibleTo } from "../renderer/territory";
+import { rememberSeats, seatsVisibleTo } from "../renderer/territory";
 import { MENU_PAN_REACH, menuPanOffset } from "../renderer/cameraLimits";
 
 const hexMap = HexMap.fromDefinition(TWIN_FJORDS_MAP);
@@ -265,5 +265,26 @@ describe("menu pan", () => {
       expect(Math.hypot(x, z)).toBeLessThanOrEqual(MENU_PAN_REACH);
     }
     expect(menuPanOffset(10).x).not.toBe(0);
+  });
+});
+
+describe("remembered rival holds", () => {
+  it("keeps a seen hold out of sight, never adds unseen ones, and drops a hold seen gone", () => {
+    const memory = new Map<number, Settlement>();
+    const tiers = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_VISIBLE);
+    const foe = hall("foe", "clan-astrid", 5);
+    expect(rememberSeats(memory, hexMap, [foe], "clan-bjorn", tiers).map((s) => s.id)).toEqual(["foe"]);
+    tiers.fill(1);
+    const founded = hall("new", "clan-astrid", 9);
+    expect(rememberSeats(memory, hexMap, [foe, founded], "clan-bjorn", tiers).map((s) => s.id)).toEqual(["foe"]);
+    expect(rememberSeats(memory, hexMap, [], "clan-bjorn", tiers).map((s) => s.id)).toEqual(["foe"]);
+    tiers[5] = VISIBILITY_VISIBLE;
+    expect(rememberSeats(memory, hexMap, [], "clan-bjorn", tiers)).toEqual([]);
+  });
+
+  it("shows live holds only when fog is off", () => {
+    const memory = new Map<number, Settlement>();
+    rememberSeats(memory, hexMap, [hall("foe", "clan-astrid", 5)], "clan-bjorn", null);
+    expect(rememberSeats(memory, hexMap, [], "clan-bjorn", null)).toEqual([]);
   });
 });
