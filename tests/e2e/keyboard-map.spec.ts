@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { TWIN_FJORDS_START, openBandPanel, startDefaultGame } from "./helpers";
+import { TWIN_FJORDS_START, openBandPanel, openBandSettings, returnToMainMenuFromBand, startDefaultGame } from "./helpers";
 
 type KeyboardDebugWindow = Window & {
   __RAVENTIDE_DEBUG__?: { getKeyboardCursor(): { q: number; r: number } | null };
@@ -57,4 +57,61 @@ test("Enter on a focusable non-button element neither plans nor confirms a march
   await page.waitForTimeout(300);
   await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
   await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
+});
+
+test("keys pressed while a modal is open neither move the cursor nor plan a march behind it", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  const stepped = { q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r };
+  await expect.poll(() => readKeyboardCursor(page)).toEqual(stepped);
+
+  await page.getByTestId("band-btn-progression").click();
+  await expect(page.getByTestId("progression-modal").getByRole("dialog")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual(stepped);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("progression-modal")).toHaveCount(0);
+  await expect(page.getByTestId("march-plan-summary")).toHaveCount(0);
+});
+
+test("Enter still plans and confirms a march after resuming from the main menu", async ({ page }) => {
+  await startDefaultGame(page);
+  await returnToMainMenuFromBand(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("main-menu")).toHaveCount(0);
+
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTestId("band-panel-heading").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-plan-summary")).toHaveCount(0);
+});
+
+async function expectTabStaysInside(page: Page, testId: string): Promise<void> {
+  const dialog = page.getByTestId(testId).getByRole("dialog");
+  await expect(dialog).toBeFocused();
+  for (let i = 0; i < 60; i += 1) await page.keyboard.press(i % 3 === 0 ? "Shift+Tab" : "Tab");
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+}
+
+test("the hold drawer and the battle modal take focus and keep Tab inside", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "holds");
+  await page.getByTestId("open-settlement-btn").click();
+  await expectTabStaysInside(page, "settlement-drawer");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settlement-drawer")).toHaveCount(0);
+
+  await openBandSettings(page);
+  await page.getByTestId("open-battle-sim-btn").click();
+  await expectTabStaysInside(page, "battle-modal");
 });

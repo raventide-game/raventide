@@ -3162,7 +3162,9 @@ export function App() {
       diplomacyModalOpen ||
       mapEditorModalOpen ||
       multiplayerModalOpen ||
-      battleModalOpen;
+      battleModalOpen ||
+      pendingVictory !== null ||
+      screen !== "game";
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "Escape") {
         if (modalOpen) return;

@@ -896,6 +896,9 @@ export function mountWorldScene(
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if (document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
       const k = ev.key.toLowerCase();
       if ((k === "enter" || k === " ") && ownsActivationKeys(ev.target)) {
         return;

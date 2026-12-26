@@ -48,6 +48,26 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   );
 }
 
+export function trapTabFocus(ev: KeyboardEvent, dialog: HTMLElement | null): void {
+  if (ev.key !== "Tab" || !dialog) return;
+  const focusables = getFocusableElements(dialog);
+  if (focusables.length === 0) {
+    ev.preventDefault();
+    dialog.focus();
+    return;
+  }
+  const first = focusables[0]!;
+  const last = focusables[focusables.length - 1]!;
+  const active = document.activeElement;
+  if (!dialog.contains(active)) {
+    ev.preventDefault();
+    (ev.shiftKey ? last : first).focus();
+  } else if (ev.shiftKey ? active === first || active === dialog : active === last) {
+    ev.preventDefault();
+    (ev.shiftKey ? last : first).focus();
+  }
+}
+
 export function formatSigned(val: number): string {
   return val > 0 ? `+${val}` : `${val}`;
 }

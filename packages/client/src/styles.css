@@ -1249,6 +1249,10 @@ body,
   outline: none;
 }
 
+.settlement-modal:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .progression-category-panel {
   display: flex;
   flex-direction: column;

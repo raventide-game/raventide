@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BattleBoard, describeUnit, type BoardMarker } from "./BattleBoard";
 import { Tooltip } from "./Tooltip";
+import { trapTabFocus } from "./modalShared";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
@@ -331,6 +332,17 @@ export function BattleModal({
     battleContext.isLiveSiege && landResult !== null && !committedOutcome;
   const uncommittedLiveResultRef = useRef<boolean>(false);
   uncommittedLiveResultRef.current = mustCommitLiveResult;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => {
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
 
   // Sync modal state whenever initialLandInput or initialTab props change
   useEffect(() => {
@@ -379,6 +391,7 @@ export function BattleModal({
         if (mustCommitLiveResult) return;
         onClose();
       }
+      trapTabFocus(ev, dialogRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -673,10 +686,17 @@ export function BattleModal({
 
   return (
     <div className="settlement-overlay" data-testid="battle-modal">
-      <div className="settlement-modal battle-modal-box">
+      <div
+        className="settlement-modal battle-modal-box"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="battle-modal-title"
+        tabIndex={-1}
+      >
         <div className="settlement-header">
           <div>
-            <div className="hud-title" data-testid="battle-modal-title">
+            <div className="hud-title" id="battle-modal-title" data-testid="battle-modal-title">
               War Council · Tactical Combat Simulator
             </div>
             <div className="hud-subtitle" data-testid="battle-modal-seed">

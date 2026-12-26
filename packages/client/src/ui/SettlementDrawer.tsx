@@ -1,6 +1,7 @@
 import { describeRecruitGear } from "./recruitGear";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { Tooltip } from "./Tooltip";
+import { trapTabFocus } from "./modalShared";
 import { buildRegimentTypeSummary, describeBuildingTier, formatCost } from "./summaries";
 import {
   BUILDING_KINDS,
@@ -140,11 +141,23 @@ export function SettlementDrawer({
   onSallyOut,
   onClose
 }: SettlementDrawerProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => {
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "Escape") {
         onClose();
       }
+      trapTabFocus(ev, dialogRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -200,10 +213,21 @@ export function SettlementDrawer({
 
   return (
     <div className="settlement-overlay" data-testid="settlement-drawer">
-      <div className="settlement-modal">
+      <div
+        className="settlement-modal"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settlement-drawer-title"
+        tabIndex={-1}
+      >
         <div className="settlement-header">
           <div>
-            <div className="hud-title" data-testid="settlement-drawer-title">
+            <div
+              className="hud-title"
+              id="settlement-drawer-title"
+              data-testid="settlement-drawer-title"
+            >
               {settlement.name}
             </div>
             <div className="hud-subtitle">
