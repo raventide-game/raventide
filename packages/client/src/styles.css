@@ -4338,3 +4338,101 @@ body,
 .panel-regiment .hud-regiment-meta {
   gap: 6px;
 }
+
+/* R10: settlement tabs, shared costs, hold upgrade, founding dialog */
+.settlement-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settlement-tabs [aria-selected="true"] {
+  border-color: #e7c58a;
+  color: #f4dfba;
+  font-weight: 700;
+}
+
+.settlement-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settlement-panel[hidden] {
+  display: none;
+}
+
+.cost-icon.is-short {
+  color: #ff9c94;
+  font-weight: 700;
+  text-decoration: underline wavy;
+}
+
+.building-tile .cost-icon.is-short {
+  color: #b3261e;
+}
+
+.hall-chain,
+.hall-chain-item {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hall-chain-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hall-chain-item[aria-current="step"] .building-tile {
+  border-color: #7ee787;
+}
+
+.hall-unlocks {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.unit-name-btn {
+  border: 0;
+  cursor: help;
+  font-family: inherit;
+  text-align: left;
+}
+
+.unit-stat-row {
+  display: block;
+}
+
+.unit-stat-label {
+  color: #8fa6ba;
+}
+
+.found-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 11, 17, 0.72);
+}
+
+.village-pay {
+  color: #ff9c94;
+}
+
+.village-income {
+  color: #7ee787;
+}
+
+.hover-card .hover-fact {
+  display: block;
+}
+
+.hover-card > * + * {
+  border-top: 1px solid rgba(196, 158, 94, 0.25);
+  padding-top: 3px;
+}
