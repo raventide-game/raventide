@@ -316,6 +316,22 @@ body,
   line-height: 1.45;
 }
 
+.first-turn-goal-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+.first-turn-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .hud-debug > summary {
   cursor: pointer;
   font-size: 13px;
@@ -3184,7 +3200,18 @@ body,
 /* M11: Main Menu                                                             */
 /* -------------------------------------------------------------------------- */
 .main-menu {
-  background: rgba(6, 11, 17, 0.94);
+  background: radial-gradient(ellipse at center, rgba(6, 11, 17, 0.86) 0%, rgba(6, 11, 17, 0.5) 100%);
+}
+
+.app-shell:has(.main-menu) > :is(.top-band, .first-turn-guide, .hud-panel, .hud-bottom-bar, .turn-report),
+.app-shell:has(.main-menu) .canvas-host > :not(canvas) {
+  visibility: hidden;
+}
+
+.main-menu-emblem {
+  width: 104px;
+  height: 104px;
+  align-self: center;
 }
 
 .main-menu-box {
@@ -3590,7 +3617,7 @@ body,
   }
 
   .app-shell:has(.hud-left, .hud-right, .hud-mp)
-    :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-steps > li:not([aria-current])) {
+    :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-more, .first-turn-steps > li:not([aria-current])) {
     display: none;
   }
 }
@@ -3638,7 +3665,7 @@ body,
 }
 
 .app-shell:has([data-testid="settlement-drawer"])
-  :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-steps > li:not([aria-current])) {
+  :is(.first-turn-guide > :is(.hud-title, .first-turn-goal), .first-turn-more, .first-turn-steps > li:not([aria-current])) {
   display: none;
 }
 

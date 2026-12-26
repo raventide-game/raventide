@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { GameState, VictoryRules } from "@raventide/engine";
+import { Tooltip } from "./Tooltip";
 
 export const FIRST_TURN_GUIDE_STORAGE_KEY = "raventide.firstTurnGuide.dismissed";
 
@@ -43,6 +44,16 @@ function victoryGoal(rules: VictoryRules): string {
   return `${paths.length === 1 ? "Way" : "Ways"} to win: ${list}.`;
 }
 
+function shortGoal(rules: VictoryRules): string {
+  const paths = [
+    rules.highKing && "High King",
+    rules.faithHegemony && "Faith Hegemony",
+    rules.sagaOfRenown && "Saga of Renown"
+  ].filter((path) => path !== false);
+  if (paths.length === 0) return "No victory path is on.";
+  return `Goal: ${new Intl.ListFormat("en", { type: "disjunction" }).format(paths)}`;
+}
+
 export interface FirstTurnGuideProps {
   readonly turn: number;
   readonly step: FirstTurnStep;
@@ -52,6 +63,7 @@ export interface FirstTurnGuideProps {
 
 export function FirstTurnGuide({ turn, step, holdName, victoryRules }: FirstTurnGuideProps) {
   const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+  const [expanded, setExpanded] = useState(false);
   if (dismissed || turn > 1) return null;
 
   const dismiss = () => {
@@ -74,22 +86,42 @@ export function FirstTurnGuide({ turn, step, holdName, victoryRules }: FirstTurn
       <h2 className="hud-title">Your first turn</h2>
       <ol className="first-turn-steps">
         {steps.map((text, index) => (
-          <li key={index} value={index + 1} aria-current={index + 1 === step ? "step" : undefined}>
+          <li
+            key={index}
+            value={index + 1}
+            aria-current={index + 1 === step ? "step" : undefined}
+            hidden={!expanded && index + 1 !== step}
+          >
             {text}
           </li>
         ))}
       </ol>
       <p className="first-turn-goal" data-testid="first-turn-goal">
-        {victoryGoal(victoryRules)}
+        <Tooltip description={victoryGoal(victoryRules)} content={victoryGoal(victoryRules)}>
+          <button type="button" className="first-turn-goal-btn">
+            {shortGoal(victoryRules)}
+          </button>
+        </Tooltip>
       </p>
-      <button
-        type="button"
-        className="hud-btn-secondary"
-        data-testid="dismiss-first-turn-guide"
-        onClick={dismiss}
-      >
-        Got it
-      </button>
+      <div className="first-turn-actions">
+        <button
+          type="button"
+          className="hud-btn-secondary first-turn-more"
+          data-testid="first-turn-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? "Less" : "More"}
+        </button>
+        <button
+          type="button"
+          className="hud-btn-secondary"
+          data-testid="dismiss-first-turn-guide"
+          onClick={dismiss}
+        >
+          Got it
+        </button>
+      </div>
     </section>
   );
 }
