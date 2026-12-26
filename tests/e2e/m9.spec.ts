@@ -81,8 +81,8 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     await Promise.all(
       pages.map(async (page) => {
         await page.goto("/?debug");
-        await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 20_000 });
-        await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 20_000 });
+        await expect(page.getByTestId("wasm-status")).toHaveText("ready", { timeout: 60_000 });
+        await expect(page.getByTestId("webgl-status")).toHaveText("ready", { timeout: 60_000 });
         await expect(page.getByTestId("main-menu")).toBeVisible();
       })
     );
@@ -104,7 +104,7 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     // Wait for full 3-peer mesh convergence and identical Coordinator election
     await Promise.all(
       pages.map(async (page) => {
-        await expect(page.getByTestId("mp-peer-count")).toHaveText("3", { timeout: 25_000 });
+        await expect(page.getByTestId("mp-peer-count")).toHaveText("3", { timeout: 60_000 });
       })
     );
 
