@@ -18,7 +18,8 @@ export function listMarchDestinations(
   from: AxialCoord,
   ownHolds: readonly NamedPlace[],
   villages: readonly NamedPlace[],
-  rivalHolds: readonly NamedPlace[]
+  rivalHolds: readonly NamedPlace[],
+  isExplored: (coord: AxialCoord) => boolean
 ): MarchDestination[] {
   const groups: [readonly NamedPlace[], string, string, boolean][] = [
     [ownHolds, "hold", "hold", false],
@@ -27,7 +28,7 @@ export function listMarchDestinations(
   ];
   return groups.flatMap(([places, prefix, kind, hostile]) =>
     places
-      .filter((p) => !axialEquals(p.coord, from))
+      .filter((p) => !axialEquals(p.coord, from) && isExplored(p.coord))
       .map((p) => ({ key: `${prefix}:${p.id}`, label: `${p.name} (${kind})`, coord: p.coord, hostile }))
   );
 }

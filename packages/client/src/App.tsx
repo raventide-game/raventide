@@ -1525,9 +1525,10 @@ export function App() {
       activeWarband.coord,
       gameState.settlements.filter((s) => s.factionId === activeFactionId),
       knownVillages,
-      knownHostileHolds
+      knownHostileHolds,
+      (coord) => !fogEnabled || (playerVisibility.tiers[hexMap.getTileIndex(coord.q, coord.r)] ?? 0) > 0
     );
-  }, [activeWarband, activeFactionId, gameState.settlements, knownVillages, knownHostileHolds]);
+  }, [activeWarband, activeFactionId, gameState.settlements, knownVillages, knownHostileHolds, fogEnabled, playerVisibility, hexMap]);
 
   const handleMarchToDestination = (key: string) => {
     const dest = marchDestinations.find((d) => d.key === key);

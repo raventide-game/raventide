@@ -17,13 +17,28 @@ describe("march destinations", () => {
         { id: "port", name: "Port", coord: at(4, 0) }
       ],
       [{ id: "v1", name: "Ash", coord: at(2, 2) }],
-      [{ id: "rival", name: "Keep", coord: at(6, -2) }]
+      [{ id: "rival", name: "Keep", coord: at(6, -2) }],
+      () => true
     );
     expect(list.map((d) => [d.key, d.label, d.hostile])).toEqual([
       ["hold:port", "Port (hold)", false],
       ["village:v1", "Ash (village)", false],
       ["rival:rival", "Keep (rival hold)", true]
     ]);
+  });
+
+  it("offers only explored holds and villages", () => {
+    const list = listMarchDestinations(
+      at(0, 0),
+      [{ id: "port", name: "Port", coord: at(4, 0) }],
+      [
+        { id: "v1", name: "Ash", coord: at(2, 2) },
+        { id: "v2", name: "Birch", coord: at(9, 0) }
+      ],
+      [{ id: "rival", name: "Keep", coord: at(8, -2) }],
+      (coord) => coord.q < 5
+    );
+    expect(list.map((d) => d.key)).toEqual(["hold:port", "village:v1"]);
   });
 
   it("targets a friendly destination directly when a route exists", () => {
