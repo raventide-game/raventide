@@ -216,6 +216,19 @@ describe("recruit queue", () => {
     expect(tamper([{ ...order, halfTurnsLeft: 0 }])).toBe(false);
     expect(tamper([{ ...order, halfTurnsLeft: 0.5 }])).toBe(false);
     expect(tamper([order, order])).toBe(false);
+    expect(tamper([{ ...order, startedTurn: state.turn }])).toBe(true);
+    expect(tamper([{ ...order, startedTurn: state.turn + 1 }])).toBe(false);
+  });
+
+  it("rejects a saved order that progressed in the turn it started", () => {
+    const state = advance(recruit(withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD"), "SPEARMEN"), 1);
+    const order = capitalOf(state).recruitments[0]!;
+    expect(order.halfTurnsLeft).toBeLessThan(REGIMENT_RECRUIT_SPECS.SPEARMEN.halfTurns);
+    const tamper = (startedTurn: number) =>
+      isValidGameState(patch(state, { recruitments: [{ ...order, startedTurn }] }));
+    expect(tamper(state.turn - 1)).toBe(true);
+    expect(tamper(state.turn)).toBe(false);
+    expect(tamper(state.turn + 1)).toBe(false);
   });
 
   it("validates batch and cancel commands on the wire", () => {

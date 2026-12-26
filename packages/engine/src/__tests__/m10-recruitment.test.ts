@@ -230,6 +230,15 @@ describe("M10 construction tracks", () => {
     ).toThrow(/already has a Hall upgrade under construction/);
   });
 
+  it("rejects a saved construction that starts after the current turn", () => {
+    const queued = start(newState(), "FARMSTEAD");
+    const build = capitalOf(queued).constructions[0]!;
+    const tamper = (startedTurn: number) =>
+      isValidGameState(withSettlement(queued, capitalOf(queued).id, { constructions: [{ ...build, startedTurn }] }));
+    expect(tamper(queued.turn)).toBe(true);
+    expect(tamper(queued.turn + 1)).toBe(false);
+  });
+
   it("keeps the track closed for the turn after a same-turn cancel", () => {
     const queued = start(newState(), "FARMSTEAD");
     const cancelled = applyCommand(
@@ -737,7 +746,7 @@ describe("M10 save validation and multiplayer command validation", () => {
   });
 
   it("accepts several builds on one track started on different turns and rejects same-turn or duplicate ones", () => {
-    const initial = newState();
+    const initial = advance(newState(), 1);
     const capital = capitalOf(initial);
     const pending = (kind: BuildingKind, startedTurn: number) => ({
       action: "BUILD" as const,

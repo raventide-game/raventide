@@ -328,7 +328,8 @@ function isValidBuildingEntry(value: unknown): value is SettlementBuilding {
 function isValidActiveConstruction(
   value: unknown,
   hallTier: number,
-  buildingTiers: ReadonlyMap<BuildingKind, number>
+  buildingTiers: ReadonlyMap<BuildingKind, number>,
+  turn: number
 ): boolean {
   if (!isPlainObject(value)) return false;
   if (
@@ -340,7 +341,7 @@ function isValidActiveConstruction(
   }
   if (!isSafeInt(value.turnsRemaining) || value.turnsRemaining < 1) return false;
   if (!isValidResourceBundle(value.costPaid)) return false;
-  if (!isSafeInt(value.startedTurn) || value.startedTurn < 0) return false;
+  if (!isSafeInt(value.startedTurn) || value.startedTurn < 0 || value.startedTurn > turn) return false;
 
   if (value.action === "UPGRADE_HALL") {
     if (value.buildingKind !== undefined) return false;
@@ -368,14 +369,15 @@ function isValidConstructions(
   value: unknown,
   hallTier: number,
   buildingTiers: ReadonlyMap<BuildingKind, number>,
-  maxSlots: number
+  maxSlots: number,
+  turn: number
 ): boolean {
   if (!Array.isArray(value)) return false;
   const kinds = new Set<BuildingKind | undefined>();
   const trackStarts = new Set<string>();
   let pendingBuilds = 0;
   for (const entry of value) {
-    if (!isValidActiveConstruction(entry, hallTier, buildingTiers)) return false;
+    if (!isValidActiveConstruction(entry, hallTier, buildingTiers, turn)) return false;
     const kind = entry.buildingKind as BuildingKind | undefined;
     if (kinds.has(kind)) return false;
     kinds.add(kind);
@@ -389,7 +391,8 @@ function isValidConstructions(
 
 function isValidRecruitments(
   value: unknown,
-  buildingTiers: ReadonlyMap<BuildingKind, number>
+  buildingTiers: ReadonlyMap<BuildingKind, number>,
+  turn: number
 ): boolean {
   if (!Array.isArray(value) || value.length > MAX_RECRUIT_QUEUE) return false;
   const ids = new Set<string>();
@@ -407,12 +410,13 @@ function isValidRecruitments(
       const tier = buildingTiers.get(spec.buildingKind);
       if (tier === undefined || tier < spec.buildingMinTier) return false;
     }
-    if (!isSafeInt(entry.startedTurn) || entry.startedTurn < 0) return false;
+    if (!isSafeInt(entry.startedTurn) || entry.startedTurn < 0 || entry.startedTurn > turn) return false;
     const minLeft = lanes.has(spec.buildingKind) ? spec.halfTurns : 1;
     lanes.add(spec.buildingKind);
     if (!isSafeInt(entry.halfTurnsLeft) || entry.halfTurnsLeft < minLeft || entry.halfTurnsLeft > spec.halfTurns) {
       return false;
     }
+    if (entry.halfTurnsLeft < spec.halfTurns && entry.startedTurn === turn) return false;
     const paid = entry.costPaid;
     if (
       !isPlainObject(paid) ||
@@ -427,7 +431,7 @@ function isValidRecruitments(
   return true;
 }
 
-function isValidSettlement(value: unknown): boolean {
+function isValidSettlement(value: unknown, turn: number): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
     return false;
@@ -461,8 +465,8 @@ function isValidSettlement(value: unknown): boolean {
   const cap = computeSettlementCapacity(value as unknown as Settlement);
   if (value.buildings.length > cap.maxSlots) return false;
 
-  if (!isValidConstructions(value.constructions, value.hallTier, buildingTiers, cap.maxSlots)) return false;
-  if (!isValidRecruitments(value.recruitments, buildingTiers)) return false;
+  if (!isValidConstructions(value.constructions, value.hallTier, buildingTiers, cap.maxSlots, turn)) return false;
+  if (!isValidRecruitments(value.recruitments, buildingTiers, turn)) return false;
   const maxIntrinsicGarrison = Math.max(20, Math.floor(cap.garrisonCap / 2));
   if (
     !isSafeInt(value.garrisonCasualties) ||
@@ -813,7 +817,7 @@ export function isValidGameState(state: unknown): state is GameState {
     factionById.set(faction.id, faction as unknown as FactionState);
   }
 
-  if (!Array.isArray(state.settlements) || !state.settlements.every(isValidSettlement)) {
+  if (!Array.isArray(state.settlements) || !state.settlements.every((s) => isValidSettlement(s, state.turn as number))) {
     return false;
   }
   const settlementById = new Map<string, Settlement>();
