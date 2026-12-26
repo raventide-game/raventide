@@ -5637,6 +5637,7 @@ export function App() {
           onExecuteCovertOp={handleExecuteCovertOp}
           onClearStatus={clearDiplomacyStatus}
           onClose={closeDiplomacyModal}
+          knownHolds={fogEnabled ? knownHostileHolds : undefined}
         />
       )}
 

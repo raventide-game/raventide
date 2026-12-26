@@ -11,6 +11,15 @@ import {
   type GameState
 } from "@raventide/engine";
 
+test("covert ops list no rival hold the player has not seen under fog of war", async ({ page }) => {
+  await startDefaultGame(page);
+  await page.getByTestId("band-btn-diplomacy").click();
+  await page.getByTestId("dip-tab-covert").click();
+  await expect(page.getByTestId("covert-target-settlement")).toContainText("No known holds");
+  await expect(page.getByTestId("covert-target-settlement")).not.toContainText("Ulfheim");
+  await expect(page.getByTestId("execute-covert-GATHER_INTEL")).toBeDisabled();
+});
+
 test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encrypted Save Persistence", async ({
   page
 }) => {
@@ -30,7 +39,7 @@ test("M7 Diplomacy Treaties, Covert Ops Espionage, Web Worker Bot AI, and Encryp
     workerUrls.push(worker.url());
   });
 
-  await startDefaultGame(page);
+  await startDefaultGame(page, { fog: false });
   await expect(page.getByTestId("wasm-status")).toHaveText("ready");
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
 

@@ -40,6 +40,7 @@ export interface DiplomacyModalProps {
   ) => void;
   readonly onClearStatus?: (() => void) | undefined;
   readonly onClose: () => void;
+  readonly knownHolds?: readonly Settlement[] | undefined;
 }
 
 type DiplomacyTab = "treaties" | "covert";
@@ -106,6 +107,14 @@ function getBreakTreatyTooltip(treaty: BreakableTreatyKind, treacheryScalePct = 
   }
 }
 
+export function covertTargetHolds(
+  settlements: readonly Settlement[],
+  knownHolds: readonly Settlement[] | undefined,
+  targetFactionId: FactionId
+): Settlement[] {
+  return (knownHolds ?? settlements).filter((s) => s.factionId === targetFactionId);
+}
+
 export function truceUntil(rel: DiplomaticRelation | undefined, currentTurn: number): number | null {
   if (rel && rel.status === "PEACE" && currentTurn < rel.peaceUntilTurn) return rel.peaceUntilTurn;
   return null;
@@ -150,7 +159,8 @@ export function DiplomacyModal({
   onBreakTreaty,
   onExecuteCovertOp,
   onClearStatus,
-  onClose
+  onClose,
+  knownHolds
 }: DiplomacyModalProps) {
   const [activeTab, setActiveTab] = useState<DiplomacyTab>("treaties");
   const [selectedTargetFactionId, setSelectedTargetFactionId] = useState<FactionId>("");
@@ -300,8 +310,8 @@ export function DiplomacyModal({
     : (rivalFactions[0]?.id ?? "");
 
   const targetSettlements = useMemo(
-    () => state.settlements.filter((s) => s.factionId === effectiveTargetFactionId),
-    [state.settlements, effectiveTargetFactionId]
+    () => covertTargetHolds(state.settlements, knownHolds, effectiveTargetFactionId),
+    [state.settlements, knownHolds, effectiveTargetFactionId]
   );
 
   const effectiveTargetSettlementId: string = targetSettlements.some(
@@ -801,7 +811,7 @@ export function DiplomacyModal({
                     onChange={(ev) => setSelectedTargetSettlementId(ev.target.value)}
                   >
                     {targetSettlements.length === 0 ? (
-                      <option value="">No holds controlled</option>
+                      <option value="">No known holds</option>
                     ) : (
                       targetSettlements.map((settlement) => (
                         <option key={settlement.id} value={settlement.id}>
@@ -842,7 +852,7 @@ export function DiplomacyModal({
 
               {effectiveTargetFactionId && targetSettlements.length === 0 && (
                 <div className="dilemma-empty-state" data-testid="covert-no-settlement-msg">
-                  Selected rival controls no settlements to target with covert operations.
+                  No known holds of the selected rival to target with covert operations.
                 </div>
               )}
             </section>
@@ -872,7 +882,7 @@ export function DiplomacyModal({
                   if (!effectiveTargetFactionId) {
                     disabledReasons.push("No rival realm available");
                   } else if (!targetSettlement) {
-                    disabledReasons.push("Selected rival controls no settlements");
+                    disabledReasons.push("No known holds of the selected rival");
                   }
                   if (mission === "SOW_DISCORD" && thirdPartyRivals.length === 0) {
                     disabledReasons.push("Requires at least two rival realms");
