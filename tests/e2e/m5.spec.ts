@@ -126,7 +126,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Focus moves inside modal on mount and Tab/Shift+Tab traps focus within the dialog
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("unlock-tradition-SEA_1")).toBeFocused();
+  await expect(page.locator('[data-testid^="unlock-tradition-"]').last()).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("prog-tab-tradition")).toBeFocused();
 
@@ -145,10 +145,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Verify branching prereqs and unlock 2 steps in a row (AXE_1 -> AXE_MARCH_CADENCE)
   await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toHaveAttribute(
-    "title",
-    /Requires Shield-Brother Drill/
-  );
+  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toHaveAccessibleDescription(/Requires Shield-Brother Drill/);
   await expect(page.getByTestId("unlock-tradition-AXE_2")).toBeDisabled();
   await expect(page.getByTestId("unlock-tradition-AXE_1")).toBeEnabled();
   await page.getByTestId("unlock-tradition-AXE_1").click();
@@ -189,14 +186,8 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(3);
   await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(8);
   await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toHaveAttribute(
-    "title",
-    /Requires 8 Renown/
-  );
-  await expect(page.getByTestId("unlock-tradition-AXE_2")).toHaveAttribute(
-    "title",
-    /Requires Spoils of the Raid · Requires 18 Renown/
-  );
+  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toHaveAccessibleDescription(/Requires 8 Renown/);
+  await expect(page.getByTestId("unlock-tradition-AXE_2")).toHaveAccessibleDescription(/Requires Spoils of the Raid · Requires 18 Renown/);
   await page.screenshot({ path: "test-results/m5-tradition-tree.png" });
 
   // Switch to Craft & Science Tree: status message must clear!
@@ -224,10 +215,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveText("1 Ready");
   await expect(page.getByTestId("progression-ready-count")).toHaveText("4");
   await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAttribute(
-    "title",
-    /Requires Bog Ore Washing/
-  );
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires Bog Ore Washing/);
 
   await expect(page.getByTestId("unlock-science-METAL_ORE_WASHING")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_ORE_WASHING").click();
@@ -242,14 +230,8 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(4);
   await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(6);
   await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAttribute(
-    "title",
-    /Requires 26 Research/
-  );
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).not.toHaveAttribute(
-    "title",
-    /Bog Ore Washing/
-  );
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires 26 Research/);
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).not.toHaveAccessibleDescription(/Bog Ore Washing/);
   await page.screenshot({ path: "test-results/m5-science-tree.png" });
 
   // Dismiss Progression Modal via Escape key and verify dynamic Field Drill upkeep tooltip updated to 4 Silver/turn

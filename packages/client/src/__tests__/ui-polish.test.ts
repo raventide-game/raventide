@@ -167,7 +167,9 @@ describe("progression cards", () => {
       })
     );
     expect(html).toMatch(/<div class="tree-canvas-scroll"[^>]*tabindex="0"/);
-    const describedBy = [...html.matchAll(/<button[^>]*disabled=""[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]!);
+    const locked = [...html.matchAll(/<button[^>]*aria-disabled="true"[^>]*>/g)].map((m) => m[0]);
+    for (const button of locked) expect(button).not.toMatch(/\stitle=|\sdisabled=""/);
+    const describedBy = locked.map((button) => button.match(/aria-describedby="([^"]+)"/)![1]!);
     expect(describedBy.length).toBeGreaterThan(0);
     for (const id of describedBy) expect(html).toMatch(new RegExp(`id="${id}"[^>]*>Requires `));
   });

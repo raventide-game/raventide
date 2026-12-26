@@ -1719,7 +1719,7 @@ body,
   white-space: nowrap;
 }
 
-.tree-action-btn:hover:not(:disabled) {
+.tree-action-btn:hover:not([aria-disabled="true"]) {
   background: rgba(40, 72, 102, 0.96);
 }
 
@@ -1729,13 +1729,38 @@ body,
   color: #fff0cb;
 }
 
-.tree-action-btn.ready:hover:not(:disabled) {
+.tree-action-btn.ready:hover:not([aria-disabled="true"]) {
   background: linear-gradient(180deg, #69502a, #443219);
 }
 
-.tree-action-btn:disabled {
+.tree-action-btn[aria-disabled="true"] {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.tree-lock-reason {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tree-action-btn[aria-disabled="true"]:is(:hover, :focus-visible) + .tree-lock-reason {
+  right: 6px;
+  bottom: 32px;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  height: auto;
+  clip-path: none;
+  white-space: normal;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(135, 180, 219, 0.42);
+  background: #0d151e;
+  color: #d9ecfc;
+  font-size: 0.69rem;
 }
 
 .tree-unlocked-badge {

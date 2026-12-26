@@ -762,20 +762,19 @@ export function ProgressionModal({
                         type="button"
                         className={`tree-action-btn ${node.isReady ? "ready" : ""}`}
                         data-testid={`unlock-${node.kind}-${node.id}`}
-                        disabled={!node.prereqsMet || !node.canAfford}
-                        title={node.disabledReason}
+                        aria-disabled={!node.isReady}
                         aria-describedby={node.disabledReason ? `${node.kind}-reason-${node.id}` : undefined}
-                        onClick={() =>
-                          node.kind === "tradition"
-                            ? onUnlockTradition(node.id as TraditionId)
-                            : onUnlockScience(node.id as ScienceId)
-                        }
+                        onClick={() => {
+                          if (!node.isReady) return;
+                          if (node.kind === "tradition") onUnlockTradition(node.id as TraditionId);
+                          else onUnlockScience(node.id as ScienceId);
+                        }}
                       >
                         {node.kind === "tradition" ? "Unlock" : "Research"}
                       </button>
                     )}
                     {node.disabledReason && (
-                      <span className="visually-hidden" id={`${node.kind}-reason-${node.id}`}>
+                      <span className="tree-lock-reason" id={`${node.kind}-reason-${node.id}`}>
                         {node.disabledReason}
                       </span>
                     )}
