@@ -25,7 +25,7 @@ export function buildVillageSummary(village: Village, turn: number): VillageSumm
   };
 }
 
-export function isVillageRaided(village: Village, turn: number): boolean {
+export function isVillageRaided(village: Pick<Village, "lastRaidedTurn">, turn: number): boolean {
   return village.lastRaidedTurn > 0 && turn - village.lastRaidedTurn < VILLAGE_CONSTANTS.raidCooldownTurns;
 }
 

@@ -1,14 +1,38 @@
 import * as THREE from "three";
-import type { AxialCoord, Village } from "@raventide/engine";
+import type { AxialCoord, FactionId, HexMap, Village } from "@raventide/engine";
 import { isVillageRaided } from "../ui/villageView";
+import { isSettlementNameplateVisible } from "./territory";
 import { WATER_LEVEL, type TerrainField } from "./terrainMath";
 import { factionPalette } from "./warbandRenderer";
 
 export interface VillageMarkersBundle {
   readonly group: THREE.Group;
   sync(villages: readonly Village[], ruins: readonly AxialCoord[], turn: number): void;
-  setVisibility(tiers: Uint8Array | null): void;
+  setVisibility(tiers: Uint8Array | null, viewerFactionId: FactionId | null): void;
   dispose(): void;
+}
+
+export type KnownVillage = Pick<Village, "coord" | "tributaryOf" | "lastRaidedTurn">;
+
+export function knownLand(
+  hexMap: HexMap,
+  villages: readonly Village[],
+  ruins: readonly AxialCoord[],
+  viewerFactionId: FactionId | null,
+  tiers: Uint8Array | null
+): { villages: KnownVillage[]; ruins: AxialCoord[] } {
+  const isLive = (coord: AxialCoord, isOwn: boolean): boolean =>
+    isSettlementNameplateVisible(hexMap.getTileIndex(coord.q, coord.r), tiers, isOwn);
+  const asRemembered = (coord: AxialCoord): KnownVillage => ({ coord, lastRaidedTurn: 0 });
+  return {
+    villages: [
+      ...villages.map((v) =>
+        isLive(v.coord, viewerFactionId !== null && v.tributaryOf === viewerFactionId) ? v : asRemembered(v.coord)
+      ),
+      ...ruins.filter((r) => !isLive(r, false)).map(asRemembered)
+    ],
+    ruins: ruins.filter((r) => isLive(r, false))
+  };
 }
 
 interface Piece {
@@ -48,6 +72,12 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
   const matrix = new THREE.Matrix4();
   let pieceMeshes: PieceMesh[] = [];
   let tilesVisible: Uint8Array | null = null;
+  let viewer: FactionId | null = null;
+  let latest: { villages: readonly Village[]; ruins: readonly AxialCoord[]; turn: number } = {
+    villages: [],
+    ruins: [],
+    turn: 0
+  };
 
   const anchor = (coord: AxialCoord): { tileIndex: number; position: THREE.Vector3 } | null => {
     const tileIndex = field.hexMap.getTileIndex(coord.q, coord.r);
@@ -91,40 +121,48 @@ export function createVillageMarkers(field: TerrainField): VillageMarkersBundle 
     writeMatrices(entry);
   };
 
+  const rebuild = (): void => {
+    const { villages, ruins } = knownLand(field.hexMap, latest.villages, latest.ruins, viewer, tilesVisible);
+    const { turn } = latest;
+    clear();
+    const walls: Piece[] = [];
+    const roofs: Piece[] = [];
+    const stones: Piece[] = [];
+    const tribute: Piece[] = [];
+    for (const village of villages) {
+      const at = anchor(village.coord);
+      if (!at) continue;
+      const roofColour = new THREE.Color(isVillageRaided(village, turn) ? RAIDED_ROOF_COLOUR : ROOF_COLOUR);
+      for (const [ox, oz] of HUT_OFFSETS) {
+        walls.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.08, oz), colour: null });
+        roofs.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.25, oz), colour: roofColour });
+      }
+      if (village.tributaryOf) {
+        const overlord = new THREE.Color(factionPalette(village.tributaryOf).primary);
+        tribute.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.02, 0), colour: overlord });
+      }
+    }
+    for (const coord of ruins) {
+      const at = anchor(coord);
+      if (!at) continue;
+      stones.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.03, 0), colour: null });
+    }
+    addPieces(wallGeometry, wallMaterial, walls);
+    addPieces(roofGeometry, roofMaterial, roofs);
+    addPieces(ruinGeometry, ruinMaterial, stones);
+    addPieces(tributeGeometry, tributeMaterial, tribute);
+  };
+
   return {
     group,
     sync(villages, ruins, turn): void {
-      clear();
-      const walls: Piece[] = [];
-      const roofs: Piece[] = [];
-      const stones: Piece[] = [];
-      const tribute: Piece[] = [];
-      for (const village of villages) {
-        const at = anchor(village.coord);
-        if (!at) continue;
-        const roofColour = new THREE.Color(isVillageRaided(village, turn) ? RAIDED_ROOF_COLOUR : ROOF_COLOUR);
-        for (const [ox, oz] of HUT_OFFSETS) {
-          walls.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.08, oz), colour: null });
-          roofs.push({ tileIndex: at.tileIndex, position: offset(at.position, ox, 0.25, oz), colour: roofColour });
-        }
-        if (village.tributaryOf) {
-          const overlord = new THREE.Color(factionPalette(village.tributaryOf).primary);
-          tribute.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.02, 0), colour: overlord });
-        }
-      }
-      for (const coord of ruins) {
-        const at = anchor(coord);
-        if (!at) continue;
-        stones.push({ tileIndex: at.tileIndex, position: offset(at.position, 0, 0.03, 0), colour: null });
-      }
-      addPieces(wallGeometry, wallMaterial, walls);
-      addPieces(roofGeometry, roofMaterial, roofs);
-      addPieces(ruinGeometry, ruinMaterial, stones);
-      addPieces(tributeGeometry, tributeMaterial, tribute);
+      latest = { villages, ruins, turn };
+      rebuild();
     },
-    setVisibility(tiers): void {
+    setVisibility(tiers, viewerFactionId): void {
       tilesVisible = tiers;
-      for (const entry of pieceMeshes) writeMatrices(entry);
+      viewer = viewerFactionId;
+      rebuild();
     },
     dispose(): void {
       clear();
