@@ -92,6 +92,30 @@ function ResourceTip({
 
 const NO_VICTORY_PATH = "No victory path is on";
 
+export function deferIncome(getDeltas: () => ResourceDeltas, publish: (net: ResourceBundle) => void): () => void {
+  const run = () => publish(getDeltas().net);
+  if (typeof requestIdleCallback === "function") {
+    const handle = requestIdleCallback(run, { timeout: 500 });
+    return () => cancelIdleCallback(handle);
+  }
+  const timer = setTimeout(run, 0);
+  return () => clearTimeout(timer);
+}
+
+export function resourceName(label: string, amount: number, income: number | undefined): string {
+  return income ? `${label} ${amount}, ${formatSignedDelta(income).text} per turn` : `${label} ${amount}`;
+}
+
+export function IncomeFigure({ resource, value }: { resource: ResourceKey; value: number }) {
+  if (value === 0) return null;
+  const { text, tone } = formatSignedDelta(value);
+  return (
+    <span className={`band-income band-tone-${tone}`} data-testid={`band-income-${resource}`}>
+      {text}
+    </span>
+  );
+}
+
 export function TopBand({
   turnLabel,
   seasonEffect,
@@ -113,7 +137,9 @@ export function TopBand({
   saveMenu,
   settingsMenu
 }: TopBandProps) {
-  const income = getDeltas().net;
+  const [deferred, setDeferred] = useState<{ source: () => ResourceDeltas; net: ResourceBundle } | null>(null);
+  const income = deferred?.source === getDeltas ? deferred.net : null;
+  useEffect(() => deferIncome(getDeltas, (net) => setDeferred({ source: getDeltas, net })), [getDeltas]);
   const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
   const renownText = renownTarget === null ? String(renown) : `${renown}/${renownTarget}`;
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
@@ -149,19 +175,12 @@ export function TopBand({
               <button
                 type="button"
                 className="band-res"
-                aria-label={`${BAND_COUNTERS[key].label} ${resources[key]}`}
+                aria-label={resourceName(BAND_COUNTERS[key].label, resources[key], income?.[key])}
                 data-testid={`band-res-${key}`}
               >
                 <Icon name={BAND_COUNTERS[key].icon} />
                 <span data-testid={`treasury-${key}`}>{resources[key]}</span>
-                {income[key] !== 0 && (
-                  <span
-                    className={`band-income band-tone-${formatSignedDelta(income[key]).tone}`}
-                    data-testid={`band-income-${key}`}
-                  >
-                    {formatSignedDelta(income[key]).text}
-                  </span>
-                )}
+                {income && <IncomeFigure resource={key} value={income[key]} />}
               </button>
             </Tooltip>
           ))}
