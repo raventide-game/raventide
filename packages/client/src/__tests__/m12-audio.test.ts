@@ -193,6 +193,7 @@ describe("MainMenu", () => {
         onMapEditor: noop
       })
     );
+    expect(markup).toMatch(/<details[^>]*data-testid="main-menu-music"><summary>Music<\/summary>/);
     expect(markup).toContain('data-testid="music-mute-btn"');
     expect(markup).toContain('data-testid="music-volume"');
   });

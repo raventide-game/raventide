@@ -44,7 +44,7 @@ export function MainMenu({
         dialog?.querySelectorAll<HTMLElement>(
           "button:not([disabled]), input:not([disabled]), summary, details[open] a[href]"
         ) ?? []
-      );
+      ).filter((el) => el.checkVisibility());
     buttons()[0]?.focus();
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key !== "Tab" || !dialog) return;
@@ -139,7 +139,10 @@ export function MainMenu({
             Map Editor
           </button>
         </div>
-        <MusicSettingsPanel />
+        <details className="main-menu-music" data-testid="main-menu-music">
+          <summary>Music</summary>
+          <MusicSettingsPanel />
+        </details>
         {status && (
           <div className="hud-save-status err" role="alert" data-testid="main-menu-status">
             {status}

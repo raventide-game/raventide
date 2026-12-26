@@ -3508,6 +3508,16 @@ body,
   justify-content: flex-end;
 }
 
+.main-menu-music summary {
+  cursor: pointer;
+  text-align: center;
+  color: #d7e5f2;
+}
+
+.main-menu-music .music-settings {
+  margin: 10px auto 0;
+}
+
 .music-settings {
   display: flex;
   flex-direction: column;

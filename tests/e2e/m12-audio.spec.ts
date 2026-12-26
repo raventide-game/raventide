@@ -60,6 +60,8 @@ test("M12 music can be muted from the main menu", async ({ page }) => {
   await page.goto("/?debug");
   await expect(page.getByTestId("main-menu")).toBeVisible();
   const mute = page.getByTestId("main-menu").getByTestId("music-mute-btn");
+  await expect(mute).toBeHidden();
+  await page.getByTestId("main-menu-music").getByText("Music", { exact: true }).click();
   await mute.click();
   await expect(mute).toHaveText("Unmute music");
   expect(await audioState(page)).toEqual([expect.objectContaining({ muted: true })]);
@@ -67,6 +69,16 @@ test("M12 music can be muted from the main menu", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("main-menu").getByTestId("music-volume")).toBeFocused();
   expect(errors).toEqual([]);
+});
+
+test("Tab wraps inside the main menu while the music controls are collapsed", async ({ page }) => {
+  await page.goto("/");
+  const summary = page.getByTestId("main-menu-music").locator("summary").first();
+  await summary.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(summary).toBeFocused();
 });
 
 test("M12 music volume and mute persist across reload", async ({ page }) => {
