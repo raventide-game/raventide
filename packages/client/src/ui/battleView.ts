@@ -3,13 +3,70 @@ import {
   BOARD_H,
   BOARD_W,
   DEF_ZONE_MIN_X,
+  cellAt,
   cellDistance,
   computeBattleStrengths,
+  describeCellFeature,
+  type BattleMap,
   type BattleWinner,
   type CombatRegimentInput,
   type CombatTerrainKind,
-  type LandBattleInput
+  type LandBattleInput,
+  type Season,
+  type UnitReaction
 } from "@raventide/engine";
+
+export const REACTION_LABELS: Readonly<
+  Record<UnitReaction, { readonly name: string; readonly short: string; readonly hint: string }>
+> = {
+  ENGAGE_NEAREST: {
+    name: "Target Closest",
+    short: "Closest",
+    hint: "Follows route until an enemy gets close (3 cells or bow range), then engages the nearest threat."
+  },
+  PRESS_TARGET: {
+    name: "Push to Target",
+    short: "Push Target",
+    hint: "Pushes through toward its main target (or enemy bows), ignoring side foes unless blocked. +10% morale steadiness, -10% vs flankers."
+  },
+  CHARGE_IN_REACH: {
+    name: "Charge in Reach",
+    short: "Charge",
+    hint: "Melee stance: surges into a 3-tick charge (+25% speed, +25% first hit, +160 shock) as soon as a visible enemy comes within 5 cells."
+  },
+  RETREAT_ON_CONTACT: {
+    name: "Retreat on Contact",
+    short: "Retreat",
+    hint: "Falls back when an enemy closes within 3 cells. Bows shoot while retreating; melee pulls back up to 3 steps then fights."
+  },
+  HOLD_GROUND: {
+    name: "Hold Ground",
+    short: "Hold Ground",
+    hint: "Moves to its final waypoint and holds position braced (+18% defense, halves enemy charges). Retaliates if shelled unanswered."
+  },
+  AMBUSH_WAIT: {
+    name: "Lie in Wait",
+    short: "Ambush Wait",
+    hint: "Holds still and holds fire in woods until an enemy comes within 3–4 cells, then springs out (+25% first strike, +200 shock)."
+  }
+};
+
+export function terrainSummaryLine(
+  map: BattleMap,
+  x: number,
+  y: number,
+  terrain: CombatTerrainKind
+): string {
+  const f = cellAt(map, x, y);
+  const info = describeCellFeature(f, terrain);
+  return `Col ${x + 1}, Row ${y + 1} · ${info.label}: ${info.summary}`;
+}
+
+export function boardPaletteClass(terrain: CombatTerrainKind, season?: Season): string {
+  const biome = terrain.toLowerCase().replace(/_/g, "-");
+  const seasonCls = season ? `season-${season.toLowerCase()}` : "season-summer";
+  return `biome-${biome} ${seasonCls}`;
+}
 
 export type SceneryType = "tree" | "hill" | "peak" | "field" | "shore" | "house" | "snow" | "river" | "wall";
 

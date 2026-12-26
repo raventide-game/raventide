@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { TERRAIN_TYPES, inDeployZone, type CombatTerrainKind, type LandBattleInput } from "@raventide/engine";
-import { battleHeadline, concealHidden, frontLines, lineGap, outcomePreview, percent, sceneryFor } from "../ui/battleView";
+import {
+  TERRAIN_TYPES,
+  UNIT_REACTIONS,
+  generateBattleMap,
+  inDeployZone,
+  type CombatTerrainKind,
+  type LandBattleInput
+} from "@raventide/engine";
+import {
+  REACTION_LABELS,
+  battleHeadline,
+  boardPaletteClass,
+  concealHidden,
+  frontLines,
+  lineGap,
+  outcomePreview,
+  percent,
+  sceneryFor,
+  terrainSummaryLine
+} from "../ui/battleView";
 
 const plain = { riverCrossing: false, walls: false, elevation: [1, 1] as const };
 const terrains = TERRAIN_TYPES.filter((t): t is CombatTerrainKind => t !== "DEEP_SEA");
@@ -128,5 +146,26 @@ describe("battle view helpers", () => {
     const hidden = outcomePreview(battle(100, 10, { fortificationPct: 20 }), true);
     expect(hidden.verdict).toBe("Unknown");
     expect(hidden).toEqual(outcomePreview(battle(100, 900), true));
+  });
+
+  it("provides labels for every unit reaction, terrain cell readouts, and biome/season palettes", () => {
+    for (const rx of UNIT_REACTIONS) {
+      expect(REACTION_LABELS[rx].name.length).toBeGreaterThan(2);
+      expect(REACTION_LABELS[rx].hint.length).toBeGreaterThan(8);
+    }
+    const map = generateBattleMap({
+      seed: 42,
+      terrain: "SETTLEMENT",
+      attackerElevation: 1,
+      defenderElevation: 1,
+      riverCrossing: true,
+      fortificationPct: 20
+    });
+    const gateLine = terrainSummaryLine(map, 19, 3, "SETTLEMENT");
+    expect(gateLine).toContain("Gate");
+    const wallLine = terrainSummaryLine(map, 19, 0, "SETTLEMENT");
+    expect(wallLine).toContain("Palisade Wall");
+    expect(boardPaletteClass("TUNDRA", "Winter")).toContain("winter");
+    expect(boardPaletteClass("DENSE_FOREST", "Autumn")).toContain("autumn");
   });
 });

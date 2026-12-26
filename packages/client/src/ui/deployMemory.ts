@@ -1,4 +1,12 @@
-import { inDeployZone, isAmbushing, type CombatRegimentInput, type LandBattleInput } from "@raventide/engine";
+import {
+  cellAt,
+  cellPassable,
+  generateBattleMap,
+  inDeployZone,
+  isAmbushing,
+  type CombatRegimentInput,
+  type LandBattleInput
+} from "@raventide/engine";
 
 const DEPLOY_MEMORY_KEY = "raventide.deployMemory";
 const MAX_REMEMBERED = 500;
@@ -52,12 +60,20 @@ export function rememberDeployment(
 export function recallDeployment(input: LandBattleInput, store: StoreLike | null = defaultStore()): LandBattleInput {
   const memory = read(store);
   const ambush = isAmbushing(input.terrain, input.attackerDoctrine);
+  const map = generateBattleMap(input);
   const used = new Set<string>();
   const attackers = input.attackers.map((r) => {
     const pos = memory[r.id];
     if (!Array.isArray(pos) || pos.length !== 2) return r;
     const [x, y] = pos;
-    if (!Number.isInteger(x) || !Number.isInteger(y) || !inDeployZone(0, ambush, x, y)) return r;
+    if (
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      !inDeployZone(0, ambush, x, y) ||
+      !cellPassable(cellAt(map, x, y))
+    ) {
+      return r;
+    }
     const key = `${x},${y}`;
     if (used.has(key)) return r;
     used.add(key);

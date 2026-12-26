@@ -4331,6 +4331,197 @@ body,
   box-shadow: inset 0 0 30px rgba(30, 18, 6, 0.7);
 }
 
+.battle-board.biome-tundra {
+  background:
+    radial-gradient(ellipse at 25% 30%, rgba(220, 232, 240, 0.45), transparent 55%),
+    radial-gradient(ellipse at 75% 70%, rgba(120, 145, 165, 0.5), transparent 60%),
+    linear-gradient(135deg, #98a9b5, #6c7f8e);
+}
+
+.battle-board.season-autumn:where(:not(.biome-tundra)) {
+  background:
+    radial-gradient(ellipse at 25% 30%, rgba(215, 162, 92, 0.35), transparent 55%),
+    radial-gradient(ellipse at 75% 70%, rgba(110, 76, 40, 0.55), transparent 60%),
+    radial-gradient(ellipse at center, #7f693e, #4a3f25);
+}
+
+.battle-board.biome-dense-forest {
+  background:
+    radial-gradient(ellipse at center, #465b33, #27371d);
+}
+
+.battle-board.biome-hills,
+.battle-board.biome-mountains {
+  background:
+    radial-gradient(ellipse at 30% 25%, rgba(180, 166, 128, 0.35), transparent 55%),
+    radial-gradient(ellipse at center, #6a6850, #424236);
+}
+
+.battle-board.biome-coast {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(190, 182, 140, 0.35), transparent 60%),
+    linear-gradient(180deg, #5d7b7e, #6e6c4e);
+}
+
+.battle-board.season-winter {
+  background:
+    radial-gradient(ellipse at 25% 30%, rgba(220, 232, 240, 0.45), transparent 55%),
+    radial-gradient(ellipse at 75% 70%, rgba(120, 145, 165, 0.5), transparent 60%),
+    linear-gradient(135deg, #98a9b5, #6c7f8e);
+}
+
+/* Real tactical terrain layer artwork */
+.terrain-detail-field { stroke: rgba(222, 194, 110, 0.35); stroke-width: 0.08; fill: none; }
+.terrain-detail-snow { fill: rgba(240, 248, 255, 0.45); stroke: none; }
+.tf-road rect { fill: rgba(176, 146, 98, 0.72); stroke: rgba(95, 70, 38, 0.45); stroke-width: 0.05; }
+.tf-bridge rect { fill: #8b6238; stroke: #3a2310; stroke-width: 0.07; }
+.tf-bridge-planks { stroke: rgba(45, 25, 10, 0.65); stroke-width: 0.06; fill: none; }
+.tf-woods-pad { fill: rgba(44, 86, 42, 0.45); stroke: none; }
+.tf-tree { fill: #285627; stroke: #132c14; stroke-width: 0.05; }
+.tf-dense-pad { fill: rgba(21, 52, 24, 0.78); stroke: none; }
+.tf-dense-tree { fill: #153c1a; stroke: #0a1f0d; stroke-width: 0.05; }
+.tf-high-pad { fill: rgba(175, 148, 86, 0.42); stroke: rgba(118, 94, 48, 0.4); stroke-width: 0.05; }
+.tf-high-ridge { fill: none; stroke: rgba(242, 222, 165, 0.72); stroke-width: 0.09; stroke-linecap: round; }
+.tf-bog-pad { fill: rgba(58, 72, 48, 0.75); stroke: rgba(34, 46, 28, 0.5); stroke-width: 0.05; }
+.tf-bog-reeds { stroke: #9aa864; stroke-width: 0.07; fill: none; stroke-linecap: round; }
+.tf-ford-pad { fill: rgba(74, 152, 184, 0.68); stroke: none; }
+.tf-ford-stone { fill: rgba(200, 195, 178, 0.8); stroke: rgba(60, 75, 85, 0.6); stroke-width: 0.04; }
+.tf-water-pad { fill: rgba(32, 92, 142, 0.88); stroke: none; }
+.tf-water-wave { stroke: rgba(180, 226, 248, 0.68); stroke-width: 0.07; fill: none; stroke-linecap: round; }
+.tf-rock-shape { fill: #7f8286; stroke: #2c2f34; stroke-width: 0.07; }
+.tf-house-base { fill: #754e2b; stroke: #2d1a0b; stroke-width: 0.06; }
+.tf-house-roof { fill: #a45233; stroke: #2d1a0b; stroke-width: 0.06; }
+.tf-wall-beam { fill: #9b8c78; stroke: #35291c; stroke-width: 0.07; }
+.tf-wall-stakes { stroke: #4b3a28; stroke-width: 0.06; }
+.tf-gate-floor { fill: rgba(168, 138, 92, 0.62); stroke: none; }
+.tf-gate-post { fill: #5e4429; stroke: #26180a; stroke-width: 0.05; }
+
+/* Tactical route & target planning overlays */
+.plan-route { opacity: 0.45; }
+.plan-route.selected { opacity: 0.98; }
+.plan-route-line {
+  fill: none;
+  stroke: #7ec8ff;
+  stroke-width: 0.12;
+  stroke-dasharray: 0.28 0.18;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.plan-route.selected .plan-route-line { stroke: #ffd86b; stroke-width: 0.15; }
+.plan-waypoint-dot { fill: #183654; stroke: #7ec8ff; stroke-width: 0.08; }
+.plan-route.selected .plan-waypoint-dot { fill: #4a3309; stroke: #ffd86b; }
+.plan-waypoint-num {
+  fill: #fff;
+  font-weight: 700;
+  font-family: system-ui, sans-serif;
+}
+
+.plan-target { opacity: 0.45; }
+.plan-target.selected { opacity: 0.96; }
+.plan-target-line {
+  stroke: #ff7c6e;
+  stroke-width: 0.11;
+  stroke-dasharray: 0.22 0.18;
+}
+.plan-target-ring {
+  fill: none;
+  stroke: #ff7c6e;
+  stroke-width: 0.1;
+  stroke-dasharray: 0.2 0.12;
+}
+
+.board-cell.routable { cursor: crosshair; }
+.board-cell.routable:hover { background: rgba(255, 216, 107, 0.22); }
+.board-cell.inspectable { cursor: help; }
+.board-cell.blocked { cursor: not-allowed; }
+.board-cell.inspected { outline: 1px solid rgba(255, 255, 255, 0.45); outline-offset: -1px; }
+
+.board-marker.targeted { filter: drop-shadow(0 0 4px #ff6b5b); }
+.board-marker.charging { filter: drop-shadow(0 0 5px #ff9d3b); }
+
+.board-plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(16, 26, 38, 0.72);
+  border: 1px solid rgba(130, 165, 198, 0.28);
+  max-width: 100%;
+}
+
+.board-plan-modes,
+.board-plan-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plan-reaction-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  color: #d6e4f2;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plan-reaction-select {
+  background: #142231;
+  color: #f4dfba;
+  border: 1px solid #48647f;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 0.76rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.plan-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: #f3c4bd;
+  background: rgba(120, 38, 32, 0.35);
+  border: 1px solid rgba(220, 110, 96, 0.45);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.plan-clear-x {
+  border: none;
+  background: transparent;
+  color: #ffd0c9;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.board-plan-hint {
+  flex-basis: 100%;
+  font-size: 0.74rem;
+}
+
+.board-terrain-readout {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(14, 22, 32, 0.55);
+  border: 1px solid rgba(120, 150, 180, 0.2);
+}
+
+.regiment-order-row.selected-row {
+  outline: 1px solid rgba(156, 200, 255, 0.7);
+  background: rgba(58, 111, 176, 0.16);
+}
+
 .board-wrap {
   display: flex;
   flex-direction: column;
@@ -4510,6 +4701,11 @@ body,
   cursor: default;
 }
 
+.board-marker.targetable,
+.board-marker.targetable:not([aria-disabled="true"]) {
+  cursor: crosshair;
+}
+
 .board-marker:focus-visible {
   outline: 2px solid #fff;
 }
@@ -4530,6 +4726,10 @@ body,
 .board-marker.routed {
   opacity: 0.45;
   filter: grayscale(0.7);
+}
+
+.board-marker.concealed {
+  opacity: 0.62;
 }
 
 .board-legend {

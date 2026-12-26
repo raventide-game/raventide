@@ -1,18 +1,33 @@
-import { useEffect, useRef, useState } from "react";
-import { BattleBoard, describeUnit, type BoardMarker } from "./BattleBoard";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BattleBoard, describeUnit, type BoardInteractionMode, type BoardMarker } from "./BattleBoard";
 import { Tooltip } from "./Tooltip";
 import { trapTabFocus } from "./modalShared";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
 import { UnitGlyph } from "./battleIcons";
-import { battleHeadline, concealHidden, frontLines, lineGap, outcomePreview, percent, sceneryFor } from "./battleView";
+import {
+  REACTION_LABELS,
+  battleHeadline,
+  concealHidden,
+  frontLines,
+  lineGap,
+  outcomePreview,
+  percent
+} from "./battleView";
 import {
   BATTLE_DOCTRINES,
+  BOARD_UNIT_STATS,
   GROUP_ORDERS,
+  MAX_WAYPOINTS,
   NAVAL_TACTICS,
   REGIMENT_SPECS,
+  UNIT_REACTIONS,
+  cellAt,
+  cellPassable,
   deployLandBattle,
+  describeCellFeature,
+  generateBattleMap,
   inDeployZone,
   isAmbushing,
   startsHidden,
@@ -32,6 +47,7 @@ import {
   type NavalShipInput,
   type NavalTactic,
   type Season,
+  type UnitReaction,
   type UnlockedShipClass,
   type Warband,
   describeRankProgress
@@ -172,8 +188,8 @@ const LAND_PRESETS: readonly LandPreset[] = [
       { id: "atk-arch-s3", kind: "ARCHERS", count: 60, maxCount: 60, xp: 60, gearTier: 0, order: "FOCUS_RANGED" }
     ],
     defenders: [
-      { id: "def-garr-1", kind: "SPEARMEN", count: 70, maxCount: 80, xp: 40, gearTier: 0, order: "HOLD" },
-      { id: "def-garr-2", kind: "ARCHERS", count: 45, maxCount: 60, xp: 40, gearTier: 0, order: "HOLD" }
+      { id: "def-garr-1", kind: "SPEARMEN", count: 70, maxCount: 80, xp: 40, gearTier: 0, order: "HOLD", x: 20, y: 3, reaction: "HOLD_GROUND" },
+      { id: "def-garr-2", kind: "ARCHERS", count: 45, maxCount: 60, xp: 40, gearTier: 0, order: "HOLD", x: 20, y: 5, reaction: "HOLD_GROUND" }
     ]
   }
 ];
@@ -246,6 +262,9 @@ interface LandBattleContext {
   readonly attackerElevation: number;
   readonly defenderElevation: number;
   readonly riverCrossing: boolean;
+  readonly attackerTerrain?: CombatTerrainKind | undefined;
+  readonly hasRoad?: boolean | undefined;
+  readonly riverBehindDefender?: boolean | undefined;
   readonly isLiveSiege: boolean;
   readonly defenderExhausted: boolean;
   readonly attackerAmbushStance: boolean;
@@ -258,6 +277,9 @@ function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: numbe
       attackerElevation: input.attackerElevation,
       defenderElevation: input.defenderElevation,
       riverCrossing: input.riverCrossing,
+      attackerTerrain: input.attackerTerrain,
+      hasRoad: input.hasRoad,
+      riverBehindDefender: input.riverBehindDefender,
       isLiveSiege: true,
       defenderExhausted: input.defenderExhausted === true,
       attackerAmbushStance: input.attackerAmbushStance === true
@@ -268,6 +290,9 @@ function contextFromLandInput(input: LandBattleInput | null, fallbackSeed: numbe
     attackerElevation: 1,
     defenderElevation: 1,
     riverCrossing: false,
+    attackerTerrain: undefined,
+    hasRoad: false,
+    riverBehindDefender: false,
     isLiveSiege: false,
     defenderExhausted: false,
     attackerAmbushStance: false
@@ -317,6 +342,9 @@ export function BattleModal({
     initialLandInput?.defenders ?? LAND_PRESETS[0]!.defenders
   );
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [boardMode, setBoardMode] = useState<BoardInteractionMode>("deploy");
+  const [routeLimitNotice, setRouteLimitNotice] = useState<string>("");
+  const [replaySelectedId, setReplaySelectedId] = useState<string | null>(null);
 
   // Naval state
   const [navalEnv, setNavalEnv] = useState<NavalEnvironment>("COASTAL_FJORD");
@@ -363,6 +391,10 @@ export function BattleModal({
     setFrameIndex(0);
     setIsPlaying(false);
     setErrorMsg("");
+    setSelectedUnitId(null);
+    setBoardMode("deploy");
+    setRouteLimitNotice("");
+    setReplaySelectedId(null);
     if (initialLandInput) {
       setPresetId("custom-siege");
       setBattleContext(contextFromLandInput(initialLandInput, seed));
@@ -429,6 +461,10 @@ export function BattleModal({
     setDefenderDoctrine(initialLandInput.defenderDoctrine);
     setAttackers(initialLandInput.attackers);
     setDefenders(initialLandInput.defenders);
+    setSelectedUnitId(null);
+    setBoardMode("deploy");
+    setRouteLimitNotice("");
+    setReplaySelectedId(null);
     setLandResult(null);
     setCommittedOutcome(false);
     setFrameIndex(0);
@@ -444,6 +480,9 @@ export function BattleModal({
       attackerElevation: 1,
       defenderElevation: 1,
       riverCrossing: false,
+      attackerTerrain: undefined,
+      hasRoad: false,
+      riverBehindDefender: false,
       isLiveSiege: false,
       defenderExhausted: false,
       attackerAmbushStance: false
@@ -455,6 +494,10 @@ export function BattleModal({
     setDefenderDoctrine(preset.defenderDoctrine);
     setAttackers(applyPlayerGearTier(preset.attackers, playerGearTier));
     setDefenders(preset.defenders);
+    setSelectedUnitId(null);
+    setBoardMode("deploy");
+    setRouteLimitNotice("");
+    setReplaySelectedId(null);
     setLandResult(null);
     setCommittedOutcome(false);
     setFrameIndex(0);
@@ -477,6 +520,9 @@ export function BattleModal({
       attackerElevation: 1,
       defenderElevation: 1,
       riverCrossing: false,
+      attackerTerrain: undefined,
+      hasRoad: false,
+      riverBehindDefender: false,
       isLiveSiege: false,
       defenderExhausted: false,
       attackerAmbushStance: false
@@ -498,6 +544,10 @@ export function BattleModal({
       })))
     );
     setDefenders(LAND_PRESETS[1]!.defenders);
+    setSelectedUnitId(null);
+    setBoardMode("deploy");
+    setRouteLimitNotice("");
+    setReplaySelectedId(null);
     setLandResult(null);
     setCommittedOutcome(false);
     setFrameIndex(0);
@@ -514,6 +564,94 @@ export function BattleModal({
     setAttackers((prev) => prev.map((r) => (r.id === regId ? { ...r, order } : r)));
   };
 
+  const updateRegimentReaction = (regId: string, reaction: UnitReaction | undefined): void => {
+    setAttackers((prev) =>
+      prev.map((r) => {
+        if (r.id !== regId) return r;
+        if (reaction === undefined) {
+          const { reaction: _old, ...rest } = r;
+          return rest;
+        }
+        return { ...r, reaction };
+      })
+    );
+  };
+
+  const selectUnit = (id: string | null): void => {
+    setSelectedUnitId(id);
+    setRouteLimitNotice("");
+  };
+
+  const toggleSelectedWaypoint = (x: number, y: number): void => {
+    if (!selectedUnitId || mustCommitLiveResult) return;
+    const active = attackers.find((r) => r.id === selectedUnitId);
+    if (!active) return;
+    const current = active.waypoints ?? [];
+    const idx = current.findIndex((p) => p.x === x && p.y === y);
+    if (idx < 0 && current.length >= MAX_WAYPOINTS) {
+      setRouteLimitNotice("Max 4 waypoints reached — click an existing waypoint to remove it.");
+      return;
+    }
+    setRouteLimitNotice("");
+    setAttackers((prev) =>
+      prev.map((r) => {
+        if (r.id !== selectedUnitId) return r;
+        const cur = r.waypoints ?? [];
+        const existing = cur.findIndex((p) => p.x === x && p.y === y);
+        const next =
+          existing >= 0
+            ? [...cur.slice(0, existing), ...cur.slice(existing + 1)]
+            : [...cur, { x, y }];
+        if (next.length === 0) {
+          const { waypoints: _w, ...rest } = r;
+          return rest;
+        }
+        return { ...r, waypoints: next };
+      })
+    );
+  };
+
+  const clearSelectedRoute = (): void => {
+    if (!selectedUnitId || mustCommitLiveResult) return;
+    setRouteLimitNotice("");
+    setAttackers((prev) =>
+      prev.map((r) => {
+        if (r.id !== selectedUnitId) return r;
+        const { waypoints: _w, ...rest } = r;
+        return rest;
+      })
+    );
+  };
+
+  const toggleSelectedTarget = (enemyId: string): void => {
+    if (!selectedUnitId || mustCommitLiveResult) return;
+    setAttackers((prev) =>
+      prev.map((r) => {
+        if (r.id !== selectedUnitId) return r;
+        if (r.targetId === enemyId) {
+          const { targetId: _t, ...rest } = r;
+          return rest;
+        }
+        return { ...r, targetId: enemyId };
+      })
+    );
+  };
+
+  const clearSelectedTarget = (): void => {
+    if (!selectedUnitId || mustCommitLiveResult) return;
+    setAttackers((prev) =>
+      prev.map((r) => {
+        if (r.id !== selectedUnitId) return r;
+        const { targetId: _t, ...rest } = r;
+        return rest;
+      })
+    );
+  };
+
+  const riverBehindDefender = Boolean(
+    battleContext.riverBehindDefender ||
+      (battleContext.isLiveSiege && !battleContext.riverCrossing && liveSiegeMeta?.river === true)
+  );
   const plannedInput: LandBattleInput = {
     seed: battleContext.seed >>> 0,
     terrain,
@@ -528,8 +666,36 @@ export function BattleModal({
     attackers,
     defenders,
     ...(battleContext.defenderExhausted ? { defenderExhausted: true } : {}),
-    ...(battleContext.attackerAmbushStance ? { attackerAmbushStance: true } : {})
+    ...(battleContext.attackerAmbushStance ? { attackerAmbushStance: true } : {}),
+    ...(battleContext.attackerTerrain ? { attackerTerrain: battleContext.attackerTerrain } : {}),
+    ...(battleContext.hasRoad ? { hasRoad: true } : {}),
+    ...(riverBehindDefender ? { riverBehindDefender: true } : {})
   };
+  const battleMap = useMemo(
+    () =>
+      generateBattleMap({
+        seed: battleContext.seed >>> 0,
+        terrain,
+        attackerElevation: battleContext.attackerElevation,
+        defenderElevation: battleContext.defenderElevation,
+        riverCrossing: battleContext.riverCrossing,
+        fortificationPct,
+        ...(battleContext.attackerTerrain ? { attackerTerrain: battleContext.attackerTerrain } : {}),
+        ...(battleContext.hasRoad ? { hasRoad: true } : {}),
+        ...(riverBehindDefender ? { riverBehindDefender: true } : {})
+      }),
+    [
+      battleContext.seed,
+      terrain,
+      battleContext.attackerElevation,
+      battleContext.defenderElevation,
+      battleContext.riverCrossing,
+      fortificationPct,
+      battleContext.attackerTerrain,
+      battleContext.hasRoad,
+      riverBehindDefender
+    ]
+  );
   const enemyHidden = battleContext.isLiveSiege && startsHidden(plannedInput, 1);
   const landInput: LandBattleInput = enemyHidden
     ? { ...plannedInput, defenders: defenders.map(({ x: _x, y: _y, ...r }) => r) }
@@ -546,18 +712,31 @@ export function BattleModal({
     ...attackers.map((r) => [r.id, { side: 0, kind: r.kind, maxCount: r.maxCount }] as const),
     ...defenders.map((r) => [r.id, { side: 1, kind: r.kind, maxCount: r.maxCount }] as const)
   ]);
-  const scenery = sceneryFor(terrain, {
-    riverCrossing: battleContext.riverCrossing,
-    walls: fortificationPct > 0,
-    river: battleContext.isLiveSiege && liveSiegeMeta?.river === true,
-    elevation: [battleContext.attackerElevation, battleContext.defenderElevation]
-  });
   const deployMarkers: readonly BoardMarker[] = deployed
     ? [
-        ...deployed.attackers.map((r) => ({ id: r.id, side: 0 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count, maxCount: r.maxCount })),
+        ...deployed.attackers.map((r) => ({
+          id: r.id,
+          side: 0 as const,
+          kind: r.kind,
+          x: r.x ?? 0,
+          y: r.y ?? 0,
+          count: r.count,
+          maxCount: r.maxCount,
+          waypoints: r.waypoints,
+          targetId: enemyHidden ? undefined : r.targetId,
+          reaction: r.reaction
+        })),
         ...(enemyHidden
           ? []
-          : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count, maxCount: r.maxCount })))
+          : deployed.defenders.map((r) => ({
+              id: r.id,
+              side: 1 as const,
+              kind: r.kind,
+              x: r.x ?? 0,
+              y: r.y ?? 0,
+              count: r.count,
+              maxCount: r.maxCount
+            })))
       ]
     : [];
   const hiddenEnemyIds = new Set(
@@ -572,10 +751,35 @@ export function BattleModal({
   ).flatMap((u) => {
     const info = kindById.get(u.id);
     return info
-      ? [{ id: u.id, side: info.side, kind: info.kind, x: u.x, y: u.y, count: u.count, maxCount: info.maxCount, action: u.action, target: u.target, routed: u.routed }]
+      ? [
+          {
+            id: u.id,
+            side: info.side,
+            kind: info.kind,
+            x: u.x,
+            y: u.y,
+            count: u.count,
+            maxCount: info.maxCount,
+            action: u.action,
+            target: u.target,
+            routed: u.routed,
+            concealed: u.concealed,
+            charging: u.charging
+          }
+        ]
       : [];
   });
   const selectedMarker = deployMarkers.find((m) => m.id === selectedUnitId) ?? null;
+  const selectedAttacker = attackers.find((r) => r.id === selectedUnitId) ?? null;
+  const selectedTargetInfo =
+    selectedAttacker?.targetId && !enemyHidden ? kindById.get(selectedAttacker.targetId) : undefined;
+  const selectedAnchor =
+    selectedAttacker?.waypoints && selectedAttacker.waypoints.length > 0
+      ? selectedAttacker.waypoints[selectedAttacker.waypoints.length - 1]!
+      : selectedMarker
+        ? { x: selectedMarker.x, y: selectedMarker.y }
+        : null;
+  const selectedAnchorFeat = selectedAnchor ? cellAt(battleMap, selectedAnchor.x, selectedAnchor.y) : null;
   const gap = lineGap(deployMarkers);
   const preview = outcomePreview(landInput, enemyHidden);
 
@@ -611,6 +815,7 @@ export function BattleModal({
     try {
       const res = sim.simulateLandBattle(landInput);
       setLandResult(res);
+      setReplaySelectedId(null);
       setCommittedOutcome(false);
       setFrameIndex(0);
       setIsPlaying(true);
@@ -825,6 +1030,9 @@ export function BattleModal({
                 </div>
                 <div className="battle-env-strip">
                   <span>Terrain: <strong>{terrain}</strong></span>
+                  {battleContext.attackerTerrain && battleContext.attackerTerrain !== terrain && (
+                    <span>Approach: <strong>{battleContext.attackerTerrain}</strong></span>
+                  )}
                   <span>Fortification: <strong>+{fortificationPct}%</strong></span>
                   <span>Defender Ration Penalty: <strong>-{defenderRationPenaltyPct}%</strong></span>
                   {!battleContext.isLiveSiege && (
@@ -832,7 +1040,18 @@ export function BattleModal({
                       Clan Gear: <strong>T{playerGearTier}</strong>
                     </span>
                   )}
-                  {battleContext.riverCrossing && <span><strong>River Crossing (-20% Atk)</strong></span>}
+                  {battleContext.riverCrossing && <span><strong>River Crossing (Fords -18% Atk)</strong></span>}
+                  {battleContext.hasRoad && <span><strong>Road / Bridge</strong></span>}
+                  {battleContext.attackerElevation !== battleContext.defenderElevation && (
+                    <span>
+                      Elevation:{" "}
+                      <strong>
+                        {battleContext.attackerElevation > battleContext.defenderElevation
+                          ? "Attacker High Ground"
+                          : "Defender High Ground"}
+                      </strong>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -856,16 +1075,46 @@ export function BattleModal({
 
                   <div className="hud-section-label">Attacker Regiments &amp; Group Orders</div>
                   <div className="regiment-order-list">
-                    {attackers.map((reg) => (
-                      <div key={reg.id} className="regiment-order-row" data-testid={`atk-reg-${reg.id}`}>
+                    {attackers.map((reg) => {
+                      const planTags = [
+                        reg.reaction ? REACTION_LABELS[reg.reaction].short : "",
+                        reg.waypoints && reg.waypoints.length > 0 ? `Route (${reg.waypoints.length})` : "",
+                        reg.targetId && !enemyHidden && kindById.get(reg.targetId)
+                          ? `Target: ${REGIMENT_SPECS[kindById.get(reg.targetId)!.kind].label}`
+                          : ""
+                      ].filter(Boolean);
+                      return (
+                      <div
+                        key={reg.id}
+                        className={`regiment-order-row ${selectedUnitId === reg.id ? "selected-row" : ""}`}
+                        data-testid={`atk-reg-${reg.id}`}
+                        tabIndex={0}
+                        onClick={() => selectUnit(reg.id)}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            selectUnit(reg.id);
+                          }
+                        }}
+                      >
                         <div>
                           <Tooltip content={attackerRegimentTip(reg.id)}>
-                            <div className="building-name" tabIndex={0}>
+                            <div
+                              className="building-name"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  selectUnit(reg.id);
+                                }
+                              }}
+                            >
                               {REGIMENT_SPECS[reg.kind].label} ({reg.count}/{reg.maxCount})
                             </div>
                           </Tooltip>
                           <div className="building-meta">
                             {describeRankProgress(reg.xp).label} · Gear T{reg.gearTier}
+                            {planTags.length > 0 ? ` · ${planTags.join(" · ")}` : ""}
                           </div>
                         </div>
                         <div className="hud-chip-row">
@@ -876,7 +1125,10 @@ export function BattleModal({
                               className={`hud-chip ${reg.order === ord ? "active" : ""}`}
                               data-testid={`order-${reg.id}-${ord}`}
                               title={ORDER_LABELS[ord].hint}
-                              onClick={() => updateRegimentOrder(reg.id, ord)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateRegimentOrder(reg.id, ord);
+                              }}
                             >
                               {ORDER_LABELS[ord].name}
                             </button>
@@ -886,7 +1138,8 @@ export function BattleModal({
                           {ORDER_LABELS[reg.order].hint}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -942,7 +1195,7 @@ export function BattleModal({
               </div>
 
               <div className="settlement-section" data-testid="deploy-board-section">
-                <div className="hud-section-label">Battlefield · Deploy Your Regiments</div>
+                <div className="hud-section-label">Battlefield · Deploy, Plan Routes &amp; Reactions</div>
                 {gap !== null && (
                   <div className="building-meta" data-testid="board-gap">
                     Closest lines are {gap} cells apart.
@@ -950,19 +1203,143 @@ export function BattleModal({
                 )}
                 <BattleBoard
                   markers={deployMarkers}
-                  scenery={scenery}
+                  battleMap={battleMap}
+                  terrain={terrain}
+                  season={season}
+                  riverBehindDefender={riverBehindDefender}
                   fronts={frontLines(attackerAmbush, isAmbushing(terrain, defenderDoctrine), !enemyHidden)}
                   selectedId={selectedUnitId}
+                  mode={boardMode}
                   {...(mustCommitLiveResult
                     ? {}
                     : {
                         canPlace: (x: number, y: number) =>
                           inDeployZone(0, attackerAmbush, x, y) &&
+                          cellPassable(cellAt(battleMap, x, y)) &&
                           !deployMarkers.some((m) => m.side === 1 && m.x === x && m.y === y),
-                        onSelect: setSelectedUnitId,
-                        onPlace: placeSelectedUnit
+                        onSelect: selectUnit,
+                        onPlace: placeSelectedUnit,
+                        onToggleWaypoint: toggleSelectedWaypoint,
+                        ...(enemyHidden ? {} : { onSelectTarget: toggleSelectedTarget })
                       })}
                 />
+                {!mustCommitLiveResult && (
+                  <div className="board-plan-bar" data-testid="board-plan-bar">
+                    <div className="board-plan-modes">
+                      <button
+                        type="button"
+                        className={`hud-chip ${boardMode === "deploy" ? "active" : ""}`}
+                        data-testid="board-mode-deploy"
+                        aria-pressed={boardMode === "deploy"}
+                        onClick={() => {
+                          setBoardMode("deploy");
+                          setRouteLimitNotice("");
+                        }}
+                      >
+                        Deploy
+                      </button>
+                      <button
+                        type="button"
+                        className={`hud-chip ${boardMode === "route" ? "active" : ""}`}
+                        data-testid="board-mode-route"
+                        aria-pressed={boardMode === "route"}
+                        disabled={!selectedAttacker}
+                        onClick={() => {
+                          setBoardMode("route");
+                          setRouteLimitNotice("");
+                        }}
+                      >
+                        Route ({selectedAttacker?.waypoints?.length ?? 0}/{MAX_WAYPOINTS})
+                      </button>
+                      <button
+                        type="button"
+                        className={`hud-chip ${boardMode === "inspect" ? "active" : ""}`}
+                        data-testid="board-mode-inspect"
+                        aria-pressed={boardMode === "inspect"}
+                        onClick={() => {
+                          setBoardMode("inspect");
+                          setRouteLimitNotice("");
+                        }}
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                    {selectedAttacker ? (
+                      <div className="board-plan-controls">
+                        <label className="plan-reaction-label">
+                          <span>Reaction:</span>
+                          <select
+                            className="plan-reaction-select"
+                            data-testid="unit-reaction-select"
+                            value={selectedAttacker.reaction ?? ""}
+                            onChange={(e) =>
+                              updateRegimentReaction(
+                                selectedAttacker.id,
+                                e.target.value ? (e.target.value as UnitReaction) : undefined
+                              )
+                            }
+                          >
+                            <option value="">Default (Follow Order)</option>
+                            {UNIT_REACTIONS.map((rx) => (
+                              <option key={rx} value={rx}>
+                                {REACTION_LABELS[rx].name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {!enemyHidden && (
+                          <span className="plan-target-chip" data-testid="unit-target-chip">
+                            {selectedTargetInfo ? (
+                              <>
+                                Target: <strong>{REGIMENT_SPECS[selectedTargetInfo.kind].label}</strong>
+                                <button
+                                  type="button"
+                                  className="plan-clear-x"
+                                  data-testid="clear-target-btn"
+                                  aria-label="Clear target"
+                                  onClick={clearSelectedTarget}
+                                >
+                                  ×
+                                </button>
+                              </>
+                            ) : (
+                              "Tap enemy to target"
+                            )}
+                          </span>
+                        )}
+                        {(selectedAttacker.waypoints?.length ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            className="hud-chip"
+                            data-testid="clear-route-btn"
+                            onClick={clearSelectedRoute}
+                          >
+                            Clear route
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="building-meta">Select one of your regiments to plot routes, pick a target, or set its reaction.</span>
+                    )}
+                    {selectedAttacker?.reaction && (
+                      <div className="building-meta board-plan-hint" data-testid="unit-reaction-hint">
+                        {REACTION_LABELS[selectedAttacker.reaction].hint}
+                        {selectedAttacker.reaction === "AMBUSH_WAIT" &&
+                          selectedAnchorFeat !== "WOODS" &&
+                          selectedAnchorFeat !== "DENSE_WOODS" &&
+                          " (Tip: place or route into Woods/Dense Woods for concealment bonus.)"}
+                        {selectedAttacker.reaction === "CHARGE_IN_REACH" &&
+                          BOARD_UNIT_STATS[selectedAttacker.kind].ranged &&
+                          " (Note: ranged units keep shooting and only charge if out of arrows.)"}
+                      </div>
+                    )}
+                    {routeLimitNotice && (
+                      <div className="building-meta board-plan-hint" data-testid="route-limit-notice" role="status">
+                        {routeLimitNotice}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="board-legend">
                   <span><i className="legend-swatch own" /> Yours</span>
                   <span><i className="legend-swatch enemy" /> {enemyHidden ? "Enemy (hidden)" : "Enemy (scouted)"}</span>
@@ -972,7 +1349,7 @@ export function BattleModal({
                 </div>
                 <div className="building-meta" data-testid="board-unit-info">
                   {selectedMarker
-                    ? describeUnit(deployMarkers, selectedMarker)
+                    ? describeUnit(deployMarkers, selectedMarker, battleMap)
                     : "Tap or drag one of your regiments, then tap a shaded cell to place it."}
                 </div>
                 {enemyHidden && (
@@ -1296,7 +1673,40 @@ export function BattleModal({
                   </div>
                 )}
 
-                {tab === "land" && <BattleBoard markers={replayMarkers} scenery={scenery} selectedId={null} />}
+                {tab === "land" && (
+                  <>
+                    <BattleBoard
+                      markers={replayMarkers}
+                      battleMap={battleMap}
+                      terrain={terrain}
+                      season={season}
+                      riverBehindDefender={riverBehindDefender}
+                      selectedId={null}
+                      inspectedUnitId={replaySelectedId}
+                      mode="inspect"
+                      onInspectUnit={setReplaySelectedId}
+                    />
+                    {(() => {
+                      const inspected = replayMarkers.find((m) => m.id === replaySelectedId);
+                      if (!inspected) return null;
+                      const feat = describeCellFeature(cellAt(battleMap, inspected.x, inspected.y), terrain);
+                      const statusParts = [
+                        `${inspected.side === 0 ? "Your" : "Enemy"} ${REGIMENT_SPECS[inspected.kind].label}`,
+                        `${inspected.count}/${inspected.maxCount} (${percent(inspected.count, inspected.maxCount)}%)`,
+                        inspected.action ? inspected.action.toLowerCase() : "idle",
+                        feat.label,
+                        inspected.concealed ? "concealed" : "",
+                        inspected.charging ? "charging" : "",
+                        inspected.routed ? "routed" : ""
+                      ].filter(Boolean);
+                      return (
+                        <div className="board-terrain-readout building-meta" data-testid="replay-unit-readout">
+                          {statusParts.join(" · ")}
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
 
                 <div className="battle-two-col">
                   <div className="metric-card">
