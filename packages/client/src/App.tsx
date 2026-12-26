@@ -1221,7 +1221,7 @@ export function App() {
     const markers = minimapWarbandMarkers(
       gameState.warbands,
       hexMap,
-      fogEnabled ? playerVisibility.tiers : null,
+      fogEnabled ? playerVisibility : null,
       activeFactionId
     );
     canvasHostRef.current

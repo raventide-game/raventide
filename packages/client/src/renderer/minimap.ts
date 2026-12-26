@@ -1,5 +1,5 @@
-import type { HexMap, Settlement, TerrainType, Village, Warband } from "@raventide/engine";
-import { isWaterTerrain, VISIBILITY_VISIBLE } from "@raventide/engine";
+import type { FactionVisibility, HexMap, Settlement, TerrainType, Village, Warband } from "@raventide/engine";
+import { isWarbandVisibleToFaction, isWaterTerrain, VISIBILITY_VISIBLE } from "@raventide/engine";
 import { computeTerritoryOwners } from "./territory";
 import type { TerrainField } from "./terrainMath";
 import { factionPalette } from "./warbandRenderer";
@@ -52,17 +52,26 @@ export function minimapUnexploredColor(tileIndex: number): number {
 export function minimapWarbandMarkers(
   warbands: readonly Warband[],
   hexMap: HexMap,
-  tiers: Uint8Array | null,
+  visibility: FactionVisibility | null,
   viewerFactionId: string
 ): MinimapMarker[] {
   return warbands
-    .filter(
-      (w) =>
-        w.factionId === viewerFactionId ||
-        tiers === null ||
-        tiers[hexMap.getTileIndex(w.coord.q, w.coord.r)] === VISIBILITY_VISIBLE
-    )
+    .filter((w) => visibility === null || isWarbandVisibleToFaction(hexMap, w, viewerFactionId, visibility))
     .map((w) => ({ factionId: w.factionId, coord: w.coord }));
+}
+
+export function minimapTileOwners(
+  hexMap: HexMap,
+  settlements: readonly Settlement[],
+  tiers: Uint8Array | null
+): Array<string | null> {
+  const visible = (idx: number) => tiers === null || tiers[idx] === VISIBILITY_VISIBLE;
+  const seats = settlements.filter((s) => visible(hexMap.getTileIndex(s.coord.q, s.coord.r)));
+  return computeTerritoryOwners(hexMap, seats).map((owner, idx) => (visible(idx) ? owner : null));
+}
+
+export function minimapSeatColor(factionId: string, tier: number | null): number {
+  return tier === null || tier === VISIBILITY_VISIBLE ? factionPalette(factionId).accent : VILLAGE_MINIMAP_COLOUR;
 }
 
 export function minimapTerrainColor(terrain: TerrainType): number {
@@ -126,6 +135,7 @@ export function createMinimap(
   };
   const canvas = document.createElement("canvas");
   canvas.className = "map-minimap";
+  canvas.id = "map-minimap";
   const { offsetX, offsetY } = layout(extent, MINIMAP_PIXELS);
   const cropX = Math.floor(offsetX);
   const cropY = Math.floor(offsetY);
@@ -188,10 +198,7 @@ export function createMinimap(
     villages: readonly Village[]
   ): void => {
     if (!baseCtx) return;
-    const owners = computeTerritoryOwners(
-      field.hexMap,
-      settlements.map((s) => ({ id: s.id, factionId: s.factionId, coord: s.coord, isCapital: s.isCapital }))
-    );
+    const owners = minimapTileOwners(field.hexMap, settlements, tiers);
     baseCtx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
     const size = tileSize();
     const half = size / 2;
@@ -201,7 +208,7 @@ export function createMinimap(
       const owner = owners[i];
       const unexplored = tiers !== null && (tiers[i] ?? 0) === 0;
       let colour = unexplored ? minimapUnexploredColor(i) : minimapTerrainColor(tile.terrain);
-      if (owner && !unexplored) {
+      if (owner) {
         colour = mixColour(colour, factionPalette(owner).primary, 0.6);
       }
       baseCtx.fillStyle = cssColour(colour);
@@ -211,7 +218,7 @@ export function createMinimap(
       const idx = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
       const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
-      baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
+      baseCtx.fillStyle = cssColour(minimapSeatColor(s.factionId, tiers === null ? null : tiers[idx]!));
       baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
     }
     for (const v of villages) {
@@ -241,6 +248,7 @@ export function createMinimap(
   toggle.type = "button";
   toggle.className = "map-minimap-toggle";
   toggle.dataset["testid"] = "minimap-toggle";
+  toggle.setAttribute("aria-controls", canvas.id);
   const setCollapsed = (collapsed: boolean): void => {
     frame.classList.toggle("collapsed", collapsed);
     toggle.textContent = collapsed ? "Show map" : "Hide map";
