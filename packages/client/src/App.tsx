@@ -4483,10 +4483,9 @@ export function App() {
               const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
               const seaIcedNow = isSeaIced(gameState);
               const raidHold = gameState.settlements.find((s) => s.id === selectedRaid?.settlementId);
+              const raidTier = raidHold && playerVisibility.tiers[hexMap.getTileIndex(raidHold.coord.q, raidHold.coord.r)];
               const raidCoord =
-                raidHold &&
-                (!fogEnabled ||
-                  playerVisibility.tiers[hexMap.getTileIndex(raidHold.coord.q, raidHold.coord.r)] !== 0)
+                raidHold && (!fogEnabled || (raidTier !== undefined && raidTier !== 0))
                   ? raidHold.coord
                   : null;
               return (
