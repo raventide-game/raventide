@@ -1661,10 +1661,6 @@ body,
   height: 12px;
 }
 
-.tree-node-card.unlocked .tree-state-badge {
-  color: #8ee89f;
-}
-
 .tree-node-card.ready .tree-state-badge {
   color: #f4c462;
 }
@@ -3408,7 +3404,8 @@ body,
 }
 
 .app-shell:has(.main-menu) > :is(.top-band, .first-turn-guide, .hud-panel, .hud-bottom-bar, .turn-report),
-.app-shell:has(.main-menu) .canvas-host > :not(canvas) {
+.app-shell:has(.main-menu) .canvas-host > :not(canvas),
+.app-shell:has(.main-menu) :is(.coalition-banner, .hover-card, .victory-overlay) {
   visibility: hidden;
 }
 
@@ -3552,6 +3549,13 @@ body,
 
   .map-minimap-frame.collapsed .map-minimap {
     display: none;
+  }
+}
+
+@media (max-width: 779.98px) and (max-height: 500px) {
+  .map-minimap {
+    max-width: 96px;
+    max-height: 72px;
   }
 }
 
@@ -3946,6 +3950,37 @@ body,
   .band-actions {
     flex-wrap: wrap;
     justify-content: center;
+  }
+}
+
+@media (max-width: 479.98px) {
+  .band-income {
+    display: none;
+  }
+
+  .band-res .ui-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .band-res {
+    gap: 2px;
+    padding: 3px;
+  }
+}
+
+@media (max-width: 319.98px) {
+  .band-res {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 2px;
+    font-size: 0.7rem;
+    line-height: 1.1;
+  }
+
+  .band-progress-compact {
+    display: inline-flex;
   }
 }
 
