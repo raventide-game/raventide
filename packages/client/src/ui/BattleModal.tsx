@@ -83,9 +83,9 @@ const DOCTRINE_LABELS: Readonly<Record<BattleDoctrine, { readonly name: string; 
 
 const ORDER_LABELS: Readonly<Record<GroupOrder, { readonly name: string; readonly hint: string }>> = {
   SKIRMISH: { name: "Skirmish", hint: "Shoot 8% harder and take fewer arrow losses while out of melee. Backs away faster." },
-  FOCUS_RANGED: { name: "Focus Ranged", hint: "Targets enemy archers and scouts first." },
+  FOCUS_RANGED: { name: "Focus Ranged", hint: "Attacks enemy archers and scouts first." },
   HOLD: { name: "Hold", hint: "Stays in place until hit by arrows it cannot answer. Takes fewer losses, moves slower." },
-  FLANK: { name: "Flank", hint: "Advances on the nearest enemy and hits 16% harder in melee." }
+  FLANK: { name: "Engage", hint: "Advances on the nearest enemy and hits 16% harder in melee." }
 };
 
 const PHASE_HELP: Readonly<Record<string, string>> = {

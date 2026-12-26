@@ -285,11 +285,11 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
 - **Tick-Based Resolution (up to 40 ticks)**: In each tick, each regiment picks the nearest enemy, moves, shoots or fights. Speed sets the cells per tick. Archers shoot up to 7 cells and Scouts up to 4 cells. Melee happens only between adjacent cells. A hit from the side or the rear of the target gets a flank bonus. A regiment that routs lowers the morale of friendly regiments within 2 cells. Routed regiments flee to their own board edge. The sim keeps armor vs pierce, stamina, morale, terrain, elevation, river crossing, gear tier and soldier XP ranks. Each replay frame stores the cell, count and state of every regiment.
 - **Forest Ambush on the Board**: In Dense Forest, the side with the *Forest Ambush* doctrine can deploy anywhere outside the enemy zone. Its markers stay hidden until they come within 2 cells of an enemy. If the other side has Scouts, the markers are not hidden. The other side shoots no opening volley.
 - **Battle Screen**: Before the fight, the player drags or taps own markers inside the own deploy zone. The screen shows the move range, the bow range and the distance to the nearest enemy. Enemy markers show only if the player sees the enemy warband on the map. Each doctrine, order and phase has a short plain-language explanation. The replay moves the markers on the board. A live battle does not let the player pick the enemy doctrine.
-- **Group Orders**: Each regiment has one order: *Skirmish*, *Focus Ranged*, *Hold* or *Flank*. Your regiments start with a default order:
+- **Group Orders**: Each regiment has one order: *Skirmish*, *Focus Ranged*, *Hold* or *Engage*. *Engage* advances on the nearest enemy and hits harder in melee. It does not move to the side or the rear on purpose. Your regiments start with a default order:
   - Archers and Raven Scouts: *Skirmish*.
   - Fyrd Spearmen: *Hold*.
-  - All other regiments: *Flank*.
-  - If each of your regiments would hold, they all get *Flank*. An army that only holds does not attack.
+  - All other regiments: *Engage*.
+  - If each of your regiments would hold, they all get *Engage*. An army that only holds does not attack.
 - **Field Attack**: A warband with movement points left can attack an adjacent hostile warband that it can see. In single player, the attack opens the battle screen. The enemy picks its doctrine and deployment from its bot personality. The siege assault and Sally Out screens use the same rule for the bot side. In multiplayer, the attack is a command that the engine resolves with auto-resolve, so no peer sends a battle result. The client remembers the last board cell of each regiment in local storage and uses it as the start position in the next battle. A remembered cell outside the deploy zone is dropped.
 - **Naval Battles**: Ship class speed/hull (*Karve / Knarr / Drakkar*), coastal vs open sea, tactics (*Arrow Exchange*, *Ramming Run*, *Grapple & Board* using embarked warriors).
 - **Auto-Resolve**: Bots do not use the tick simulator. The engine resolves their battles from unit count, gear, fortification, height, river crossing, rations and a seeded roll of plus or minus 15%.
@@ -312,7 +312,7 @@ Implemented inside **`packages/sim-wasm` (Rust)** using **deterministic integer 
   - Rivals of a Resist & Fight Zealot are Christian and Syncretic factions.
   - A Zealot on the Old Ways or the Syncretic path has no faith rival.
 - **Bot Battles**: A bot attacks an adjacent hostile warband on land if its strength ratio is high enough. The ratios are Berserker 1.0, Zealot 1.2, Steadfast 1.25, Merchant 1.3 and Cunning 1.3.
-- **Bot Defense**: A defending bot holds a Shield Wall. Berserker and Zealot bots are aggressive. On defense they keep their Wedge Charge and flank orders. A Cunning bot in dense forest uses Forest Ambush, with hold orders on defense.
+- **Bot Defense**: A defending bot holds a Shield Wall. Berserker and Zealot bots are aggressive. On defense they keep their Wedge Charge and Engage orders. A Cunning bot in dense forest uses Forest Ambush, with hold orders on defense.
 - **Bot Sallies**: An aggressive bot does not wait out a siege. It sallies out of a besieged hold if its garrison ratio reaches its battle ratio. It plans the sally after its other orders. It does not sally in these cases:
   - A garrison warband drills, has orders, or is in another battle.
   - The besieger has orders or is in another battle.

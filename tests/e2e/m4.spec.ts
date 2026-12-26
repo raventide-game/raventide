@@ -42,6 +42,7 @@ test("M4 client tactical battle flow: deploy and preview, forest ambush, tick re
   await expect(page.getByTestId("atk-doctrine-HIT_AND_RUN")).toHaveClass(/active/);
   await page.getByTestId("order-atk-arch-1-SKIRMISH").click();
   await expect(page.getByTestId("order-hint-atk-arch-1")).toContainText("Shoot 8% harder");
+  await expect(page.getByTestId("order-atk-arch-1-FLANK")).toHaveText("Engage");
 
   // Deploy the archers on the 2D board: select, read range info, place on a deploy-zone cell
   const archers = page.getByTestId("board-unit-atk-arch-1");
