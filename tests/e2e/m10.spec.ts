@@ -158,6 +158,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await expect(page.getByTestId("undo-btn")).toHaveAttribute("aria-disabled", "true");
 
+  await expect(page.getByTestId("band-income-silver")).toBeAttached();
   const startTreasury = await page.getByTestId("treasury-bar").textContent();
 
   await openBandPanel(page, "holds");
