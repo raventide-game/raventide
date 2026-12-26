@@ -94,7 +94,7 @@ describe("MERGE_WARBANDS", () => {
     expect(applyTurnBatch(base, { turn: base.turn, commands: [merge()] }, map).state.warbands.some((w) => w.id === SCOUT)).toBe(false);
 
     const reveal = (command: unknown): unknown => ({
-      protocolVersion: 5,
+      protocolVersion: 6,
       roomId: "ROOM01",
       type: "TURN_REVEAL",
       turn: 1,
