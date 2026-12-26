@@ -295,11 +295,16 @@ export {
 } from "./systems/economy.js";
 export {
   BATTLE_DOCTRINES,
+  CELL_FEATURES,
   GROUP_ORDERS,
   NAVAL_TACTICS,
   SHIP_CLASSES,
+  UNIT_REACTIONS,
   type BattleDoctrine,
+  type BattleMap,
   type BattleWinner,
+  type BoardPoint,
+  type CellFeature,
   type CombatRegimentInput,
   type CombatTerrainKind,
   type DistanceBand,
@@ -316,14 +321,28 @@ export {
   type ReplayFrame,
   type ShipClass,
   type UnitAction,
-  type UnitFrame
+  type UnitFrame,
+  type UnitReaction
 } from "./combat/types.js";
+export {
+  CELL_FEATURE_INFO,
+  cellAt,
+  cellBlocksLos,
+  cellIdx,
+  cellPassable,
+  describeCellFeature,
+  generateBattleMap,
+  hasBattleLineOfSight,
+  type BattleMapSpec,
+  type CellFeatureInfo
+} from "./combat/boardMap.js";
 export {
   ATK_ZONE_MAX_X,
   BOARD_H,
   BOARD_UNIT_STATS,
   BOARD_W,
   DEF_ZONE_MIN_X,
+  MAX_WAYPOINTS,
   cellDistance,
   cellsPerTick,
   deployLandBattle,

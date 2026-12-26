@@ -7,6 +7,7 @@ use std::ptr;
 
 use abi::{alloc_bytes, alloc_framed_ok, dealloc_bytes, pack_frame, STATUS_ERR, STATUS_OK};
 use combat::land::simulate_land_battle;
+use combat::map::{generate_battle_map, BattleMapSpec};
 use combat::naval::simulate_naval_battle;
 use combat::types::{LandBattleInput, NavalBattleInput};
 use combat::MAX_COMBAT_REQ_BYTES;
@@ -138,6 +139,27 @@ pub unsafe extern "C" fn rw_save_decrypt(save_ptr: *const u8, save_len: usize) -
             frame_ptr
         }
         Err(msg) => pack_frame(STATUS_ERR, msg.as_bytes()),
+    }
+}
+
+/// Generates the deterministic 24x12 tactical battlefield terrain grid from JSON BattleMapSpec.
+#[no_mangle]
+pub unsafe extern "C" fn rw_combat_generate_map(req_ptr: *const u8, req_len: usize) -> *mut u8 {
+    if req_ptr.is_null() {
+        return pack_frame(STATUS_ERR, b"null pointer passed to rw_combat_generate_map");
+    }
+    if req_len == 0 || req_len > MAX_COMBAT_REQ_BYTES {
+        return pack_frame(STATUS_ERR, b"invalid battle map request length");
+    }
+    let raw = std::slice::from_raw_parts(req_ptr, req_len);
+    let spec: BattleMapSpec = match serde_json::from_slice(raw) {
+        Ok(v) => v,
+        Err(e) => return pack_frame(STATUS_ERR, format!("invalid battle map input: {e}").as_bytes()),
+    };
+    let map = generate_battle_map(&spec);
+    match serde_json::to_vec(&map) {
+        Ok(bytes) => pack_frame(STATUS_OK, &bytes),
+        Err(e) => pack_frame(STATUS_ERR, format!("battle map serialize failed: {e}").as_bytes()),
     }
 }
 

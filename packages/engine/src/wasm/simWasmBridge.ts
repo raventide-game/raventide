@@ -1,4 +1,6 @@
+import type { BattleMapSpec } from "../combat/boardMap.js";
 import type {
+  BattleMap,
   LandBattleInput,
   LandBattleResult,
   NavalBattleInput,
@@ -32,6 +34,7 @@ export interface RawWasmExports {
     noncePtr: number
   ) => number;
   rw_save_decrypt?: (savePtr: number, saveLen: number) => number;
+  rw_combat_generate_map?: (reqPtr: number, reqLen: number) => number;
   rw_combat_simulate_land?: (reqPtr: number, reqLen: number) => number;
   rw_combat_simulate_naval?: (reqPtr: number, reqLen: number) => number;
 }
@@ -221,6 +224,27 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
         };
       } finally {
         if (savePtr !== 0) exports.rw_dealloc(savePtr, saveBytes.byteLength);
+      }
+    },
+
+    generateBattleMap(spec: BattleMapSpec): BattleMap {
+      if (!exports.rw_combat_generate_map) {
+        throw new Error("sim-wasm export rw_combat_generate_map is unavailable");
+      }
+      const reqBytes = utf8Encoder.encode(JSON.stringify(spec));
+      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
+        throw new RangeError(
+          `Battle map payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
+        );
+      }
+      let reqPtr = 0;
+      try {
+        reqPtr = allocAndWrite(exports, reqBytes);
+        const outPtr = exports.rw_combat_generate_map(reqPtr, reqBytes.byteLength);
+        const resBytes = readFramedBytes(exports, outPtr);
+        return JSON.parse(utf8Decoder.decode(resBytes)) as BattleMap;
+      } finally {
+        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
       }
     },
 

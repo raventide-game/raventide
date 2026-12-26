@@ -699,6 +699,9 @@ export function buildSiegeAssaultInput(
 
   const atkTile = map.getTile(besieger.coord);
   const defTile = map.getTile(settlement.coord);
+  const riverCrossing = hasRiverBetween(map, besieger.coord, settlement.coord);
+  const attackerTerrain: CombatTerrainKind | undefined =
+    atkTile && atkTile.terrain !== "DEEP_SEA" ? atkTile.terrain : undefined;
   const battleSeed =
     ((state.seed >>> 0) ^
       Math.imul(state.turn >>> 0, 2654435761) ^
@@ -711,13 +714,16 @@ export function buildSiegeAssaultInput(
     season: state.season,
     attackerElevation: atkTile?.elevation ?? 1,
     defenderElevation: defTile?.elevation ?? 1,
-    riverCrossing: hasRiverBetween(map, besieger.coord, settlement.coord),
+    riverCrossing,
     fortificationPct: effectiveFortPct,
     defenderRationPenaltyPct: rationPenaltyPct,
     attackerDoctrine,
     defenderDoctrine,
     attackers: withDefaultOrders(attackers, attackerOrder),
-    defenders
+    defenders,
+    ...(attackerTerrain ? { attackerTerrain } : {}),
+    hasRoad: Boolean(atkTile?.hasRoad || defTile?.hasRoad),
+    riverBehindDefender: !riverCrossing && Boolean(defTile?.riverEdges)
   };
 }
 
@@ -786,6 +792,9 @@ export function buildSiegeSallyOutInput(
   const besiegerTile = map.getTile(besieger.coord);
   const terrain: CombatTerrainKind =
     besiegerTile && besiegerTile.terrain !== "DEEP_SEA" ? besiegerTile.terrain : "FARMLAND";
+  const riverCrossing = hasRiverBetween(map, settlement.coord, besieger.coord);
+  const attackerTerrain: CombatTerrainKind | undefined =
+    settleTile && settleTile.terrain !== "DEEP_SEA" ? settleTile.terrain : undefined;
   const battleSeed =
     ((state.seed >>> 0) ^
       Math.imul(state.turn >>> 0, 2654435761) ^
@@ -798,13 +807,16 @@ export function buildSiegeSallyOutInput(
     season: state.season,
     attackerElevation: settleTile?.elevation ?? 1,
     defenderElevation: besiegerTile?.elevation ?? 1,
-    riverCrossing: hasRiverBetween(map, settlement.coord, besieger.coord),
+    riverCrossing,
     fortificationPct: 0,
     defenderRationPenaltyPct: 0,
     attackerDoctrine: sallyDoctrine,
     defenderDoctrine: besiegerDoctrine,
     attackers: withDefaultOrders(attackers, sallyOrder),
-    defenders
+    defenders,
+    ...(attackerTerrain ? { attackerTerrain } : {}),
+    hasRoad: Boolean(settleTile?.hasRoad || besiegerTile?.hasRoad),
+    riverBehindDefender: !riverCrossing && Boolean(besiegerTile?.riverEdges)
   };
 }
 
@@ -846,6 +858,9 @@ export function buildWarbandBattleInput(
   const attackerTile = map.getTile(attacker.coord);
   const defenderTile = map.getTile(defender.coord);
   const ambushFromStance = atkStance === "AMBUSH" && defStance !== "ENCAMP";
+  const riverCrossing = hasRiverBetween(map, attacker.coord, defender.coord);
+  const attackerTerrain: CombatTerrainKind | undefined =
+    attackerTile && attackerTile.terrain !== "DEEP_SEA" ? attackerTile.terrain : undefined;
   return {
     seed:
       ((state.seed >>> 0) ^
@@ -857,7 +872,7 @@ export function buildWarbandBattleInput(
     season: state.season,
     attackerElevation: attackerTile?.elevation ?? 1,
     defenderElevation: defenderTile?.elevation ?? 1,
-    riverCrossing: hasRiverBetween(map, attacker.coord, defender.coord),
+    riverCrossing,
     fortificationPct: defStance === "ENCAMP" ? 15 : 0,
     defenderRationPenaltyPct: 0,
     attackerDoctrine: ambushFromStance ? "FOREST_AMBUSH" : "SHIELD_WALL",
@@ -865,7 +880,10 @@ export function buildWarbandBattleInput(
     attackers: withDefaultOrders(toCombat(attacker, "HOLD")),
     defenders: toCombat(defender, "HOLD"),
     defenderExhausted: defStance === "FORCED_MARCH",
-    attackerAmbushStance: ambushFromStance
+    attackerAmbushStance: ambushFromStance,
+    ...(attackerTerrain ? { attackerTerrain } : {}),
+    hasRoad: Boolean(attackerTile?.hasRoad || defenderTile?.hasRoad),
+    riverBehindDefender: !riverCrossing && Boolean(defenderTile?.riverEdges)
   };
 }
 

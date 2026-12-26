@@ -17,6 +17,42 @@ export type BattleDoctrine = (typeof BATTLE_DOCTRINES)[number];
 export const GROUP_ORDERS = ["SKIRMISH", "FOCUS_RANGED", "HOLD", "FLANK"] as const;
 export type GroupOrder = (typeof GROUP_ORDERS)[number];
 
+export const UNIT_REACTIONS = [
+  "ENGAGE_NEAREST",
+  "PRESS_TARGET",
+  "CHARGE_IN_REACH",
+  "RETREAT_ON_CONTACT",
+  "HOLD_GROUND",
+  "AMBUSH_WAIT"
+] as const;
+export type UnitReaction = (typeof UNIT_REACTIONS)[number];
+
+export const CELL_FEATURES = [
+  "OPEN",
+  "ROAD",
+  "WOODS",
+  "DENSE_WOODS",
+  "HIGH_GROUND",
+  "BOG",
+  "FORD",
+  "DEEP_WATER",
+  "OBSTACLE",
+  "WALL",
+  "GATE"
+] as const;
+export type CellFeature = (typeof CELL_FEATURES)[number];
+
+export interface BoardPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface BattleMap {
+  readonly width: number;
+  readonly height: number;
+  readonly cells: readonly CellFeature[];
+}
+
 export type DistanceBand = "FAR" | "MID" | "SKIRMISH" | "MELEE";
 export type BattleWinner = "ATTACKER" | "DEFENDER" | "DRAW";
 
@@ -37,6 +73,9 @@ export interface CombatRegimentInput {
   readonly speedBonusPct?: number;
   readonly chargeBonusPct?: number;
   readonly casualtyReductionPct?: number;
+  readonly reaction?: UnitReaction;
+  readonly waypoints?: readonly BoardPoint[];
+  readonly targetId?: string;
 }
 
 export interface LandBattleInput {
@@ -54,6 +93,9 @@ export interface LandBattleInput {
   readonly defenders: readonly CombatRegimentInput[];
   readonly defenderExhausted?: boolean;
   readonly attackerAmbushStance?: boolean;
+  readonly attackerTerrain?: CombatTerrainKind;
+  readonly hasRoad?: boolean;
+  readonly riverBehindDefender?: boolean;
 }
 
 export interface ReplayFrame {
@@ -83,6 +125,8 @@ export interface UnitFrame {
   readonly routed: boolean;
   readonly fled: boolean;
   readonly hidden: boolean;
+  readonly concealed?: boolean;
+  readonly charging?: boolean;
   readonly action: UnitAction;
   readonly target?: string;
 }

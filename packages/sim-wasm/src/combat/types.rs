@@ -62,6 +62,48 @@ pub enum GroupOrder {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum UnitReaction {
+    EngageNearest,
+    PressTarget,
+    ChargeInReach,
+    RetreatOnContact,
+    HoldGround,
+    AmbushWait,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CellFeature {
+    Open = 0,
+    Road = 1,
+    Woods = 2,
+    DenseWoods = 3,
+    HighGround = 4,
+    Bog = 5,
+    Ford = 6,
+    DeepWater = 7,
+    Obstacle = 8,
+    Wall = 9,
+    Gate = 10,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardPoint {
+    pub x: u8,
+    pub y: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BattleMap {
+    pub width: u8,
+    pub height: u8,
+    pub cells: Vec<CellFeature>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DistanceBand {
     Far,
     Mid,
@@ -113,6 +155,12 @@ pub struct CombatRegimentInput {
     pub charge_bonus_pct: u16,
     #[serde(default, skip_serializing_if = "is_zero_u16")]
     pub casualty_reduction_pct: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<UnitReaction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waypoints: Vec<BoardPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -138,6 +186,12 @@ pub struct LandBattleInput {
     pub defender_exhausted: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub attacker_ambush_stance: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attacker_terrain: Option<TerrainKind>,
+    #[serde(default)]
+    pub has_road: bool,
+    #[serde(default)]
+    pub river_behind_defender: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +234,10 @@ pub struct UnitFrame {
     pub routed: bool,
     pub fled: bool,
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concealed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub charging: bool,
     pub action: UnitAction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,

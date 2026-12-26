@@ -1,11 +1,13 @@
 import type { RenownSource } from "./renownLedger.js";
 import type {
+  BattleMap,
   LandBattleInput,
   LandBattleResult,
   NavalBattleInput,
   NavalBattleResult,
   ShipClass
 } from "../combat/types.js";
+import type { BattleMapSpec } from "../combat/boardMap.js";
 import type { AxialCoord } from "../hex/coords.js";
 import type { HexMap } from "../maps/grid.js";
 import type { ProceduralMapConfig } from "../maps/proceduralGen.js";
@@ -503,6 +505,7 @@ export interface ISimEngine {
     readonly headerBytes: Uint8Array;
     readonly payloadBytes: Uint8Array;
   };
+  generateBattleMap(spec: BattleMapSpec): BattleMap;
   simulateLandBattle(input: LandBattleInput): LandBattleResult;
   simulateNavalBattle(input: NavalBattleInput): NavalBattleResult;
 }

@@ -1,4 +1,5 @@
 import type { RegimentKind } from "../systems/warbands.js";
+import { cellAt, cellPassable, generateBattleMap } from "./boardMap.js";
 import type {
   BattleDoctrine,
   CombatRegimentInput,
@@ -11,6 +12,7 @@ export const BOARD_W = 24;
 export const BOARD_H = 12;
 export const ATK_ZONE_MAX_X = 3;
 export const DEF_ZONE_MIN_X = 20;
+export const MAX_WAYPOINTS = 4;
 const ROW_ORDER = [5, 6, 4, 7, 3, 8, 2, 9, 1, 10, 0, 11] as const;
 
 export type BoardSide = 0 | 1;
@@ -77,15 +79,42 @@ export function startsHidden(input: LandBattleInput, side: BoardSide): boolean {
 }
 
 export function deployLandBattle(input: LandBattleInput): LandBattleInput {
+  const map = generateBattleMap(input);
   const occupied = new Set<number>();
   const ambush = ambushFlags(input);
   const sides = [input.attackers, input.defenders] as const;
   for (const side of [0, 1] as const) {
     for (const r of sides[side]) {
+      if (r.targetId !== undefined && (r.targetId.length === 0 || r.targetId.length > 64)) {
+        throw new Error(`Regiment ${r.id} has an invalid targetId length`);
+      }
+      if (r.waypoints) {
+        if (r.waypoints.length > MAX_WAYPOINTS) {
+          throw new Error(`Regiment ${r.id} has more than ${MAX_WAYPOINTS} waypoints`);
+        }
+        for (const wp of r.waypoints) {
+          if (
+            !Number.isInteger(wp.x) ||
+            !Number.isInteger(wp.y) ||
+            wp.x < 0 ||
+            wp.x >= BOARD_W ||
+            wp.y < 0 ||
+            wp.y >= BOARD_H
+          ) {
+            throw new Error(`Regiment ${r.id} has an out-of-bounds waypoint`);
+          }
+          if (!cellPassable(cellAt(map, wp.x, wp.y))) {
+            throw new Error(`Regiment ${r.id} has a waypoint on an impassable cell`);
+          }
+        }
+      }
       if (r.x === undefined && r.y === undefined) continue;
       if (r.x === undefined || r.y === undefined) throw new Error(`Regiment ${r.id} needs both x and y`);
       if (!inDeployZone(side, ambush[side], r.x, r.y)) {
         throw new Error(`Regiment ${r.id} deploys outside its zone`);
+      }
+      if (!cellPassable(cellAt(map, r.x, r.y))) {
+        throw new Error(`Regiment ${r.id} deploys on an impassable cell`);
       }
       const key = r.y * BOARD_W + r.x;
       if (occupied.has(key)) throw new Error(`Regiment ${r.id} shares a cell`);
@@ -101,7 +130,9 @@ export function deployLandBattle(input: LandBattleInput): LandBattleInput {
       const start = hasMelee && BOARD_UNIT_STATS[r.kind].ranged ? front - 1 : front;
       for (let c = start; c >= 0; c--) {
         const x = side === 0 ? c : BOARD_W - 1 - c;
-        const y = ROW_ORDER.find((row) => !occupied.has(row * BOARD_W + x));
+        const y = ROW_ORDER.find(
+          (row) => !occupied.has(row * BOARD_W + x) && cellPassable(cellAt(map, x, row))
+        );
         if (y !== undefined) {
           occupied.add(y * BOARD_W + x);
           return { ...r, x, y };

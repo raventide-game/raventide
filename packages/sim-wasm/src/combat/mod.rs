@@ -1,4 +1,5 @@
 pub mod land;
+pub mod map;
 pub mod naval;
 pub mod types;
 
