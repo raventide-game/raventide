@@ -1233,6 +1233,10 @@ export function App() {
   }, [gameState.warbands, activeFactionId, playerVisibility, fogEnabled, hexMap, webglStatus]);
 
   useEffect(() => {
+    sceneRef.current?.setMenuPan(menuOverGame && screen === "menu");
+  }, [menuOverGame, screen, hexMap, webglStatus]);
+
+  useEffect(() => {
     sceneRef.current?.syncSettlements(gameState.settlements, activeFactionId);
   }, [gameState.settlements, activeFactionId]);
 

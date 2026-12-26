@@ -23,7 +23,7 @@ import {
   type TerrainField
 } from "./terrainMath";
 import { createTerrainMesh } from "./terrainMesh";
-import { cameraDistanceLimits } from "./cameraLimits";
+import { cameraDistanceLimits, menuPanOffset } from "./cameraLimits";
 import { createTerrainPatternSet } from "./terrainPatterns";
 import { createRoads } from "./roads";
 import { createSettlementOverlay } from "./settlementOverlay";
@@ -101,6 +101,7 @@ export interface WorldSceneHandle {
   resetView(): void;
   focusHex(coord: AxialCoord): void;
   focusStart(coord: AxialCoord): void;
+  setMenuPan(active: boolean): void;
   getCameraState(): CameraViewState;
   getRenderStats(): RenderStats;
   getRoadSegmentCount(): number;
@@ -384,18 +385,18 @@ export function mountWorldScene(
       atmosphere.setPointScale(pointScaleFor(viewHeight, renderer!.getPixelRatio(), camera.fov));
     };
     updatePointScale(height);
-
     warbandBundle.setTokenScale(unitTokenScale(width));
     let menuPan = false;
     let menuPanOrigin: { x: number; z: number; startedAt: number } | null = null;
+
     let minimapSettlements: readonly Settlement[] = [];
     let minimapVillages: readonly Village[] = [];
+    let minimapRuins: readonly AxialCoord[] = [];
     let minimapViewer: FactionId | null = null;
     const minimap = track(
       createMinimap(field, container, (x, z) => {
         targetX = x;
         targetZ = z;
-    let minimapRuins: readonly AxialCoord[] = [];
         applyCamera();
         emitCameraChange();
         wakeRenderLoop();
@@ -591,6 +592,7 @@ export function mountWorldScene(
       const idx = hexMap.getTileIndex(coord.q, coord.r);
       if (idx === -1) return;
       const panelShift = ((LEFT_PANEL_INSET_PX - RIGHT_PANEL_INSET_PX) / 2) * worldPerPixelAt(distance);
+      menuPanOrigin = null;
       targetX = field.tileCenters[idx * 3]! - Math.cos(yaw) * panelShift;
       targetZ = field.tileCenters[idx * 3 + 2]! + Math.sin(yaw) * panelShift;
       applyCamera();
@@ -976,9 +978,9 @@ export function mountWorldScene(
       renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
       updatePointScale(h);
+      warbandBundle.setTokenScale(unitTokenScale(w));
       wakeRenderLoop();
     };
-      warbandBundle.setTokenScale(unitTokenScale(w));
 
     let lastTime = performance.now();
     const startTime = lastTime;
@@ -1029,6 +1031,13 @@ export function mountWorldScene(
 
       const elapsed = (now - startTime) / 1000;
       const still = reducedMotion?.matches ?? false;
+      if (menuPan && !still) {
+        menuPanOrigin ??= { x: targetX, z: targetZ, startedAt: elapsed };
+        const offset = menuPanOffset(elapsed - menuPanOrigin.startedAt);
+        targetX = menuPanOrigin.x + offset.x;
+        targetZ = menuPanOrigin.z + offset.z;
+        applyCamera();
+      }
       waterBundle.update(elapsed, still);
       warbandBundle.update(elapsed, still);
       atmosphere.update(elapsed, targetX, targetZ, still, camera.position.x, camera.position.z);
@@ -1278,6 +1287,7 @@ export function mountWorldScene(
         emitCameraChange();
       },
       resetView(): void {
+        menuPanOrigin = null;
         targetX = defaultTargetX;
         targetZ = defaultTargetZ;
         distance = defaultDistance;
@@ -1291,6 +1301,16 @@ export function mountWorldScene(
       focusStart(coord: AxialCoord): void {
         distance = START_VIEW_DISTANCE;
         focusTile(coord);
+      },
+      setMenuPan(active: boolean): void {
+        menuPan = active;
+        if (!active && menuPanOrigin) {
+          targetX = menuPanOrigin.x;
+          targetZ = menuPanOrigin.z;
+          menuPanOrigin = null;
+          applyCamera();
+        }
+        wakeRenderLoop();
       },
       getCameraState(): CameraViewState {
         return {
