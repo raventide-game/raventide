@@ -21,8 +21,9 @@ export function TargetHighlight({
   return (
     <div
       className="panel-target"
-      onMouseEnter={() => onHighlight(coord)}
-      onMouseLeave={() => onHighlight(null)}
+      onPointerEnter={() => onHighlight(coord)}
+      onPointerDown={() => onHighlight(coord)}
+      onPointerLeave={() => onHighlight(null)}
       onFocus={() => onHighlight(coord)}
       onBlur={() => onHighlight(null)}
     >
