@@ -422,7 +422,7 @@ export function App() {
   const [battleModalLocked, setBattleModalLocked] = useState<boolean>(false);
   const [battleModalLandInput, setBattleModalLandInput] = useState<LandBattleInput | null>(null);
   const [battleModalSiegeMeta, setBattleModalSiegeMeta] = useState<
-    | { readonly label: string; readonly siegeId: string; readonly isSallyOut: boolean }
+    | { readonly label: string; readonly siegeId: string; readonly isSallyOut: boolean; readonly river: boolean }
     | { readonly label: string; readonly attackerWarbandId: string; readonly defenderWarbandId: string }
     | null
   >(null);
@@ -2779,7 +2779,8 @@ export function App() {
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Assault: ${target?.name ?? siege.settlementId}`,
-        isSallyOut: false
+        isSallyOut: false,
+        river: !!(target && hexMap.getTile(target.coord)?.riverEdges)
       });
       setBattleModalLocked(false);
       setBattleModalTab("land");
@@ -2816,7 +2817,8 @@ export function App() {
       setBattleModalSiegeMeta({
         siegeId: siege.id,
         label: `Sally Out: ${target?.name ?? siege.settlementId}`,
-        isSallyOut: true
+        isSallyOut: true,
+        river: !!(target && hexMap.getTile(target.coord)?.riverEdges)
       });
       setBattleModalLocked(false);
       setBattleModalTab("land");

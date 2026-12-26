@@ -37,6 +37,7 @@ import {
 
 export interface LiveSiegeBattleMeta {
   readonly label: string;
+  readonly river?: boolean | undefined;
 }
 
 export interface BattleModalProps {
@@ -534,6 +535,7 @@ export function BattleModal({
   const scenery = sceneryFor(terrain, {
     riverCrossing: battleContext.riverCrossing,
     walls: fortificationPct > 0,
+    river: battleContext.isLiveSiege && liveSiegeMeta?.river === true,
     elevation: [battleContext.attackerElevation, battleContext.defenderElevation]
   });
   const deployMarkers: readonly BoardMarker[] = deployed

@@ -19,6 +19,7 @@ export interface SceneryFeature {
 export interface SceneryContext {
   readonly riverCrossing: boolean;
   readonly walls: boolean;
+  readonly river?: boolean | undefined;
   readonly elevation: readonly [number, number];
 }
 
@@ -50,7 +51,7 @@ export function sceneryFor(terrain: CombatTerrainKind, context: SceneryContext):
     const side = attacker > defender ? 0 : 1;
     features.push(...spread("hill", 4, side === 0 ? 0.8 : BOARD_W - 4.8, 4, side + 7));
   }
-  if (context.riverCrossing) {
+  if (context.riverCrossing || context.river) {
     for (let y = 0; y <= BOARD_H; y++) features.push({ type: "river", x: BOARD_W / 2 + (y % 4 < 2 ? 0 : 0.7), y });
   }
   if (context.walls) {
