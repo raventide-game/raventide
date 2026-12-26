@@ -1,10 +1,24 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { createInitialState, HexMap, TWIN_FJORDS_MAP, VISIBILITY_VISIBLE } from "@raventide/engine";
-import { minimapUnexploredColor, minimapWarbandMarkers } from "../renderer/minimap.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createInitialState,
+  HexMap,
+  TWIN_FJORDS_MAP,
+  VISIBILITY_FOG,
+  VISIBILITY_VISIBLE,
+  type FactionVisibility
+} from "@raventide/engine";
+import {
+  minimapSeatColor,
+  minimapTileOwners,
+  minimapUnexploredColor,
+  minimapWarbandMarkers
+} from "../renderer/minimap.js";
 import { FirstTurnGuide } from "../ui/FirstTurnGuide.js";
-import { TopBand } from "../ui/TopBand.js";
+import { deferIncome, IncomeFigure, resourceName } from "../ui/TopBand.js";
+import { ProgressionModal } from "../ui/ProgressionModal.js";
+import { buildSettlementSummary } from "../ui/summaries.js";
 import { mapThumbnail } from "../ui/mapThumbnail.js";
 import { HoldCard } from "../ui/HoldCard.js";
 
@@ -32,14 +46,42 @@ describe("minimap fog and warbands", () => {
     expect(minimapUnexploredColor(7)).toBe(minimapUnexploredColor(7));
   });
 
+  const visibility = (tier: number): FactionVisibility => ({
+    tiers: new Uint8Array(hexMap.tiles.length).fill(tier),
+    stealthDetected: new Uint8Array(hexMap.tiles.length),
+    exploredIndices: []
+  });
+
   it("marks own warbands always and others only on visible tiles", () => {
-    const tiers = new Uint8Array(hexMap.tiles.length);
-    expect(minimapWarbandMarkers(state.warbands, hexMap, tiers, "p1").map((m) => m.factionId)).toEqual(
-      state.warbands.filter((w) => w.factionId === "p1").map(() => "p1")
-    );
-    tiers.fill(VISIBILITY_VISIBLE);
-    expect(minimapWarbandMarkers(state.warbands, hexMap, tiers, "p1")).toHaveLength(state.warbands.length);
-    expect(minimapWarbandMarkers(state.warbands, hexMap, null, "p1")).toHaveLength(state.warbands.length);
+    const open = state.warbands.map((w) => ({ ...w, embarked: true }));
+    const own = open.filter((w) => w.factionId === "p1").map(() => "p1");
+    expect(minimapWarbandMarkers(open, hexMap, visibility(VISIBILITY_FOG), "p1").map((m) => m.factionId)).toEqual(own);
+    expect(minimapWarbandMarkers(open, hexMap, visibility(VISIBILITY_VISIBLE), "p1")).toHaveLength(open.length);
+    expect(minimapWarbandMarkers(open, hexMap, null, "p1")).toHaveLength(open.length);
+  });
+
+  it("gives a stealthed enemy in Dense Forest no marker", () => {
+    const forest = hexMap.tiles.find((t) => t.terrain === "DENSE_FOREST")!;
+    const hidden = {
+      ...state.warbands.find((w) => w.factionId === "p2")!,
+      coord: { q: forest.q, r: forest.r },
+      embarked: false
+    };
+    const seen = visibility(VISIBILITY_VISIBLE);
+    expect(minimapWarbandMarkers([hidden], hexMap, seen, "p1")).toEqual([]);
+    seen.stealthDetected.fill(1);
+    expect(minimapWarbandMarkers([hidden], hexMap, seen, "p1")).toHaveLength(1);
+  });
+
+  it("shows no owner or settlement colour on explored but fogged tiles", () => {
+    const enemy = state.settlements.find((s) => s.factionId === "p2")!;
+    const fogged = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_FOG);
+    const seen = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_VISIBLE);
+    expect(minimapTileOwners(hexMap, [enemy], fogged).every((o) => o === null)).toBe(true);
+    expect(minimapTileOwners(hexMap, [enemy], seen)).toContain("p2");
+    expect(minimapTileOwners(hexMap, [enemy], null)).toContain("p2");
+    expect(minimapSeatColor("p2", VISIBILITY_FOG)).not.toBe(minimapSeatColor("p2", VISIBILITY_VISIBLE));
+    expect(minimapSeatColor("p2", VISIBILITY_FOG)).toBe(minimapSeatColor("p1", VISIBILITY_FOG));
   });
 });
 
@@ -57,36 +99,55 @@ describe("first-turn guide compactness", () => {
 
 describe("top band income", () => {
   const ZERO = { timber: 0, iron: 0, stone: 0, silver: 0 };
-  const noop = () => undefined;
-  const button = { label: "x", disabled: false, onClick: noop };
 
-  it("shows the signed net income beside each resource and hides a zero", () => {
+
+  it("shows the signed net income and hides a zero", () => {
+    const html = (value: number) => renderToStaticMarkup(createElement(IncomeFigure, { resource: "timber", value }));
+    expect(html(12)).toContain('data-testid="band-income-timber">+12<');
+    expect(html(-3)).toContain("\u22123<");
+    expect(html(0)).toBe("");
+  });
+
+  it("names the income in the resource accessible name", () => {
+    expect(resourceName("Timber", 140, 12)).toBe("Timber 140, +12 per turn");
+    expect(resourceName("Iron", 4, -3)).toBe("Iron 4, \u22123 per turn");
+    expect(resourceName("Stone", 0, 0)).toBe("Stone 0");
+    expect(resourceName("Stone", 0, undefined)).toBe("Stone 0");
+  });
+
+  it("publishes the income only after a deferred computation that can be cancelled", () => {
+    vi.useFakeTimers();
+    const getDeltas = vi.fn(() => ({ net: { ...ZERO, timber: 12 }, production: ZERO, other: ZERO }));
+    const publish = vi.fn();
+    deferIncome(getDeltas, publish);
+    expect(getDeltas).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(publish).toHaveBeenCalledWith({ ...ZERO, timber: 12 });
+    deferIncome(getDeltas, publish)();
+    vi.runAllTimers();
+    expect(getDeltas).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+
+describe("progression cards", () => {
+  it("adds no tab stop or group per card and no second unlocked badge", () => {
+    const p1 = state.factions.find((f) => f.id === "p1")!;
     const html = renderToStaticMarkup(
-      createElement(TopBand, {
-        turnLabel: "Turn 1",
-        seasonEffect: "",
-        resources: { ...ZERO, timber: 140 },
-        thralls: 0,
-        getDeltas: () => ({ net: { ...ZERO, timber: 12, iron: -3 }, production: ZERO, other: ZERO }),
-        renown: 0,
-        renownTarget: null,
-        victoryRows: [],
-        research: 0,
-        researchPerTurn: 0,
-        undo: { disabled: true, tooltip: "", onClick: noop },
-        advance: null,
-        army: button,
-        holds: button,
-        progression: button,
-        religion: button,
-        diplomacy: button,
-        saveMenu: null,
-        settingsMenu: null
+      createElement(ProgressionModal, {
+        faction: { ...p1, unlockedTraditions: ["SEA_1"] },
+        settlements: state.settlements,
+        monthInSeason: 1,
+        onUnlockTradition: () => {},
+        onUnlockScience: () => {},
+        onClose: () => {}
       })
     );
-    expect(html).toContain('data-testid="band-income-timber">+12<');
-    expect(html).toContain('data-testid="band-income-iron">\u22123<');
-    expect(html).not.toContain("band-income-stone");
+    const cards = html.match(/<div class="tree-node-card[^>]*>/g)!;
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) expect(card).not.toMatch(/tabindex|role=|aria-label/i);
+    expect(html).toContain(">Unlocked<");
+    expect(html).not.toContain("Owned");
   });
 });
 
@@ -106,5 +167,17 @@ describe("setup and holds", () => {
     for (const label of ["Food", "Garrison", "Build queue"]) expect(html).toContain(label);
     expect(html).toContain("321");
     expect(html).toContain("Idle");
+  });
+
+  it("subtracts casualties from the garrison on the card and in the stats", () => {
+    const hold = { ...state.settlements.find((s) => s.factionId === "p1")!, garrisonCasualties: 0 };
+    const view = { viewerFactionId: "p1", visible: true, owner: "Clan One", religiousUnrestTurns: 0 };
+    const full = buildSettlementSummary(hold, view)!.garrison!;
+    for (const [casualties, left] of [[7, full - 7], [full + 50, 0]] as const) {
+      const hurt = { ...hold, garrisonCasualties: casualties };
+      expect(buildSettlementSummary(hurt, view)!.garrison).toBe(left);
+      const html = renderToStaticMarkup(createElement(HoldCard, { settlement: hurt, disabled: false, onOpen: () => {} }));
+      expect(html).toContain(`Garrison </span>${left}</span>`);
+    }
   });
 });

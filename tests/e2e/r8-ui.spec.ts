@@ -122,6 +122,25 @@ for (const width of [345, 320]) {
   });
 }
 
+for (const width of [390, 280]) {
+  test(`a ${width}px phone shows every resource figure without band overflow`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await startDefaultGame(page);
+    await expect(page.getByTestId("treasury-renown")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("treasury-progress")).toBeInViewport({ ratio: 1 });
+    await page.locator(".band-res").evaluateAll((els) =>
+      els.forEach((el) => {
+        const income = el.querySelector(".band-income");
+        if (income) income.textContent = "+88";
+        const amount = el.querySelector('[data-testid^="treasury-"]:not([data-testid="treasury-research"])');
+        if (amount) amount.textContent = el.matches('[data-testid="band-progress"]') ? "2999/3000" : "999";
+      })
+    );
+    const overflow = await page.locator(".band-resources").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
+
 test.describe("tablet", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 

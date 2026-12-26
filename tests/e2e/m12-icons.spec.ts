@@ -43,7 +43,7 @@ test("M12 top band uses named symbols and fits one row at 1280x720", async ({ pa
 
   for (const [testId, name, title] of CHIPS) {
     const chip = page.getByTestId(testId);
-    await expect(chip).toHaveAccessibleName(name);
+    await expect(chip).toHaveAccessibleName(typeof name === "string" ? new RegExp(`^${name}(,|$)`) : name);
     await expect(chip.locator("svg[aria-hidden='true']")).toHaveCount(1);
     await chip.hover();
     await expect(page.getByRole("tooltip")).toContainText(title);
