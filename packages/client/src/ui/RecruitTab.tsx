@@ -51,6 +51,24 @@ function recruitBlockers(
   return reasons;
 }
 
+function recruitCost(settlement: Settlement, treasury: FactionTreasury, kind: RecruitableRegimentKind, count: number) {
+  const spec = REGIMENT_RECRUIT_SPECS[kind];
+  return {
+    cost: {
+      karls: spec.karls * count,
+      food: spec.food * count,
+      iron: spec.iron * count,
+      silver: spec.silver * count
+    },
+    have: {
+      karls: settlement.karls,
+      food: settlement.food,
+      iron: treasury.iron,
+      silver: treasury.silver
+    }
+  };
+}
+
 function RecruitQueue({
   orders,
   currentTurn,
@@ -120,7 +138,7 @@ export function RecruitTab({
               title={reasons.length > 0 ? reasons.join(" · ") : undefined}
               onClick={() => onRecruit("SCOUTS", count)}
             >
-              Hire scouts ×{count}
+              Hire scouts ×{count} <CostList {...recruitCost(settlement, treasury, "SCOUTS", count)} />
             </button>
           );
         })}
@@ -146,20 +164,7 @@ export function RecruitTab({
               <div className="building-meta">
                 {buildingLabel} · {spec.halfTurns / HALF_TURNS_PER_TURN}t
               </div>
-              <CostList
-                cost={{
-                  karls: spec.karls * count,
-                  food: spec.food * count,
-                  iron: spec.iron * count,
-                  silver: spec.silver * count
-                }}
-                have={{
-                  karls: settlement.karls,
-                  food: settlement.food,
-                  iron: treasury.iron,
-                  silver: treasury.silver
-                }}
-              />
+              <CostList {...recruitCost(settlement, treasury, kind, count)} />
               <div className="building-meta" data-testid={`recruit-gear-${kind}`}>
                 {describeRecruitGear(settlement, faction, kind).text}
               </div>

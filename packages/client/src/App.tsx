@@ -145,6 +145,8 @@ import { MINIMAP_WARBANDS_EVENT, minimapWarbandMarkers } from "./renderer/minima
 import { FirstTurnGuide, factionHasMarched, firstTurnStep } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
+import { CostList } from "./ui/CostList";
+import { resetSettlementTab } from "./ui/SettlementTabs";
 import { closeTurnReport, EMPTY_TURN_REPORT_LOG, recordTurnReport } from "./ui/turnReportHistory";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import { listMarchDestinations, marchTargetFor } from "./ui/marchDestinations";
@@ -3870,7 +3872,7 @@ export function App() {
                             title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                           >
-                            +Ram ({formatCost(ramSpec.cost)})
+                            +Ram <CostList cost={ramSpec.cost} have={humanFaction?.treasury} />
                           </button>
                           <button
                             type="button"

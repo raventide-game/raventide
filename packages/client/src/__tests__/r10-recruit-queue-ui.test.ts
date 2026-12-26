@@ -46,6 +46,13 @@ describe("R10 recruit queue", () => {
     expect(markup).not.toContain('data-testid="recruit-queue"');
   });
 
+  it("shows the cost of a quick hire and marks what is short", () => {
+    const button = render([], 30).split('data-testid="hire-scouts-3"')[1]!.split("</button>")[0]!;
+    const cost = REGIMENT_RECRUIT_SPECS.SCOUTS.silver * 3;
+    expect(button).toContain(`not enough: need ${cost}, have 30`);
+    expect(button).toContain('data-resource="karls"');
+  });
+
   it("disables a quick hire the player cannot pay", () => {
     const markup = render([], 30);
     expect(markup).toMatch(/data-testid="hire-scouts-3"[^>]*disabled/);
