@@ -137,9 +137,8 @@ export function TopBand({
   saveMenu,
   settingsMenu
 }: TopBandProps) {
-  const [deferred, setDeferred] = useState<{ source: () => ResourceDeltas; net: ResourceBundle } | null>(null);
-  const income = deferred?.source === getDeltas ? deferred.net : null;
-  useEffect(() => deferIncome(getDeltas, (net) => setDeferred({ source: getDeltas, net })), [getDeltas]);
+  const [income, setIncome] = useState<ResourceBundle | null>(null);
+  useEffect(() => deferIncome(getDeltas, setIncome), [getDeltas]);
   const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
   const renownText = renownTarget === null ? String(renown) : `${renown}/${renownTarget}`;
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
