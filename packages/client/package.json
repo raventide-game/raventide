@@ -1,6 +1,6 @@
 {
   "name": "@raventide/client",
-  "version": "0.8.0-alpha",
+  "version": "0.9.0-alpha",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",

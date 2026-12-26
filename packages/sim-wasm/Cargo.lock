@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "raventide-sim-wasm"
-version = "0.8.0-alpha"
+version = "0.9.0-alpha"
 dependencies = [
  "aes-gcm",
  "flate2",
