@@ -160,3 +160,18 @@ test("the hold drawer and the battle modal take focus and keep Tab inside", asyn
   await page.getByTestId("open-battle-sim-btn").click();
   await expectTabStaysInside(page, "battle-modal");
 });
+
+test("the main menu takes focus and traps Tab in a browser without checkVisibility", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    delete (Element.prototype as { checkVisibility?: unknown }).checkVisibility;
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator("[data-testid=main-menu-music] > summary")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("main-menu-new-game-btn")).toBeFocused();
+  expect(errors).toEqual([]);
+});

@@ -44,7 +44,11 @@ export function MainMenu({
         dialog?.querySelectorAll<HTMLElement>(
           "button:not([disabled]), input:not([disabled]), summary, details[open] a[href]"
         ) ?? []
-      ).filter((el) => el.checkVisibility());
+      ).filter(
+        (el) =>
+          el.checkVisibility?.() ??
+          (!el.closest("details:not([open]) > :not(summary)") && el.getClientRects().length > 0)
+      );
     buttons()[0]?.focus();
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key !== "Tab" || !dialog) return;
