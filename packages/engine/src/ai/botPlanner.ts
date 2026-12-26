@@ -1844,7 +1844,7 @@ export class TsBotPlanner implements IBotPlanner {
       }
 
       const scout = isScoutWarband(wb);
-      const seasonalMaxMp = computeSeasonalWarbandMaxMp(wb, state.season);
+      const seasonalMaxMp = computeSeasonalWarbandMaxMp(wb, state.season, shadowFactionForCap);
 
       // Phase 0: Wake up drilling warbands when needed for war, low silver, or capped XP
       if (wb.fieldDrill) {
@@ -1869,11 +1869,12 @@ export class TsBotPlanner implements IBotPlanner {
 
       let effectiveRemainingMp = wb.remainingMp;
       if (mpClamped) {
-        const mpBonus = computeFactionWarbandMpBonus({ ...faction, religion: shadowReligion }, wb.embarked);
+        const clampedFaction = { ...shadowFactionForCap, religion: shadowReligion };
+        const mpBonus = computeFactionWarbandMpBonus(clampedFaction, wb.embarked);
         const maxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
         effectiveRemainingMp = Math.min(
           effectiveRemainingMp,
-          computeSeasonalWarbandMaxMp({ maxMp }, state.season)
+          computeSeasonalWarbandMaxMp({ maxMp }, state.season, clampedFaction)
         );
       }
 
@@ -2848,15 +2849,15 @@ export class TsBotPlanner implements IBotPlanner {
     unlocked: ReadonlySet<ScienceId>,
     availableResearch: number
   ): ScienceId | null {
-    let anyPrimaryPending = false;
-
     for (let bi = 0; bi < priority.length; bi++) {
       const branch = priority[bi]!;
       const tree = SCIENCE_TREE_BY_ID[branch];
       if (!tree) continue;
 
-      let bestNode: ScienceId | null = null;
-      let bestScore = -Infinity;
+      let bestTarget: ScienceId | null = null;
+      let bestTargetScore = -Infinity;
+      let bestAffordable: ScienceId | null = null;
+      let bestAffordableScore = -Infinity;
 
       for (const id of tree.nodeIds) {
         if (unlocked.has(id)) continue;
@@ -2866,10 +2867,6 @@ export class TsBotPlanner implements IBotPlanner {
           if (unlocked.has(p)) met++;
         }
         if (met < getRequiredPrereqCount(spec)) continue;
-        if (bi < 1) {
-          anyPrimaryPending = true;
-        }
-        if (availableResearch < spec.researchCost) continue;
         const laneBonus = spec.col === preferredLane ? 25 : 0;
         const roleBonus =
           spec.nodeRole === "apex_capstone"
@@ -2880,18 +2877,24 @@ export class TsBotPlanner implements IBotPlanner {
                 ? 40
                 : 0;
         const score = spec.tier * 18 + laneBonus + roleBonus;
-        if (score > bestScore) {
-          bestScore = score;
-          bestNode = id;
+        if (score > bestTargetScore) {
+          bestTargetScore = score;
+          bestTarget = id;
+        }
+        if (availableResearch >= spec.researchCost && score > bestAffordableScore) {
+          bestAffordableScore = score;
+          bestAffordable = id;
         }
       }
 
-      if (bestNode !== null) {
-        return bestNode;
-      }
-      // Save research for top priority tree before spilling into lower-priority trees
-      if (bi === 0 && anyPrimaryPending && availableResearch < 75) {
-        return null;
+      if (bestTarget !== null) {
+        if (bi === 0) {
+          // Save up for our highest-priority lane/capstone/apex target rather than spraying off-lane nodes
+          return availableResearch >= SCIENCE_SPECS[bestTarget].researchCost ? bestTarget : null;
+        }
+        if (bestAffordable !== null) {
+          return bestAffordable;
+        }
       }
     }
 
@@ -2904,15 +2907,15 @@ export class TsBotPlanner implements IBotPlanner {
     unlocked: ReadonlySet<TraditionId>,
     availableRenown: number
   ): TraditionId | null {
-    let anyPrimaryPending = false;
-
     for (let bi = 0; bi < priority.length; bi++) {
       const branch = priority[bi]!;
       const tree = TRADITION_TREE_BY_ID[branch];
       if (!tree) continue;
 
-      let bestNode: TraditionId | null = null;
-      let bestScore = -Infinity;
+      let bestTarget: TraditionId | null = null;
+      let bestTargetScore = -Infinity;
+      let bestAffordable: TraditionId | null = null;
+      let bestAffordableScore = -Infinity;
 
       for (const id of tree.nodeIds) {
         if (unlocked.has(id)) continue;
@@ -2922,10 +2925,6 @@ export class TsBotPlanner implements IBotPlanner {
           if (unlocked.has(p)) met++;
         }
         if (met < getRequiredPrereqCount(spec)) continue;
-        if (bi < 1) {
-          anyPrimaryPending = true;
-        }
-        if (availableRenown < spec.renownCost) continue;
         const laneBonus = spec.col === preferredLane ? 25 : 0;
         const roleBonus =
           spec.nodeRole === "apex_capstone"
@@ -2936,17 +2935,23 @@ export class TsBotPlanner implements IBotPlanner {
                 ? 40
                 : 0;
         const score = spec.tier * 18 + laneBonus + roleBonus;
-        if (score > bestScore) {
-          bestScore = score;
-          bestNode = id;
+        if (score > bestTargetScore) {
+          bestTargetScore = score;
+          bestTarget = id;
+        }
+        if (availableRenown >= spec.renownCost && score > bestAffordableScore) {
+          bestAffordableScore = score;
+          bestAffordable = id;
         }
       }
 
-      if (bestNode !== null) {
-        return bestNode;
-      }
-      if (bi === 0 && anyPrimaryPending && availableRenown < 55) {
-        return null;
+      if (bestTarget !== null) {
+        if (bi === 0) {
+          return availableRenown >= TRADITION_SPECS[bestTarget].renownCost ? bestTarget : null;
+        }
+        if (bestAffordable !== null) {
+          return bestAffordable;
+        }
       }
     }
 

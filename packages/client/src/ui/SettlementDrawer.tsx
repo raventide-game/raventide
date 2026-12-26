@@ -14,12 +14,12 @@ import {
   computeEffectiveBuildingCost,
   computeEffectiveFeastCooldown,
   computeEffectiveFeastRewards,
+  computeEffectiveFreeThrallsRenown,
   computeEffectiveThrallSaleSilver,
   computeFactionWorkshopIdleGraceBonus,
   computeFactionWorkshopOutputBonusPct,
   computeFeastCost,
   getMaxHallTier,
-  THRALL_CONSTANTS,
   canBuildFaithBuilding,
   computeSettlementCapacity,
   countPendingBuilds,
@@ -80,7 +80,7 @@ export interface SettlementDrawerProps {
   readonly onOpenArmyRecruit?: ((warbandId: string) => void) | undefined;
   readonly onHoldFeast: () => void;
   readonly onSellThrall: () => void;
-  readonly onFreeThrall: () => void;
+  readonly onFreeThrall: (count?: number) => void;
   readonly onSetRations?: ((policy: RationingPolicy) => void) | undefined;
   readonly onSallyOut?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -649,10 +649,20 @@ export function SettlementDrawer({
               className="hud-btn-secondary"
               data-testid="free-thrall-btn"
               disabled={settlement.thralls < 1}
-              onClick={onFreeThrall}
+              onClick={() => onFreeThrall(1)}
             >
-              Free 1 thrall for {THRALL_CONSTANTS.freeRenown} renown
+              Free 1 thrall for {computeEffectiveFreeThrallsRenown(1, faction)} renown
             </button>
+            {settlement.thralls >= 4 && (
+              <button
+                type="button"
+                className="hud-btn-secondary"
+                data-testid="free-thralls-4-btn"
+                onClick={() => onFreeThrall(4)}
+              >
+                Free 4 thralls for {computeEffectiveFreeThrallsRenown(4, faction)} renown
+              </button>
+            )}
           </div>
           {settlement.kind === undefined && (() => {
             const feastCost = computeFeastCost(settlement.karls, faction);

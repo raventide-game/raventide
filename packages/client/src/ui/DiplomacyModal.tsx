@@ -87,14 +87,18 @@ function hasAnyVassals(
   return false;
 }
 
-function getBreakTreatyTooltip(treaty: BreakableTreatyKind): string {
+function scaleTreacheryRenown(base: number, scalePct: number): number {
+  return Math.floor((base * scalePct) / 100);
+}
+
+function getBreakTreatyTooltip(treaty: BreakableTreatyKind, treacheryScalePct = 100): string {
   switch (treaty) {
     case "ALLIANCE":
-      return "Break Alliance (-20 Trust, -10 Renown)";
+      return `Break Alliance (-20 Trust, -${scaleTreacheryRenown(10, treacheryScalePct)} Renown)`;
     case "NAP":
-      return "Break Non-Aggression Pact (-15 Trust, -5 Renown)";
+      return `Break Non-Aggression Pact (-15 Trust, -${scaleTreacheryRenown(5, treacheryScalePct)} Renown)`;
     case "VASSALAGE":
-      return "Break Vassalage (-15 Trust, -5 Renown)";
+      return `Break Vassalage (-15 Trust, -${scaleTreacheryRenown(5, treacheryScalePct)} Renown)`;
     case "TRADE_PACT":
       return "Break Trade Pact (-8 Trust)";
     case "DEFENSIVE_PACT":
@@ -110,7 +114,8 @@ export function truceUntil(rel: DiplomaticRelation | undefined, currentTurn: num
 function getDeclareWarTooltip(
   rel: DiplomaticRelation | undefined,
   rivalName: string,
-  currentTurn: number
+  currentTurn: number,
+  treacheryScalePct = 100
 ): string {
   if (!rel) {
     return "No diplomatic relation established";
@@ -120,7 +125,7 @@ function getDeclareWarTooltip(
     return `Truce until turn ${truceEnds}`;
   }
   if (rel.treaties.includes("ALLIANCE")) {
-    return `Warning: Breaking active Alliance with ${rivalName} incurs treachery penalty (-15 Renown, -35 Trust) and terminates all treaties`;
+    return `Warning: Breaking active Alliance with ${rivalName} incurs treachery penalty (-${scaleTreacheryRenown(15, treacheryScalePct)} Renown, -35 Trust) and terminates all treaties`;
   }
   const brokenTerms: string[] = [];
   if (rel.treaties.includes("NAP")) {
@@ -130,7 +135,7 @@ function getDeclareWarTooltip(
     brokenTerms.push("Vassalage");
   }
   if (brokenTerms.length > 0) {
-    return `Warning: Breaking ${brokenTerms.join(" & ")} incurs treachery penalty (-10 Renown, -30 Trust)`;
+    return `Warning: Breaking ${brokenTerms.join(" & ")} incurs treachery penalty (-${scaleTreacheryRenown(10, treacheryScalePct)} Renown, -30 Trust)`;
   }
   return `Declare War on ${rivalName} (-20 Trust; defensive allies may answer the call to arms)`;
 }
@@ -618,7 +623,7 @@ export function DiplomacyModal({
                                     type="button"
                                     className="tree-action-btn dip-break-btn"
                                     data-testid={`break-treaty-${rival.id}-${treaty}`}
-                                    title={getBreakTreatyTooltip(treaty)}
+                                    title={getBreakTreatyTooltip(treaty, dipBonuses.treacheryPenaltyScalePct)}
                                     onClick={() => onBreakTreaty(rival.id, treaty)}
                                   >
                                     Break
@@ -636,7 +641,7 @@ export function DiplomacyModal({
                                     type="button"
                                     className="tree-action-btn dip-break-btn"
                                     data-testid={`break-treaty-${rival.id}-VASSALAGE`}
-                                    title={getBreakTreatyTooltip("VASSALAGE")}
+                                    title={getBreakTreatyTooltip("VASSALAGE", dipBonuses.treacheryPenaltyScalePct)}
                                     onClick={() => onBreakTreaty(rival.id, "VASSALAGE")}
                                   >
                                     Break
@@ -730,7 +735,7 @@ export function DiplomacyModal({
                                 className="cam-btn dip-war-btn"
                                 data-testid={`declare-war-${rival.id}`}
                                 disabled={!rel || truceUntil(rel, state.turn) !== null}
-                                title={getDeclareWarTooltip(rel, rival.name, state.turn)}
+                                title={getDeclareWarTooltip(rel, rival.name, state.turn, dipBonuses.treacheryPenaltyScalePct)}
                                 onClick={() => onDeclareWar(rival.id)}
                               >
                                 Declare War

@@ -58,6 +58,7 @@ import {
   VOYAGE_DESTINATION_SPECS,
   computeVoyageDuration,
   computeVoyageLostPct,
+  computeVoyageProvisions,
   type VoyageDestination,
   loadSimWasm,
   parseMapJson,
@@ -704,11 +705,12 @@ export function App() {
     ) {
       return null;
     }
+    const activeWbFaction = gameState.factions.find((f) => f.id === activeWarband.factionId);
     const plan = planMarchTurns(
       activeWarband.coord,
       dest,
       activeWarband.remainingMp,
-      computeSeasonalWarbandMaxMp(activeWarband, gameState.season),
+      computeSeasonalWarbandMaxMp(activeWarband, gameState.season, activeWbFaction),
       (from, to) => findMarchRoute(activeWarband, from, to)
     );
     return plan
@@ -720,6 +722,7 @@ export function App() {
     visibleWarbands,
     hostileSettlements,
     gameState.season,
+    gameState.factions,
     findMarchRoute
   ]);
 
@@ -729,14 +732,15 @@ export function App() {
 
   const orderPlan = useMemo(() => {
     if (!orderWarband || !marchOrder) return null;
+    const orderWbFaction = gameState.factions.find((f) => f.id === orderWarband.factionId);
     return planMarchTurns(
       orderWarband.coord,
       marchOrder.destination,
       orderWarband.remainingMp,
-      computeSeasonalWarbandMaxMp(orderWarband, gameState.season),
+      computeSeasonalWarbandMaxMp(orderWarband, gameState.season, orderWbFaction),
       (from, to) => findMarchRoute(orderWarband, from, to)
     );
-  }, [orderWarband, marchOrder, gameState.season, findMarchRoute]);
+  }, [orderWarband, marchOrder, gameState.season, gameState.factions, findMarchRoute]);
 
   const orderRoutePath = useMemo(() => {
     if (!orderWarband || !marchOrder) return [];
@@ -3524,23 +3528,27 @@ export function App() {
       !fogEnabled || (tileIdx !== -1 && playerVisibility.tiers[tileIdx] === VISIBILITY_VISIBLE);
     const sameHex = (c: AxialCoord): boolean => c.q === hoveredTile.q && c.r === hoveredTile.r;
     const settlement = gameState.settlements.find((s) => sameHex(s.coord));
+    const settlementOwner = settlement
+      ? gameState.factions.find((f) => f.id === settlement.factionId)
+      : undefined;
     const settlementStats = settlement
       ? buildSettlementSummary(settlement, {
           owner: ownerNameOf(settlement.factionId),
           viewerFactionId: activeFactionId,
           visible: tileVisible,
-          religiousUnrestTurns:
-            gameState.factions.find((f) => f.id === settlement.factionId)?.religion
-              .religiousUnrestTurns ?? 0
+          faction: settlementOwner,
+          religiousUnrestTurns: settlementOwner?.religion.religiousUnrestTurns ?? 0
         })
       : null;
     const warbands = gameState.warbands.flatMap((wb) => {
       if (!sameHex(wb.coord)) return [];
+      const wbOwner = gameState.factions.find((f) => f.id === wb.factionId);
       const stats = buildWarbandSummary(wb, {
         owner: ownerNameOf(wb.factionId),
         viewerFactionId: activeFactionId,
         visible:
           !fogEnabled || isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility),
+        faction: wbOwner,
         stealthed: isWarbandStealthed(hexMap, wb),
         season: gameState.season
       });
@@ -3562,6 +3570,7 @@ export function App() {
             owner: ownerNameOf(activeWarband.factionId),
             viewerFactionId: activeFactionId,
             visible: true,
+            faction: gameState.factions.find((f) => f.id === activeWarband.factionId),
             stealthed: isWarbandStealthed(hexMap, activeWarband),
             season: gameState.season
           })
@@ -4018,6 +4027,7 @@ export function App() {
                 owner: ownerNameOf(wb.factionId),
                 viewerFactionId: activeFactionId,
                 visible: true,
+                faction: activeFactionState ?? undefined,
                 stealthed,
                 season: gameState.season
               });
@@ -4040,7 +4050,14 @@ export function App() {
                     </span>
                     <span className="hud-wb-mp">
                       {(wb.remainingMp / MOVE_COST_SCALE).toFixed(1)}/
-                      {(computeSeasonalWarbandMaxMp(wb, gameState.season) / MOVE_COST_SCALE).toFixed(1)}{" "}
+                      {(
+                        computeSeasonalWarbandMaxMp(
+                          wb,
+                          gameState.season,
+                          activeFactionState ?? undefined
+                        ) /
+                        MOVE_COST_SCALE
+                      ).toFixed(1)}{" "}
                       MP
                     </span>
                   </button>
@@ -4484,7 +4501,11 @@ export function App() {
               <span className="hud-value ok" data-testid="warband-mp">
                 {(activeWarband.remainingMp / MOVE_COST_SCALE).toFixed(1)} /{" "}
                 {(
-                  computeSeasonalWarbandMaxMp(activeWarband, gameState.season) / MOVE_COST_SCALE
+                  computeSeasonalWarbandMaxMp(
+                    activeWarband,
+                    gameState.season,
+                    gameState.factions.find((f) => f.id === activeWarband.factionId)
+                  ) / MOVE_COST_SCALE
                 ).toFixed(1)}{" "}
                 MP
               </span>
@@ -4706,7 +4727,11 @@ export function App() {
               const isBesieging = gameState.sieges.some(
                 (sg) => sg.besiegerWarbandId === activeWarband.id
               );
-              const seasonalMaxMp = computeSeasonalWarbandMaxMp(activeWarband, gameState.season);
+              const seasonalMaxMp = computeSeasonalWarbandMaxMp(
+                activeWarband,
+                gameState.season,
+                activeFactionState ?? undefined
+              );
               const trainingAtFacility =
                 activeWarbandTraining?.status.source === "TRAINING_YARD" ||
                 activeWarbandTraining?.status.source === "MEAD_HALL";
@@ -4910,7 +4935,7 @@ export function App() {
                         </select>
                         {preview && (
                           <div className="hud-muted" data-testid="voyage-hint">
-                            {`Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
+                            {`Provisions: ${computeVoyageProvisions(humanFaction)} food · Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
                           </div>
                         )}
                         <button
@@ -5524,12 +5549,12 @@ export function App() {
               count: 1
             })
           }
-          onFreeThrall={() =>
+          onFreeThrall={(count = 1) =>
             handleHoldAction({
               type: "FREE_THRALLS",
               factionId: activeFactionId,
               settlementId: openSettlement.id,
-              count: 1
+              count
             })
           }
           onSetRations={(policy) => handleSetSiegeRations(openSettlement.id, policy)}

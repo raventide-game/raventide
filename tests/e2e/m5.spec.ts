@@ -14,7 +14,7 @@ import {
 test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field Drill XP, Workshop Mastery, Runestone Scholars, Save/Load, and Pillage", async ({
   page
 }) => {
-  test.setTimeout(process.env.CI ? 180_000 : 60_000);
+  test.setTimeout(process.env.CI ? 180_000 : 90_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 

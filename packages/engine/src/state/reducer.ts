@@ -58,6 +58,7 @@ import {
   cancelSettlementConstruction,
   cancelWarbandRecruitment,
   computeArmyRecruitCost,
+  computeEffectiveBuildingCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
@@ -114,6 +115,8 @@ import {
   applyWarbandBattleOutcome,
   buildWarbandBattleInput,
   buildSiegeEquipment,
+  computeEffectiveSiegeEquipmentCost,
+  getEffectiveSiegeEquipmentMaxCount,
   getSiegeYieldModifier,
   isSettlementCoastalBlockaded,
   resolveSiegesForTurn,
@@ -698,7 +701,10 @@ function getValidConstructionCost(
   }
   if (action === "UPGRADE_HALL") {
     if (buildingKind !== undefined || settlement.hallTier >= getMaxHallTier(settlement)) return null;
-    return HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier].upgradeCost;
+    return computeEffectiveBuildingCost(
+      HALL_TIER_SPECS[(settlement.hallTier + 1) as HallTier].upgradeCost,
+      faction
+    );
   }
   if (action !== "BUILD" && action !== "UPGRADE_BUILDING") return null;
   if (!buildingKind || typeof buildingKind !== "string" || !Object.hasOwn(BUILDING_SPECS, buildingKind)) {
@@ -709,16 +715,16 @@ function getValidConstructionCost(
   const existing = settlement.buildings.find((b) => b.kind === buildingKind);
   if (action === "BUILD") {
     if (existing) return null;
-    const cap = computeSettlementCapacity(settlement);
+    const cap = computeSettlementCapacity(settlement, faction);
     if (settlement.buildings.length + countPendingBuilds(settlement) >= cap.maxSlots) return null;
     if (!canBuildFaithBuilding(faction.religion, buildingKind, 1).allowed) return null;
-    return chain.tiers[0]!.cost;
+    return computeEffectiveBuildingCost(chain.tiers[0]!.cost, faction);
   }
   if (!existing) return null;
   const nextTierSpec = chain.tiers[existing.tier];
   if (!nextTierSpec) return null;
   if (!canBuildFaithBuilding(faction.religion, buildingKind, nextTierSpec.tier).allowed) return null;
-  return nextTierSpec.cost;
+  return computeEffectiveBuildingCost(nextTierSpec.cost, faction);
 }
 
 function autoDeclareWarIfNeeded(
@@ -1342,15 +1348,16 @@ function executeCommandInPlace(
       siege.besiegerFactionId === cmd.factionId &&
       Object.hasOwn(SIEGE_EQUIPMENT_SPECS, cmd.equipment)
     ) {
-      const spec = SIEGE_EQUIPMENT_SPECS[cmd.equipment];
+      const effectiveCost = computeEffectiveSiegeEquipmentCost(cmd.equipment, faction);
+      const maxCount = getEffectiveSiegeEquipmentMaxCount(cmd.equipment, faction);
       const currentCount = cmd.equipment === "RAM" ? siege.rams : siege.towers;
       if (
-        currentCount < spec.maxCount &&
-        faction.treasury.timber >= spec.cost.timber &&
-        faction.treasury.iron >= spec.cost.iron &&
-        faction.treasury.stone >= spec.cost.stone &&
-        faction.treasury.silver < spec.cost.silver &&
-        faction.treasury.silver + lostSilver >= spec.cost.silver
+        currentCount < maxCount &&
+        faction.treasury.timber >= effectiveCost.timber &&
+        faction.treasury.iron >= effectiveCost.iron &&
+        faction.treasury.stone >= effectiveCost.stone &&
+        faction.treasury.silver < effectiveCost.silver &&
+        faction.treasury.silver + lostSilver >= effectiveCost.silver
       ) {
         return false;
       }
@@ -1611,7 +1618,7 @@ function executeCommandInPlace(
       const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
       const mpDelta = nextMaxMp - wb.maxMp;
-      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, nextFaction);
       warbandList[wi] = {
         ...wb,
         maxMp: nextMaxMp,
@@ -1658,7 +1665,7 @@ function executeCommandInPlace(
       if (wb.factionId !== cmd.factionId) continue;
       const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
-      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, nextFaction);
       warbandList[wi] = {
         ...wb,
         maxMp: nextMaxMp,
@@ -1724,7 +1731,7 @@ function executeCommandInPlace(
         if (wb.factionId !== cmd.factionId) continue;
         const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
         const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
-        const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+        const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, nextFaction);
         warbandList[wi] = {
           ...wb,
           maxMp: nextMaxMp,
@@ -1747,7 +1754,7 @@ function executeCommandInPlace(
     if (typeof cmd.enabled !== "boolean") {
       throw new Error("enabled must be a boolean");
     }
-    const seasonalMaxMp = computeSeasonalWarbandMaxMp(wb, state.season);
+    const seasonalMaxMp = computeSeasonalWarbandMaxMp(wb, state.season, faction);
     if (cmd.enabled) {
       if (wb.fieldDrill) {
         throw new Error(`Warband ${wb.name} is already performing Field Drill`);
@@ -2269,10 +2276,10 @@ function executeCommandInPlace(
     const sourceStance = getWarbandStance(source);
     const stanceMult = WARBAND_STANCE_SPECS[sourceStance].mpMultPct;
     const newStanceCap = Math.floor(
-      (computeSeasonalWarbandMaxMp({ maxMp: newMaxMp }, state.season) * stanceMult) / 100
+      (computeSeasonalWarbandMaxMp({ maxMp: newMaxMp }, state.season, faction) * stanceMult) / 100
     );
     const sourceStanceCap = Math.floor(
-      (computeSeasonalWarbandMaxMp({ maxMp: sourceMaxMp }, state.season) * stanceMult) / 100
+      (computeSeasonalWarbandMaxMp({ maxMp: sourceMaxMp }, state.season, faction) * stanceMult) / 100
     );
     const created: Warband = {
       id: `${cmd.factionId}-band-t${state.turn}-${n}`,
@@ -2357,7 +2364,7 @@ function executeCommandInPlace(
       remainingMp: Math.min(
         to.remainingMp,
         from.remainingMp - stepCost,
-        computeSeasonalWarbandMaxMp({ maxMp: toMaxMp }, state.season)
+        computeSeasonalWarbandMaxMp({ maxMp: toMaxMp }, state.season, faction)
       )
     };
     warbandList[toIdx] = nextTo;
@@ -2379,7 +2386,7 @@ function executeCommandInPlace(
         maxMp: fromMaxMp,
         remainingMp: Math.min(
           from.remainingMp,
-          computeSeasonalWarbandMaxMp({ maxMp: fromMaxMp }, state.season)
+          computeSeasonalWarbandMaxMp({ maxMp: fromMaxMp }, state.season, faction)
         )
       };
     }

@@ -28,7 +28,10 @@ export function describeRecruitGear(
     const gearTier = royal ? unlocked : 0;
     return {
       gearTier,
-      text: royal && gearTier > 0 ? `Gear tier ${gearTier} (Royal Armories)` : "Gear tier 0, no building needed"
+      text:
+        royal && gearTier > 0
+          ? `Gear tier ${gearTier} (Iron & Stone Hegemony)`
+          : "Gear tier 0, no building needed"
     };
   }
   const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
@@ -39,8 +42,9 @@ export function describeRecruitGear(
   const label = BUILDING_SPECS[spec.buildingKind].tiers[tier - 1]?.label ?? spec.buildingKind;
   return {
     gearTier,
-    text: royal
-      ? `Gear tier ${gearTier} (Royal Armories)`
-      : `Gear tier ${gearTier} from ${label} (tier ${tier})`
+    text:
+      royal && gearTier > 0
+        ? `Gear tier ${gearTier} (Iron & Stone Hegemony)`
+        : `Gear tier ${gearTier} from ${label} (tier ${tier})`
   };
 }

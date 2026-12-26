@@ -621,9 +621,11 @@ function isValidWarbandRecruitments(value: unknown, currentCount: number, turn: 
       !isPlainObject(paid) ||
       paid.karls !== spec.karls ||
       paid.food !== spec.food ||
-      paid.iron !== spec.iron ||
+      !isSafeInt(paid.iron) ||
+      paid.iron < 0 ||
+      paid.iron > spec.iron ||
       !isSafeInt(paid.silver) ||
-      paid.silver < 1 ||
+      paid.silver < 0 ||
       paid.silver > spec.silver
     ) {
       return false;
@@ -631,7 +633,6 @@ function isValidWarbandRecruitments(value: unknown, currentCount: number, turn: 
   }
   return true;
 }
-
 function isValidWarband(value: unknown, turn?: number): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
@@ -664,10 +665,18 @@ function isValidWarband(value: unknown, turn?: number): boolean {
     return false;
   }
   if (value.expedition !== undefined && !isValidExpedition(value.expedition)) return false;
+  if (
+    value.lastHitAndRunTurn !== undefined &&
+    (!isSafeInt(value.lastHitAndRunTurn) ||
+      value.lastHitAndRunTurn < 1 ||
+      (turn !== undefined && value.lastHitAndRunTurn > turn))
+  ) {
+    return false;
+  }
   return true;
 }
 
-function isValidVoyage(value: unknown): boolean {
+function isValidVoyage(value: unknown, turn?: number): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId)) return false;
   if (!isNonEmptyString(value.homeSettlementId)) return false;
@@ -676,7 +685,7 @@ function isValidVoyage(value: unknown): boolean {
   if (!isSafeInt(value.returnTurn)) return false;
   const duration = value.returnTurn - value.departedTurn;
   if (duration < 1 || duration > VOYAGE_MAX_TURNS) return false;
-  if (!isValidWarband(value.warband)) return false;
+  if (!isValidWarband(value.warband, turn)) return false;
   const warband = value.warband as Warband;
   return (
     warband.embarked &&
@@ -1140,7 +1149,7 @@ export function isValidGameState(state: unknown): state is GameState {
     }
   }
 
-  if (!Array.isArray(state.voyages) || !state.voyages.every(isValidVoyage)) {
+  if (!Array.isArray(state.voyages) || !state.voyages.every((v) => isValidVoyage(v, state.turn as number))) {
     return false;
   }
   const voyageIds = new Set<string>();

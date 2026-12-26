@@ -613,6 +613,7 @@ export interface Warband {
   readonly stance?: WarbandStance;
   readonly recruitments?: readonly WarbandRecruitmentOrder[];
   readonly expedition?: WarbandExpedition;
+  readonly lastHitAndRunTurn?: number;
 }
 
 export function getWarbandStance(warband: Pick<Warband, "stance" | "fieldDrill">): WarbandStance {

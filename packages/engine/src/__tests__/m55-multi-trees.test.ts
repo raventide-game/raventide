@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { collectTribute } from "../systems/villages.js";
 import {
   applyCommand,
   applyTurnBatch,
   buildSiegeAssaultInput,
   buildSiegeEquipment,
   computeEffectiveBuildTurns,
+  pillageSettlement,
+  TsBotPlanner,
   computeEffectiveBuildingCost,
   computeEffectiveCovertCooldown,
   computeEffectiveCovertCost,
@@ -756,5 +759,108 @@ describe("Redesigned 6-Tree Vertical Multi-Path Progression System (102 nodes ac
     const dummyEvent: TurnEvent[] = [];
     const dummyWb: Warband[] = [];
     expect(dummyEvent.length + dummyWb.length).toBe(0);
+  });
+
+  it("enforces order-independent modifiers, 1/turn hit-and-run cap, winter drill MP immunity, tribute food rounding, and bot lane saving", () => {
+    const { map, state } = makeBaseState();
+    const baseFaction = state.factions.find((f) => f.id === "clan-bjorn")!;
+
+    // 1. Order-independent modifiers (storm scale & winter shelter radius)
+    const tradA = ["HEARTH_GOLDEN_AGE", "HEARTH_SNOWSHOE_TRAILS", "RAID_STORM_HELMSMEN"] as const;
+    const tradB = [...tradA].reverse();
+    const sciA = ["SHIP_KARVE", "SHIP_OAR_DRILL", "SHIP_PINE_TAR", "SHIP_WHALE_ROAD"] as const;
+    const sciB = [...sciA].reverse();
+    const fA: FactionState = { ...baseFaction, unlockedTraditions: tradA, unlockedSciences: sciA };
+    const fB: FactionState = { ...baseFaction, unlockedTraditions: tradB, unlockedSciences: sciB };
+    expect(computeFactionExpeditionBonuses(fA)).toEqual(computeFactionExpeditionBonuses(fB));
+    expect(computeFactionWinterDisasterBonuses(fA)).toEqual(computeFactionWinterDisasterBonuses(fB));
+    expect(computeFactionWinterDisasterBonuses(fA).shelterRadiusBonus).toBe(1);
+    expect(computeFactionWinterDisasterBonuses(fA).winterAttritionShelterRadius).toBe(3);
+
+    // 2. RAID_GREAT_HEATHEN_ARMY: 1/turn hit-and-run cap & Winter drill toggle preserves full MP
+    const raiderFaction: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: ["RAID_GREAT_HEATHEN_ARMY"]
+    };
+    const bjornWb = state.warbands.find((w) => w.factionId === "clan-bjorn")!;
+    const astridHold = state.settlements.find((s) => s.factionId === "clan-astrid")!;
+    const winterState: GameState = {
+      ...state,
+      season: "Winter",
+      seasonIndex: 3,
+      monthIndex: 9,
+      factions: state.factions.map((f) => (f.id === "clan-bjorn" ? raiderFaction : f)),
+      warbands: state.warbands.map((w) =>
+        w.id === bjornWb.id ? { ...w, remainingMp: w.maxMp, fieldDrill: false } : w
+      )
+    };
+    const drilledOn = applyCommand(
+      winterState,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: bjornWb.id, enabled: true },
+      map
+    ).state;
+    const drilledOff = applyCommand(
+      drilledOn,
+      { type: "SET_WARBAND_DRILL", factionId: "clan-bjorn", warbandId: bjornWb.id, enabled: false },
+      map
+    ).state;
+    expect(drilledOff.warbands.find((w) => w.id === bjornWb.id)!.remainingMp).toBe(bjornWb.maxMp);
+
+    // Hit-and-run: 1st pillage refunds 50% maxMp & sets lastHitAndRunTurn; 2nd pillage in same turn ends at 0 MP
+    const adjCoord = { q: astridHold.coord.q + 1, r: astridHold.coord.r };
+    const raidingWb: Warband = { ...bjornWb, coord: adjCoord, remainingMp: bjornWb.maxMp, fieldDrill: false };
+    const pillage1 = pillageSettlement(5, raiderFaction, raidingWb, astridHold, null);
+    expect(pillage1.warband.remainingMp).toBe(Math.floor(raidingWb.maxMp / 2));
+    expect(pillage1.warband.lastHitAndRunTurn).toBe(5);
+    const pillage2 = pillageSettlement(
+      5,
+      pillage1.faction,
+      pillage1.warband,
+      { ...astridHold, lastPillagedTurn: 0 },
+      null
+    );
+    expect(pillage2.warband.remainingMp).toBe(0);
+
+    // 3. THING_FREEHOLDER_THING (+25% tribute) yields +1 food (4 instead of 3) on its own
+    const freeholder: FactionState = {
+      ...baseFaction,
+      unlockedTraditions: ["THING_FREEHOLDER_THING"]
+    };
+    const home = state.settlements.find((s) => s.factionId === "clan-bjorn")!;
+    const fMap = new Map([[freeholder.id, freeholder]]);
+    const sList = [{ ...home, food: 10 }];
+    collectTribute(
+      [
+        {
+          id: "v-test",
+          name: "Testby",
+          coord: { q: 0, r: 0 },
+          population: 20,
+          militia: 10,
+          lastRaidedTurn: 0,
+          tributaryOf: freeholder.id
+        }
+      ],
+      fMap,
+      sList,
+      []
+    );
+    expect(sList[0]!.food).toBe(14); // 10 + 4 (not 13)
+
+    // 4. BotPlanner saves for its preferred-lane Tier 3 node (20 Res) instead of spending 14 Res on an off-lane Tier 2 node
+    const botFaction: FactionState = {
+      ...state.factions.find((f) => f.id === "clan-astrid")!,
+      isHuman: false,
+      botPersonality: "BERSERKER_RAIDER",
+      research: 14, // Enough for off-lane METAL_ORE_WASHING (14) or ENG_PALISADES (14), NOT enough for preferred col-0 METAL_PATTERN_WELD (20)
+      unlockedSciences: ["METAL_CHARCOAL", "METAL_BOG_IRON"]
+    };
+    const botState: GameState = {
+      ...state,
+      factions: state.factions.map((f) => (f.id === botFaction.id ? botFaction : f))
+    };
+    const planner = new TsBotPlanner();
+    const cmds = planner.planFactionTurn(botState, map, botFaction.id);
+    expect(cmds.filter((c) => c.type === "UNLOCK_SCIENCE")).toHaveLength(0);
   });
 });

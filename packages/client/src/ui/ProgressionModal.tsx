@@ -7,6 +7,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent
 } from "react";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import {
   computeFactionResearchPerTurn,
   computeFactionScholars,
@@ -102,6 +104,7 @@ interface GraphEdge {
   readonly parentId: string;
   readonly childId: string;
   readonly state: EdgeState;
+  readonly isReadyTarget: boolean;
   readonly d: string;
   readonly x1: number;
   readonly y1: number;
@@ -132,6 +135,26 @@ const BRANCH_ICONS: Readonly<Record<TraditionBranch | ScienceBranch, IconName>> 
   WARCRAFT: "iron",
   STEWARDSHIP: "food"
 };
+
+const LANE_ICONS: Readonly<
+  Record<TraditionBranch | ScienceBranch, readonly [IconName, IconName, IconName]>
+> = {
+  RAIDER: ["army", "axe", "ship"],
+  THING: ["diplomacy", "holds", "faith"],
+  HEARTH: ["flame", "timber", "silver"],
+  SEAFARING: ["ship", "silver", "wave"],
+  WARCRAFT: ["axe", "iron", "stone"],
+  STEWARDSHIP: ["food", "build", "research"]
+};
+
+function getNodeIcon(
+  branch: TraditionBranch | ScienceBranch,
+  col: ProgressionCol,
+  role: ProgressionNodeRole
+): IconName {
+  if (role === "apex_capstone") return "victory";
+  return LANE_ICONS[branch][col];
+}
 
 const STATE_BADGES = {
   ready: { label: "Ready", icon: "renown" },
@@ -302,6 +325,7 @@ export function ProgressionModal({
   const totalTrees = TRADITION_TREES.length + SCIENCE_TREES.length;
 
   useEffect(() => {
+    setHoveredNodeId(null);
     if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
       dialogRef.current.focus({ preventScroll: true });
     }
@@ -412,8 +436,8 @@ export function ProgressionModal({
   const measureGrid = useCallback(() => {
     const grid = gridRef.current;
     if (!grid) return;
-    const width = grid.scrollWidth;
-    const height = grid.scrollHeight;
+    const width = grid.clientWidth;
+    const height = grid.clientHeight;
     const boxes: Record<string, NodeBox> = {};
     const cards = grid.querySelectorAll<HTMLElement>("[data-node-id]");
     for (const card of cards) {
@@ -426,10 +450,32 @@ export function ProgressionModal({
         height: card.offsetHeight
       };
     }
-    setMeasuredBoxes({ width, height, boxes });
+    setMeasuredBoxes((prev) => {
+      if (prev && prev.width === width && prev.height === height) {
+        const prevKeys = Object.keys(prev.boxes);
+        const nextKeys = Object.keys(boxes);
+        if (
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every((k) => {
+            const a = prev.boxes[k];
+            const b = boxes[k]!;
+            return (
+              a !== undefined &&
+              a.left === b.left &&
+              a.top === b.top &&
+              a.width === b.width &&
+              a.height === b.height
+            );
+          })
+        ) {
+          return prev;
+        }
+      }
+      return { width, height, boxes };
+    });
   }, []);
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     measureGrid();
   }, [activeTab, activeTreeSpec.id, totalUnlocked, measureGrid]);
 
@@ -509,6 +555,7 @@ export function ProgressionModal({
           parentId: parent.id,
           childId: child.id,
           state,
+          isReadyTarget: child.isReady,
           d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${yMid.toFixed(1)}, ${x2.toFixed(1)} ${yMid.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
           x1,
           y1,
@@ -743,15 +790,6 @@ export function ProgressionModal({
           </div>
         </div>
 
-        {statusMessage?.message && (
-          <div
-            className={`hud-save-status ${statusMessage.kind}`}
-            data-testid="progression-status"
-          >
-            {statusMessage.message}
-          </div>
-        )}
-
         <div
           className="progression-category-panel"
           role="tabpanel"
@@ -807,7 +845,16 @@ export function ProgressionModal({
               <span className="tree-active-title" data-testid="active-tree-title">
                 {activeTreeSpec.label}
               </span>
-              <span className="tree-active-subtitle">{activeTreeSpec.subtitle}</span>
+              {statusMessage?.message ? (
+                <span
+                  className={`hud-save-status progression-status-inline ${statusMessage.kind}`}
+                  data-testid="progression-status"
+                >
+                  {statusMessage.message}
+                </span>
+              ) : (
+                <span className="tree-active-subtitle">{activeTreeSpec.subtitle}</span>
+              )}
             </div>
             <div className="tree-legend" aria-label="Node Legend">
               <span className="tree-legend-item">
@@ -861,13 +908,15 @@ export function ProgressionModal({
                 {edges.map((edge) => {
                   const isHighlighted = highlightedPath?.activeEdges.has(edge.key) ?? false;
                   const isDimmed = highlightedPath !== null && !isHighlighted;
-                  const edgeClass = `tree-edge ${edge.state}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
-                  const dotClass = `tree-edge-dot ${edge.state}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
+                  const availTone =
+                    edge.state === "available" ? (edge.isReadyTarget ? " ready" : " costly") : "";
+                  const edgeClass = `tree-edge ${edge.state}${availTone}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
+                  const dotClass = `tree-edge-dot ${edge.state}${availTone}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
                   return (
                     <g key={edge.key}>
                       <path className={edgeClass} d={edge.d} />
-                      <circle className={dotClass} cx={edge.x1} cy={edge.y1} r={3.4} />
-                      <circle className={dotClass} cx={edge.x2} cy={edge.y2} r={3.4} />
+                      <circle className={dotClass} cx={edge.x1} cy={edge.y1 + 4} r={3} />
+                      <circle className={dotClass} cx={edge.x2} cy={edge.y2 - 4} r={3} />
                     </g>
                   );
                 })}
@@ -938,15 +987,9 @@ export function ProgressionModal({
                         >
                           <div className="tree-node-top">
                             <div className="tree-node-header">
-                              <Icon name={BRANCH_ICONS[activeTreeSpec.id]} />
+                              <Icon name={getNodeIcon(activeTreeSpec.id, node.col, node.nodeRole)} />
                               <span className="tree-node-name">{node.label}</span>
-                              {rolePill ? (
-                                <span className={rolePill.cls}>{rolePill.text}</span>
-                              ) : (
-                                <span className="tree-cost-pill">
-                                  {node.cost} {node.unitShort}
-                                </span>
-                              )}
+                              {rolePill && <span className={rolePill.cls}>{rolePill.text}</span>}
                             </div>
 
                             {node.specialTag && (
@@ -989,6 +1032,7 @@ export function ProgressionModal({
                                 }
                                 onClick={() => {
                                   if (!node.isReady) return;
+                                  setHoveredNodeId(null);
                                   if (node.kind === "tradition") {
                                     onUnlockTradition(node.id as TraditionId);
                                   } else {

@@ -1403,6 +1403,13 @@ body,
   color: #9cb4c9;
 }
 
+.progression-status-inline {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
 .tree-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1458,9 +1465,8 @@ body,
 
 .tree-canvas-scroll {
   flex-shrink: 0;
-  overflow-x: auto;
-  overflow-y: visible;
-  padding: 12px 14px 18px;
+  overflow: visible;
+  padding: 10px 14px 16px;
   border-radius: 9px;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(44, 66, 90, 0.34), transparent 55%),
@@ -1469,12 +1475,18 @@ body,
   border: 1px solid rgba(135, 180, 219, 0.22);
 }
 
+@media (max-width: 920px) {
+  .tree-canvas-scroll {
+    overflow-x: auto;
+  }
+}
+
 .tree-vertical-grid {
   position: relative;
   display: grid;
-  grid-template-columns: 84px repeat(3, minmax(230px, 1fr));
-  column-gap: 24px;
-  row-gap: 34px;
+  grid-template-columns: 80px repeat(3, minmax(230px, 1fr));
+  column-gap: 22px;
+  row-gap: 26px;
   align-items: stretch;
   min-width: 840px;
 }
@@ -1486,6 +1498,9 @@ body,
 .tree-lane-corner {
   grid-column: 1;
   grid-row: 1;
+  position: sticky;
+  top: 44px;
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1494,24 +1509,30 @@ body,
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #7d97ae;
-  border-bottom: 1px solid rgba(135, 180, 219, 0.18);
-  padding-bottom: 6px;
+  background: rgba(14, 23, 33, 0.97);
+  border-radius: 6px;
+  border: 1px solid rgba(135, 180, 219, 0.18);
+  box-shadow: 0 -10px 0 rgba(14, 23, 33, 0.97);
+  padding: 6px 4px;
 }
 
 .tree-lane-header {
   grid-row: 1;
+  position: sticky;
+  top: 44px;
+  z-index: 8;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 7px 10px 8px;
+  padding: 6px 10px 7px;
   border-radius: 7px;
-  background: rgba(18, 29, 41, 0.86);
-  border: 1px solid rgba(135, 180, 219, 0.22);
+  background: rgba(16, 27, 39, 0.98);
+  border: 1px solid rgba(135, 180, 219, 0.24);
   border-top-width: 3px;
+  box-shadow: 0 -10px 0 rgba(14, 23, 33, 0.97), 0 4px 12px rgba(0, 0, 0, 0.35);
   text-align: center;
-  z-index: 2;
 }
 
 .tree-lane-header.accent-crimson {
@@ -1602,6 +1623,8 @@ body,
   position: absolute;
   top: 0;
   left: 0;
+  width: 100%;
+  height: 100%;
   z-index: 1;
   pointer-events: none;
 }
@@ -1619,29 +1642,35 @@ body,
 }
 
 .tree-edge.available {
+  stroke: #7aa8d6;
+  stroke-width: 2.2;
+}
+
+.tree-edge.available.ready {
   stroke: #f0b85c;
-  stroke-width: 2.3;
+  stroke-width: 2.4;
 }
 
 .tree-edge.locked {
-  stroke: rgba(135, 168, 198, 0.34);
-  stroke-width: 1.6;
+  stroke: rgba(155, 188, 218, 0.48);
+  stroke-width: 1.7;
   stroke-dasharray: 5 4;
 }
 
 .tree-edge.highlighted {
-  stroke-width: 3.4;
+  stroke-width: 3.2;
+  stroke-dasharray: none;
   opacity: 1;
   filter: drop-shadow(0 0 5px rgba(246, 207, 121, 0.65));
 }
 
 .tree-edge.locked.highlighted {
-  stroke: rgba(231, 197, 138, 0.85);
+  stroke: rgba(231, 197, 138, 0.88);
 }
 
 .tree-edge.dimmed,
 .tree-edge-dot.dimmed {
-  opacity: 0.2;
+  opacity: 0.28;
 }
 
 .tree-edge-dot.unlocked {
@@ -1649,11 +1678,15 @@ body,
 }
 
 .tree-edge-dot.available {
+  fill: #7aa8d6;
+}
+
+.tree-edge-dot.available.ready {
   fill: #f0b85c;
 }
 
 .tree-edge-dot.locked {
-  fill: rgba(135, 168, 198, 0.45);
+  fill: rgba(155, 188, 218, 0.58);
 }
 
 .tree-edge-dot.highlighted {
@@ -1666,18 +1699,14 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 118px;
+  min-height: 102px;
   overflow-wrap: anywhere;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border-radius: 8px;
   background: rgba(16, 27, 38, 0.94);
   border: 1px solid rgba(135, 180, 219, 0.3);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
   transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, opacity 140ms ease;
-}
-
-.tree-node-card.path-dimmed {
-  opacity: 0.48;
 }
 
 .tree-node-card.path-highlight {
@@ -1773,6 +1802,14 @@ body,
   box-shadow:
     inset 0 0 0 1px rgba(126, 231, 135, 0.45),
     0 0 26px rgba(244, 204, 114, 0.36);
+}
+
+.tree-vertical-grid.has-hover .tree-node-card.path-dimmed {
+  opacity: 0.42;
+}
+
+.tree-vertical-grid.has-hover .tree-node-card.path-highlight {
+  opacity: 1;
 }
 
 .tree-node-top {

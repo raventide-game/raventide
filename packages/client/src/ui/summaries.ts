@@ -18,6 +18,7 @@ import {
   type BuildingTierSpec,
   type ExpeditionKind,
   type FactionId,
+  type FactionState,
   type RecruitableRegimentKind,
   type Regiment,
   type RegimentRank,
@@ -31,6 +32,7 @@ export interface SummaryView {
   readonly owner: string;
   readonly viewerFactionId: FactionId;
   readonly visible: boolean;
+  readonly faction?: FactionState | undefined;
 }
 
 export interface RegimentTrait {
@@ -173,7 +175,7 @@ export function buildWarbandSummary(
     soldiers: warband.regiments.reduce((sum, reg) => sum + reg.count, 0),
     power: isOwn ? computeWarbandPower(warband) : null,
     remainingMp: isOwn ? warband.remainingMp / MOVE_COST_SCALE : null,
-    maxMp: isOwn ? computeSeasonalWarbandMaxMp(warband, view.season) / MOVE_COST_SCALE : null,
+    maxMp: isOwn ? computeSeasonalWarbandMaxMp(warband, view.season, view.faction) / MOVE_COST_SCALE : null,
     status: isOwn ? describeWarbandStatus(warband, view.stealthed) : null,
     expedition: isOwn && warband.expedition ? EXPEDITION_LABEL[warband.expedition.kind] : null
   };
@@ -192,7 +194,7 @@ export function buildSettlementSummary(
   if (settlement.factionId !== view.viewerFactionId && !view.visible) {
     return null;
   }
-  const capacity = computeSettlementCapacity(settlement);
+  const capacity = computeSettlementCapacity(settlement, view.faction);
   const isOwn = settlement.factionId === view.viewerFactionId;
   return {
     id: settlement.id,

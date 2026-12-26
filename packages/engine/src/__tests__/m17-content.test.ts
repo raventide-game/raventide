@@ -106,7 +106,7 @@ describe("village action preview", () => {
       state = {
         ...state,
         factions: state.factions.map((f) =>
-          f.id === "a" ? { ...f, unlockedTraditions: ["AXE_3"] as never } : f
+          f.id === "a" ? { ...f, unlockedTraditions: ["RAID_IRON_SPOILS"] } : f
         )
       };
       const village = state.villages[0]!;

@@ -173,7 +173,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 2,
     col: 2,
     label: "Keel & Oar",
-    description: "+5 Naval MP for embarked warbands",
+    description: "+0.5 Naval MP for embarked warbands",
     renownCost: 8,
     prereqs: ["RAID_SHIELD_DRILL"],
     nodeRole: "standard",
@@ -247,7 +247,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 4,
     col: 2,
     label: "Open-Water Mastery",
-    description: "+5 Naval MP & +15% overseas voyage loot",
+    description: "+0.5 Naval MP & +15% overseas voyage loot",
     renownCost: 18,
     prereqs: ["RAID_SKALD_BOASTS", "RAID_TIDAL_LORE"],
     minPrereqs: 1,
@@ -260,7 +260,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 5,
     col: 0,
     label: "Veteran Conditioning",
-    description: "+8 turns XP decay grace, -1 Silver Field Drill upkeep & +5 Land MP",
+    description: "+8 turns XP decay grace, -1 Silver Field Drill upkeep & +0.5 Land MP",
     renownCost: 24,
     prereqs: ["RAID_HUSKARL_OATH"],
     nodeRole: "standard",
@@ -284,7 +284,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 5,
     col: 2,
     label: "Storm Helmsmen",
-    description: "+5 Naval MP & -25% expedition storm casualties",
+    description: "+0.5 Naval MP & -25% expedition storm casualties",
     renownCost: 24,
     prereqs: ["RAID_OPEN_WATERS"],
     nodeRole: "standard",
@@ -333,7 +333,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     col: 1,
     label: "Great Heathen Army",
     description:
-      "Pillaging & village raids refund 50% max MP, warbands ignore Winter MP penalty, free Field Drill upkeep, +20% combat renown & +15 capture renown",
+      "Pillaging & village raids refund 50% max MP (1/turn per warband), warbands ignore Winter MP penalty, free Field Drill upkeep, +20% combat renown & +15 capture renown",
     renownCost: 55,
     prereqs: ["RAID_IMMORTAL_HIRD", "RAID_COASTAL_TERROR", "RAID_SEA_KING_FURY"],
     minPrereqs: 2,
@@ -531,7 +531,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 6,
     col: 2,
     label: "Web of Oaths & Shadows",
-    description: "+8% vassal tribute, +12% covert success, -25% covert cost & -50% treaty-break penalty",
+    description: "+8% vassal tribute, +12% covert success, -25% covert cost & -50% treaty-break renown penalty",
     renownCost: 36,
     prereqs: ["THING_RAVEN_NETWORK"],
     nodeRole: "branch_capstone",
@@ -643,7 +643,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 4,
     col: 0,
     label: "Winter Fur & Trails",
-    description: "-10% winter food burn, +1 winter shelter radius & -30% blizzard troop losses",
+    description: "-10% winter food burn, +1 blizzard shelter radius & -30% blizzard troop losses",
     renownCost: 18,
     prereqs: ["HEARTH_PEAT_FIRES", "HEARTH_TIMBER_SEASONING"],
     minPrereqs: 1,
@@ -669,7 +669,7 @@ export const TRADITION_SPECS: Readonly<Record<TraditionId, TraditionNodeSpec>> =
     tier: 4,
     col: 2,
     label: "Amber Sea-Lanes",
-    description: "+10% coastal silver trade, +10% fishing food & +25% village tribute silver",
+    description: "+10% coastal silver trade, +10% fishing food & +25% village tribute silver & food",
     renownCost: 18,
     prereqs: ["HEARTH_TIMBER_SEASONING", "HEARTH_HERRING_FLEETS"],
     minPrereqs: 1,
@@ -897,7 +897,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 1,
     col: 1,
     label: "Clinker Planking",
-    description: "+5 Naval MP for embarked warbands",
+    description: "+0.5 Naval MP for embarked warbands",
     researchCost: 8,
     prereqs: [],
     nodeRole: "standard",
@@ -946,7 +946,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 3,
     col: 0,
     label: "Balanced Oar-Banks",
-    description: "+5 Naval MP for embarked warbands",
+    description: "+0.5 Naval MP for embarked warbands & -15% expedition storm casualties",
     researchCost: 20,
     prereqs: ["SHIP_KARVE"],
     nodeRole: "standard",
@@ -1008,7 +1008,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 4,
     col: 2,
     label: "Icelandic Sunstone",
-    description: "+5 Naval MP & removes Winter expedition sea-range penalty",
+    description: "+0.5 Naval MP & removes Winter expedition sea-range penalty",
     researchCost: 28,
     prereqs: ["SHIP_PINE_TAR", "SHIP_PROVISION_CASKS"],
     minPrereqs: 1,
@@ -1082,7 +1082,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 6,
     col: 2,
     label: "Masters of the Whale-Road",
-    description: "-35% storm & lost-at-sea risk, +25% voyage loot & +30% explore treasure",
+    description: "-35% storm casualties & lost-at-sea risk, +25% voyage loot & +30% explore treasure",
     researchCost: 50,
     prereqs: ["SHIP_STAR_NAVIGATION"],
     nodeRole: "branch_capstone",
@@ -1095,7 +1095,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     col: 1,
     label: "Sovereigns of the Whale-Road",
     description:
-      "Fleets ignore SEA_ICE winter lockouts, overseas voyages never suffer losses or Lost-at-Sea, +5 Naval MP, +1 Expedition sea range & +20% voyage loot",
+      "Fleets ignore Sea Ice winter lockouts, overseas voyages never suffer losses or Lost-at-Sea, +0.5 Naval MP, +1 Expedition sea range & +20% voyage loot",
     researchCost: 75,
     prereqs: ["SHIP_DRAKKAR", "SHIP_TRADE_ARMADA", "SHIP_WHALE_ROAD"],
     minPrereqs: 2,
@@ -1420,7 +1420,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     tier: 4,
     col: 1,
     label: "Paved March-Roads",
-    description: "+5 Land MP for warbands & +1 warband vision range",
+    description: "+0.5 Land MP for warbands & +1 warband vision range",
     researchCost: 28,
     prereqs: ["AGRI_WATERMILLS", "AGRI_SUPPLY_WAGONS", "ENG_LIME_MORTAR"],
     minPrereqs: 1,
@@ -1519,7 +1519,7 @@ export const SCIENCE_SPECS: Readonly<Record<ScienceId, ScienceNodeSpec>> = {
     col: 1,
     label: "All-Father's Wisdom",
     description:
-      "Besieged fed holds recover 50% garrison casualties/turn, +1 bonus Scholar, -1 turn build time (min 1), +15% scholar research, +10% crop & timber & +15 garrison recovery",
+      "Besieged fed holds recover garrison at 50% normal rate, +1 bonus Scholar, -1 turn build time (min 1), +15% scholar research, +10% crop & timber & +15 garrison recovery",
     researchCost: 75,
     prereqs: ["AGRI_NORTHERN_GRANARY", "AGRI_HERBAL_MED", "AGRI_GRAND_LIBRARY"],
     minPrereqs: 2,
@@ -1629,6 +1629,7 @@ export interface FactionThrallBonuses {
 export interface FactionWinterDisasterBonuses {
   readonly blizzardLossScalePct: number;
   readonly shelterRadiusBonus: number;
+  readonly winterAttritionShelterRadius: number;
   readonly winterCropFloorBonusPct: number;
 }
 
@@ -1827,8 +1828,10 @@ function computeFactionModifiers(faction: FactionState): FactionProgressionModif
   let siegeSmugglingBonus = 0;
   let siegeFoodDrainScale = 100;
   let siegeExtraCap = 0;
+  let goldenAgeShelter = false;
 
-  for (const id of faction.unlockedTraditions) {
+  const sortedTraditions = [...faction.unlockedTraditions].sort();
+  for (const id of sortedTraditions) {
     switch (id) {
       // Way of the Raider
       case "RAID_SHIELD_DRILL":
@@ -2061,14 +2064,15 @@ function computeFactionModifiers(faction: FactionState): FactionProgressionModif
         break;
       case "HEARTH_GOLDEN_AGE":
         granaryOverflowOneToOne = true;
-        winShelterRadiusBonus = Math.max(winShelterRadiusBonus, 1);
+        goldenAgeShelter = true;
         allYieldBonusPct += 12;
         constructionCostDiscountPct += 10;
         break;
     }
   }
 
-  for (const id of faction.unlockedSciences) {
+  const sortedSciences = [...faction.unlockedSciences].sort();
+  for (const id of sortedSciences) {
     switch (id) {
       // Seafaring & Navigation
       case "SHIP_CLINKER":
@@ -2087,6 +2091,7 @@ function computeFactionModifiers(faction: FactionState): FactionProgressionModif
         break;
       case "SHIP_OAR_DRILL":
         navalMpBonus += 5;
+        expStormScale = mulScale(expStormScale, 85);
         break;
       case "SHIP_PINE_TAR":
         coastalTradeBonusPct += 5;
@@ -2400,7 +2405,8 @@ function computeFactionModifiers(faction: FactionState): FactionProgressionModif
     },
     winterDisaster: {
       blizzardLossScalePct: winBlizzardScale,
-      shelterRadiusBonus: winShelterRadiusBonus,
+      shelterRadiusBonus: goldenAgeShelter ? Math.max(winShelterRadiusBonus, 1) : winShelterRadiusBonus,
+      winterAttritionShelterRadius: goldenAgeShelter ? 3 : 0,
       winterCropFloorBonusPct: winCropFloorBonus
     },
     siege: {

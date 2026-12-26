@@ -2359,6 +2359,7 @@ export function applyPillageLoot(
   const nextCommander = warband.commander
     ? awardLordXp(warband.commander, LORD_XP_AWARDS.VILLAGE_OR_PILLAGE).lord
     : undefined;
+  const triggerHitAndRun = hasHitAndRunRaids(faction) && warband.lastHitAndRunTurn !== turn;
   return {
     faction: {
       ...faction,
@@ -2379,7 +2380,8 @@ export function applyPillageLoot(
     warband: {
       ...warband,
       ...(nextCommander ? { commander: nextCommander } : {}),
-      remainingMp: hasHitAndRunRaids(faction) ? Math.floor(warband.maxMp / 2) : 0
+      remainingMp: triggerHitAndRun ? Math.floor(warband.maxMp / 2) : 0,
+      ...(triggerHitAndRun ? { lastHitAndRunTurn: turn } : {})
     },
     settlement: {
       ...settlement,
@@ -2843,7 +2845,7 @@ export function resolveEconomyAndSeasonTurn(
       resolvingMonthInSeason
     );
     const besiegedRecovery =
-      isBesieged && s.food > 0 && hasBesiegedGarrisonRecovery(currentFaction)
+      isBesieged && nextFood > 0 && hasBesiegedGarrisonRecovery(currentFaction)
         ? Math.floor(recoveryPerTurn / 2)
         : 0;
     const nextGarrisonCasualties = isBesieged
@@ -2936,8 +2938,9 @@ export function resolveEconomyAndSeasonTurn(
         !(siegesBySettlement?.has(s.id) ?? false) &&
         hexDistance(s.coord, wb.coord) <= 1
     );
-    const shelterRadius =
-      wbFaction && hasGranaryOverflowOneToOne(wbFaction) ? 3 : 0;
+    const shelterRadius = wbFaction
+      ? computeFactionWinterDisasterBonuses(wbFaction).winterAttritionShelterRadius
+      : 0;
     const sheltered =
       stanceSpec.winterAttritionImmune ||
       nextSettlements.some(

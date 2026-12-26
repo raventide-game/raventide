@@ -341,7 +341,12 @@ function villageOutcome(
         100
     ),
     food: Math.floor((baseFood * goodsMult) / 100),
-    thralls: baseThralls > 0 ? Math.floor((baseThralls * goodsMult) / 100) : 0,
+    thralls:
+      baseThralls > 0
+        ? vBonuses.raidGoodsBonusPct > 0
+          ? Math.max(baseThralls + 1, Math.floor((baseThralls * goodsMult) / 100))
+          : baseThralls
+        : 0,
     renown: (raid ? c.raidRenown : c.razeRenown) - betrayal
   };
 }
@@ -386,13 +391,15 @@ export function resolveVillageAction(input: {
   const settlements = [...input.settlements];
   const vBonuses = computeFactionVillageBonuses(faction);
   const outcome = villageOutcome(state, faction, input.warband, village, action, settlements);
-  const postActionMp =
-    (action === "RAID" || action === "RAZE") && hasHitAndRunRaids(faction)
-      ? Math.floor(input.warband.maxMp / 2)
-      : 0;
+  const triggerHitAndRun =
+    (action === "RAID" || action === "RAZE") &&
+    hasHitAndRunRaids(faction) &&
+    input.warband.lastHitAndRunTurn !== state.turn;
+  const postActionMp = triggerHitAndRun ? Math.floor(input.warband.maxMp / 2) : 0;
   const warband: Warband = {
     ...applyRegimentLosses(input.warband, lossPct(input.warband, village, action, vBonuses.militiaLossScalePct)),
-    remainingMp: postActionMp
+    remainingMp: postActionMp,
+    ...(triggerHitAndRun ? { lastHitAndRunTurn: state.turn } : {})
   };
   const home = homeSettlementIndex(settlements, faction.id);
   if (home !== -1) {
@@ -462,7 +469,13 @@ export function collectTribute(
     const vBonuses = computeFactionVillageBonuses(faction);
     const tributeMult = 100 + vBonuses.tributeBonusPct;
     const silverGain = Math.floor((VILLAGE_CONSTANTS.tributeSilver * tributeMult) / 100);
-    const foodGain = Math.floor((VILLAGE_CONSTANTS.tributeFood * tributeMult) / 100);
+    const foodGain =
+      vBonuses.tributeBonusPct > 0
+        ? Math.max(
+            VILLAGE_CONSTANTS.tributeFood + 1,
+            Math.floor((VILLAGE_CONSTANTS.tributeFood * tributeMult) / 100)
+          )
+        : VILLAGE_CONSTANTS.tributeFood;
     factionMap.set(faction.id, {
       ...faction,
       treasury: { ...faction.treasury, silver: faction.treasury.silver + silverGain }
