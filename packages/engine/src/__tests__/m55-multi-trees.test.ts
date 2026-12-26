@@ -821,6 +821,41 @@ describe("Redesigned 6-Tree Vertical Multi-Path Progression System (102 nodes ac
     );
     expect(pillage2.warband.remainingMp).toBe(0);
 
+    // Split/merge must propagate lastHitAndRunTurn so splitting cannot reset the 1/turn cap
+    const splitTarget = hexNeighbors(bjornWb.coord).find((c) => {
+      const tile = map.getTile(c);
+      return (
+        tile !== undefined &&
+        tile.terrain !== "DEEP_SEA" &&
+        tile.terrain !== "COAST" &&
+        tile.terrain !== "MOUNTAINS" &&
+        !state.warbands.some((w) => w.coord.q === c.q && w.coord.r === c.r) &&
+        !state.settlements.some((s) => s.coord.q === c.q && s.coord.r === c.r)
+      );
+    })!;
+    const hitAndRunState: GameState = {
+      ...state,
+      factions: state.factions.map((f) => (f.id === "clan-bjorn" ? raiderFaction : f)),
+      warbands: state.warbands.map((w) =>
+        w.id === bjornWb.id ? { ...w, remainingMp: w.maxMp, lastHitAndRunTurn: state.turn } : w
+      )
+    };
+    const afterSplit = applyCommand(
+      hitAndRunState,
+      {
+        type: "SPLIT_WARBAND",
+        factionId: "clan-bjorn",
+        warbandId: bjornWb.id,
+        regimentIds: [bjornWb.regiments[0]!.id],
+        to: splitTarget
+      },
+      map
+    ).state;
+    const splitBand = afterSplit.warbands.find(
+      (w) => w.factionId === "clan-bjorn" && w.coord.q === splitTarget.q && w.coord.r === splitTarget.r
+    )!;
+    expect(splitBand.lastHitAndRunTurn).toBe(state.turn);
+
     // 3. THING_FREEHOLDER_THING (+25% tribute) yields +1 food (4 instead of 3) on its own
     const freeholder: FactionState = {
       ...baseFaction,

@@ -2292,7 +2292,10 @@ function executeCommandInPlace(
       embarked: false,
       fleetMode: source.fleetMode,
       fieldDrill: false,
-      ...(source.stance !== undefined ? { stance: source.stance } : {})
+      ...(source.stance !== undefined ? { stance: source.stance } : {}),
+      ...(source.lastHitAndRunTurn !== undefined
+        ? { lastHitAndRunTurn: source.lastHitAndRunTurn }
+        : {})
     };
     warbandList[wbIdx] = {
       ...source,
@@ -2356,6 +2359,7 @@ function executeCommandInPlace(
     const mpBonus = computeFactionWarbandMpBonus(faction, false);
     const commander = to.commander ?? (merged ? from.commander : undefined);
     const toMaxMp = computeWarbandMaxMp(regiments, commander, mpBonus);
+    const maxHitAndRunTurn = Math.max(to.lastHitAndRunTurn ?? 0, from.lastHitAndRunTurn ?? 0);
     const nextTo: Warband = {
       ...to,
       regiments,
@@ -2365,7 +2369,8 @@ function executeCommandInPlace(
         to.remainingMp,
         from.remainingMp - stepCost,
         computeSeasonalWarbandMaxMp({ maxMp: toMaxMp }, state.season, faction)
-      )
+      ),
+      ...(maxHitAndRunTurn > 0 ? { lastHitAndRunTurn: maxHitAndRunTurn } : {})
     };
     warbandList[toIdx] = nextTo;
     if (merged) {
