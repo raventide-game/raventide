@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   computeFactionResearchPerTurn,
   seasonalShare,
@@ -40,7 +40,7 @@ export interface ProgressionModalProps {
 }
 
 const CARD_W = 194;
-const CARD_H = 122;
+const MIN_CARD_H = 122;
 const COL_GAP = 40;
 const ROW_GAP = 10;
 const PAD_X = 12;
@@ -49,7 +49,6 @@ const COLS = 5;
 const ROWS = 3;
 
 const CANVAS_W = PAD_X * 2 + COLS * CARD_W + (COLS - 1) * COL_GAP;
-const CANVAS_H = PAD_Y * 2 + ROWS * CARD_H + (ROWS - 1) * ROW_GAP;
 
 const TIER_HEADERS: readonly string[] = [
   "Tier 1 · Root",
@@ -131,10 +130,10 @@ const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
 
 const CATEGORY_TABS: readonly ("tradition" | "science")[] = ["tradition", "science"];
 
-function nodePos(tier: ProgressionTier, row: ProgressionRow): { x: number; y: number } {
+function nodePos(tier: ProgressionTier, row: ProgressionRow, cardH: number): { x: number; y: number } {
   return {
     x: PAD_X + (tier - 1) * (CARD_W + COL_GAP),
-    y: PAD_Y + row * (CARD_H + ROW_GAP)
+    y: PAD_Y + row * (cardH + ROW_GAP)
   };
 }
 
@@ -153,6 +152,17 @@ export function ProgressionModal({
   const [selectedScienceTree, setSelectedScienceTree] = useState<ScienceBranch>("SHIPBUILDING");
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [cardH, setCardH] = useState(MIN_CARD_H);
+  const canvasH = PAD_Y * 2 + ROWS * cardH + (ROWS - 1) * ROW_GAP;
+
+  useLayoutEffect(() => {
+    const cards = Array.from(canvasRef.current?.querySelectorAll<HTMLElement>(".tree-node-card") ?? []);
+    for (const card of cards) card.style.height = "auto";
+    const tallest = Math.max(MIN_CARD_H, ...cards.map((card) => card.offsetHeight));
+    for (const card of cards) card.style.height = `${tallest}px`;
+    setCardH(tallest);
+  });
   const categoryTabRefs = useRef<Record<"tradition" | "science", HTMLButtonElement | null>>({
     tradition: null,
     science: null
@@ -287,7 +297,7 @@ export function ProgressionModal({
       const tSpec = isTradition ? TRADITION_SPECS[rawId as TraditionId] : null;
       const sSpec = isTradition ? null : SCIENCE_SPECS[rawId as ScienceId];
       const spec = (tSpec ?? sSpec)!;
-      const pos = nodePos(spec.tier, spec.row);
+      const pos = nodePos(spec.tier, spec.row, cardH);
       const unlocked = isTradition
         ? hasTradition(faction, rawId as TraditionId)
         : hasScience(faction, rawId as ScienceId);
@@ -351,9 +361,9 @@ export function ProgressionModal({
         const parent = byId.get(prereqId);
         if (!parent) continue;
         const x1 = parent.x + CARD_W;
-        const y1 = parent.y + CARD_H / 2;
+        const y1 = parent.y + cardH / 2;
         const x2 = child.x;
-        const y2 = child.y + CARD_H / 2;
+        const y2 = child.y + cardH / 2;
         const ctrl = (x2 - x1) * 0.55;
         const state: EdgeState =
           parent.unlocked && child.unlocked
@@ -375,7 +385,7 @@ export function ProgressionModal({
 
     builtEdges.sort((a, b) => EDGE_Z_ORDER[a.state] - EDGE_Z_ORDER[b.state]);
     return { nodes: builtNodes, edges: builtEdges };
-  }, [activeTab, activeTreeSpec, faction]);
+  }, [activeTab, activeTreeSpec, faction, cardH]);
 
   const handleSelectTab = (nextTab: "tradition" | "science"): void => {
     if (nextTab !== activeTab) {
@@ -660,15 +670,16 @@ export function ProgressionModal({
 
           <div
             className="tree-graph-canvas"
+            ref={canvasRef}
             data-testid="tree-graph-canvas"
-            style={{ width: `${CANVAS_W}px`, height: `${CANVAS_H}px` }}
+            style={{ width: `${CANVAS_W}px`, height: `${canvasH}px` }}
           >
             <svg
               className="tree-edges-svg"
               data-testid="tree-edges-svg"
               width={CANVAS_W}
-              height={CANVAS_H}
-              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+              height={canvasH}
+              viewBox={`0 0 ${CANVAS_W} ${canvasH}`}
               aria-hidden="true"
             >
               {edges.map((edge) => (
@@ -708,7 +719,7 @@ export function ProgressionModal({
                     left: `${node.x}px`,
                     top: `${node.y}px`,
                     width: `${CARD_W}px`,
-                    height: `${CARD_H}px`
+                    height: `${cardH}px`
                   }}
                 >
                   <div className="tree-node-top">

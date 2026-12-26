@@ -1510,7 +1510,7 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   padding: 7px 9px;
   border-radius: 8px;
   background: rgba(16, 27, 38, 0.94);
@@ -1568,12 +1568,11 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .tree-node-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 4px;
@@ -1649,10 +1648,6 @@ body,
   font-size: 0.67rem;
   line-height: 1.22;
   color: #c7d8e8;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
 .tree-state-badge {
@@ -1679,17 +1674,12 @@ body,
 }
 
 .tree-node-card:is(:hover, :focus-within) {
-  height: auto !important;
-  min-height: 122px;
   z-index: 3;
-}
-
-.tree-node-card:is(:hover, :focus-within) .tree-node-desc {
-  -webkit-line-clamp: unset;
 }
 
 .tree-node-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   flex-shrink: 0;
