@@ -192,10 +192,10 @@ This document describes the game rules and the architecture. Keep it in line wit
 | Raid | Silver, food, sometimes thralls, +3 renown. The village loses population and militia. No new raid for 12 turns. |
 | Capture | The village becomes a small settlement of the faction. +12 renown. |
 | Raze | More Silver, food and thralls, +12 renown. The village leaves ruins. |
-| Tribute | The village stays a village and pays 4 Silver and 3 food each month. It does not count for victory. |
+| Tribute | The village stays a village and pays 4 Silver and 3 food each turn. It does not count for victory. |
 
 - A warband that is stronger than the militia demands tribute for free. A weaker warband pays 50 Silver.
-- The village panel says when you pay, and what the village pays you each month.
+- The village panel says when you pay, and what the village pays you each turn.
 - A tribute demand costs no men. A village with a patron refuses a second demand.
 - A raid, capture or raze by any faction ends the tribute. The patron loses 10 renown for a raid or raze of its tributary.
 - The tribute lapses if the patron holds no settlement. Food does not reach a besieged home settlement.

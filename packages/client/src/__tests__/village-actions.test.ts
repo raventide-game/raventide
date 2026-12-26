@@ -61,7 +61,7 @@ describe("village action controls", () => {
     expect(markup.split("has no remaining MP")).toHaveLength(5);
   });
 
-  it("says a weak warband pays for tribute and the village pays each month", () => {
+  it("says a weak warband pays for tribute and the village pays each turn", () => {
     const { state, warband: stranded } = stateWithWarbandOnVillage();
     const warband = { ...stranded, remainingMp: 4 };
     const village = { ...state.villages[0]!, militia: 100_000 };
@@ -81,6 +81,28 @@ describe("village action controls", () => {
     );
     expect(markup).toContain("You pay");
     expect(markup).toContain("The village then pays you +4 Silver");
+    expect(markup).toContain("each turn.");
+    expect(markup).not.toContain("each month");
+  });
+
+  it("states the Silver shortfall of a weak warband once", () => {
+    const { state, warband: stranded } = stateWithWarbandOnVillage();
+    const warband = { ...stranded, remainingMp: 4 };
+    const village = { ...state.villages[0]!, militia: 100_000 };
+    const poor = {
+      ...state,
+      villages: [village],
+      warbands: state.warbands.map((w) => (w.id === warband.id ? warband : w)),
+      factions: state.factions.map((f) => (f.id === "p1" ? { ...f, treasury: { ...f.treasury, silver: 10 } } : f))
+    };
+    expect(getVillageActionBlock(poor, warband, village, "TRIBUTE")).toContain("from a weak warband");
+    const markup = renderToStaticMarkup(
+      createElement(VillageActions, { state: poor, warband, village, busy: false, onAction: () => undefined })
+    );
+    expect(markup).not.toContain("from a weak warband");
+    expect(markup).toContain("not enough: need 50, have 10");
+    expect(markup).toContain('id="village-tribute-reason"');
+    expect(markup).toMatch(/data-testid="village-tribute-btn"[^>]*aria-describedby="village-tribute-reason"/);
   });
 
   it("shows the founding cost with its resource icons and the disabled reason", () => {

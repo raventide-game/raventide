@@ -48,6 +48,8 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
       {ACTIONS.map((action) => {
         const preview = getVillageActionPreview(state, warband.factionId, warband.id, village.id, action);
         const reasonId = `village-${action.toLowerCase()}-reason`;
+        const payTermsAreReason =
+          action === "TRIBUTE" && preview.block?.endsWith("from a weak warband") === true;
         return (
           <div key={action} className="building-row">
             <div>
@@ -55,7 +57,7 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
               {action === "TRIBUTE" && village.tributaryOf === undefined && (
                 <div className="building-meta" data-testid="village-tribute-terms">
                   {weak && (
-                    <div className="village-pay">
+                    <div className="village-pay" id={payTermsAreReason ? reasonId : undefined}>
                       Your warband is weaker than the militia. You pay{" "}
                       <CostList
                         cost={{ silver: VILLAGE_CONSTANTS.tributeCostSilver }}
@@ -66,14 +68,16 @@ export function VillageActions({ state, warband, village, busy, onAction }: Vill
                   )}
                   <div className="village-income">
                     The village then pays you +{VILLAGE_CONSTANTS.tributeSilver} Silver and +
-                    {VILLAGE_CONSTANTS.tributeFood} food each month.
+                    {VILLAGE_CONSTANTS.tributeFood} food each turn.
                   </div>
                 </div>
               )}
               {preview.block !== null ? (
+                !payTermsAreReason && (
                 <div className="building-meta" id={reasonId} data-testid={reasonId}>
                   {preview.block}
                 </div>
+                )
               ) : (
                 action !== "TRIBUTE" && (
                   <div className="building-meta" data-testid={`village-${action.toLowerCase()}-preview`}>
