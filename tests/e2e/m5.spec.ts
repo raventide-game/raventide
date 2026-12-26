@@ -14,6 +14,7 @@ import {
 test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field Drill XP, Workshop Mastery, Runestone Scholars, Save/Load, and Pillage", async ({
   page
 }) => {
+  test.setTimeout(process.env.CI ? 180_000 : 60_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
 
@@ -95,38 +96,38 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.getByTestId("close-settlement-btn").click();
 
   // Open Multi-Tree Progression modal and check HUD ready badge, ARIA, SVG edges, and "1 Scholar" grammar
-  await expect(page.getByTestId("progression-ready-count")).toHaveText("8");
+  await expect(page.getByTestId("progression-ready-count")).toHaveText("6");
   await page.getByTestId("band-btn-progression").click();
   await expect(page.getByTestId("progression-modal")).toBeVisible();
-  await expect(page.getByTestId("progression-modal-title")).toContainText("8 Trees (72 Nodes)");
+  await expect(page.getByTestId("progression-modal-title")).toContainText("6 Trees (102 Nodes)");
   await expect(page.getByTestId("progression-subtitle")).toContainText(
     "15 Renown · 36 Research (+4/t · 1 Scholar)"
   );
-  await expect(page.getByTestId("progression-subtitle")).toContainText("0/72 Unlocked");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("0/102 Unlocked");
   await expect(page.getByTestId("prog-tab-tradition")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("prog-tab-tradition")).toHaveAttribute(
     "aria-controls",
     "prog-cat-panel-tradition"
   );
   await expect(page.getByTestId("prog-tab-science")).not.toHaveAttribute("aria-controls");
-  await expect(page.getByTestId("tree-select-SEA")).toHaveAttribute("aria-controls", "tree-panel-SEA");
+  await expect(page.getByTestId("tree-select-RAIDER")).toHaveAttribute("aria-controls", "tree-panel-RAIDER");
   await expect(
     page.getByTestId("progression-modal").locator('[role="tab"][aria-selected="false"][aria-controls]')
   ).toHaveCount(0);
-  await expect(page.getByTestId("prog-tab-tradition-ready")).toHaveText("4");
-  await expect(page.getByTestId("prog-tab-science-ready")).toHaveText("4");
-  await expect(page.getByTestId("tree-ready-SEA")).toHaveText("1 Ready");
-  await expect(page.getByTestId("tree-ready-AXE")).toHaveText("1 Ready");
+  await expect(page.getByTestId("prog-tab-tradition-ready")).toHaveText("3");
+  await expect(page.getByTestId("prog-tab-science-ready")).toHaveText("3");
+  await expect(page.getByTestId("tree-ready-RAIDER")).toHaveText("1 Ready");
+  await expect(page.getByTestId("tree-ready-THING")).toHaveText("1 Ready");
   await expect(page.getByTestId("tradition-tree-grid")).toHaveAttribute("role", "tabpanel");
   await expect(page.getByTestId("tradition-tree-grid")).toHaveAttribute(
     "aria-labelledby",
-    "tree-tab-SEA"
+    "tree-tab-RAIDER"
   );
   await expect(page.getByTestId("tree-edges-svg")).toBeVisible();
-  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(12);
+  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(22);
   await expect(page.getByTestId("tree-edges-svg").locator("path.unlocked")).toHaveCount(0);
   await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(0);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(12);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(22);
 
   // Focus moves inside modal on mount and Tab/Shift+Tab traps focus within the dialog
   await page.keyboard.press("Shift+Tab");
@@ -134,26 +135,28 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("prog-tab-tradition")).toBeFocused();
 
-  // Keyboard navigation on Tree Selector tablist: ArrowRight switches SEA -> AXE and moves focus
+  // Keyboard navigation on Tree Selector tablist: ArrowRight switches RAIDER -> THING, ArrowLeft back to RAIDER
   const cameraStateBefore = (await page.getByTestId("camera-state").textContent()) ?? "";
-  await page.getByTestId("tree-select-SEA").focus();
+  await page.getByTestId("tree-select-RAIDER").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("tree-select-AXE")).toHaveAttribute("aria-controls", "tree-panel-AXE");
-  await expect(page.getByTestId("tree-select-SEA")).not.toHaveAttribute("aria-controls");
-  await expect(page.getByTestId("tree-select-AXE")).toBeFocused();
+  await expect(page.getByTestId("tree-select-THING")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tree-select-THING")).toHaveAttribute("aria-controls", "tree-panel-THING");
+  await expect(page.getByTestId("tree-select-RAIDER")).not.toHaveAttribute("aria-controls");
+  await expect(page.getByTestId("tree-select-THING")).toBeFocused();
   await expect(page.getByTestId("tradition-tree-grid")).toHaveAttribute(
     "aria-labelledby",
-    "tree-tab-AXE"
+    "tree-tab-THING"
   );
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("tree-select-RAIDER")).toHaveAttribute("aria-selected", "true");
 
-  // Verify branching prereqs and unlock 2 steps in a row (AXE_1 -> AXE_MARCH_CADENCE)
-  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toHaveAccessibleDescription(/Requires Shield-Brother Drill/);
-  await expect(page.getByTestId("unlock-tradition-AXE_2")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_1")).toBeEnabled();
-  await page.getByTestId("unlock-tradition-AXE_1").click();
-  await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
+  // Verify branching prereqs and unlock 2 steps in a row (RAID_SHIELD_DRILL -> RAID_MARCH_CADENCE)
+  await expect(page.getByTestId("unlock-tradition-RAID_MARCH_CADENCE")).toBeDisabled();
+  await expect(page.getByTestId("unlock-tradition-RAID_MARCH_CADENCE")).toHaveAccessibleDescription(/Requires Shield-Brother Drill/);
+  await expect(page.getByTestId("unlock-tradition-RAID_HUSKARL_OATH")).toBeDisabled();
+  await expect(page.getByTestId("unlock-tradition-RAID_SHIELD_DRILL")).toBeEnabled();
+  await page.getByTestId("unlock-tradition-RAID_SHIELD_DRILL").click();
+  await expect(page.getByTestId("tradition-unlocked-RAID_SHIELD_DRILL")).toBeVisible();
   await expect(page.getByTestId("progression-modal").getByRole("dialog")).toBeFocused();
   await page.keyboard.press("g");
   await page.keyboard.press("+");
@@ -163,79 +166,84 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("camera-state")).toHaveText(cameraStateBefore);
   await expect(page.getByTestId("progression-status")).toContainText("Shield-Brother Drill");
   await expect(page.getByTestId("progression-subtitle")).toContainText("10 Renown");
-  await expect(page.getByTestId("tree-ready-AXE")).toHaveText("2 Ready");
+  await expect(page.getByTestId("tree-ready-RAIDER")).toHaveText("3 Ready");
   await expect(page.getByTestId("prog-tab-tradition-ready")).toHaveText("5");
-  await expect(page.getByTestId("progression-ready-count")).toHaveText("9");
-  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(12);
+  await expect(page.getByTestId("progression-ready-count")).toHaveText("8");
+  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(22);
   await expect(page.getByTestId("tree-edges-svg").locator("path.unlocked")).toHaveCount(0);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(2);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(10);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(3);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(19);
 
-  // Intra-category tree switch (AXE -> SEA -> AXE) clears progression-status
-  await page.getByTestId("tree-select-SEA").click();
+  // Intra-category tree switch (RAIDER -> THING -> RAIDER) clears progression-status
+  await page.getByTestId("tree-select-THING").click();
   await expect(page.getByTestId("progression-status")).toHaveCount(0);
-  await page.getByTestId("tree-select-AXE").click();
+  await page.getByTestId("tree-select-RAIDER").click();
   await expect(page.getByTestId("progression-status")).toHaveCount(0);
 
-  // Unlock Tier 2 branch node AXE_MARCH_CADENCE (8 Renown -> 2 Renown left)
-  await expect(page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE")).toBeEnabled();
-  await page.getByTestId("unlock-tradition-AXE_MARCH_CADENCE").click();
-  await expect(page.getByTestId("tradition-unlocked-AXE_MARCH_CADENCE")).toBeVisible();
+  // Unlock Tier 2 branch node RAID_MARCH_CADENCE (8 Renown -> 2 Renown left)
+  await expect(page.getByTestId("unlock-tradition-RAID_MARCH_CADENCE")).toBeEnabled();
+  await page.getByTestId("unlock-tradition-RAID_MARCH_CADENCE").click();
+  await expect(page.getByTestId("tradition-unlocked-RAID_MARCH_CADENCE")).toBeVisible();
   await expect(page.getByTestId("progression-subtitle")).toContainText("2 Renown");
-  await expect(page.getByTestId("tree-ready-AXE")).toHaveCount(0);
+  await expect(page.getByTestId("tree-ready-RAIDER")).toHaveCount(0);
   await expect(page.getByTestId("prog-tab-tradition-ready")).toHaveCount(0);
-  await expect(page.getByTestId("progression-ready-count")).toHaveText("4");
-  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(12);
+  await expect(page.getByTestId("progression-ready-count")).toHaveText("3");
+  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(22);
   await expect(page.getByTestId("tree-edges-svg").locator("path.unlocked")).toHaveCount(1);
   await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(3);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(8);
-  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toBeDisabled();
-  await expect(page.getByTestId("unlock-tradition-AXE_IRON_SPOILS")).toHaveAccessibleDescription(/Requires 8 Renown/);
-  await expect(page.getByTestId("unlock-tradition-AXE_2")).toHaveAccessibleDescription(/Requires Spoils of the Raid · Requires 18 Renown/);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(18);
+  await expect(page.getByTestId("unlock-tradition-RAID_IRON_SPOILS")).toBeDisabled();
+  await expect(page.getByTestId("unlock-tradition-RAID_IRON_SPOILS")).toHaveAccessibleDescription(/Requires 8 Renown/);
+  await expect(page.getByTestId("unlock-tradition-RAID_HUSKARL_OATH")).toHaveAccessibleDescription(/Requires any 1 of: Spear-Wall Forms, Skaldic War-Songs · Requires 18 Renown/);
   await page.screenshot({ path: "test-results/m5-tradition-tree.png" });
+  await page.getByTestId("tradition-node-RAID_GREAT_HEATHEN_ARMY").scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("tradition-node-RAID_GREAT_HEATHEN_ARMY")).toBeVisible();
+  await expect(page.getByTestId("unlock-tradition-RAID_GREAT_HEATHEN_ARMY")).toHaveAccessibleDescription(
+    /Requires any 2 of:.*Requires 55 Renown/
+  );
+  await page.screenshot({ path: "test-results/m5-tradition-apex.png" });
 
   // Switch to Craft & Science Tree: status message must clear!
   await page.getByTestId("prog-tab-science").click();
   await expect(page.getByTestId("prog-tab-science")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("progression-status")).toHaveCount(0);
 
-  // Switch to Metallurgy tree: unlock METAL_CHARCOAL (8 Res) -> METAL_BOG_IRON Keystone (16 Res, Gear T1) -> METAL_ORE_WASHING (12 Res)
-  await page.getByTestId("tree-select-METALLURGY").click();
-  await expect(page.getByTestId("tree-select-METALLURGY")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveText("1 Ready");
+  // Switch to Smithing & Siegecraft (WARCRAFT): unlock METAL_CHARCOAL (8 Res) -> METAL_BOG_IRON (14 Res, Gear T1) -> METAL_ORE_WASHING (14 Res)
+  await page.getByTestId("tree-select-WARCRAFT").click();
+  await expect(page.getByTestId("tree-select-WARCRAFT")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tree-ready-WARCRAFT")).toHaveText("1 Ready");
   await expect(page.getByTestId("unlock-science-METAL_BOG_IRON")).toBeDisabled();
   await expect(page.getByTestId("unlock-science-METAL_CHARCOAL")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_CHARCOAL").click();
   await expect(page.getByTestId("science-unlocked-METAL_CHARCOAL")).toBeVisible();
-  await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveText("2 Ready");
+  await expect(page.getByTestId("tree-ready-WARCRAFT")).toHaveText("3 Ready");
   await expect(page.getByTestId("progression-ready-count")).toHaveText("5");
 
   await expect(page.getByTestId("unlock-science-METAL_BOG_IRON")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_BOG_IRON").click();
   await expect(page.getByTestId("science-unlocked-METAL_BOG_IRON")).toBeVisible();
   await expect(page.getByTestId("progression-status")).toContainText("Bog Iron Smelting");
-  await expect(page.getByTestId("progression-subtitle")).toContainText("12 Research");
+  await expect(page.getByTestId("progression-subtitle")).toContainText("14 Research");
   await expect(page.getByTestId("progression-subtitle")).toContainText("Gear T1");
-  await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveText("1 Ready");
+  await expect(page.getByTestId("tree-ready-WARCRAFT")).toHaveText("2 Ready");
   await expect(page.getByTestId("progression-ready-count")).toHaveText("4");
   await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires Bog Ore Washing/);
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires Pattern Welding/);
 
   await expect(page.getByTestId("unlock-science-METAL_ORE_WASHING")).toBeEnabled();
   await page.getByTestId("unlock-science-METAL_ORE_WASHING").click();
   await expect(page.getByTestId("science-unlocked-METAL_ORE_WASHING")).toBeVisible();
   await expect(page.getByTestId("progression-subtitle")).toContainText("0 Research");
-  await expect(page.getByTestId("progression-subtitle")).toContainText("5/72 Unlocked");
-  await expect(page.getByTestId("tree-ready-METALLURGY")).toHaveCount(0);
+  await expect(page.getByTestId("progression-subtitle")).toContainText("5/102 Unlocked");
+  await expect(page.getByTestId("tree-ready-WARCRAFT")).toHaveCount(0);
   await expect(page.getByTestId("prog-tab-science-ready")).toHaveCount(0);
   await expect(page.getByTestId("progression-ready-count")).toHaveCount(0);
-  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(12);
+  await expect(page.getByTestId("tree-edges-svg").locator("path")).toHaveCount(21);
   await expect(page.getByTestId("tree-edges-svg").locator("path.unlocked")).toHaveCount(2);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(4);
-  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(6);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.available")).toHaveCount(3);
+  await expect(page.getByTestId("tree-edges-svg").locator("path.locked")).toHaveCount(16);
   await expect(page.getByTestId("unlock-science-METAL_STEEL")).toBeDisabled();
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires 26 Research/);
-  await expect(page.getByTestId("unlock-science-METAL_STEEL")).not.toHaveAccessibleDescription(/Bog Ore Washing/);
+  await expect(page.getByTestId("unlock-science-METAL_STEEL")).toHaveAccessibleDescription(/Requires 28 Research/);
   await page.screenshot({ path: "test-results/m5-science-tree.png" });
 
   // Dismiss Progression Modal via Escape key and verify dynamic Field Drill upkeep tooltip updated to 4 Silver/turn
@@ -313,11 +321,11 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await page.getByTestId("close-settlement-btn").click();
 
     await page.getByTestId("band-btn-progression").click();
-    await page.getByTestId("tree-select-AXE").click();
-    await expect(page.getByTestId("tradition-unlocked-AXE_1")).toBeVisible();
-    await expect(page.getByTestId("tradition-unlocked-AXE_MARCH_CADENCE")).toBeVisible();
+    await page.getByTestId("tree-select-RAIDER").click();
+    await expect(page.getByTestId("tradition-unlocked-RAID_SHIELD_DRILL")).toBeVisible();
+    await expect(page.getByTestId("tradition-unlocked-RAID_MARCH_CADENCE")).toBeVisible();
     await page.getByTestId("prog-tab-science").click();
-    await page.getByTestId("tree-select-METALLURGY").click();
+    await page.getByTestId("tree-select-WARCRAFT").click();
     await expect(page.getByTestId("science-unlocked-METAL_CHARCOAL")).toBeVisible();
     await expect(page.getByTestId("science-unlocked-METAL_BOG_IRON")).toBeVisible();
     await expect(page.getByTestId("science-unlocked-METAL_ORE_WASHING")).toBeVisible();

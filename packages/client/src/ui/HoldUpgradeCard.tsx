@@ -1,4 +1,6 @@
 import {
+  computeEffectiveBuildTurns,
+  computeEffectiveBuildingCost,
   computeSettlementCapacity,
   computeSettlementYield,
   getMaxHallTier,
@@ -68,8 +70,10 @@ export function HoldUpgradeCard({ settlement, treasury, faction, disabledReasons
           <div className="building-name">
             Upgrade to {next.label} (tier {next.tier})
           </div>
-          <div className="building-meta">Build time {next.buildTurns} turns · Civil track</div>
-          <CostList cost={next.upgradeCost} have={treasury} />
+          <div className="building-meta">
+            Build time {computeEffectiveBuildTurns(next.buildTurns, faction)} turns · Civil track
+          </div>
+          <CostList cost={computeEffectiveBuildingCost(next.upgradeCost, faction)} have={treasury} />
           <div className="building-meta">
             <strong>Unlocks:</strong>
             <ul className="hall-unlocks" data-testid="hall-unlocks">

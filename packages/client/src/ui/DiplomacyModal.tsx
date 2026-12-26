@@ -6,11 +6,13 @@ import {
   FAITH_PATH_SPECS,
   TREATY_SPECS,
   computeCovertSuccessPct,
+  computeEffectiveCovertCost,
+  computeFactionCovertBonuses,
+  computeFactionDiplomacyBonuses,
   computeFactionDiplomacyTradeBonusPct,
   computeReligionSpyBonusPct,
   findRelation,
   getCovertCooldownReadyTurn,
-  hasTradition,
   type BreakableTreatyKind,
   type CovertMissionKind,
   type DiplomaticRelation,
@@ -267,19 +269,21 @@ export function DiplomacyModal({
   );
 
   const religionSpyBonusPct = computeReligionSpyBonusPct(humanFaction.religion);
-  const hasLawSpeaker = hasTradition(humanFaction, "THING_2");
+  const covertBonuses = computeFactionCovertBonuses(humanFaction);
+  const dipBonuses = computeFactionDiplomacyBonuses(humanFaction);
   const tradeBonusPct = computeFactionDiplomacyTradeBonusPct(
     state.diplomaticRelations,
     humanFaction.id,
-    activeFactionIds
+    activeFactionIds,
+    dipBonuses
   );
 
   const spyBonusLabels: string[] = [];
   if (religionSpyBonusPct > 0) {
     spyBonusLabels.push(`+${religionSpyBonusPct}% Cult of Odin`);
   }
-  if (hasLawSpeaker) {
-    spyBonusLabels.push("+5% Law-Speaker");
+  if (covertBonuses.successBonusPct > 0) {
+    spyBonusLabels.push(`+${covertBonuses.successBonusPct}% Tradition`);
   }
   const spySummaryText =
     spyBonusLabels.length > 0 ? `Spy ${spyBonusLabels.join(" · ")}` : "Spy +0%";
@@ -843,11 +847,12 @@ export function DiplomacyModal({
               <div className="building-grid dip-covert-grid" data-testid="covert-missions-grid">
                 {COVERT_MISSIONS.map((mission) => {
                   const spec = COVERT_MISSION_SPECS[mission];
+                  const effectiveCost = computeEffectiveCovertCost(mission, humanFaction);
                   const successPct = targetSettlement
                     ? computeCovertSuccessPct(
                         mission,
                         humanFaction.religion,
-                        hasLawSpeaker,
+                        covertBonuses.successBonusPct,
                         latestTargetIntel ? latestTargetIntel.cohesion : 70
                       )
                     : null;
@@ -870,9 +875,9 @@ export function DiplomacyModal({
                   if (isCovertOnCooldown) {
                     disabledReasons.push(`On cooldown until Turn ${covertReadyTurn}`);
                   }
-                  if (humanFaction.treasury.silver < spec.silverCost) {
+                  if (humanFaction.treasury.silver < effectiveCost) {
                     disabledReasons.push(
-                      `Requires ${spec.silverCost} Silver (have ${humanFaction.treasury.silver})`
+                      `Requires ${effectiveCost} Silver (have ${humanFaction.treasury.silver})`
                     );
                   }
                   const isDisabled = disabledReasons.length > 0;
@@ -887,7 +892,7 @@ export function DiplomacyModal({
                       <div>
                         <div className="tree-node-header">
                           <span className="building-name">{spec.label}</span>
-                          <span className="tree-cost-pill">{spec.silverCost} Silver</span>
+                          <span className="tree-cost-pill">{effectiveCost} Silver</span>
                         </div>
                         <p className="hud-muted">{spec.description}</p>
                       </div>

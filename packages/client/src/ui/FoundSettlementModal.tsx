@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import {
+  computeEffectiveFoundingCooldown,
   FOUNDING_CONSTANTS,
   getFoundingBlock,
   getFoundingCost,
@@ -62,7 +63,8 @@ export function FoundSettlementModal({
   const cost = getFoundingCost(faction);
   const reason = source ? getFoundingBlock(state, map, faction, warband, source) : "No own settlement to send settlers";
   const siteBlock = getFoundingSiteBlock(state, map, warband.coord);
-  const cooldownEnds = faction.lastFoundedTurn + FOUNDING_CONSTANTS.cooldownTurns;
+  const foundingCd = computeEffectiveFoundingCooldown(faction);
+  const cooldownEnds = faction.lastFoundedTurn + foundingCd;
   const cooling = faction.lastFoundedTurn > 0 && state.turn < cooldownEnds;
   const tile = map.getTile(warband.coord);
   const hall = HALL_TIER_SPECS[1];
@@ -125,7 +127,7 @@ export function FoundSettlementModal({
             <li data-testid="found-settlement-cooldown">
               {cooling
                 ? `Cooldown until turn ${cooldownEnds}`
-                : `Cooldown ${FOUNDING_CONSTANTS.cooldownTurns} turns after each founding`}
+                : `Cooldown ${foundingCd} turns after each founding`}
             </li>
           </ul>
         </div>

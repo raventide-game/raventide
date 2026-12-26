@@ -1,5 +1,6 @@
 import {
   BUILDING_SPECS,
+  hasRoyalArmories,
   RECRUIT_GEAR_PER_BUILDING_TIER,
   REGIMENT_RECRUIT_SPECS,
   type FactionState,
@@ -14,17 +15,32 @@ export interface RecruitGearSummary {
 
 export function describeRecruitGear(
   settlement: Pick<Settlement, "buildings">,
-  faction: Pick<FactionState, "unlockedGearTier"> | undefined,
+  faction: Pick<FactionState, "unlockedGearTier"> & Partial<FactionState> | undefined,
   kind: RecruitableRegimentKind
 ): RecruitGearSummary {
   const spec = REGIMENT_RECRUIT_SPECS[kind];
+  const unlocked = faction?.unlockedGearTier ?? 0;
+  const royal =
+    faction && Array.isArray(faction.unlockedSciences) && Array.isArray(faction.unlockedTraditions)
+      ? hasRoyalArmories(faction as FactionState)
+      : false;
   if (spec.buildingKind === null) {
-    return { gearTier: 0, text: "Gear tier 0, no building needed" };
+    const gearTier = royal ? unlocked : 0;
+    return {
+      gearTier,
+      text: royal && gearTier > 0 ? `Gear tier ${gearTier} (Royal Armories)` : "Gear tier 0, no building needed"
+    };
   }
   const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
   const tier = building?.tier ?? spec.buildingMinTier;
-  const unlocked = faction?.unlockedGearTier ?? 0;
-  const gearTier = Math.min(unlocked, (tier - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER);
+  const gearTier = royal
+    ? unlocked
+    : Math.min(unlocked, (tier - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER);
   const label = BUILDING_SPECS[spec.buildingKind].tiers[tier - 1]?.label ?? spec.buildingKind;
-  return { gearTier, text: `Gear tier ${gearTier} from ${label} (tier ${tier})` };
+  return {
+    gearTier,
+    text: royal
+      ? `Gear tier ${gearTier} (Royal Armories)`
+      : `Gear tier ${gearTier} from ${label} (tier ${tier})`
+  };
 }

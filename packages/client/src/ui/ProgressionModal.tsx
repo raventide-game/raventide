@@ -1,10 +1,21 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent
+} from "react";
 import {
   computeFactionResearchPerTurn,
-  seasonalShare,
   computeFactionScholars,
+  countMetSciencePrereqs,
+  countMetTraditionPrereqs,
   countUnlockableSciencesInTree,
   countUnlockableTraditionsInTree,
+  formatMissingPrereqsReason,
+  getRequiredPrereqCount,
   getSciencePrereqsMet,
   getTraditionPrereqsMet,
   hasScience,
@@ -12,11 +23,13 @@ import {
   SCIENCE_IDS,
   SCIENCE_SPECS,
   SCIENCE_TREES,
+  seasonalShare,
   TRADITION_IDS,
   TRADITION_SPECS,
   TRADITION_TREES,
   type FactionState,
-  type ProgressionRow,
+  type ProgressionCol,
+  type ProgressionNodeRole,
   type ProgressionTier,
   type ScienceBranch,
   type ScienceId,
@@ -39,38 +52,35 @@ export interface ProgressionModalProps {
   readonly onClose: () => void;
 }
 
-const CARD_W = 194;
-const MIN_CARD_H = 122;
-const COL_GAP = 40;
-const ROW_GAP = 10;
-const PAD_X = 12;
-const PAD_Y = 8;
-const COLS = 5;
-const ROWS = 3;
+const TIERS: readonly ProgressionTier[] = [1, 2, 3, 4, 5, 6, 7];
 
-const CANVAS_W = PAD_X * 2 + COLS * CARD_W + (COLS - 1) * COL_GAP;
-
-const TIER_HEADERS: readonly string[] = [
-  "Tier 1 · Root",
-  "Tier 2",
-  "Tier 3 · Midstone",
-  "Tier 4",
-  "Tier 5 · Capstone"
-];
+const TIER_RAIL_META: Readonly<
+  Record<ProgressionTier, { readonly numeral: string; readonly label: string; readonly milestone: boolean }>
+> = {
+  1: { numeral: "I", label: "Root", milestone: false },
+  2: { numeral: "II", label: "Paths", milestone: false },
+  3: { numeral: "III", label: "Spec", milestone: false },
+  4: { numeral: "IV", label: "Keystone", milestone: true },
+  5: { numeral: "V", label: "Mastery", milestone: false },
+  6: { numeral: "VI", label: "Capstone", milestone: true },
+  7: { numeral: "VII", label: "Apex", milestone: true }
+};
 
 type EdgeState = "unlocked" | "available" | "locked";
 
 interface NormalizedNode {
   readonly id: string;
   readonly kind: "tradition" | "science";
-  readonly x: number;
-  readonly y: number;
+  readonly tier: ProgressionTier;
+  readonly col: ProgressionCol;
   readonly label: string;
   readonly description: string;
   readonly cost: number;
   readonly unitShort: "Renown" | "Research";
+  readonly nodeRole: ProgressionNodeRole;
   readonly isKeystone: boolean;
   readonly prereqs: readonly string[];
+  readonly requiredPrereqs: number;
   readonly metPrereqCount: number;
   readonly unlocked: boolean;
   readonly prereqsMet: boolean;
@@ -80,8 +90,17 @@ interface NormalizedNode {
   readonly specialTag?: { readonly kind: "gear" | "ship"; readonly text: string } | undefined;
 }
 
+interface NodeBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 interface GraphEdge {
   readonly key: string;
+  readonly parentId: string;
+  readonly childId: string;
   readonly state: EdgeState;
   readonly d: string;
   readonly x1: number;
@@ -106,14 +125,12 @@ const SHIP_LABELS: Readonly<Record<ShipClass, string>> = {
 };
 
 const BRANCH_ICONS: Readonly<Record<TraditionBranch | ScienceBranch, IconName>> = {
-  SEA: "wave",
-  AXE: "axe",
+  RAIDER: "axe",
   THING: "diplomacy",
   HEARTH: "flame",
-  SHIPBUILDING: "ship",
-  METALLURGY: "iron",
-  ENGINEERING: "build",
-  AGRICULTURE: "food"
+  SEAFARING: "ship",
+  WARCRAFT: "iron",
+  STEWARDSHIP: "food"
 };
 
 const STATE_BADGES = {
@@ -121,6 +138,14 @@ const STATE_BADGES = {
   available: { label: "Too costly", icon: null },
   locked: { label: "Locked", icon: "lock" }
 } as const;
+
+const ROLE_PILLS: Readonly<
+  Record<Exclude<ProgressionNodeRole, "standard">, { readonly text: string; readonly cls: string }>
+> = {
+  keystone: { text: "KEYSTONE", cls: "tree-keystone-pill" },
+  branch_capstone: { text: "CAPSTONE", cls: "tree-capstone-pill" },
+  apex_capstone: { text: "SUPREME APEX", cls: "tree-apex-pill" }
+};
 
 const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
   locked: 0,
@@ -130,10 +155,30 @@ const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
 
 const CATEGORY_TABS: readonly ("tradition" | "science")[] = ["tradition", "science"];
 
-function nodePos(tier: ProgressionTier, row: ProgressionRow, cardH: number): { x: number; y: number } {
+function fanFractions(count: number, isApexTarget: boolean): readonly number[] {
+  if (count <= 1) return [0.5];
+  if (count === 2) return [0.36, 0.64];
+  if (count === 3) return isApexTarget ? [0.2, 0.5, 0.8] : [0.26, 0.5, 0.74];
+  return Array.from({ length: count }, (_, idx) => 0.2 + (0.6 * idx) / (count - 1));
+}
+
+function fallbackNodeBox(node: NormalizedNode): NodeBox {
+  const railW = 92;
+  const colW = 286;
+  const colGap = 24;
+  const tierH = 148;
+  const tierGap = 38;
+  const top = 56 + (node.tier - 1) * (tierH + tierGap);
+  if (node.nodeRole === "apex_capstone") {
+    const totalColsW = colW * 3 + colGap * 2;
+    const width = 540;
+    return { left: railW + (totalColsW - width) / 2, top, width, height: 152 };
+  }
   return {
-    x: PAD_X + (tier - 1) * (CARD_W + COL_GAP),
-    y: PAD_Y + row * (cardH + ROW_GAP)
+    left: railW + node.col * (colW + colGap),
+    top,
+    width: colW,
+    height: tierH
   };
 }
 
@@ -148,26 +193,22 @@ export function ProgressionModal({
   onClose
 }: ProgressionModalProps) {
   const [activeTab, setActiveTab] = useState<"tradition" | "science">("tradition");
-  const [selectedTraditionTree, setSelectedTraditionTree] = useState<TraditionBranch>("SEA");
-  const [selectedScienceTree, setSelectedScienceTree] = useState<ScienceBranch>("SHIPBUILDING");
+  const [selectedTraditionTree, setSelectedTraditionTree] = useState<TraditionBranch>("RAIDER");
+  const [selectedScienceTree, setSelectedScienceTree] = useState<ScienceBranch>("SEAFARING");
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLDivElement | null>(null);
-  const [cardH, setCardH] = useState(MIN_CARD_H);
-  const canvasH = PAD_Y * 2 + ROWS * cardH + (ROWS - 1) * ROW_GAP;
-
-  useLayoutEffect(() => {
-    const cards = Array.from(canvasRef.current?.querySelectorAll<HTMLElement>(".tree-node-card") ?? []);
-    for (const card of cards) card.style.height = "auto";
-    const tallest = Math.max(MIN_CARD_H, ...cards.map((card) => card.offsetHeight));
-    for (const card of cards) card.style.height = `${tallest}px`;
-    setCardH(tallest);
-  });
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const categoryTabRefs = useRef<Record<"tradition" | "science", HTMLButtonElement | null>>({
     tradition: null,
     science: null
   });
   const treeTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [measuredBoxes, setMeasuredBoxes] = useState<{
+    readonly width: number;
+    readonly height: number;
+    readonly boxes: Readonly<Record<string, NodeBox>>;
+  } | null>(null);
 
   useEffect(() => {
     const previousFocus =
@@ -258,6 +299,7 @@ export function ProgressionModal({
 
   const totalUnlocked = traditionSummary.unlockedTotal + scienceSummary.unlockedTotal;
   const totalNodes = TRADITION_IDS.length + SCIENCE_IDS.length;
+  const totalTrees = TRADITION_TREES.length + SCIENCE_TREES.length;
 
   useEffect(() => {
     if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
@@ -289,31 +331,31 @@ export function ProgressionModal({
           isSelected: tree.id === selectedScienceTree
         }));
 
-  const { nodes, edges } = useMemo(() => {
+  const nodes = useMemo<readonly NormalizedNode[]>(() => {
+    const isTradition = activeTab === "tradition";
+    const unlockedSet = new Set<string>(
+      isTradition ? faction.unlockedTraditions : faction.unlockedSciences
+    );
     const builtNodes: NormalizedNode[] = [];
 
     for (const rawId of activeTreeSpec.nodeIds) {
-      const isTradition = activeTab === "tradition";
       const tSpec = isTradition ? TRADITION_SPECS[rawId as TraditionId] : null;
       const sSpec = isTradition ? null : SCIENCE_SPECS[rawId as ScienceId];
       const spec = (tSpec ?? sSpec)!;
-      const pos = nodePos(spec.tier, spec.row, cardH);
       const unlocked = isTradition
         ? hasTradition(faction, rawId as TraditionId)
         : hasScience(faction, rawId as ScienceId);
       const prereqsMet = isTradition
         ? getTraditionPrereqsMet(faction, rawId as TraditionId)
         : getSciencePrereqsMet(faction, rawId as ScienceId);
+      const metPrereqCount = isTradition
+        ? countMetTraditionPrereqs(faction, rawId as TraditionId)
+        : countMetSciencePrereqs(faction, rawId as ScienceId);
+      const requiredPrereqs = getRequiredPrereqCount(spec);
       const cost = tSpec ? tSpec.renownCost : sSpec!.researchCost;
       const currency = isTradition ? faction.renown : faction.research;
       const canAfford = currency >= cost;
-      const missing = isTradition
-        ? tSpec!.prereqs
-            .filter((p) => !hasTradition(faction, p))
-            .map((p) => TRADITION_SPECS[p].label)
-        : sSpec!.prereqs
-            .filter((p) => !hasScience(faction, p))
-            .map((p) => SCIENCE_SPECS[p].label);
+
       const specialTag =
         sSpec?.unlocksGearTier !== undefined
           ? ({ kind: "gear", text: `Gear T${sSpec.unlocksGearTier}` } as const)
@@ -323,7 +365,16 @@ export function ProgressionModal({
 
       const disabledReasons: string[] = [];
       if (!prereqsMet) {
-        disabledReasons.push(`Requires ${missing.join(" & ")}`);
+        const prereqText = formatMissingPrereqsReason(
+          spec.prereqs,
+          spec.minPrereqs,
+          unlockedSet,
+          (id) =>
+            isTradition
+              ? TRADITION_SPECS[id as TraditionId].label
+              : SCIENCE_SPECS[id as ScienceId].label
+        );
+        if (prereqText) disabledReasons.push(prereqText);
       }
       if (!canAfford) {
         disabledReasons.push(
@@ -334,15 +385,17 @@ export function ProgressionModal({
       builtNodes.push({
         id: rawId,
         kind: activeTab,
-        x: pos.x,
-        y: pos.y,
+        tier: spec.tier,
+        col: spec.col,
         label: spec.label,
         description: spec.description,
         cost,
         unitShort: isTradition ? "Renown" : "Research",
+        nodeRole: spec.nodeRole,
         isKeystone: spec.isKeystone,
         prereqs: spec.prereqs,
-        metPrereqCount: spec.prereqs.length - missing.length,
+        requiredPrereqs,
+        metPrereqCount,
         unlocked,
         prereqsMet,
         canAfford,
@@ -353,28 +406,110 @@ export function ProgressionModal({
       });
     }
 
-    const byId = new Map<string, NormalizedNode>(builtNodes.map((n) => [n.id, n]));
-    const builtEdges: GraphEdge[] = [];
+    return builtNodes;
+  }, [activeTab, activeTreeSpec, faction]);
 
-    for (const child of builtNodes) {
-      for (const prereqId of child.prereqs) {
-        const parent = byId.get(prereqId);
+  const measureGrid = useCallback(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const width = grid.scrollWidth;
+    const height = grid.scrollHeight;
+    const boxes: Record<string, NodeBox> = {};
+    const cards = grid.querySelectorAll<HTMLElement>("[data-node-id]");
+    for (const card of cards) {
+      const id = card.dataset.nodeId;
+      if (!id) continue;
+      boxes[id] = {
+        left: card.offsetLeft,
+        top: card.offsetTop,
+        width: card.offsetWidth,
+        height: card.offsetHeight
+      };
+    }
+    setMeasuredBoxes({ width, height, boxes });
+  }, []);
+
+  useLayoutEffect(() => {
+    measureGrid();
+  }, [activeTab, activeTreeSpec.id, totalUnlocked, measureGrid]);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measureGrid());
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [measureGrid]);
+
+  const { edges, svgWidth, svgHeight } = useMemo(() => {
+    const byId = new Map<string, NormalizedNode>(nodes.map((n) => [n.id, n]));
+    const boxOf = (node: NormalizedNode): NodeBox =>
+      measuredBoxes?.boxes[node.id] ?? fallbackNodeBox(node);
+
+    // Group outgoing children per parent & incoming parents per child, sorted left-to-right
+    const childrenByParent = new Map<string, NormalizedNode[]>();
+    const parentsByChild = new Map<string, NormalizedNode[]>();
+    for (const child of nodes) {
+      for (const pid of child.prereqs) {
+        const parent = byId.get(pid);
         if (!parent) continue;
-        const x1 = parent.x + CARD_W;
-        const y1 = parent.y + cardH / 2;
-        const x2 = child.x;
-        const y2 = child.y + cardH / 2;
-        const ctrl = (x2 - x1) * 0.55;
+        let kids = childrenByParent.get(pid);
+        if (!kids) {
+          kids = [];
+          childrenByParent.set(pid, kids);
+        }
+        kids.push(child);
+
+        let pars = parentsByChild.get(child.id);
+        if (!pars) {
+          pars = [];
+          parentsByChild.set(child.id, pars);
+        }
+        pars.push(parent);
+      }
+    }
+    const sortByCenterX = (list: NormalizedNode[]): void => {
+      list.sort((a, b) => {
+        const ba = boxOf(a);
+        const bb = boxOf(b);
+        return ba.left + ba.width / 2 - (bb.left + bb.width / 2);
+      });
+    };
+    for (const list of childrenByParent.values()) sortByCenterX(list);
+    for (const list of parentsByChild.values()) sortByCenterX(list);
+
+    const builtEdges: GraphEdge[] = [];
+    for (const child of nodes) {
+      const parents = parentsByChild.get(child.id) ?? [];
+      const inFractions = fanFractions(parents.length, child.nodeRole === "apex_capstone");
+      const childBox = boxOf(child);
+
+      for (let pi = 0; pi < parents.length; pi++) {
+        const parent = parents[pi]!;
+        const parentBox = boxOf(parent);
+        const siblings = childrenByParent.get(parent.id) ?? [child];
+        const outIdx = Math.max(0, siblings.indexOf(child));
+        const outFractions = fanFractions(siblings.length, false);
+
+        const x1 = parentBox.left + parentBox.width * (outFractions[outIdx] ?? 0.5);
+        const y1 = parentBox.top + parentBox.height;
+        const x2 = childBox.left + childBox.width * (inFractions[pi] ?? 0.5);
+        const y2 = childBox.top;
+        const yMid = y1 + (y2 - y1) * 0.5;
+
         const state: EdgeState =
           parent.unlocked && child.unlocked
             ? "unlocked"
             : parent.unlocked
               ? "available"
               : "locked";
+
         builtEdges.push({
           key: `${parent.id}->${child.id}`,
+          parentId: parent.id,
+          childId: child.id,
           state,
-          d: `M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`,
+          d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${yMid.toFixed(1)}, ${x2.toFixed(1)} ${yMid.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
           x1,
           y1,
           x2,
@@ -384,12 +519,52 @@ export function ProgressionModal({
     }
 
     builtEdges.sort((a, b) => EDGE_Z_ORDER[a.state] - EDGE_Z_ORDER[b.state]);
-    return { nodes: builtNodes, edges: builtEdges };
-  }, [activeTab, activeTreeSpec, faction, cardH]);
+    return {
+      edges: builtEdges,
+      svgWidth: measuredBoxes?.width ?? 1020,
+      svgHeight: measuredBoxes?.height ?? 1360
+    };
+  }, [nodes, measuredBoxes]);
+
+  // Pure CSS highlight set for hovered/focused node (ancestors + direct children) — zero reflows!
+  const highlightedPath = useMemo(() => {
+    if (!hoveredNodeId) return null;
+    const byId = new Map<string, NormalizedNode>(nodes.map((n) => [n.id, n]));
+    if (!byId.has(hoveredNodeId)) return null;
+
+    const activeNodes = new Set<string>([hoveredNodeId]);
+    const activeEdges = new Set<string>();
+
+    // Walk ancestors up to Tier 1 Root
+    const queue: string[] = [hoveredNodeId];
+    while (queue.length > 0) {
+      const curId = queue.pop()!;
+      const cur = byId.get(curId);
+      if (!cur) continue;
+      for (const pid of cur.prereqs) {
+        activeEdges.add(`${pid}->${curId}`);
+        if (!activeNodes.has(pid)) {
+          activeNodes.add(pid);
+          queue.push(pid);
+        }
+      }
+    }
+
+    // Include direct children
+    for (const n of nodes) {
+      if (n.prereqs.includes(hoveredNodeId)) {
+        activeNodes.add(n.id);
+        activeEdges.add(`${hoveredNodeId}->${n.id}`);
+      }
+    }
+
+    return { activeNodes, activeEdges };
+  }, [hoveredNodeId, nodes]);
 
   const handleSelectTab = (nextTab: "tradition" | "science"): void => {
     if (nextTab !== activeTab) {
       setActiveTab(nextTab);
+      setHoveredNodeId(null);
       onClearStatus?.();
     }
   };
@@ -398,10 +573,12 @@ export function ProgressionModal({
     if (activeTab === "tradition") {
       if (treeId !== selectedTraditionTree) {
         setSelectedTraditionTree(treeId as TraditionBranch);
+        setHoveredNodeId(null);
         onClearStatus?.();
       }
     } else if (treeId !== selectedScienceTree) {
       setSelectedScienceTree(treeId as ScienceBranch);
+      setHoveredNodeId(null);
       onClearStatus?.();
     }
   };
@@ -457,6 +634,15 @@ export function ProgressionModal({
     }
   };
 
+  const formatNodeFooterMeta = (node: NormalizedNode): string => {
+    if (node.unlocked) return `${node.cost} ${node.unitShort}`;
+    if (node.prereqs.length === 0) return `${node.cost} ${node.unitShort} · Root`;
+    if (node.requiredPrereqs < node.prereqs.length) {
+      return `${node.cost} ${node.unitShort} · Any ${node.metPrereqCount}/${node.requiredPrereqs} req`;
+    }
+    return `${node.cost} ${node.unitShort} · ${node.metPrereqCount}/${node.prereqs.length} req`;
+  };
+
   return (
     <div className="settlement-overlay" data-testid="progression-modal">
       <div
@@ -474,7 +660,7 @@ export function ProgressionModal({
               className="hud-title"
               data-testid="progression-modal-title"
             >
-              Clan Progression · 8 Trees ({totalNodes} Nodes)
+              Clan Progression · {totalTrees} Trees ({totalNodes} Nodes)
             </div>
             <div className="hud-subtitle" data-testid="progression-subtitle">
               {faction.renown} Renown · {faction.research} Research (+{researchPerTurn}/t · {scholars}{" "}
@@ -594,7 +780,10 @@ export function ProgressionModal({
                 data-testid={`tree-select-${tab.id}`}
                 onClick={() => handleSelectTree(tab.id)}
               >
-                <span className="tree-selector-name">{tab.label}</span>
+                <span className="tree-selector-title-wrap">
+                  <Icon name={BRANCH_ICONS[tab.id as TraditionBranch | ScienceBranch]} />
+                  <span className="tree-selector-name">{tab.label}</span>
+                </span>
                 <span className="tree-selector-badges">
                   <span className="prog-count-pill">
                     {tab.unlockedCount}/{tab.nodeCount}
@@ -623,11 +812,19 @@ export function ProgressionModal({
             <div className="tree-legend" aria-label="Node Legend">
               <span className="tree-legend-item">
                 <span className="tree-legend-swatch regular" />
-                Regular Node
+                Trait
               </span>
               <span className="tree-legend-item">
                 <span className="tree-legend-swatch keystone" />
-                Keystone Milestone
+                Keystone
+              </span>
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch capstone" />
+                Capstone
+              </span>
+              <span className="tree-legend-item">
+                <span className="tree-legend-swatch apex" />
+                Apex
               </span>
               <span className="tree-legend-item">
                 <span className="tree-legend-swatch ready" />
@@ -648,153 +845,177 @@ export function ProgressionModal({
             aria-labelledby={`tree-tab-${activeTreeSpec.id}`}
             data-testid={activeTab === "tradition" ? "tradition-tree-grid" : "science-tree-grid"}
           >
-          <div
-            className="tree-tier-headers"
-            style={{
-              width: `${CANVAS_W}px`,
-              paddingLeft: `${PAD_X}px`,
-              paddingRight: `${PAD_X}px`,
-              gridTemplateColumns: `repeat(${COLS}, ${CARD_W}px)`,
-              columnGap: `${COL_GAP}px`
-            }}
-          >
-            {TIER_HEADERS.map((label, idx) => (
-              <div
-                key={label}
-                className={`tree-tier-header ${idx === 2 || idx === 4 ? "milestone" : ""}`}
-              >
-                {label}
-              </div>
-            ))}
-          </div>
-
-          <div
-            className="tree-graph-canvas"
-            ref={canvasRef}
-            data-testid="tree-graph-canvas"
-            style={{ width: `${CANVAS_W}px`, height: `${canvasH}px` }}
-          >
-            <svg
-              className="tree-edges-svg"
-              data-testid="tree-edges-svg"
-              width={CANVAS_W}
-              height={canvasH}
-              viewBox={`0 0 ${CANVAS_W} ${canvasH}`}
-              aria-hidden="true"
+            <div
+              className={`tree-vertical-grid ${highlightedPath ? "has-hover" : ""}`}
+              ref={gridRef}
+              data-testid="tree-graph-canvas"
             >
-              {edges.map((edge) => (
-                <g key={edge.key}>
-                  <path className={`tree-edge ${edge.state}`} d={edge.d} />
-                  <circle
-                    className={`tree-edge-dot ${edge.state}`}
-                    cx={edge.x1}
-                    cy={edge.y1}
-                    r={3.2}
-                  />
-                  <circle
-                    className={`tree-edge-dot ${edge.state}`}
-                    cx={edge.x2}
-                    cy={edge.y2}
-                    r={3.2}
-                  />
-                </g>
-              ))}
-            </svg>
+              <svg
+                className="tree-edges-svg"
+                data-testid="tree-edges-svg"
+                width={svgWidth}
+                height={svgHeight}
+                viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                aria-hidden="true"
+              >
+                {edges.map((edge) => {
+                  const isHighlighted = highlightedPath?.activeEdges.has(edge.key) ?? false;
+                  const isDimmed = highlightedPath !== null && !isHighlighted;
+                  const edgeClass = `tree-edge ${edge.state}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
+                  const dotClass = `tree-edge-dot ${edge.state}${isHighlighted ? " highlighted" : ""}${isDimmed ? " dimmed" : ""}`;
+                  return (
+                    <g key={edge.key}>
+                      <path className={edgeClass} d={edge.d} />
+                      <circle className={dotClass} cx={edge.x1} cy={edge.y1} r={3.4} />
+                      <circle className={dotClass} cx={edge.x2} cy={edge.y2} r={3.4} />
+                    </g>
+                  );
+                })}
+              </svg>
 
-            {nodes.map((node) => {
-              const stateClass = node.unlocked
-                ? "unlocked"
-                : node.isReady
-                  ? "ready"
-                  : !node.prereqsMet
-                    ? "locked"
-                    : "available";
-
-              return (
+              <div className="tree-lane-corner" aria-hidden="true">
+                Tier
+              </div>
+              {activeTreeSpec.lanes.map((lane, laneIdx) => (
                 <div
-                  key={node.id}
-                  className={`tree-node-card ${node.isKeystone ? "keystone" : ""} ${stateClass}`}
-                  data-testid={`${node.kind}-node-${node.id}`}
-                  style={{
-                    left: `${node.x}px`,
-                    top: `${node.y}px`,
-                    width: `${CARD_W}px`,
-                    height: `${cardH}px`
-                  }}
+                  key={lane.id}
+                  className={`tree-lane-header accent-${lane.accent}`}
+                  data-testid={`tree-lane-${laneIdx}`}
                 >
-                  <div className="tree-node-top">
-                    <div className="tree-node-header">
-                      <Icon name={BRANCH_ICONS[activeTreeSpec.id]} />
-                      <span className="tree-node-name">{node.label}</span>
-                      {node.isKeystone ? (
-                        <span className="tree-keystone-pill">KEYSTONE</span>
-                      ) : (
-                        <span className="tree-cost-pill">
-                          {node.cost} {node.unitShort}
-                        </span>
-                      )}
+                  <span className="tree-lane-index">Path {laneIdx + 1}</span>
+                  <span className="tree-lane-label">{lane.label}</span>
+                </div>
+              ))}
+
+              {TIERS.map((tier) => {
+                const railMeta = TIER_RAIL_META[tier];
+                const tierNodes = nodes.filter((n) => n.tier === tier);
+                const gridRow = tier + 1;
+                return (
+                  <div key={tier} className="tree-tier-row-contents">
+                    <div
+                      className={`tree-tier-rail-label ${railMeta.milestone ? "milestone" : ""}`}
+                      style={{ gridColumn: 1, gridRow }}
+                    >
+                      <span className="tree-tier-numeral">Tier {railMeta.numeral}</span>
+                      <span className="tree-tier-caption">{railMeta.label}</span>
                     </div>
 
-                    {node.specialTag && (
-                      <div className="tree-special-row">
-                        <span className={`tree-unlock-tag ${node.specialTag.kind}`}>
-                          {node.specialTag.text}
-                        </span>
-                      </div>
-                    )}
+                    {tierNodes.map((node) => {
+                      const stateClass = node.unlocked
+                        ? "unlocked"
+                        : node.isReady
+                          ? "ready"
+                          : !node.prereqsMet
+                            ? "locked"
+                            : "available";
+                      const roleClass =
+                        node.nodeRole === "apex_capstone"
+                          ? "keystone apex-capstone"
+                          : node.nodeRole === "branch_capstone"
+                            ? "keystone branch-capstone"
+                            : node.nodeRole === "keystone"
+                              ? "keystone"
+                              : "";
+                      const isNodeHighlighted = highlightedPath?.activeNodes.has(node.id) ?? false;
+                      const isNodeDimmed = highlightedPath !== null && !isNodeHighlighted;
+                      const rolePill =
+                        node.nodeRole !== "standard" ? ROLE_PILLS[node.nodeRole] : null;
+                      const gridColumn =
+                        node.nodeRole === "apex_capstone" ? "2 / 5" : String(node.col + 2);
 
-                    {stateClass !== "unlocked" && (
-                      <span className="tree-state-badge">
-                        {STATE_BADGES[stateClass].icon && <Icon name={STATE_BADGES[stateClass].icon} />}
-                        {STATE_BADGES[stateClass].label}
-                      </span>
-                    )}
-                    <div className="tree-node-desc">{node.description}</div>
+                      return (
+                        <div
+                          key={node.id}
+                          data-node-id={node.id}
+                          className={`tree-node-card ${roleClass} ${stateClass}${isNodeHighlighted ? " path-highlight" : ""}${isNodeDimmed ? " path-dimmed" : ""}`}
+                          data-testid={`${node.kind}-node-${node.id}`}
+                          style={{ gridColumn, gridRow }}
+                          onMouseEnter={() => setHoveredNodeId(node.id)}
+                          onMouseLeave={() => setHoveredNodeId((cur) => (cur === node.id ? null : cur))}
+                          onFocus={() => setHoveredNodeId(node.id)}
+                          onBlur={() => setHoveredNodeId((cur) => (cur === node.id ? null : cur))}
+                        >
+                          <div className="tree-node-top">
+                            <div className="tree-node-header">
+                              <Icon name={BRANCH_ICONS[activeTreeSpec.id]} />
+                              <span className="tree-node-name">{node.label}</span>
+                              {rolePill ? (
+                                <span className={rolePill.cls}>{rolePill.text}</span>
+                              ) : (
+                                <span className="tree-cost-pill">
+                                  {node.cost} {node.unitShort}
+                                </span>
+                              )}
+                            </div>
+
+                            {node.specialTag && (
+                              <div className="tree-special-row">
+                                <span className={`tree-unlock-tag ${node.specialTag.kind}`}>
+                                  {node.specialTag.text}
+                                </span>
+                              </div>
+                            )}
+
+                            {stateClass !== "unlocked" && (
+                              <span className="tree-state-badge">
+                                {STATE_BADGES[stateClass].icon && (
+                                  <Icon name={STATE_BADGES[stateClass].icon} />
+                                )}
+                                {STATE_BADGES[stateClass].label}
+                              </span>
+                            )}
+                            <div className="tree-node-desc">{node.description}</div>
+                          </div>
+
+                          <div className="tree-node-footer">
+                            <span className="tree-node-meta">{formatNodeFooterMeta(node)}</span>
+
+                            {node.unlocked ? (
+                              <span
+                                className="tree-unlocked-badge"
+                                data-testid={`${node.kind}-unlocked-${node.id}`}
+                              >
+                                Unlocked
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`tree-action-btn ${node.isReady ? "ready" : ""}`}
+                                data-testid={`unlock-${node.kind}-${node.id}`}
+                                aria-disabled={!node.isReady}
+                                aria-describedby={
+                                  node.disabledReason ? `${node.kind}-reason-${node.id}` : undefined
+                                }
+                                onClick={() => {
+                                  if (!node.isReady) return;
+                                  if (node.kind === "tradition") {
+                                    onUnlockTradition(node.id as TraditionId);
+                                  } else {
+                                    onUnlockScience(node.id as ScienceId);
+                                  }
+                                }}
+                              >
+                                {node.kind === "tradition" ? "Unlock" : "Research"}
+                              </button>
+                            )}
+                            {node.disabledReason && (
+                              <span
+                                className="tree-lock-reason"
+                                id={`${node.kind}-reason-${node.id}`}
+                              >
+                                {node.disabledReason}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-
-                  <div className="tree-node-footer">
-                    <span className="tree-node-meta">
-                      {node.unlocked
-                        ? `${node.cost} ${node.unitShort}`
-                        : node.prereqs.length === 0
-                          ? `${node.cost} ${node.unitShort} · Root`
-                          : `${node.cost} ${node.unitShort} · ${node.metPrereqCount}/${node.prereqs.length} req`}
-                    </span>
-
-                    {node.unlocked ? (
-                      <span
-                        className="tree-unlocked-badge"
-                        data-testid={`${node.kind}-unlocked-${node.id}`}
-                      >
-                        Unlocked
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className={`tree-action-btn ${node.isReady ? "ready" : ""}`}
-                        data-testid={`unlock-${node.kind}-${node.id}`}
-                        aria-disabled={!node.isReady}
-                        aria-describedby={node.disabledReason ? `${node.kind}-reason-${node.id}` : undefined}
-                        onClick={() => {
-                          if (!node.isReady) return;
-                          if (node.kind === "tradition") onUnlockTradition(node.id as TraditionId);
-                          else onUnlockScience(node.id as ScienceId);
-                        }}
-                      >
-                        {node.kind === "tradition" ? "Unlock" : "Research"}
-                      </button>
-                    )}
-                    {node.disabledReason && (
-                      <span className="tree-lock-reason" id={`${node.kind}-reason-${node.id}`}>
-                        {node.disabledReason}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
         </div>
       </div>
     </div>

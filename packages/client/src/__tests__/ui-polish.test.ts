@@ -161,11 +161,11 @@ describe("top band income", () => {
 });
 
 describe("progression cards", () => {
-  it("adds no tab stop or group per card and no second unlocked badge", () => {
+  it("renders a 6-tree (102-node) vertical top-to-bottom layout with 3 lane headers, 7 tier rails, and Apex capstone", () => {
     const p1 = state.factions.find((f) => f.id === "p1")!;
     const html = renderToStaticMarkup(
       createElement(ProgressionModal, {
-        faction: { ...p1, unlockedTraditions: ["SEA_1"] },
+        faction: { ...p1, unlockedTraditions: ["RAID_SHIELD_DRILL"] },
         settlements: state.settlements,
         monthInSeason: 1,
         onUnlockTradition: () => {},
@@ -173,14 +173,20 @@ describe("progression cards", () => {
         onClose: () => {}
       })
     );
-    const cards = html.match(/<div class="tree-node-card[^>]*>/g)!;
-    expect(cards.length).toBeGreaterThan(0);
+    expect(html).toContain("6 Trees (102 Nodes)");
+    expect(html.match(/class="tree-selector-btn/g)).toHaveLength(3);
+    expect(html.match(/class="tree-lane-header/g)).toHaveLength(3);
+    expect(html.match(/class="tree-tier-rail-label/g)).toHaveLength(7);
+    expect(html).toContain("apex-capstone");
+    expect(html).toContain("SUPREME APEX");
+    const cards = html.match(/<div[^>]*class="tree-node-card[^>]*>/g)!;
+    expect(cards).toHaveLength(17);
     for (const card of cards) expect(card).not.toMatch(/tabindex|role=|aria-label/i);
     expect(html).toContain(">Unlocked<");
     expect(html).not.toContain("Owned");
   });
 
-  it("lets keyboard users scroll the tree and names why a card is locked", () => {
+  it("lets keyboard users scroll the tree and names why a card is locked (including Any-N prereqs)", () => {
     const p1 = state.factions.find((f) => f.id === "p1")!;
     const html = renderToStaticMarkup(
       createElement(ProgressionModal, {
@@ -198,6 +204,7 @@ describe("progression cards", () => {
     const describedBy = locked.map((button) => button.match(/aria-describedby="([^"]+)"/)![1]!);
     expect(describedBy.length).toBeGreaterThan(0);
     for (const id of describedBy) expect(html).toMatch(new RegExp(`id="${id}"[^>]*>Requires `));
+    expect(html).toContain("Requires any 2 of");
   });
 });
 

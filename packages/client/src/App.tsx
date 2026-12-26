@@ -9,13 +9,17 @@ import {
   buildWarbandBattleInput,
   applyBotBattlePlan,
   canAfford,
+  computeEffectivePillageCooldown,
+  computeEffectiveSiegeEquipmentCost,
   computeFactionDecayGraceTurns,
+  computeFactionExpeditionBonuses,
   computeFactionFieldDrillUpkeep,
   computeFactionResearchPerTurn,
   computeResourceDeltas,
   computeFactionSiegeRamBonus,
   computeFactionTrainingCap,
   computeFactionVisibility,
+  computeFactionVisionBonus,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
   computeWarbandObserver,
@@ -31,6 +35,8 @@ import {
   findSupplyingSettlementsForWarband,
   GATE_SABOTAGE_FORT_PENALTY_PCT,
   getBuiltinMap,
+  getEffectiveSiegeEquipmentMaxCount,
+  getScienceIdForShipClass,
   EXPEDITION_RANGE_BY_SHIP,
   SCIENCE_SPECS,
   getExpeditionRange,
@@ -3565,8 +3571,13 @@ export function App() {
 
   const activeWarbandObserver = useMemo(() => {
     if (!activeWarband) return null;
-    return computeWarbandObserver(hexMap, activeWarband);
-  }, [activeWarband, hexMap]);
+    const wbFaction = gameState.factions.find((f) => f.id === activeWarband.factionId);
+    return computeWarbandObserver(
+      hexMap,
+      activeWarband,
+      wbFaction ? computeFactionVisionBonus(wbFaction) : 0
+    );
+  }, [activeWarband, hexMap, gameState.factions]);
 
   const activeWarbandTraining: {
     readonly status: WarbandTrainingStatus;
@@ -4064,6 +4075,10 @@ export function App() {
                   const target = gameState.settlements.find((s) => s.id === sg.settlementId);
                   const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
                   const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
+                  const ramMax = getEffectiveSiegeEquipmentMaxCount("RAM", humanFaction ?? undefined);
+                  const towerMax = getEffectiveSiegeEquipmentMaxCount("TOWER", humanFaction ?? undefined);
+                  const ramCost = computeEffectiveSiegeEquipmentCost("RAM", humanFaction ?? undefined);
+                  const towerCost = computeEffectiveSiegeEquipmentCost("TOWER", humanFaction ?? undefined);
                   const siegeCraftBonus = humanFaction
                     ? computeFactionSiegeRamBonus(humanFaction)
                     : 0;
@@ -4072,13 +4087,13 @@ export function App() {
                   const canBuildRam =
                     humanFaction !== null &&
                     plannedSiege !== undefined &&
-                    plannedSiege.rams < ramSpec.maxCount &&
-                    orderTreasury !== undefined && canAfford(orderTreasury, ramSpec.cost);
+                    plannedSiege.rams < ramMax &&
+                    orderTreasury !== undefined && canAfford(orderTreasury, ramCost);
                   const canBuildTower =
                     humanFaction !== null &&
                     plannedSiege !== undefined &&
-                    plannedSiege.towers < towerSpec.maxCount &&
-                    orderTreasury !== undefined && canAfford(orderTreasury, towerSpec.cost);
+                    plannedSiege.towers < towerMax &&
+                    orderTreasury !== undefined && canAfford(orderTreasury, towerCost);
                   const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
                   const assaultedThisTurn =
                     target !== undefined && target.lastAssaultedTurn === gameState.turn;
@@ -4095,7 +4110,7 @@ export function App() {
                         {sg.turnsUnderSiege === 1 ? "turn" : "turns"})
                       </div>
                       <div className="building-meta">
-                        Rams {shownSiege.rams}/{ramSpec.maxCount} · Towers {shownSiege.towers}/{towerSpec.maxCount} ·{" "}
+                        Rams {shownSiege.rams}/{ramMax} · Towers {shownSiege.towers}/{towerMax} ·{" "}
                         {sg.coastalBlockaded ? "Blockaded" : "Smuggling"}
                       </div>
                       {target && target.gateSabotagedUntilTurn > gameState.turn && (
@@ -4117,10 +4132,10 @@ export function App() {
                             disabled={
                               advancingTurn || !canBuildRam || (battleModalOpen && battleModalLocked)
                             }
-                            title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                            title={`Cost: ${formatCost(ramCost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                           >
-                            +Ram <CostList cost={ramSpec.cost} have={orderTreasury} />
+                            +Ram <CostList cost={ramCost} have={orderTreasury} />
                           </button>
                           <button
                             type="button"
@@ -4131,10 +4146,10 @@ export function App() {
                               !canBuildTower ||
                               (battleModalOpen && battleModalLocked)
                             }
-                            title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
+                            title={`Cost: ${formatCost(towerCost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                           >
-                            +Tower <CostList cost={towerSpec.cost} have={orderTreasury} />
+                            +Tower <CostList cost={towerCost} have={orderTreasury} />
                           </button>
                           <button
                             type="button"
@@ -4608,9 +4623,10 @@ export function App() {
               );
             })()}
             {adjacentBesiegeableSettlement && (() => {
+              const pillageCooldown = computeEffectivePillageCooldown(humanFaction ?? undefined);
               const pillageOnCooldown =
                 adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
-                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 6;
+                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < pillageCooldown;
               const pillageDisabledReasons: string[] = [];
               if (hostileTreatyBlock.blocked) {
                 pillageDisabledReasons.push(
@@ -4629,7 +4645,9 @@ export function App() {
                 pillageDisabledReasons.push("Requires remaining movement points to pillage");
               }
               if (pillageOnCooldown) {
-                pillageDisabledReasons.push("Settlement was recently pillaged (6-turn cooldown)");
+                pillageDisabledReasons.push(
+                  `Settlement was recently pillaged (${pillageCooldown}-turn cooldown)`
+                );
               }
               const pillageDisabledTitle =
                 pillageDisabledReasons.length > 0
@@ -4755,7 +4773,8 @@ export function App() {
                 ? nextExpeditionShipClass(humanFaction.unlockedShipClass)
                 : null;
               const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
-              const seaIcedNow = isSeaIced(gameState);
+              const expBonuses = humanFaction ? computeFactionExpeditionBonuses(humanFaction) : null;
+              const seaIcedNow = isSeaIced(gameState) && !(expBonuses?.ignoreSeaIce ?? false);
               const raidHold = gameState.settlements.find((s) => s.id === selectedRaid?.settlementId);
               const raidTier = raidHold && playerVisibility.tiers[hexMap.getTileIndex(raidHold.coord.q, raidHold.coord.r)];
               const raidHoldInSight = !fogEnabled || raidTier === VISIBILITY_VISIBLE;
@@ -4788,11 +4807,14 @@ export function App() {
                     </>
                   ) : (
                     <>
-                      <div className="hud-muted">Sea range {seaRange} hexes (less in winter).</div>
+                      <div className="hud-muted">
+                        Sea range {seaRange} hexes
+                        {expBonuses?.ignoreWinterRangePenalty ? "" : " (less in winter)"}.
+                      </div>
                       {raidOptions.length === 0 && humanFaction && (
                         <div className="hud-muted" data-testid="raid-reach-hint">
-                          {nextRaidShip
-                            ? `No harbor hold in range. Research ${SCIENCE_SPECS[`SHIP_${nextRaidShip}` as ScienceId].label} to reach ${EXPEDITION_RANGE_BY_SHIP[nextRaidShip]} hexes.`
+                          {nextRaidShip && nextRaidShip !== "COASTAL"
+                            ? `No harbor hold in range. Research ${SCIENCE_SPECS[getScienceIdForShipClass(nextRaidShip)].label} to reach ${EXPEDITION_RANGE_BY_SHIP[nextRaidShip] + (expBonuses?.rangeBonus ?? 0)} hexes.`
                             : "No harbor hold in range. Your fleet has the longest reach."}
                         </div>
                       )}
@@ -4856,12 +4878,17 @@ export function App() {
                       voyageDestination === ""
                         ? null
                         : {
-                            turns: computeVoyageDuration(voyageDestination, humanFaction.unlockedShipClass),
+                            turns: computeVoyageDuration(
+                              voyageDestination,
+                              humanFaction.unlockedShipClass,
+                              humanFaction
+                            ),
                             lost: computeVoyageLostPct(
                               activeWarband,
                               voyageDestination,
                               humanFaction.unlockedShipClass,
-                              gameState.season
+                              gameState.season,
+                              humanFaction
                             )
                           };
                     return (

@@ -10,8 +10,14 @@ import {
   BUILDING_KINDS,
   BUILDING_SPECS,
   canAfford,
+  computeEffectiveBuildTurns,
+  computeEffectiveBuildingCost,
+  computeEffectiveFeastCooldown,
+  computeEffectiveFeastRewards,
+  computeEffectiveThrallSaleSilver,
+  computeFactionWorkshopIdleGraceBonus,
+  computeFactionWorkshopOutputBonusPct,
   computeFeastCost,
-  FEAST_CONSTANTS,
   getMaxHallTier,
   THRALL_CONSTANTS,
   canBuildFaithBuilding,
@@ -181,7 +187,8 @@ export function SettlementDrawer({
     const civilBusy = trackBusyReason("CIVIL");
     if (civilBusy) hallDisabledReasons.push(civilBusy);
     if (hallUpgradeInProgress) hallDisabledReasons.push("Already under construction");
-    if (!canAfford(treasury, nextHallSpec.upgradeCost)) hallDisabledReasons.push("Insufficient resources");
+    const effectiveHallCost = computeEffectiveBuildingCost(nextHallSpec.upgradeCost, faction);
+    if (!canAfford(treasury, effectiveHallCost)) hallDisabledReasons.push("Insufficient resources");
   }
 
   const builtKinds = new Set(settlement.buildings.map((b) => b.kind));
@@ -421,14 +428,21 @@ export function SettlementDrawer({
                 const nextSpec = chain.tiers[b.tier];
                 const workshop = isWorkshopBuilding(b.kind);
                 const masteryRank = workshop ? computeWorkshopMasteryRank(b.masteryXp) : 1;
-                const masteryBonusPct = workshop ? computeWorkshopMasteryBonusPct(b.masteryXp) : 0;
+                const workshopExtraPct = faction ? computeFactionWorkshopOutputBonusPct(faction) : 0;
+                const masteryBonusPct = workshop
+                  ? computeWorkshopMasteryBonusPct(b.masteryXp) + workshopExtraPct
+                  : 0;
+                const idleGraceTurns =
+                  WORKSHOP_IDLE_GRACE_TURNS +
+                  (faction ? computeFactionWorkshopIdleGraceBonus(faction) : 0);
                 const scholarCount = b.kind === "RUNESTONE" || b.kind === "CHURCH" ? b.tier : 0;
+                const nextCost = nextSpec ? computeEffectiveBuildingCost(nextSpec.cost, faction) : null;
                 const faithCheck: FaithBuildingCheckResult =
                   nextSpec && faction
                     ? canBuildFaithBuilding(faction.religion, b.kind, nextSpec.tier)
                     : { allowed: true };
                 const upgradeDisabledReasons: string[] = [];
-                if (nextSpec) {
+                if (nextSpec && nextCost) {
                   if (!faithCheck.allowed) {
                     upgradeDisabledReasons.push(faithCheck.reason ?? "Restricted by faith path");
                   }
@@ -439,7 +453,7 @@ export function SettlementDrawer({
                   if (settlement.constructions.some((c) => c.buildingKind === b.kind)) {
                     upgradeDisabledReasons.push("Already under construction");
                   }
-                  if (!canAfford(treasury, nextSpec.cost)) {
+                  if (!canAfford(treasury, nextCost)) {
                     upgradeDisabledReasons.push("Insufficient resources");
                   }
                 }
@@ -458,21 +472,21 @@ export function SettlementDrawer({
                       <div className="mastery-badge" data-testid={`mastery-${b.kind}`}>
                         M{masteryRank} · +{masteryBonusPct}% Output · {b.masteryXp}/
                         {MAX_WORKSHOP_MASTERY_XP} XP
-                        {b.idleTurns > WORKSHOP_IDLE_GRACE_TURNS && b.masteryXp > 0
+                        {b.idleTurns > idleGraceTurns && b.masteryXp > 0
                           ? " · (Decaying)"
-                          : b.idleTurns > 0 && b.idleTurns <= WORKSHOP_IDLE_GRACE_TURNS
-                            ? ` · (Idle ${b.idleTurns}/${WORKSHOP_IDLE_GRACE_TURNS}t)`
+                          : b.idleTurns > 0 && b.idleTurns <= idleGraceTurns
+                            ? ` · (Idle ${b.idleTurns}/${idleGraceTurns}t)`
                             : ""}
                       </div>
                     )}
-                    {nextSpec ? (
+                    {nextSpec && nextCost ? (
                       <>
                         {!faithCheck.allowed && faithCheck.reason && (
                           <div className="building-meta" style={{ color: "#ff9c94" }}>
                             {faithCheck.reason}
                           </div>
                         )}
-                        <CostList cost={nextSpec.cost} have={treasury} />
+                        <CostList cost={nextCost} have={treasury} />
                         <button
                           type="button"
                           className="hud-btn-secondary"
@@ -512,7 +526,9 @@ export function SettlementDrawer({
                   {trackKinds.map((kind) => {
                     const chain = BUILDING_SPECS[kind];
                     const spec = chain.tiers[0]!;
-                    const affordable = canAfford(treasury, spec.cost);
+                    const effectiveSpecCost = computeEffectiveBuildingCost(spec.cost, faction);
+                    const effectiveBuildTurns = computeEffectiveBuildTurns(spec.buildTurns, faction);
+                    const affordable = canAfford(treasury, effectiveSpecCost);
                     const slotsFull =
                       settlement.buildings.length + countPendingBuilds(settlement) >= capacity.maxSlots;
                     const faithCheck: FaithBuildingCheckResult = faction
@@ -551,7 +567,7 @@ export function SettlementDrawer({
                                     {describeBuildingTier(tierSpec).map((line) => (
                                       <span key={line}>{line}</span>
                                     ))}
-                                    <span>Build time {tierSpec.buildTurns} turns</span>
+                                    <span>Build time {computeEffectiveBuildTurns(tierSpec.buildTurns, faction)} turns</span>
                                     {index === 0 && disabledReasons.length > 0 && (
                                       <span className="building-requirement">{disabledReasons[0]}</span>
                                     )}
@@ -563,7 +579,7 @@ export function SettlementDrawer({
                                     kind={kind}
                                     label={tierSpec.label}
                                     tier={tierSpec.tier}
-                                    cost={tierSpec.cost}
+                                    cost={computeEffectiveBuildingCost(tierSpec.cost, faction)}
                                     have={treasury}
                                     locked={index > 0 || !faithCheck.allowed}
                                     unavailable={index === 0 && faithCheck.allowed && disabledReasons.length > 0}
@@ -581,7 +597,7 @@ export function SettlementDrawer({
                           ))}
                         </div>
                         <div className="building-meta">
-                          {chain.category} · {spec.buildTurns}t
+                          {chain.category} · {effectiveBuildTurns}t
                         </div>
                         <button
                           type="button"
@@ -626,7 +642,7 @@ export function SettlementDrawer({
               disabled={settlement.thralls < 1}
               onClick={onSellThrall}
             >
-              Sell 1 thrall for {THRALL_CONSTANTS.saleSilver} Silver
+              Sell 1 thrall for {computeEffectiveThrallSaleSilver(faction)} Silver
             </button>
             <button
               type="button"
@@ -639,14 +655,16 @@ export function SettlementDrawer({
             </button>
           </div>
           {settlement.kind === undefined && (() => {
-            const feastCost = computeFeastCost(settlement.karls);
+            const feastCost = computeFeastCost(settlement.karls, faction);
+            const feastCooldown = computeEffectiveFeastCooldown(faction);
+            const feastRewards = computeEffectiveFeastRewards(faction);
             const feastReasons: string[] = [];
             if (
               settlement.lastFeastTurn > 0 &&
-              currentTurn - settlement.lastFeastTurn < FEAST_CONSTANTS.cooldownTurns
+              currentTurn - settlement.lastFeastTurn < feastCooldown
             ) {
               feastReasons.push(
-                `Feasted recently; wait ${FEAST_CONSTANTS.cooldownTurns - (currentTurn - settlement.lastFeastTurn)} more turns`
+                `Feasted recently; wait ${feastCooldown - (currentTurn - settlement.lastFeastTurn)} more turns`
               );
             }
             if (settlement.food < feastCost.food) feastReasons.push("Insufficient food");
@@ -661,8 +679,8 @@ export function SettlementDrawer({
                     cost={{ food: feastCost.food, silver: feastCost.silver }}
                     have={{ food: settlement.food, silver: treasury.silver }}
                   />{" "}
-                  · +{FEAST_CONSTANTS.renown} renown · +{FEAST_CONSTANTS.cohesionGain} cohesion · once every{" "}
-                  {FEAST_CONSTANTS.cooldownTurns} turns
+                  · +{feastRewards.renown} renown · +{feastRewards.cohesionGain} cohesion · once every{" "}
+                  {feastCooldown} turns
                 </div>
                 <button
                   type="button"
