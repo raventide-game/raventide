@@ -3299,6 +3299,14 @@ export function App() {
     return idx === -1 || (playerVisibility.tiers[idx] ?? 0) === 0;
   }, [fogEnabled, hoveredTile, hexMap, playerVisibility]);
 
+  const shownSieges = gameState.sieges.filter((sg) => {
+    const target = gameState.settlements.find((s) => s.id === sg.settlementId);
+    if (sg.besiegerFactionId === activeFactionId || target?.factionId === activeFactionId) return true;
+    if (!fogEnabled) return true;
+    const idx = target ? hexMap.getTileIndex(target.coord.q, target.coord.r) : -1;
+    return idx !== -1 && playerVisibility.tiers[idx] === VISIBILITY_VISIBLE;
+  });
+
   const ownerNameOf = (factionId: FactionId): string =>
     gameState.factions.find((f) => f.id === factionId)?.name ?? factionId;
 
@@ -3829,11 +3837,11 @@ export function App() {
               </div>
             </>
           )}
-          {gameState.sieges.length > 0 && (
+          {shownSieges.length > 0 && (
             <>
               <div className="hud-section-label">Active Sieges</div>
               <div className="hud-warband-list" data-testid="active-sieges-list">
-                {gameState.sieges.map((sg) => {
+                {shownSieges.map((sg) => {
                   const target = gameState.settlements.find((s) => s.id === sg.settlementId);
                   const ramSpec = SIEGE_EQUIPMENT_SPECS.RAM;
                   const towerSpec = SIEGE_EQUIPMENT_SPECS.TOWER;
