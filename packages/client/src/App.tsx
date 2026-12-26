@@ -128,6 +128,7 @@ import {
   type CameraViewState,
   type HexGridMode,
   type WorldSceneHandle,
+  isModalDialogOpen,
   ownsActivationKeys
 } from "./renderer/worldScene";
 import { cycleHexGridMode } from "./renderer/terrainMath";
@@ -3154,18 +3155,8 @@ export function App() {
 
   useEffect(() => {
     if (targetTile === null) return;
-    const modalOpen =
-      openSettlementId !== null ||
-      progressionModalOpen ||
-      religionModalOpen ||
-      dilemmaModalOpen ||
-      diplomacyModalOpen ||
-      mapEditorModalOpen ||
-      multiplayerModalOpen ||
-      battleModalOpen ||
-      pendingVictory !== null ||
-      screen !== "game";
     const onKeyDown = (ev: KeyboardEvent): void => {
+      const modalOpen = isModalDialogOpen();
       if (ev.key === "Escape") {
         if (modalOpen) return;
         setTargetTile(null);

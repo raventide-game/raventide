@@ -96,6 +96,39 @@ test("Enter still plans and confirms a march after resuming from the main menu",
   await expect(page.getByTestId("march-plan-summary")).toHaveCount(0);
 });
 
+test("keys pressed behind the main menu neither move the cursor nor confirm a planned march", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  const stepped = { q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r };
+  await page.getByTestId("band-panel-heading").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+
+  await returnToMainMenuFromBand(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual(stepped);
+  await expect(page.getByTestId("main-menu")).toBeVisible();
+});
+
+test("a dialog outside the app root does not block map keys", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await expect.poll(() => readKeyboardCursor(page)).toEqual(TWIN_FJORDS_START);
+  await page.evaluate(() => {
+    const foreign = document.createElement("div");
+    foreign.setAttribute("role", "dialog");
+    foreign.setAttribute("aria-modal", "true");
+    document.body.appendChild(foreign);
+  });
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
+});
+
 async function expectTabStaysInside(page: Page, testId: string): Promise<void> {
   const dialog = page.getByTestId(testId).getByRole("dialog");
   await expect(dialog).toBeFocused();

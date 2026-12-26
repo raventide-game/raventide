@@ -216,6 +216,10 @@ function createConformingHexRing(
   return { mesh, geometry, material, updateForCoord };
 }
 
+export function isModalDialogOpen(): boolean {
+  return document.getElementById("root")?.querySelector('[aria-modal="true"]') != null;
+}
+
 export function ownsActivationKeys(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -896,7 +900,7 @@ export function mountWorldScene(
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (document.querySelector('[aria-modal="true"]')) {
+      if (isModalDialogOpen()) {
         return;
       }
       const k = ev.key.toLowerCase();
