@@ -33,7 +33,8 @@ import {
   type NavalTactic,
   type Season,
   type UnlockedShipClass,
-  type Warband
+  type Warband,
+  describeRankProgress
 } from "@raventide/engine";
 
 export interface LiveSiegeBattleMeta {
@@ -852,7 +853,7 @@ export function BattleModal({
                             </div>
                           </Tooltip>
                           <div className="building-meta">
-                            XP {reg.xp} · Gear T{reg.gearTier}
+                            {describeRankProgress(reg.xp).label} · Gear T{reg.gearTier}
                           </div>
                         </div>
                         <div className="hud-chip-row">
