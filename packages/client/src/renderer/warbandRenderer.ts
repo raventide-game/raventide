@@ -34,7 +34,7 @@ export interface WarbandRendererBundle {
   animateMove(warbandId: string, path: readonly AxialCoord[]): void;
   isAnimating(): boolean;
   getRenderedPosition(warbandId: string): { x: number; z: number } | null;
-  update(elapsedSeconds: number): void;
+  update(elapsedSeconds: number, reducedMotion?: boolean): void;
   dispose(): void;
 }
 
@@ -603,7 +603,7 @@ export function createWarbandRenderer(
     return outMatrix.multiplyMatrices(rootMatrix, localMatrix);
   };
 
-  const update = (elapsedSeconds: number): void => {
+  const update = (elapsedSeconds: number, reducedMotion = false): void => {
     for (const part of parts) part.count = 0;
     const nowMs = performance.now();
     let idx = 0;
@@ -620,6 +620,7 @@ export function createWarbandRenderer(
       } else {
         vis.root.position.y = vis.baseY;
       }
+      const groundY = vis.root.position.y;
       const marching = vis.anim !== null;
       if (vis.embarked) {
         vis.root.position.y += Math.sin(phase * 1.1) * 0.025;
@@ -630,10 +631,10 @@ export function createWarbandRenderer(
       tmpQuat.setFromAxisAngle(yAxis, 0);
       rootMatrix.compose(vis.root.position, tmpQuat, tmpScale.setScalar(FIGURE_SCALE));
 
-      ringMatrix.makeTranslation(vis.root.position.x, vis.root.position.y + 0.015, vis.root.position.z);
+      ringMatrix.makeTranslation(vis.root.position.x, groundY + 0.015, vis.root.position.z);
       writeInstance(shadowPart, ringMatrix);
       if (vis.isSelected) {
-        const pulse = selectionPulse(elapsedSeconds);
+        const pulse = selectionPulse(reducedMotion ? 0 : elapsedSeconds);
         pulseRing.visible = true;
         pulseRing.position.set(vis.root.position.x, vis.root.position.y + 0.04, vis.root.position.z);
         pulseRing.scale.setScalar(pulse.scale);

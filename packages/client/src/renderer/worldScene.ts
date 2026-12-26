@@ -32,7 +32,7 @@ import { createMinimap } from "./minimap";
 import { createWarbandRenderer } from "./warbandRenderer";
 import { createWaterAndRivers } from "./waterAndRivers";
 import { createWorldProps } from "./worldProps";
-import { createAtmosphere, seasonGrade } from "./atmosphere";
+import { createAtmosphere, pointScaleFor, seasonGrade } from "./atmosphere";
 
 export type { HexGridMode } from "./terrainMath";
 
@@ -369,7 +369,7 @@ export function mountWorldScene(
 
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const updatePointScale = (viewHeight: number): void => {
-      atmosphere.setPointScale((viewHeight * renderer!.getPixelRatio()) / (2 * Math.tan((20 * Math.PI) / 180)));
+      atmosphere.setPointScale(pointScaleFor(viewHeight, renderer!.getPixelRatio(), camera.fov));
     };
     updatePointScale(height);
 
@@ -1007,9 +1007,10 @@ export function mountWorldScene(
       }
 
       const elapsed = (now - startTime) / 1000;
-      waterBundle.update(elapsed);
-      warbandBundle.update(elapsed);
-      atmosphere.update(elapsed, targetX, targetZ, reducedMotion?.matches ?? false);
+      const still = reducedMotion?.matches ?? false;
+      waterBundle.update(elapsed, still);
+      warbandBundle.update(elapsed, still);
+      atmosphere.update(elapsed, targetX, targetZ, still);
       renderer.render(scene, camera);
       settlementOverlay.updateLabels(camera, dom.clientWidth, dom.clientHeight);
       frameId = 0;

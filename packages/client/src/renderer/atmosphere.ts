@@ -13,6 +13,43 @@ const SNOW_BOX = 28;
 const SNOW_HEIGHT = 9;
 const SMOKE_BASE_LIFT = 0.55;
 const WINTER = 3;
+const SNOW_SIZE = 0.055;
+const SNOW_MAX_SIZE_SHARE = 0.025;
+const SMOKE_MAX_SIZE_SHARE = 0.1;
+const NEAR_FADE_START = 1.2;
+const NEAR_FADE_END = 2.2;
+const BIRD_ALTITUDE = 4.6;
+const BIRD_FADE_SECONDS = 2;
+export const BIRD_WING_SPAN = 0.48;
+
+export function pointScaleFor(viewHeight: number, pixelRatio: number, fovDegrees: number): number {
+  return (viewHeight * pixelRatio) / (2 * Math.tan((fovDegrees * Math.PI) / 360));
+}
+
+export function snowPointSize(pointScale: number, depth: number): number {
+  return Math.min(pointScale * SNOW_MAX_SIZE_SHARE, Math.max(1.5, (SNOW_SIZE * pointScale) / depth));
+}
+
+export function nearFade(depth: number): number {
+  return THREE.MathUtils.smoothstep(depth, NEAR_FADE_START, NEAR_FADE_END);
+}
+
+export function birdFlight(cameraHeight: number): { altitude: number; scale: number } {
+  return {
+    altitude: Math.min(BIRD_ALTITUDE, cameraHeight * 0.4),
+    scale: THREE.MathUtils.clamp(cameraHeight / 14, 0.5, 1)
+  };
+}
+
+export function birdFade(elapsedSeconds: number): number {
+  const t = elapsedSeconds % BIRD_CYCLE_SECONDS;
+  return (
+    THREE.MathUtils.smoothstep(t, 0, BIRD_FADE_SECONDS) *
+    (1 - THREE.MathUtils.smoothstep(t, BIRD_FLIGHT_SECONDS - BIRD_FADE_SECONDS, BIRD_FLIGHT_SECONDS))
+  );
+}
+
+const NEAR_FADE_GLSL = `smoothstep(${NEAR_FADE_START.toFixed(2)}, ${NEAR_FADE_END.toFixed(2)}, -mv.z)`;
 
 export interface SeasonGrade {
   readonly sun: number;
@@ -69,7 +106,8 @@ void main() {
   p.x += life * life * 0.55 + sin(uTime * 0.7 + aPhase * 17.0) * 0.06 * life;
   vAlpha = smoothstep(0.0, 0.15, life) * (1.0 - life) * 0.95;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = (0.22 + life * 0.42) * uPointScale / -mv.z;
+  vAlpha *= ${NEAR_FADE_GLSL};
+  gl_PointSize = min(uPointScale * ${SMOKE_MAX_SIZE_SHARE}, (0.22 + life * 0.42) * uPointScale / -mv.z);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -85,9 +123,9 @@ void main() {
   p.y = mod(position.y - uTime * (0.55 + fract(position.x * 7.3) * 0.35), ${SNOW_HEIGHT.toFixed(1)});
   p.x = mod(position.x + sin(uTime * 0.6 + position.z) * 0.3 - uCenter.x, ${SNOW_BOX.toFixed(1)}) - ${(SNOW_BOX / 2).toFixed(1)} + uCenter.x;
   p.z = mod(position.z - uCenter.z, ${SNOW_BOX.toFixed(1)}) - ${(SNOW_BOX / 2).toFixed(1)} + uCenter.z;
-  vAlpha = 0.75;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = max(1.5, 0.055 * uPointScale / -mv.z);
+  vAlpha = 0.75 * ${NEAR_FADE_GLSL};
+  gl_PointSize = min(uPointScale * ${SNOW_MAX_SIZE_SHARE}, max(1.5, ${SNOW_SIZE} * uPointScale / -mv.z));
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -100,18 +138,22 @@ uniform vec3 uCenter;
 void main() {
   float angle = uTime * 0.28 + aBird.x * 0.19;
   float radius = 5.0 + mod(aBird.x, 3.0) * 0.5;
-  vec3 flockPos = uCenter + vec3(cos(angle) * radius, 4.6 + sin(aBird.x * 2.3) * 0.4, sin(angle) * radius * 0.7);
+  float altitude = min(${BIRD_ALTITUDE}, cameraPosition.y * 0.4);
+  float size = clamp(cameraPosition.y / 14.0, 0.5, 1.0);
+  vec3 flockPos = uCenter + vec3(cos(angle) * radius, altitude + sin(aBird.x * 2.3) * 0.4, sin(angle) * radius * 0.7);
   vec3 forward = normalize(vec3(-sin(angle), 0.0, cos(angle) * 0.7));
   vec3 side = vec3(-forward.z, 0.0, forward.x);
-  vec3 p = flockPos + side * position.x + forward * position.z;
+  vec3 p = flockPos + (side * position.x + forward * position.z) * size;
   p.y += aBird.y * sin(uTime * 8.0 + aBird.x * 1.7) * 0.09;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 `;
 
 const BIRD_FRAGMENT_SHADER = /* glsl */ `
+uniform float uFade;
+
 void main() {
-  gl_FragColor = vec4(0.012, 0.012, 0.018, 0.85);
+  gl_FragColor = vec4(0.012, 0.012, 0.018, 0.85 * uFade);
   #include <colorspace_fragment>
 }
 `;
@@ -138,7 +180,7 @@ function buildBirdGeometry(): THREE.BufferGeometry {
     for (const wing of [-1, 1]) {
       const corners = [
         [0, 0.07, 0],
-        [wing * 0.24, -0.04, 1],
+        [(wing * BIRD_WING_SPAN) / 2, -0.04, 1],
         [0, -0.05, 0]
       ] as const;
       for (const [x, z, flap] of corners) {
@@ -158,6 +200,7 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
   const time = { value: 0 };
   const pointScale = { value: 800 };
   const center = { value: new THREE.Vector3() };
+  const birdOpacity = { value: 0 };
 
   const puffMaterial = (vertexShader: string, color: number): THREE.ShaderMaterial =>
     new THREE.ShaderMaterial({
@@ -192,7 +235,7 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      uniforms: { uTime: time, uCenter: center }
+      uniforms: { uTime: time, uCenter: center, uFade: birdOpacity }
     })
   );
   birds.name = "birds";
@@ -210,6 +253,17 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
 
   const rebuildSmoke = (tiers: Uint8Array | null): void => {
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
+    const distanceToTarget = (seat: Settlement): number => {
+      const tile = field.hexMap.getTileIndex(seat.coord.q, seat.coord.r);
+      return Math.hypot(
+        field.tileCenters[tile * 3]! - center.value.x,
+        field.tileCenters[tile * 3 + 2]! - center.value.z
+      );
+    };
+    seats.sort(
+      (a, b) =>
+        Number(b.factionId === viewer) - Number(a.factionId === viewer) || distanceToTarget(a) - distanceToTarget(b)
+    );
     let sources = 0;
     for (const seat of seats) {
       if (sources >= MAX_SMOKE_SOURCES) break;
@@ -246,8 +300,8 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
       time.value = reducedMotion ? 0 : elapsedSeconds;
       center.value.set(targetX, 0, targetZ);
       snow.visible = season === WINTER && !reducedMotion;
-      birds.visible =
-        !reducedMotion && season !== WINTER && elapsedSeconds % BIRD_CYCLE_SECONDS < BIRD_FLIGHT_SECONDS;
+      birdOpacity.value = birdFade(elapsedSeconds);
+      birds.visible = !reducedMotion && season !== WINTER && birdOpacity.value > 0;
     },
     dispose(): void {
       for (const object of [smoke, snow, birds]) {

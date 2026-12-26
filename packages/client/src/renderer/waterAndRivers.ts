@@ -12,7 +12,7 @@ export interface WaterAndRiversBundle {
   readonly waterMesh: THREE.Mesh;
   setHexGridMode(mode: HexGridMode): void;
   setFogEnabled(enabled: boolean): void;
-  update(elapsedSeconds: number): void;
+  update(elapsedSeconds: number, reducedMotion: boolean): void;
   dispose(): void;
 }
 
@@ -509,10 +509,11 @@ export function createWaterAndRivers(
         riverMat.uniforms.uFogEnabled!.value = val;
       }
     },
-    update(elapsedSeconds: number): void {
-      waterMat.uniforms.uTime!.value = elapsedSeconds;
+    update(elapsedSeconds: number, reducedMotion: boolean): void {
+      const time = reducedMotion ? 0 : elapsedSeconds;
+      waterMat.uniforms.uTime!.value = time;
       if (riverMat) {
-        riverMat.uniforms.uTime!.value = elapsedSeconds;
+        riverMat.uniforms.uTime!.value = time;
       }
     },
     dispose(): void {
