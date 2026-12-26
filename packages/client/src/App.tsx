@@ -1501,17 +1501,16 @@ export function App() {
   );
 
   const raidOptions = useMemo(() => {
-    const raider = activeWarband && orderState.warbands.find((w) => w.id === activeWarband.id);
-    if (!raider || raider.factionId !== activeFactionId || !raider.embarked) {
+    if (!activeWarband || activeWarband.factionId !== activeFactionId || !activeWarband.embarked) {
       return [];
     }
     return listRaidOptions(
-      orderState,
+      gameState,
       hexMap,
-      raider,
+      activeWarband,
       fogEnabled ? new Set(knownHostileHolds.map((s) => s.id)) : undefined
     );
-  }, [activeWarband, activeFactionId, orderState, hexMap, fogEnabled, knownHostileHolds]);
+  }, [activeWarband, activeFactionId, gameState, hexMap, fogEnabled, knownHostileHolds]);
 
   const villageNearWarband = useMemo(() => {
     if (!activeWarband) return null;
@@ -4552,8 +4551,8 @@ export function App() {
                       {selectedRaid && (
                         <div className="hud-muted" data-testid="raid-hint">
                           {raidHoldInSight
-                            ? `Loot up to ${selectedRaid.lootCap} Silver · repel risk ${selectedRaid.repelPct}%`
-                            : "Out of sight: loot and repel risk unknown"}
+                            ? `Loot cap ~${selectedRaid.lootCap} Silver`
+                            : "Out of sight: loot unknown"}
                         </div>
                       )}
                       <div className="hud-chip-row">
