@@ -59,7 +59,11 @@ for (const tc of CASES) test(`M22 attack an adjacent bot warband from the map an
       if (w.id === "clan-bjorn-hird") return { ...w, coord: atkCoord, embarked: false, remainingMp: w.maxMp };
       if (w.id === "clan-astrid-hird") return { ...w, coord: defCoord, embarked: false };
       return w;
-    })
+    }).map((w) =>
+      tc.forest && w.id === "clan-astrid-hird"
+        ? { ...w, regiments: w.regiments.map((r) => ({ ...r, kind: "HUSKARLS" as const })) }
+        : w
+    )
   };
   const savePath = test.info().outputPath("m22-field-attack.raventide");
   writeFileSync(savePath, encodeSaveFile(sim, staged, { mode: "sp" }));
@@ -80,8 +84,27 @@ for (const tc of CASES) test(`M22 attack an adjacent bot warband from the map an
     await expect(page.getByTestId("battle-board")).toBeVisible();
     const enemyIds = staged.warbands.find((w) => w.id === "clan-astrid-hird")!.regiments.map((r) => r.id);
     for (const id of enemyIds) await expect(page.getByTestId(`board-unit-${id}`)).toHaveCount(tc.forest ? 0 : 1);
+    if (tc.forest) {
+      await expect(page.getByTestId("board-gap")).toHaveCount(0);
+      await expect(page.getByTestId("board-help")).not.toContainText("Huskarls");
+      await expect(page.locator(".front-line")).toHaveCount(1);
+      const ownIds = staged.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.map((r) => r.id);
+      for (const [row, id] of ownIds.entries()) {
+        await page.getByTestId(`order-${id}-HOLD`).click();
+        await page.getByTestId(`board-unit-${id}`).click();
+        await page.getByTestId(`board-cell-0-${row}`).click();
+        await expect(page.getByTestId(`board-unit-${id}`)).toHaveAttribute("data-x", "0");
+      }
+    }
     await page.getByTestId("fight-land-battle-btn").click();
     await expect(page.getByTestId("battle-winner")).toBeVisible();
+    if (tc.forest) {
+      const bars = page.getByTestId("battle-casualty-bars");
+      await expect(bars).toContainText("Your side");
+      await expect(bars).not.toContainText("Enemy side");
+      const report = page.locator(".battle-side-card", { hasText: "Defender Regiment Report" });
+      await expect(report.locator(".regiment-order-row")).toHaveText("Unknown forces");
+    }
     await page.getByTestId("commit-battle-outcome-btn").click();
     await expect(page.getByTestId("battle-modal")).toHaveCount(0);
     await expect(page.getByTestId("move-feedback")).toContainText("renown (battle");

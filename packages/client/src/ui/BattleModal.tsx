@@ -5,7 +5,7 @@ import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
 import { UnitGlyph } from "./battleIcons";
-import { battleHeadline, frontLines, lineGap, percent, sceneryFor } from "./battleView";
+import { battleHeadline, concealHidden, frontLines, lineGap, percent, sceneryFor } from "./battleView";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -521,7 +521,7 @@ export function BattleModal({
   const scenery = sceneryFor(terrain, {
     riverCrossing: battleContext.riverCrossing,
     walls: fortificationPct > 0,
-    highGround: [battleContext.attackerElevation > 1, battleContext.defenderElevation > 1]
+    elevation: [battleContext.attackerElevation, battleContext.defenderElevation]
   });
   const deployMarkers: readonly BoardMarker[] = deployed
     ? [
@@ -531,8 +531,12 @@ export function BattleModal({
           : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count, maxCount: r.maxCount })))
       ]
     : [];
-  const defendersHiddenNow =
-    tab === "land" && (currentFrame?.units ?? []).some((u) => u.hidden && !attackers.some((r) => r.id === u.id));
+  const hiddenEnemyIds = new Set(
+    (tab === "land" ? currentFrame?.units ?? [] : [])
+      .filter((u) => u.hidden && !attackers.some((r) => r.id === u.id))
+      .map((u) => u.id)
+  );
+  const defendersHiddenNow = hiddenEnemyIds.size > 0;
   const replayMarkers: readonly BoardMarker[] = visibleBoardUnits(
     currentFrame && tab === "land" ? currentFrame.units ?? [] : [],
     new Set(attackers.map((r) => r.id))
@@ -623,37 +627,49 @@ export function BattleModal({
       lost: tab === "land" ? landResult?.attackerCasualties ?? 0 : navalResult?.attackerCrewLost ?? 0,
       total: maxAttackerStart
     },
-    {
-      side: "def",
-      label: "Enemy side",
-      lost: tab === "land" ? landResult?.defenderCasualties ?? 0 : navalResult?.defenderCrewLost ?? 0,
-      total: maxDefenderStart
-    }
+    ...(defendersHiddenNow
+      ? []
+      : [
+          {
+            side: "def",
+            label: "Enemy side",
+            lost: tab === "land" ? landResult?.defenderCasualties ?? 0 : navalResult?.defenderCrewLost ?? 0,
+            total: maxDefenderStart
+          }
+        ])
   ];
-  const regimentReport = (
-    outcomes: LandBattleResult["attackers"],
-    hidden: boolean
-  ) =>
-    outcomes.map((r) => {
-      const info = kindById.get(r.id);
-      return (
-        <div key={r.id} className="regiment-order-row">
-          <span className="building-name">
-            {info && !hidden ? (
-              <>
-                <UnitGlyph kind={info.kind} /> {REGIMENT_SPECS[info.kind].label}
-              </>
-            ) : (
-              "Unknown regiment"
-            )}
-          </span>
-          <span className="building-meta">
-            Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
-            {r.routed ? " · ROUTED" : ""}
-          </span>
-        </div>
-      );
-    });
+  const regimentReport = (outcomes: LandBattleResult["attackers"]) => {
+    const { shown, concealed } = concealHidden(outcomes, hiddenEnemyIds);
+    return (
+      <>
+        {shown.map((r) => {
+          const info = kindById.get(r.id);
+          return (
+            <div key={r.id} className="regiment-order-row">
+              <span className="building-name">
+                {info ? (
+                  <>
+                    <UnitGlyph kind={info.kind} /> {REGIMENT_SPECS[info.kind].label}
+                  </>
+                ) : (
+                  "Unknown regiment"
+                )}
+              </span>
+              <span className="building-meta">
+                Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
+                {r.routed ? " · ROUTED" : ""}
+              </span>
+            </div>
+          );
+        })}
+        {concealed && (
+          <div className="regiment-order-row">
+            <span className="building-name">Unknown forces</span>
+          </div>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="settlement-overlay" data-testid="battle-modal">
@@ -1282,11 +1298,11 @@ export function BattleModal({
                 <>
                   <div className="battle-side-card">
                     <div className="hud-section-label">Attacker Regiment Report</div>
-                    {regimentReport(landResult.attackers, false)}
+                    {regimentReport(landResult.attackers)}
                   </div>
                   <div className="battle-side-card">
                     <div className="hud-section-label">Defender Regiment Report</div>
-                    {regimentReport(landResult.defenders, defendersHiddenNow)}
+                    {regimentReport(landResult.defenders)}
                   </div>
                 </>
               ) : navalResult ? (

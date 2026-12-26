@@ -19,7 +19,7 @@ export interface SceneryFeature {
 export interface SceneryContext {
   readonly riverCrossing: boolean;
   readonly walls: boolean;
-  readonly highGround: readonly [boolean, boolean];
+  readonly elevation: readonly [number, number];
 }
 
 const TERRAIN_SCENERY: Readonly<Record<CombatTerrainKind, readonly (readonly [SceneryType, number])[]>> = {
@@ -45,9 +45,11 @@ export function sceneryFor(terrain: CombatTerrainKind, context: SceneryContext):
   const features = TERRAIN_SCENERY[terrain].flatMap(([type, count], i) =>
     spread(type, count, 0.6, BOARD_W - 1.2, i + 1)
   );
-  context.highGround.forEach((high, side) => {
-    if (high) features.push(...spread("hill", 4, side === 0 ? 0.8 : BOARD_W - 4.8, 4, side + 7));
-  });
+  const [attacker, defender] = context.elevation;
+  if (attacker !== defender) {
+    const side = attacker > defender ? 0 : 1;
+    features.push(...spread("hill", 4, side === 0 ? 0.8 : BOARD_W - 4.8, 4, side + 7));
+  }
   if (context.riverCrossing) {
     for (let y = 0; y <= BOARD_H; y++) features.push({ type: "river", x: BOARD_W / 2 + (y % 4 < 2 ? 0 : 0.7), y });
   }
@@ -81,6 +83,14 @@ export function lineGap(
     }
   }
   return best;
+}
+
+export function concealHidden<T extends { readonly id: string }>(
+  rows: readonly T[],
+  hidden: ReadonlySet<string>
+): { readonly shown: readonly T[]; readonly concealed: boolean } {
+  const shown = rows.filter((r) => !hidden.has(r.id));
+  return { shown, concealed: shown.length < rows.length };
 }
 
 export function battleHeadline(winner: BattleWinner): { readonly title: string; readonly tone: "win" | "loss" | "draw" } {
