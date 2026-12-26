@@ -581,7 +581,7 @@ export function BattleModal({
 
   const chooseAttackerDoctrine = (doc: BattleDoctrine): void => {
     setAttackerDoctrine(doc);
-    const ambush = isAmbushing(terrain, doc);
+    const ambush = isAmbushing(terrain, doc, battleContext.attackerAmbushStance);
     setAttackers((prev) =>
       prev.map((r) =>
         r.x !== undefined && r.y !== undefined && !inDeployZone(0, ambush, r.x, r.y) ? unpinned(r) : r

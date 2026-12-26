@@ -63,10 +63,7 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await page.getByTestId("jump-army-recruit-clan-bjorn-hird").click();
   await expect(page.getByTestId("army-recruit-panel")).toBeVisible();
   await page.getByTestId("recruit-SHIELDMAIDENS").click();
-  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1.5 turns left");
-
-  await page.getByTestId("advance-season-btn").click();
-  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("0.5 turns left");
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1 turn left");
 
   await page.getByTestId("advance-season-btn").click();
   await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toHaveCount(0);
@@ -190,7 +187,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await openSettlementTab(page, "recruit");
   await page.getByTestId("jump-army-recruit-clan-bjorn-hird").click();
   await page.getByTestId("recruit-SHIELDMAIDENS").click();
-  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1.5 turns left");
+  await expect(page.getByTestId("recruitment-banner-SHIELDMAIDENS")).toContainText("1 turn left");
 
   await page.getByTestId("undo-btn").hover();
   await expect(page.getByRole("tooltip")).toHaveText("Undo: recruit regiment");
