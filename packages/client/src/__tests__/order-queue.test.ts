@@ -5,11 +5,15 @@ import {
   computeStateHash,
   createInitialState,
   getFactionObservers,
+  hexDistance,
   HexMap,
+  isLandPassable,
   planUndo,
   recordCommand,
   TWIN_FJORDS_MAP,
   undoLastCommand,
+  VISIBILITY_VISIBLE,
+  type AxialCoord,
   type GameCommand,
   type GameState
 } from "@raventide/engine";
@@ -111,7 +115,7 @@ describe("queued order dry run", () => {
         }
       ]
     };
-    const next = applySeenCommand(seenBy(state), march, map, new Set());
+    const next = applySeenCommand(seenBy(state), march, map, new Set(), seenBy(state));
 
     expect(next.warbands.find((w) => w.id === HIRD)!.coord).toEqual({ q: 5, r: 22 });
     expect(next.settlements.map((s) => s.id)).toEqual(state.settlements.map((s) => s.id).sort());
@@ -124,7 +128,7 @@ describe("queued order dry run", () => {
 
     expect(planUndo(state, queue, map)).toBeNull();
     expect(
-      planUndo(seenBy(state), queue, map, (sim, command) => applySeenCommand(sim, command, map, new Set()))?.commands
+      planUndo(seenBy(state), queue, map, (sim, command) => applySeenCommand(sim, command, map, new Set(), seenBy(state)))?.commands
     ).toEqual([march]);
   });
 
@@ -152,5 +156,58 @@ describe("queued order dry run", () => {
     expect(computeStateHash(undoLastCommand(log, map)!.state)).toBe(
       computeStateHash(applyCommand(s0, march, map, true).state)
     );
+  });
+
+  it("judges a queued founding by what the faction saw when the turn began, not after queued moves of the founder or others", () => {
+    const base = initial();
+    const state: GameState = {
+      ...base,
+      factions: base.factions.map((f) => ({ ...f, treasury: { timber: 5000, iron: 5000, stone: 5000, silver: 5000 } })),
+      settlements: base.settlements.map((s) => ({ ...s, karls: 200, food: 200 }))
+    };
+    const village = state.villages[0]!;
+    const villageIdx = map.getTileIndex(village.coord.q, village.coord.r);
+    const hird = state.warbands.find((w) => w.id === HIRD)!;
+    const capital = state.settlements.find((s) => s.factionId === BJORN && s.isCapital)!;
+    const placed = (coords: Record<string, AxialCoord>): GameState => ({
+      ...state,
+      warbands: [
+        ...state.warbands.filter((w) => w.factionId !== BJORN),
+        ...Object.entries(coords).map(([id, coord]) => ({ ...hird, id, coord, embarked: false }))
+      ]
+    });
+    const sees = (coords: Record<string, AxialCoord>) =>
+      computeFactionVisibility(map, [], getFactionObservers(placed(coords), map, BJORN)).tiers[villageIdx] ===
+      VISIBILITY_VISIBLE;
+    const free = (t: AxialCoord) =>
+      isLandPassable(map.getTile(t)!) &&
+      !state.warbands.some((w) => hexDistance(w.coord, t) === 0) &&
+      !state.settlements.some((s) => hexDistance(s.coord, t) < 4);
+    const ring = (d: number) => map.tiles.filter((t) => hexDistance(t, village.coord) === d && free(t));
+    const setup = ring(2)
+      .flatMap((site) =>
+        ring(2).flatMap((away) =>
+          ring(1)
+            .filter((near) => hexDistance(near, away) === 1 && hexDistance(near, site) > 1 && hexDistance(away, site) > 1)
+            .map((near) => ({ site, away, near }))
+        )
+      )
+      .find(({ site, away }) => !sees({ [HIRD]: site, watch: away }))!;
+    const found: GameCommand = { type: "FOUND_SETTLEMENT", factionId: BJORN, warbandId: HIRD, settlementId: capital.id };
+    const moveIn: GameCommand = {
+      type: "MOVE_WARBAND",
+      factionId: BJORN,
+      warbandId: "watch",
+      path: [setup.away, setup.near]
+    };
+
+    expect(queuedOrderBlock(placed({ [HIRD]: setup.site, watch: setup.away }), [found, moveIn], map, new Set())).toBeUndefined();
+    expect(queuedOrderBlock(placed({ [HIRD]: setup.site, watch: setup.near }), [found], map, new Set())).toMatch(/close/);
+    const afterFound = applySeenCommand(placed({ [HIRD]: setup.site }), found, map, new Set(), placed({ [HIRD]: setup.site }));
+    expect(afterFound.ownedSettlements).toMatchObject(
+      Object.fromEntries(Object.entries(state.ownedSettlements).filter(([id]) => id !== BJORN))
+    );
+    const founderMovesIn: GameCommand = { ...moveIn, warbandId: HIRD };
+    expect(queuedOrderBlock(placed({ [HIRD]: setup.away }), [founderMovesIn, found], map, new Set())).toBeUndefined();
   });
 });

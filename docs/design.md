@@ -192,7 +192,9 @@ This document describes the game rules and the architecture. Keep it in line wit
 #### Founding Settlements
 - A warband on open land leads settlers from one of the faction's settlements.
 - Select **Found settlement…** to open a dialog. The dialog shows the site, the costs, the requirements and what you get. Select **Found settlement** to confirm. Press Escape to close the dialog.
-- The site must be 4 hexes or more from each settlement and village.
+- The site must be 4 hexes or more from each settlement and village that your faction sees.
+- The check uses your sight at the start of the turn and the sight of the founding warband at the site. A settlement or village that you do not see does not block the site.
+- In multiplayer, the order queue checks only what you saw at the start of the turn. If the founding warband sees a settlement or village near the site after its move, the founding fails.
 
 | Cost | First founding | Each later founding adds |
 | :--- | :---: | :---: |

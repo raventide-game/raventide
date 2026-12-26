@@ -750,7 +750,7 @@ export function computeWarbandObserver(
 }
 
 export function getFactionObservers(
-  state: GameState,
+  state: Pick<GameState, "factions" | "warbands" | "ownedSettlements">,
   map: HexMap,
   factionId: FactionId
 ): ObserverSpec[] {

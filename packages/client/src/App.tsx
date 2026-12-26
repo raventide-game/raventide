@@ -1497,7 +1497,7 @@ export function App() {
     for (const command of orderTurnCommands(mpQueuedCommands)) {
       if (reorganiseSim === undefined && commandPhase(command) > 1) reorganiseSim = sim;
       try {
-        sim = applySeenCommand(sim, command, hexMap, hostileSettlementTileIndices);
+        sim = applySeenCommand(sim, command, hexMap, hostileSettlementTileIndices, seenState);
       } catch {
         break;
       }
@@ -1771,7 +1771,7 @@ export function App() {
     () =>
       isMpMatch
         ? planUndo(seenState, mpQueuedCommands, hexMap, (state, command) =>
-            applySeenCommand(state, command, hexMap, hostileSettlementTileIndices)
+            applySeenCommand(state, command, hexMap, hostileSettlementTileIndices, seenState)
           )
         : undoLog !== null && undoLog.state === gameState
           ? planUndo(undoLog.base, undoLog.commands, hexMap)

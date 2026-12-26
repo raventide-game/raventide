@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyCommand,
   applyTurnBatch,
+  computeFactionVisibility,
   computeSettlementCapacity,
   computeStateHash,
   createInitialState,
@@ -13,6 +14,7 @@ import {
   evaluateVictory,
   FOUNDING_CONSTANTS,
   getFoundingCost,
+  getFactionObservers,
   getFoundingSiteBlock,
   hexDistance,
   HexMap,
@@ -24,6 +26,7 @@ import {
   TsBotPlanner,
   VILLAGE_CONSTANTS,
   validateWireMessage,
+  VISIBILITY_VISIBLE,
   type AxialCoord,
   type GameState,
   type Settlement,
@@ -262,6 +265,90 @@ describe("founding", () => {
     const state = rich(newGame());
     expect(getFoundingSiteBlock(state, map, state.villages[0]!.coord)).toMatch(/close/);
     expect(getFoundingSiteBlock(state, map, state.settlements[0]!.coord)).toMatch(/close/);
+  });
+
+  it("only counts settlements and villages the founder sees now, so the site check is no free probe", () => {
+    const state = rich(newGame());
+    const village = state.villages[0]!;
+    const villageIdx = map.getTileIndex(village.coord.q, village.coord.r);
+    const seesVillage = (s: GameState) =>
+      computeFactionVisibility(map, [], getFactionObservers(s, map, "a")).tiers[villageIdx] === VISIBILITY_VISIBLE;
+    const site = map.tiles.find(
+      (t) =>
+        hexDistance(t, village.coord) === 2 &&
+        getFoundingSiteBlock({ ...state, villages: [] }, map, t) === null &&
+        !seesVillage(withHirdAt(state, "a", t))
+    )!;
+    const atSite = withHirdAt(state, "a", site);
+    const watched: GameState = {
+      ...atSite,
+      warbands: [...atSite.warbands, { ...hird(atSite), id: "a-watch", coord: freeNeighbor(state, village.coord) }]
+    };
+    const explored: GameState = { ...atSite, exploredByFaction: { ...atSite.exploredByFaction, a: [villageIdx] } };
+    expect(getFoundingSiteBlock(atSite, map, site, { factionId: "a", sight: atSite })).toBeNull();
+    expect(getFoundingSiteBlock(explored, map, site, { factionId: "a", sight: explored })).toBeNull();
+    expect(getFoundingSiteBlock(watched, map, site, { factionId: "a", sight: watched })).toMatch(/close/);
+    expect(getFoundingSiteBlock(atSite, map, site, { factionId: "a", sight: { ...atSite, fogOfWar: false } })).toMatch(/close/);
+    expect(getFoundingSiteBlock(atSite, map, site)).toMatch(/close/);
+    const beside = freeNeighbor(state, village.coord);
+    expect(getFoundingSiteBlock(state, map, beside, { factionId: "a", sight: withHirdAt(state, "a", beside) })).toMatch(/close/);
+
+    const next = found(state, site);
+    expect(next.settlements.some((s) => s.coord.q === site.q && s.coord.r === site.r)).toBe(true);
+    expect(() => found(watched, site)).toThrow(/close/);
+
+    const free = (t: AxialCoord) =>
+      isLandPassable(map.getTile(t)!) &&
+      hexDistance(t, site) > 1 &&
+      !state.warbands.some((w) => hexDistance(w.coord, t) === 0) &&
+      !state.settlements.some((x) => hexDistance(x.coord, t) === 0);
+    const pairs = map.tiles.flatMap((a) =>
+      hexDistance(a, village.coord) === 2 && free(a)
+        ? map.tiles
+            .filter((n) => hexDistance(n, a) === 1 && hexDistance(n, village.coord) === 1 && free(n))
+            .map((n) => ({ away: { q: a.q, r: a.r }, near: { q: n.q, r: n.r } }))
+        : []
+    );
+    const { away, near } = pairs.find(
+      (p) => !seesVillage({ ...atSite, warbands: [...atSite.warbands, { ...hird(atSite), id: "a-watch", coord: p.away }] })
+    )!;
+    const withWatch = (coord: AxialCoord): GameState => ({
+      ...atSite,
+      warbands: [...atSite.warbands, { ...hird(atSite), id: "a-watch", coord }]
+    });
+    const foundThenMove = (start: GameState, path: AxialCoord[]) =>
+      applyTurnBatch(
+        start,
+        {
+          turn: start.turn,
+          commands: [
+            { type: "FOUND_SETTLEMENT", factionId: "a", warbandId: "a-hird", settlementId: capital(state).id },
+            { type: "MOVE_WARBAND", factionId: "a", warbandId: "a-watch", path }
+          ]
+        },
+        map
+      ).state;
+    expect(() => foundThenMove(withWatch(near), [near, away])).toThrow(/close/);
+    const movedIn = foundThenMove(withWatch(away), [away, near]);
+    expect(movedIn.warbands.find((w) => w.id === "a-watch")!.coord).toEqual({ q: near.q, r: near.r });
+    expect(movedIn.settlements.some((s) => s.coord.q === site.q && s.coord.r === site.r)).toBe(true);
+
+    const moveThenFoundResult = applyTurnBatch(
+      withHirdAt(state, "a", away),
+      {
+        turn: state.turn,
+        commands: [
+          { type: "FOUND_SETTLEMENT", factionId: "a", warbandId: "a-hird", settlementId: capital(state).id },
+          { type: "MOVE_WARBAND", factionId: "a", warbandId: "a-hird", path: [away, near] }
+        ]
+      },
+      map,
+      { skipInvalidCommands: true }
+    );
+    const moveThenFound = moveThenFoundResult.state;
+    expect(JSON.stringify(moveThenFoundResult.events)).toMatch(/too close/);
+    expect(hird(moveThenFound).coord).toEqual({ q: near.q, r: near.r });
+    expect(moveThenFound.settlements.some((s) => hexDistance(s.coord, near) === 0)).toBe(false);
   });
 
   it("is clearly more expensive than capturing an equal village", () => {

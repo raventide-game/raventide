@@ -186,6 +186,7 @@ import {
   regrowVillages,
   collectTribute,
   resolveVillageAction,
+  type FoundingSight,
   type Village
 } from "../systems/villages.js";
 import { announceWinter, applyWinterDisaster, isSeaIced } from "../systems/winter.js";
@@ -793,7 +794,8 @@ function executeCommandInPlace(
   map: HexMap | null,
   events: TurnEvent[],
   allowOccupancyHalt: boolean,
-  batchTracker?: BatchConflictTracker
+  batchTracker?: BatchConflictTracker,
+  foundingSight: FoundingSight = state
 ): boolean {
   const faction = factionMap.get(cmd.factionId);
   if (!faction) {
@@ -1094,7 +1096,8 @@ function executeCommandInPlace(
       map,
       faction,
       warband,
-      source
+      source,
+      sight: foundingSight
     });
     factionMap.set(cmd.factionId, result.faction);
     warbandList[wbIdx] = result.warband;
@@ -1459,7 +1462,8 @@ function executeCommandInPlace(
       map,
       events,
       allowOccupancyHalt,
-      batchTracker
+      batchTracker,
+      foundingSight
     );
   }
 
@@ -3198,7 +3202,8 @@ export function applyCommand(
   state: GameState,
   command: GameCommand,
   customMap?: HexMap,
-  allowOccupancyHalt = false
+  allowOccupancyHalt = false,
+  foundingSight: FoundingSight = state
 ): TurnResult {
   const map = resolveMap(state.mapId, customMap);
   const events: TurnEvent[] = [];
@@ -3235,7 +3240,9 @@ export function applyCommand(
     command,
     map,
     events,
-    allowOccupancyHalt
+    allowOccupancyHalt,
+    undefined,
+    foundingSight
   );
   renown.mark(renownSourceOf(command));
   renown.flush(state.turn, events);

@@ -12,7 +12,8 @@ import {
 } from "./progression.js";
 import { computeLordRaidLootBonusPct } from "./lords.js";
 import { applyRegimentLosses } from "./expeditions.js";
-import { computeWarbandPower, getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
+import { computeWarbandPower, getFactionObservers, getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
+import { computeFactionVisibility, VISIBILITY_VISIBLE } from "../hex/visibility.js";
 
 export const VILLAGE_CONSTANTS = {
   landHexesPerVillage: 60,
@@ -511,13 +512,24 @@ export function getFoundingCost(
   };
 }
 
+export type FoundingSight = Pick<GameState, "factions" | "warbands" | "ownedSettlements"> &
+  Partial<Pick<GameState, "fogOfWar">>;
+
 export function getFoundingSiteBlock(
   state: Pick<GameState, "settlements" | "villages">,
   map: HexMap,
-  coord: AxialCoord
+  coord: AxialCoord,
+  viewer?: { readonly factionId: FactionId; readonly sight: FoundingSight }
 ): string | null {
-  const near = (other: { coord: AxialCoord }): boolean =>
-    hexDistance(other.coord, coord) < FOUNDING_CONSTANTS.minSettlementDistance;
+  const tiers =
+    viewer === undefined || viewer.sight.fogOfWar === false
+      ? null
+      : computeFactionVisibility(map, [], getFactionObservers(viewer.sight, map, viewer.factionId)).tiers;
+  const near = (other: { coord: AxialCoord }): boolean => {
+    const dist = hexDistance(other.coord, coord);
+    if (dist >= FOUNDING_CONSTANTS.minSettlementDistance) return false;
+    return tiers === null || tiers[map.getTileIndex(other.coord.q, other.coord.r)] === VISIBILITY_VISIBLE;
+  };
   if (state.settlements.some(near) || state.villages.some(near)) {
     return "Site is too close to another settlement or village";
   }
@@ -534,7 +546,8 @@ export function getFoundingBlock(
   map: HexMap,
   faction: FactionState,
   warband: Warband,
-  source: Settlement
+  source: Settlement,
+  sight: FoundingSight
 ): string | null {
   if (source.factionId !== faction.id) return "Settlers must come from your own settlement";
   if (state.sieges.some((s) => s.settlementId === source.id)) {
@@ -561,7 +574,8 @@ export function getFoundingBlock(
   if (source.karls - cost.karls < FOUNDING_CONSTANTS.sourceMinKarls) {
     return `${source.name} has too few karls to send settlers`;
   }
-  return getFoundingSiteBlock(state, map, warband.coord);
+  const founderSight = { ...sight, warbands: [...sight.warbands.filter((w) => w.id !== warband.id), warband] };
+  return getFoundingSiteBlock(state, map, warband.coord, { factionId: faction.id, sight: founderSight });
 }
 
 export function foundSettlement(input: {
@@ -570,9 +584,10 @@ export function foundSettlement(input: {
   readonly faction: FactionState;
   readonly warband: Warband;
   readonly source: Settlement;
+  readonly sight: FoundingSight;
 }): { faction: FactionState; warband: Warband; settlements: Settlement[]; name: string } {
-  const { state, map, faction, warband, source } = input;
-  const block = getFoundingBlock(state, map, faction, warband, source);
+  const { state, map, faction, warband, source, sight } = input;
+  const block = getFoundingBlock(state, map, faction, warband, source, sight);
   if (block !== null) throw new Error(block);
 
   const cost = getFoundingCost(faction);

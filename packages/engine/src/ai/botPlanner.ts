@@ -3312,7 +3312,7 @@ export class TsBotPlanner implements IBotPlanner {
     ) {
       return null;
     }
-    const candidates = owned.filter((s) => getFoundingBlock(state, map, faction, wb, s) === null);
+    const candidates = owned.filter((s) => getFoundingBlock(state, map, faction, wb, s, state) === null);
     if (candidates.length === 0) return null;
     const replay = applyTurnBatch(state, { turn: state.turn, commands: ordersBefore }, map, {
       skipInvalidCommands: true,
@@ -3323,7 +3323,7 @@ export class TsBotPlanner implements IBotPlanner {
     if (!warbandThen) return null;
     const source = candidates.find((s) => {
       const then = replay.settlements.find((r) => r.id === s.id);
-      return then !== undefined && getFoundingBlock(replay, map, factionThen, warbandThen, then) === null;
+      return then !== undefined && getFoundingBlock(replay, map, factionThen, warbandThen, then, state) === null;
     });
     if (!source) return null;
     subtractCost(treasury, { timber: cost.timber, iron: 0, stone: 0, silver: cost.silver });

@@ -127,7 +127,7 @@ describe("village action controls", () => {
     const cost = getFoundingCost(p1);
     expect(markup).toContain(`not enough: need ${cost.silver}, have 0`);
     expect(markup).toContain('data-testid="found-settlement-btn"');
-    const reason = getFoundingBlock(state, map, p1, warband, source);
+    const reason = getFoundingBlock(state, map, p1, warband, source, state);
     expect(reason).toContain("Founding needs");
     expect(markup).toContain("Founding needs");
     expect(markup).toMatch(/data-testid="found-settlement-btn"[^>]*disabled/);

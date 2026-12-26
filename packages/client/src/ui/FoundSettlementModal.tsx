@@ -61,8 +61,8 @@ export function FoundSettlementModal({
 
   const source = sources.find((s) => s.id === sourceId) ?? sources[0] ?? null;
   const cost = getFoundingCost(faction);
-  const reason = source ? getFoundingBlock(state, map, faction, warband, source) : "No own settlement to send settlers";
-  const siteBlock = getFoundingSiteBlock(state, map, warband.coord);
+  const reason = source ? getFoundingBlock(state, map, faction, warband, source, state) : "No own settlement to send settlers";
+  const siteBlock = getFoundingSiteBlock(state, map, warband.coord, { factionId: faction.id, sight: state });
   const foundingCd = computeEffectiveFoundingCooldown(faction);
   const cooldownEnds = faction.lastFoundedTurn + foundingCd;
   const cooling = faction.lastFoundedTurn > 0 && state.turn < cooldownEnds;

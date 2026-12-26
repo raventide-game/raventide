@@ -1,7 +1,10 @@
 import {
   applyCommand,
   compareCodeUnits,
+  computeFactionVisibility,
+  getFactionObservers,
   isWarbandVisibleToFaction,
+  VISIBILITY_VISIBLE,
   orderTurnCommands,
   type FactionId,
   type FactionVisibility,
@@ -38,8 +41,28 @@ export function applySeenCommand(
   state: GameState,
   command: GameCommand,
   hexMap: HexMap,
-  knownHoldTiles: ReadonlySet<number>
+  knownHoldTiles: ReadonlySet<number>,
+  turnStart: GameState
 ): GameState {
+  if (command.type === "FOUND_SETTLEMENT") {
+    if (turnStart.fogOfWar === false) return applyCommand(state, command, hexMap, false, turnStart).state;
+    const tiers = computeFactionVisibility(hexMap, [], getFactionObservers(turnStart, hexMap, command.factionId)).tiers;
+    const seen = (x: GameState["villages"][number] | GameState["settlements"][number]): boolean =>
+      tiers[hexMap.getTileIndex(x.coord.q, x.coord.r)] === VISIBILITY_VISIBLE;
+    const next = applyCommand(
+      { ...state, settlements: state.settlements.filter(seen), villages: state.villages.filter(seen) },
+      command,
+      hexMap,
+      false,
+      turnStart
+    ).state;
+    return {
+      ...next,
+      settlements: [...next.settlements, ...state.settlements.filter((s) => !seen(s))].sort(byId),
+      ownedSettlements: { ...state.ownedSettlements, [command.factionId]: next.ownedSettlements[command.factionId] ?? [] },
+      villages: [...next.villages, ...state.villages.filter((v) => !seen(v))].sort(byId)
+    };
+  }
   if (command.type !== "MOVE_WARBAND") return applyCommand(state, command, hexMap).state;
   const unseen = new Set(
     state.settlements
@@ -72,7 +95,7 @@ export function queuedOrderBlock(
 ): string | undefined {
   let sim = state;
   try {
-    for (const command of orderTurnCommands(queue)) sim = applySeenCommand(sim, command, hexMap, knownHoldTiles);
+    for (const command of orderTurnCommands(queue)) sim = applySeenCommand(sim, command, hexMap, knownHoldTiles, state);
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

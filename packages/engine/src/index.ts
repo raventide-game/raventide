@@ -794,6 +794,7 @@ export {
   regrowVillages,
   villageMilitiaMax,
   type FoundingCost,
+  type FoundingSight,
   type Village,
   type VillageAction,
   type VillageActionPreview,
