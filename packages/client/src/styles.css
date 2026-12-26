@@ -4436,3 +4436,21 @@ body,
   border-top: 1px solid rgba(196, 158, 94, 0.25);
   padding-top: 3px;
 }
+
+.recruit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.recruit-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recruit-queue progress {
+  display: block;
+  width: 100%;
+}

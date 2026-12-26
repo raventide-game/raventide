@@ -68,7 +68,7 @@ export interface SettlementDrawerProps {
   readonly onUpgradeBuilding: (kind: BuildingKind) => void;
   readonly onUpgradeHall: () => void;
   readonly onCancelConstruction: (buildingKind: BuildingKind | undefined) => void;
-  readonly onRecruit: (regimentType: RecruitableRegimentKind) => void;
+  readonly onRecruit: (regimentType: RecruitableRegimentKind, count: number) => void;
   readonly onCancelRecruitment: (orderId: string) => void;
   readonly onHoldFeast: () => void;
   readonly onSellThrall: () => void;

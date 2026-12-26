@@ -134,6 +134,8 @@ This document describes the game rules and the architecture. Keep it in line wit
   - Each training building trains its own orders in queue order. Scouts have their own lane.
   - A lane gets `1` turn of progress each turn. Unused progress goes to the next order in the same lane.
   - Cancel gives a full refund for an order with no progress. Cancel gives a 50% refund for a started order.
+  - The Recruit tab shows the queue in order. Each order shows its progress bar and the turns left.
+  - Set the quantity of a unit, then select *Recruit*. To hire scouts with one click, use *Hire scouts ×1* or *×3*.
 - **Scouts**: Every settlement can hire Scouts. Scouts need no building. Scouts form their own warband (*<Settlement> Scouts*) and do not join an army.
 
 | Unit | Training time (turns) |

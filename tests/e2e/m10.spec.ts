@@ -61,14 +61,14 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
 
   await openSettlementTab(page, "recruit");
   await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turns left");
   await page.getByTestId("close-settlement-btn").click();
 
   for (let turn = 0; turn < 1; turn++) {
     await page.getByTestId("advance-season-btn").click();
   }
   await page.getByTestId("open-settlement-btn").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("1 turn(s)");
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("1 turn left");
   await page.getByTestId("close-settlement-btn").click();
 
   await page.getByTestId("advance-season-btn").click();
@@ -197,7 +197,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   const beforeRecruit = await page.getByTestId("treasury-bar").textContent();
   await openSettlementTab(page, "recruit");
   await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turns left");
   await page.getByTestId("close-settlement-btn").click();
 
   await page.getByTestId("undo-btn").hover();
