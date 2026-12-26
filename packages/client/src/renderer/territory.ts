@@ -32,7 +32,7 @@ export interface TerritoryStyle {
 }
 
 const LAND_STYLE: TerritoryStyle = { tintAlpha: 0.16, borderAlpha: 0.95, outer: 0.95, inner: 0.8 };
-const SEA_STYLE: TerritoryStyle = { tintAlpha: 0.045, borderAlpha: 0.5, outer: 0.93, inner: 0.89 };
+const SEA_STYLE: TerritoryStyle = { tintAlpha: 0.045, borderAlpha: 0.5, outer: 0.93, inner: 0.86 };
 
 export function territoryStyle(isWater: boolean): TerritoryStyle {
   return isWater ? SEA_STYLE : LAND_STYLE;

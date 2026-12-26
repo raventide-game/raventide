@@ -29,6 +29,7 @@ describe("sea territory style", () => {
     expect(sea.tintAlpha).toBeLessThan(land.tintAlpha / 2);
     expect(sea.outer - sea.inner).toBeLessThan((land.outer - land.inner) / 2);
     expect(sea.borderAlpha).toBeLessThan(land.borderAlpha);
+    expect(sea.outer - sea.inner).toBeGreaterThanOrEqual(0.07 - 1e-9);
   });
 });
 
