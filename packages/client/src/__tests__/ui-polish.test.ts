@@ -15,7 +15,7 @@ import {
   minimapWarbandMarkers
 } from "../renderer/minimap.js";
 import { FirstTurnGuide } from "../ui/FirstTurnGuide.js";
-import { deferIncome, IncomeFigure, resourceName } from "../ui/TopBand.js";
+import { deferIncome, IncomeFigure, ResourceTip, resourceName } from "../ui/TopBand.js";
 import { ProgressionModal } from "../ui/ProgressionModal.js";
 import { buildSettlementSummary } from "../ui/summaries.js";
 import { mapThumbnail } from "../ui/mapThumbnail.js";
@@ -143,6 +143,20 @@ describe("top band income", () => {
     expect(() => vi.runAllTimers()).toThrow("bad state");
     expect(publish).toHaveBeenCalledWith(null);
     vi.useRealTimers();
+  });
+
+  it("renders the resource tip without numbers when the projection throws", () => {
+    const html = renderToStaticMarkup(
+      createElement(ResourceTip, {
+        resourceKey: "silver",
+        getDeltas: () => {
+          throw new Error("bad state");
+        },
+        beforeTribute: false
+      })
+    );
+    expect(html).toContain("band-tip-title");
+    expect(html).not.toContain("Net per turn");
   });
 });
 

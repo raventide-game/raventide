@@ -70,7 +70,7 @@ function DeltaLine({ label, value }: { label: string; value: number }) {
   );
 }
 
-function ResourceTip({
+export function ResourceTip({
   resourceKey,
   getDeltas,
   beforeTribute
@@ -79,7 +79,17 @@ function ResourceTip({
   getDeltas: () => ResourceDeltas;
   beforeTribute: boolean;
 }) {
-  const deltas = getDeltas();
+  let deltas: ResourceDeltas;
+  try {
+    deltas = getDeltas();
+  } catch {
+    return (
+      <span className="band-tip">
+        <span className="band-tip-title">{BAND_COUNTERS[resourceKey].label}</span>
+        <span className="band-tip-meaning">{RESOURCE_MEANING[resourceKey]}</span>
+      </span>
+    );
+  }
   const netDelta = formatSignedDelta(deltas.net[resourceKey]);
   return (
     <span className="band-tip">
