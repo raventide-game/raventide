@@ -45,7 +45,7 @@ This document describes the game rules and the architecture. Keep it in line wit
   - *Phone layout*: if the screen is less than 780 px wide, the band has three rows: chips, turn and End turn, buttons. The buttons stay in one row down to a width of 320 px. If the screen is less than 320 px wide, the buttons can wrap to a second row. On a touch screen less than 320 px wide, they wrap and the band is 188 px high. On touch screens, touch targets are at least 44 px high and the band buttons are at least 44 px wide. If a touch screen is less than 360 px wide, the band buttons are at least 40 px wide.
 - **Settings Menu**: the menu sets the hex grid, the camera buttons and the music. It also opens the Main Menu, Multiplayer, the Tactical Battle Simulator and the Map Editor.
   - *Debug section*: this section shows the WASM and WebGL status, fog counts and the `stateHash`. It is hidden by default. It shows only in a dev build, with the `?debug` URL parameter, or after a WebGL or WASM load error.
-- **Turn Report**: the report opens at the bottom right after the player ends a turn.
+- **Turn Report**: the report opens at the bottom right, next to the right panel, after the player ends a turn.
   - The *Turn report* button below the top band opens the latest report again.
   - *Previous* and *Next* show the reports of earlier turns. The label shows the turn number. The buttons are disabled at the two ends.
   - The game keeps the last 50 reports. A new match or a loaded save clears them.

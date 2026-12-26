@@ -4474,7 +4474,7 @@ body,
 
 @media (min-width: 780px) {
   .app-shell:has(.hud-right) .turn-report {
-    right: 352px;
+    right: 304px;
   }
 }
 
