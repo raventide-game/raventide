@@ -1,0 +1,94 @@
+import {
+  ATK_ZONE_MAX_X,
+  BOARD_H,
+  BOARD_W,
+  DEF_ZONE_MIN_X,
+  cellDistance,
+  type BattleWinner,
+  type CombatTerrainKind
+} from "@raventide/engine";
+
+export type SceneryType = "tree" | "hill" | "peak" | "field" | "shore" | "house" | "snow" | "river" | "wall";
+
+export interface SceneryFeature {
+  readonly type: SceneryType;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface SceneryContext {
+  readonly riverCrossing: boolean;
+  readonly walls: boolean;
+  readonly highGround: readonly [boolean, boolean];
+}
+
+const TERRAIN_SCENERY: Readonly<Record<CombatTerrainKind, readonly (readonly [SceneryType, number])[]>> = {
+  COAST: [["shore", 7], ["hill", 2]],
+  FARMLAND: [["field", 7], ["tree", 4]],
+  LIGHT_FOREST: [["tree", 16]],
+  DENSE_FOREST: [["tree", 40]],
+  HILLS: [["hill", 11], ["tree", 3]],
+  MOUNTAINS: [["peak", 9], ["hill", 4]],
+  TUNDRA: [["snow", 12], ["hill", 2]],
+  SETTLEMENT: [["house", 6], ["field", 3]]
+};
+
+function spread(type: SceneryType, count: number, from: number, width: number, salt: number): SceneryFeature[] {
+  return Array.from({ length: count }, (_, i) => ({
+    type,
+    x: from + (((i * 37 + salt * 11) % 97) / 97) * width,
+    y: 0.6 + (((i * 61 + salt * 29) % 89) / 89) * (BOARD_H - 1.2)
+  }));
+}
+
+export function sceneryFor(terrain: CombatTerrainKind, context: SceneryContext): readonly SceneryFeature[] {
+  const features = TERRAIN_SCENERY[terrain].flatMap(([type, count], i) =>
+    spread(type, count, 0.6, BOARD_W - 1.2, i + 1)
+  );
+  context.highGround.forEach((high, side) => {
+    if (high) features.push(...spread("hill", 4, side === 0 ? 0.8 : BOARD_W - 4.8, 4, side + 7));
+  });
+  if (context.riverCrossing) {
+    for (let y = 0; y <= BOARD_H; y++) features.push({ type: "river", x: BOARD_W / 2 + (y % 4 < 2 ? 0 : 0.7), y });
+  }
+  if (context.walls) {
+    for (let y = 0; y < BOARD_H; y++) features.push({ type: "wall", x: DEF_ZONE_MIN_X - 0.5, y: y + 0.5 });
+  }
+  return features;
+}
+
+export interface FrontLine {
+  readonly side: 0 | 1;
+  readonly x: number;
+}
+
+export function frontLines(attackerAmbush: boolean, defenderAmbush: boolean, enemyVisible: boolean): readonly FrontLine[] {
+  const depth = (ambush: boolean) => (ambush ? DEF_ZONE_MIN_X - 1 : ATK_ZONE_MAX_X) + 1;
+  const own: FrontLine = { side: 0, x: depth(attackerAmbush) };
+  return enemyVisible ? [own, { side: 1, x: BOARD_W - depth(defenderAmbush) }] : [own];
+}
+
+export function lineGap(
+  markers: readonly { readonly side: 0 | 1; readonly x: number; readonly y: number }[]
+): number | null {
+  let best: number | null = null;
+  for (const a of markers) {
+    if (a.side !== 0) continue;
+    for (const b of markers) {
+      if (b.side !== 1) continue;
+      const cells = cellDistance(a.x, a.y, b.x, b.y);
+      if (best === null || cells < best) best = cells;
+    }
+  }
+  return best;
+}
+
+export function battleHeadline(winner: BattleWinner): { readonly title: string; readonly tone: "win" | "loss" | "draw" } {
+  if (winner === "ATTACKER") return { title: "Victory!", tone: "win" };
+  if (winner === "DEFENDER") return { title: "Defeat!", tone: "loss" };
+  return { title: "Stalemate!", tone: "draw" };
+}
+
+export function percent(part: number, total: number): number {
+  return total > 0 ? Math.min(100, Math.round((part / total) * 100)) : 0;
+}

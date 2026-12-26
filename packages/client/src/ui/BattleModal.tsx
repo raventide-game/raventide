@@ -4,6 +4,8 @@ import { Tooltip } from "./Tooltip";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
+import { UnitGlyph } from "./battleIcons";
+import { battleHeadline, frontLines, lineGap, percent, sceneryFor } from "./battleView";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -512,16 +514,21 @@ export function BattleModal({
     deployError = err instanceof Error ? err.message : String(err);
   }
   const attackerAmbush = isAmbushing(terrain, attackerDoctrine);
-  const kindById = new Map<string, Pick<BoardMarker, "side" | "kind">>([
-    ...attackers.map((r) => [r.id, { side: 0, kind: r.kind }] as const),
-    ...defenders.map((r) => [r.id, { side: 1, kind: r.kind }] as const)
+  const kindById = new Map<string, Pick<BoardMarker, "side" | "kind" | "maxCount">>([
+    ...attackers.map((r) => [r.id, { side: 0, kind: r.kind, maxCount: r.maxCount }] as const),
+    ...defenders.map((r) => [r.id, { side: 1, kind: r.kind, maxCount: r.maxCount }] as const)
   ]);
+  const scenery = sceneryFor(terrain, {
+    riverCrossing: battleContext.riverCrossing,
+    walls: fortificationPct > 0,
+    highGround: [battleContext.attackerElevation > 1, battleContext.defenderElevation > 1]
+  });
   const deployMarkers: readonly BoardMarker[] = deployed
     ? [
-        ...deployed.attackers.map((r) => ({ id: r.id, side: 0 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count })),
+        ...deployed.attackers.map((r) => ({ id: r.id, side: 0 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count, maxCount: r.maxCount })),
         ...(enemyHidden
           ? []
-          : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count })))
+          : deployed.defenders.map((r) => ({ id: r.id, side: 1 as const, kind: r.kind, x: r.x ?? 0, y: r.y ?? 0, count: r.count, maxCount: r.maxCount })))
       ]
     : [];
   const defendersHiddenNow =
@@ -532,10 +539,11 @@ export function BattleModal({
   ).flatMap((u) => {
     const info = kindById.get(u.id);
     return info
-      ? [{ id: u.id, side: info.side, kind: info.kind, x: u.x, y: u.y, count: u.count, action: u.action, target: u.target, routed: u.routed }]
+      ? [{ id: u.id, side: info.side, kind: info.kind, x: u.x, y: u.y, count: u.count, maxCount: info.maxCount, action: u.action, target: u.target, routed: u.routed }]
       : [];
   });
   const selectedMarker = deployMarkers.find((m) => m.id === selectedUnitId) ?? null;
+  const gap = lineGap(deployMarkers);
 
   const chooseAttackerDoctrine = (doc: BattleDoctrine): void => {
     setAttackerDoctrine(doc);
@@ -607,6 +615,46 @@ export function BattleModal({
       ? defenders.reduce((sum, r) => sum + r.count, 0)
       : DEFAULT_NAVAL_DEFENDERS.reduce((sum, s) => sum + s.crewCount, 0);
 
+  const headline = activeResult ? battleHeadline(activeResult.winner) : null;
+  const casualtyBars = [
+    {
+      side: "atk",
+      label: "Your side",
+      lost: tab === "land" ? landResult?.attackerCasualties ?? 0 : navalResult?.attackerCrewLost ?? 0,
+      total: maxAttackerStart
+    },
+    {
+      side: "def",
+      label: "Enemy side",
+      lost: tab === "land" ? landResult?.defenderCasualties ?? 0 : navalResult?.defenderCrewLost ?? 0,
+      total: maxDefenderStart
+    }
+  ];
+  const regimentReport = (
+    outcomes: LandBattleResult["attackers"],
+    hidden: boolean
+  ) =>
+    outcomes.map((r) => {
+      const info = kindById.get(r.id);
+      return (
+        <div key={r.id} className="regiment-order-row">
+          <span className="building-name">
+            {info && !hidden ? (
+              <>
+                <UnitGlyph kind={info.kind} /> {REGIMENT_SPECS[info.kind].label}
+              </>
+            ) : (
+              "Unknown regiment"
+            )}
+          </span>
+          <span className="building-meta">
+            Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
+            {r.routed ? " · ROUTED" : ""}
+          </span>
+        </div>
+      );
+    });
+
   return (
     <div className="settlement-overlay" data-testid="battle-modal">
       <div className="settlement-modal battle-modal-box">
@@ -616,7 +664,7 @@ export function BattleModal({
               War Council · Tactical Combat Simulator
             </div>
             <div className="hud-subtitle" data-testid="battle-modal-seed">
-              Deterministic Rust/WASM Fixed-Point Resolution · {season} · Seed #{activeSeedDisplay}
+              Same orders and seed, same result · {season} · Seed #{activeSeedDisplay}
             </div>
           </div>
           <div className="battle-header-actions">
@@ -842,8 +890,15 @@ export function BattleModal({
 
               <div className="settlement-section" data-testid="deploy-board-section">
                 <div className="hud-section-label">Battlefield · Deploy Your Regiments</div>
+                {gap !== null && (
+                  <div className="building-meta" data-testid="board-gap">
+                    Closest lines are {gap} cells apart.
+                  </div>
+                )}
                 <BattleBoard
                   markers={deployMarkers}
+                  scenery={scenery}
+                  fronts={frontLines(attackerAmbush, isAmbushing(terrain, defenderDoctrine), !enemyHidden)}
                   selectedId={selectedUnitId}
                   {...(mustCommitLiveResult
                     ? {}
@@ -887,7 +942,7 @@ export function BattleModal({
                   disabled={!deployed}
                   onClick={handleFightLandBattle}
                 >
-                  Sound the War Horn · Fight Battle (Rust/WASM)
+                  Sound the War Horn · Fight Battle
                 </button>
               </div>
             </div>
@@ -986,15 +1041,16 @@ export function BattleModal({
                   data-testid="fight-naval-battle-btn"
                   onClick={handleFightNavalBattle}
                 >
-                  Engage Enemy Fleet (Rust/WASM)
+                  Engage Enemy Fleet
                 </button>
               </div>
             </div>
           )
         ) : (
           <div className="battle-replay-body" data-testid="battle-replay-panel">
-            <div className="replay-outcome-banner">
+            <div className={`replay-outcome-banner tone-${headline?.tone}`}>
               <div>
+                <div className="battle-headline" data-testid="battle-headline">{headline?.title}</div>
                 <div className="metric-label">Battle Outcome</div>
                 <div className="replay-winner-title" data-testid="battle-winner">
                   Winner: {activeResult.winner} ({activeResult.ticks} ticks)
@@ -1075,6 +1131,19 @@ export function BattleModal({
                 </button>
                 )}
               </div>
+            </div>
+
+            <div className="casualty-bars" data-testid="battle-casualty-bars">
+              {casualtyBars.map((c) => (
+                <div key={c.side}>
+                  <div className="casualty-label">
+                    {c.label}: {c.lost} of {c.total} {tab === "land" ? "soldiers" : "crew"} fell ({percent(c.lost, c.total)}%)
+                  </div>
+                  <div className="bar-track">
+                    <div className={`bar-fill ${c.side}`} style={{ width: `${percent(c.lost, c.total)}%` }} />
+                  </div>
+                </div>
+              ))}
             </div>
 
             {currentFrame && (
@@ -1167,7 +1236,7 @@ export function BattleModal({
                   </div>
                 )}
 
-                {tab === "land" && <BattleBoard markers={replayMarkers} selectedId={null} />}
+                {tab === "land" && <BattleBoard markers={replayMarkers} scenery={scenery} selectedId={null} />}
 
                 <div className="battle-two-col">
                   <div className="metric-card">
@@ -1213,27 +1282,11 @@ export function BattleModal({
                 <>
                   <div className="battle-side-card">
                     <div className="hud-section-label">Attacker Regiment Report</div>
-                    {landResult.attackers.map((r) => (
-                      <div key={r.id} className="regiment-order-row">
-                        <span className="building-name">{r.id}</span>
-                        <span className="building-meta">
-                          Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
-                          {r.routed ? " · ROUTED" : ""}
-                        </span>
-                      </div>
-                    ))}
+                    {regimentReport(landResult.attackers, false)}
                   </div>
                   <div className="battle-side-card">
                     <div className="hud-section-label">Defender Regiment Report</div>
-                    {landResult.defenders.map((r) => (
-                      <div key={r.id} className="regiment-order-row">
-                        <span className="building-name">{r.id}</span>
-                        <span className="building-meta">
-                          Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
-                          {r.routed ? " · ROUTED" : ""}
-                        </span>
-                      </div>
-                    ))}
+                    {regimentReport(landResult.defenders, defendersHiddenNow)}
                   </div>
                 </>
               ) : navalResult ? (

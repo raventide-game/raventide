@@ -9,6 +9,8 @@ import {
   type RegimentKind,
   type UnitAction
 } from "@raventide/engine";
+import { Scenery, UnitGlyph, UnitToken } from "./battleIcons";
+import { percent, type FrontLine, type SceneryFeature } from "./battleView";
 
 export interface BoardMarker {
   readonly id: string;
@@ -17,20 +19,11 @@ export interface BoardMarker {
   readonly x: number;
   readonly y: number;
   readonly count: number;
+  readonly maxCount: number;
   readonly action?: UnitAction | undefined;
   readonly target?: string | undefined;
   readonly routed?: boolean | undefined;
 }
-
-const KIND_SHORT: Readonly<Record<RegimentKind, string>> = {
-  HIRD_WARRIORS: "HW",
-  SPEARMEN: "SP",
-  ARCHERS: "AR",
-  SCOUTS: "SC",
-  HUSKARLS: "HK",
-  AXEMEN: "AX",
-  SHIP_CREW: "CR"
-};
 
 const ACTION_TEXT: Readonly<Record<UnitAction, string>> = {
   IDLE: "waiting",
@@ -78,14 +71,18 @@ export function describeUnit(markers: readonly BoardMarker[], unit: BoardMarker)
 
 interface BattleBoardProps {
   readonly markers: readonly BoardMarker[];
+  readonly scenery: readonly SceneryFeature[];
+  readonly fronts?: readonly FrontLine[] | undefined;
   readonly selectedId?: string | null | undefined;
   readonly canPlace?: ((x: number, y: number) => boolean) | undefined;
   readonly onSelect?: ((id: string) => void) | undefined;
   readonly onPlace?: ((x: number, y: number) => void) | undefined;
 }
 
-export function BattleBoard({ markers, selectedId = null, canPlace, onSelect, onPlace }: BattleBoardProps) {
+export function BattleBoard({ markers, scenery, fronts = [], selectedId = null, canPlace, onSelect, onPlace }: BattleBoardProps) {
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState<boolean>(false);
+  const kinds = [...new Set(markers.map((m) => m.kind))];
   const selected = markers.find((m) => m.id === selectedId) ?? null;
   const move = selected ? Math.max(1, Math.floor(cellsPerTick(selected.kind))) : 0;
   const bow = selected && BOARD_UNIT_STATS[selected.kind].ranged ? BOARD_UNIT_STATS[selected.kind].range : 0;
@@ -142,7 +139,24 @@ export function BattleBoard({ markers, selectedId = null, canPlace, onSelect, on
   }
 
   return (
+    <div className="board-wrap">
+      <button
+        type="button"
+        className="hud-chip board-zoom"
+        data-testid="board-zoom-btn"
+        aria-pressed={zoomed}
+        onClick={() => setZoomed((z) => !z)}
+      >
+        {zoomed ? "Show whole field" : "Zoom in"}
+      </button>
+      <div className={`board-scroll ${zoomed ? "zoomed" : ""}`}>
     <div className="battle-board" data-testid="battle-board">
+      <svg className="board-scenery" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none" aria-hidden="true">
+        <Scenery features={scenery} />
+        {fronts.map((f) => (
+          <line key={f.side} className={`front-line side-${f.side}`} x1={f.x} y1={0} x2={f.x} y2={BOARD_H} />
+        ))}
+      </svg>
       {cells}
       <svg className="board-lines" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none">
         {lines.map(({ from, to }) => (
@@ -159,6 +173,7 @@ export function BattleBoard({ markers, selectedId = null, canPlace, onSelect, on
       {markers.map((m) => {
         const own = m.side === 0 && onSelect !== undefined;
         const title = `${m.side === 0 ? "Yours" : "Enemy"}: ${REGIMENT_SPECS[m.kind].label} (${m.count})` +
+          ` · strength ${percent(m.count, m.maxCount)}%` +
           (m.action ? ` · ${ACTION_TEXT[m.action]}` : "") +
           (m.routed ? " · routed" : "");
         return (
@@ -199,10 +214,28 @@ export function BattleBoard({ markers, selectedId = null, canPlace, onSelect, on
             }}
             onClick={() => onSelect?.(m.id)}
           >
-            {KIND_SHORT[m.kind]}
+            <UnitToken kind={m.kind} side={m.side} strength={percent(m.count, m.maxCount)} />
           </button>
         );
       })}
+    </div>
+      </div>
+      <details className="board-help" data-testid="board-help">
+        <summary>How to read the board</summary>
+        <ul>
+          {kinds.map((kind) => (
+            <li key={kind}>
+              <UnitGlyph kind={kind} /> {REGIMENT_SPECS[kind].label}
+            </li>
+          ))}
+          <li>Blue round shield: yours. Red pointed shield: enemy.</li>
+          <li>Bar under a shield: soldiers left of the full strength.</li>
+          <li>Red glow: fighting in melee. Gold glow: shooting. Faded: routed.</li>
+          <li>Dashed lines: the front edge of each deploy zone.</li>
+          <li>XP and Gear raise combat strength. Morale at zero breaks a regiment.</li>
+          <li>Painted scenery is decoration. The Terrain line above gives the battle ground.</li>
+        </ul>
+      </details>
     </div>
   );
 }
