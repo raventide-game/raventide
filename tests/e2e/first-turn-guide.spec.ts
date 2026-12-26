@@ -10,7 +10,7 @@ test("first-turn guide shows one step, expands to three and stays dismissed afte
   await expect(guide.getByRole("listitem")).toHaveCount(3);
   const goal = page.getByTestId("first-turn-goal").getByRole("button");
   await expect(goal).toHaveText("Goal: High King, Faith Hegemony, or Saga of Renown", { useInnerText: true });
-  await goal.click();
+  await goal.hover();
   await expect(page.getByRole("tooltip").filter({ hasText: "strict majority of holds" })).toBeVisible();
 
   await page.getByTestId("dismiss-first-turn-guide").click();
