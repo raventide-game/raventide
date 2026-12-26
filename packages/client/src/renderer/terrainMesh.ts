@@ -124,10 +124,15 @@ float fetchFogHex(vec2 qr) {
   return texture2D(uFogTex, uv).r;
 }
 
+vec2 fetchFogCoverage(vec2 qr) {
+  float v = fetchFogHex(qr);
+  return vec2(v, step(0.25, v));
+}
+
 vec2 computeFogWarp(vec2 wp) {
   float wx = sin(wp.x * 0.43 + wp.y * 0.29) * 0.55 + sin(wp.x * 0.87 - wp.y * 0.61) * 0.45;
   float wz = cos(wp.x * 0.37 - wp.y * 0.49) * 0.55 + cos(wp.x * 0.79 + wp.y * 0.71) * 0.45;
-  return vec2(wx, wz) * (0.11 * uHexRadius);
+  return vec2(wx, wz) * (0.05 * uHexRadius);
 }
 
 /**
@@ -145,7 +150,7 @@ float sampleFogVisibility(vec2 worldXZ) {
     abs(sin(worldXZ.x * 3.1 + worldXZ.y * 1.7)),
     abs(sin(worldXZ.y * 3.4 - worldXZ.x * 1.3))
   ) - 0.64;
-  p += lobes * (0.3 * uHexRadius);
+  p += lobes * (0.1 * uHexRadius);
   float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / uHexRadius;
   float rf = ((2.0 / 3.0) * p.y) / uHexRadius;
 
@@ -154,16 +159,19 @@ float sampleFogVisibility(vec2 worldXZ) {
   float fq = qf - qi;
   float fr = rf - ri;
 
-  float v10 = fetchFogHex(vec2(qi + 1.0, ri));
-  float v01 = fetchFogHex(vec2(qi, ri + 1.0));
+  vec2 v10 = fetchFogCoverage(vec2(qi + 1.0, ri));
+  vec2 v01 = fetchFogCoverage(vec2(qi, ri + 1.0));
+  vec2 mixed;
 
   if (fq + fr <= 1.0) {
-    float v00 = fetchFogHex(vec2(qi, ri));
-    return v00 * (1.0 - fq - fr) + v10 * fq + v01 * fr;
+    vec2 v00 = fetchFogCoverage(vec2(qi, ri));
+    mixed = v00 * (1.0 - fq - fr) + v10 * fq + v01 * fr;
   } else {
-    float v11 = fetchFogHex(vec2(qi + 1.0, ri + 1.0));
-    return v11 * (fq + fr - 1.0) + v10 * (1.0 - fr) + v01 * (1.0 - fq);
+    vec2 v11 = fetchFogCoverage(vec2(qi + 1.0, ri + 1.0));
+    mixed = v11 * (fq + fr - 1.0) + v10 * (1.0 - fr) + v01 * (1.0 - fq);
   }
+  float explored = mixed.y;
+  return 0.5 * explored + (mixed.x - 0.5 * explored) * smoothstep(0.5, 1.0, explored);
 }
 
 vec3 applyThreeTierFog(vec3 baseColor, float fogVis, float mistNoise) {
@@ -175,8 +183,8 @@ vec3 applyThreeTierFog(vec3 baseColor, float fogVis, float mistNoise) {
   vec3 dimmedFog = mix(vec3(luma), baseColor, 0.42) * vec3(0.36, 0.44, 0.56) + vec3(0.012, 0.022, 0.036);
   vec3 shroudCol = vec3(0.004, 0.007, 0.013) + vec3(0.004, 0.006, 0.010) * mistNoise;
 
-  float tShroudToFog = smoothstep(0.23, 0.27, fogVis);
-  float tFogToVis = smoothstep(0.6, 0.82, fogVis);
+  float tShroudToFog = smoothstep(0.24, 0.28, fogVis);
+  float tFogToVis = smoothstep(0.65, 0.85, fogVis);
   vec3 col = mix(shroudCol, dimmedFog, tShroudToFog);
   float cloudRim = smoothstep(0.06, 0.2, fogVis) * (1.0 - tShroudToFog);
   col = mix(col, vec3(0.19, 0.165, 0.125) * (0.85 + 0.3 * mistNoise), cloudRim);
