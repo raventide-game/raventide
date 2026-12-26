@@ -1631,13 +1631,13 @@ export function App() {
           toWarbandId: partner.id
         };
         try {
-          applyCommand(gameState, command, hexMap);
+          applyCommand(orderState, command, hexMap);
           return { partner, command, block: undefined };
         } catch (err) {
           return { partner, command, block: err instanceof Error ? err.message : String(err) };
         }
       });
-  }, [activeWarband, activeFactionId, gameState, hexMap]);
+  }, [activeWarband, activeFactionId, orderState, hexMap]);
 
   const handleUniteWarbands = (command: GameCommand, partner: Warband) => {
     handleReorganiseCommand(command, (res) => {

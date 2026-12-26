@@ -179,6 +179,16 @@ test("M9 3-Peer WebRTC Simultaneous Lockstep, 10 Turns Sync, Host Migration & Bo
     await expect(survivorB.getByTestId("settlement-drawer")).toHaveCount(0);
     await expect(survivorB.getByTestId("mp-hud-clear-queue-btn")).toContainText("1");
 
+    await openBandPanel(coordinatorPage, "army");
+    await coordinatorPage.locator("[data-testid^='warband-btn-']").first().click();
+    const unite = coordinatorPage.locator("[data-testid^='unite-with-']").first();
+    await unite.click();
+    await expect(coordinatorPage.getByTestId("mp-hud-clear-queue-btn")).toContainText("1");
+    await expect(unite).toBeDisabled();
+    await coordinatorPage.getByTestId("mp-hud-clear-queue-btn").click();
+    await expect(unite).toBeEnabled();
+    await coordinatorPage.getByTestId("inspector-close-btn").click();
+
     for (const page of pages) {
       await page.addLocatorHandler(
         page.getByTestId("dilemma-modal"),
