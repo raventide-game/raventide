@@ -4,8 +4,11 @@ import {
   BOARD_W,
   DEF_ZONE_MIN_X,
   cellDistance,
+  computeBattleStrengths,
   type BattleWinner,
-  type CombatTerrainKind
+  type CombatRegimentInput,
+  type CombatTerrainKind,
+  type LandBattleInput
 } from "@raventide/engine";
 
 export type SceneryType = "tree" | "hill" | "peak" | "field" | "shore" | "house" | "snow" | "river" | "wall";
@@ -98,6 +101,35 @@ export function battleHeadline(winner: BattleWinner): { readonly title: string; 
   if (winner === "ATTACKER") return { title: "Victory!", tone: "win" };
   if (winner === "DEFENDER") return { title: "Defeat!", tone: "loss" };
   return { title: "Stalemate!", tone: "draw" };
+}
+
+export interface OutcomePreview {
+  readonly verdict: "Likely victory" | "Even fight" | "Likely defeat" | "Unknown";
+  readonly why: string;
+}
+
+export function outcomePreview(input: LandBattleInput, enemyHidden: boolean): OutcomePreview {
+  if (enemyHidden) return { verdict: "Unknown", why: "The enemy is hidden, so there is nothing to compare." };
+  const unscouted = (rows: readonly CombatRegimentInput[]) => rows.map((r) => ({ ...r, xp: 0, gearTier: 0 }));
+  const { attacker, defender } = computeBattleStrengths({
+    ...input,
+    attackers: unscouted(input.attackers),
+    defenders: unscouted(input.defenders)
+  });
+  const share = Math.round((attacker / defender) * 100);
+  const modifiers = [
+    input.fortificationPct > 0 ? "enemy walls" : "",
+    input.riverCrossing ? "your river crossing" : "",
+    input.defenderElevation > input.attackerElevation ? "enemy high ground" : "",
+    input.defenderRationPenaltyPct > 0 ? "enemy hunger" : ""
+  ].filter(Boolean);
+  return {
+    verdict: share >= 125 ? "Likely victory" : share <= 80 ? "Likely defeat" : "Even fight",
+    why:
+      `Your strength is about ${share}% of the enemy's, from soldiers and unit types` +
+      (modifiers.length > 0 ? `, with ${modifiers.join(", ")}` : "") +
+      ". Experience, gear, doctrine and orders are not counted."
+  };
 }
 
 export function percent(part: number, total: number): number {

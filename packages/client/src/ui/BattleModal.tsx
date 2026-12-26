@@ -6,7 +6,7 @@ import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
 import { UnitGlyph } from "./battleIcons";
-import { battleHeadline, concealHidden, frontLines, lineGap, percent, sceneryFor } from "./battleView";
+import { battleHeadline, concealHidden, frontLines, lineGap, outcomePreview, percent, sceneryFor } from "./battleView";
 import {
   BATTLE_DOCTRINES,
   GROUP_ORDERS,
@@ -563,6 +563,7 @@ export function BattleModal({
   });
   const selectedMarker = deployMarkers.find((m) => m.id === selectedUnitId) ?? null;
   const gap = lineGap(deployMarkers);
+  const preview = outcomePreview(landInput, enemyHidden);
 
   const chooseAttackerDoctrine = (doc: BattleDoctrine): void => {
     setAttackerDoctrine(doc);
@@ -971,6 +972,11 @@ export function BattleModal({
                   </div>
                 )}
               </div>
+
+              <section className="battle-preview" aria-label="Outcome preview" data-testid="battle-preview">
+                <strong data-testid="battle-preview-verdict">{preview.verdict}</strong>
+                <span className="building-meta">{preview.why}</span>
+              </section>
 
               <div className="battle-launch-row">
                 <button

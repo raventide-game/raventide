@@ -983,6 +983,12 @@ body,
   border: 1px solid rgba(135, 180, 219, 0.16);
 }
 
+.battle-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .battle-launch-row {
   display: flex;
   justify-content: flex-end;

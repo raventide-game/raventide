@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TERRAIN_TYPES, inDeployZone, type CombatTerrainKind } from "@raventide/engine";
-import { battleHeadline, concealHidden, frontLines, lineGap, percent, sceneryFor } from "../ui/battleView";
+import { TERRAIN_TYPES, inDeployZone, type CombatTerrainKind, type LandBattleInput } from "@raventide/engine";
+import { battleHeadline, concealHidden, frontLines, lineGap, outcomePreview, percent, sceneryFor } from "../ui/battleView";
 
 const plain = { riverCrossing: false, walls: false, elevation: [1, 1] as const };
 const terrains = TERRAIN_TYPES.filter((t): t is CombatTerrainKind => t !== "DEEP_SEA");
@@ -78,5 +78,51 @@ describe("battle view helpers", () => {
     expect(battleHeadline("DEFENDER")).toEqual({ title: "Defeat!", tone: "loss" });
     expect(battleHeadline("DRAW")).toEqual({ title: "Stalemate!", tone: "draw" });
     expect([percent(1, 3), percent(5, 0), percent(9, 4)]).toEqual([33, 0, 100]);
+  });
+
+  const side = (count: number, xp = 0, gearTier = 0) => [
+    { id: `r-${count}`, kind: "SPEARMEN" as const, count, maxCount: 200, xp, gearTier, order: "HOLD" as const }
+  ];
+  const battle = (own: number, enemy: number, extra: Partial<LandBattleInput> = {}): LandBattleInput => ({
+    seed: 1,
+    terrain: "FARMLAND",
+    season: "Summer",
+    attackerElevation: 1,
+    defenderElevation: 1,
+    riverCrossing: false,
+    fortificationPct: 0,
+    defenderRationPenaltyPct: 0,
+    attackerDoctrine: "WEDGE_CHARGE",
+    defenderDoctrine: "SHIELD_WALL",
+    attackers: side(own),
+    defenders: side(enemy),
+    ...extra
+  });
+
+  it("forecasts the outcome from the two visible forces", () => {
+    expect(outcomePreview(battle(120, 60), false).verdict).toBe("Likely victory");
+    expect(outcomePreview(battle(80, 80), false).verdict).toBe("Even fight");
+    expect(outcomePreview(battle(60, 120), false).verdict).toBe("Likely defeat");
+  });
+
+  it("names the modifiers that shift the forecast", () => {
+    const plainWhy = outcomePreview(battle(100, 100), false).why;
+    expect(plainWhy).not.toMatch(/walls|river|hunger|high ground/);
+    const why = outcomePreview(
+      battle(100, 100, { fortificationPct: 20, riverCrossing: true, defenderRationPenaltyPct: 45, defenderElevation: 2 }),
+      false
+    ).why;
+    for (const word of ["walls", "river", "hunger", "high ground"]) expect(why).toContain(word);
+  });
+
+  it("ignores experience and gear, which the player cannot scout on the enemy", () => {
+    const veteran = battle(80, 80, { defenders: side(80, 500, 3) });
+    expect(outcomePreview(veteran, false)).toEqual(outcomePreview(battle(80, 80), false));
+  });
+
+  it("says nothing about a hidden enemy", () => {
+    const hidden = outcomePreview(battle(100, 10, { fortificationPct: 20 }), true);
+    expect(hidden.verdict).toBe("Unknown");
+    expect(hidden).toEqual(outcomePreview(battle(100, 900), true));
   });
 });
