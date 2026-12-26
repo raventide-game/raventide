@@ -12,7 +12,7 @@ import {
   type GameState
 } from "@raventide/engine";
 
-test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Combat, and Live Siege Flow via Rust/WASM", async ({
+test("M4 client tactical battle flow: deploy and preview, forest ambush, tick replay, naval combat, live sally out and siege assault", async ({
   page
 }) => {
   const consoleErrors: string[] = [];
@@ -54,6 +54,8 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   await page.getByTestId("board-cell-1-2").press("Enter");
   await expect(archers).toHaveAttribute("data-y", "2");
   await page.screenshot({ path: "test-results/m4-prebattle.png" });
+
+  await expect(page.getByRole("region", { name: "Outcome preview" })).toContainText(/Likely victory|Even fight|Likely defeat/);
 
   // Sound the War Horn · Fight Battle and verify Hit-and-Run victory + phase-by-phase Replay UI
   await page.getByTestId("fight-land-battle-btn").click();
