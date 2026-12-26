@@ -11,7 +11,8 @@ export function UnitStatsTip({ kind }: { readonly kind: RecruitableRegimentKind 
   const detail = buildRegimentTypeSummary(kind);
   const combat = UNIT_COMBAT_STATS[kind];
   const board = BOARD_UNIT_STATS[kind];
-  const vision = REGIMENT_SPECS[kind].visionBonus;
+  const spec = REGIMENT_SPECS[kind];
+  const vision = spec.visionBonus;
   const rows: readonly (readonly [string, string])[] = [
     ["Role", combat.role],
     ["Attack", combat.rangedAttack > 0 ? `${combat.meleeAttack} melee · ${combat.rangedAttack} ranged` : `${combat.meleeAttack} melee`],
@@ -20,7 +21,7 @@ export function UnitStatsTip({ kind }: { readonly kind: RecruitableRegimentKind 
     ["Speed", `${(detail.baseMp / MOVE_COST_SCALE).toFixed(1)} march points · ${board.speed} in battle`],
     ["Range", board.ranged ? `${board.range} cells` : "Melee only"],
     ["Vision", vision > 0 ? `+${vision}` : "Normal"],
-    ["Upkeep", "None"],
+    ["Upkeep", spec.upkeepSilver > 0 ? `${spec.upkeepSilver} silver/turn` : "None"],
     ["Training", `${detail.turns} turns at ${detail.building}`],
     ["Strong", combat.strengths],
     ["Weak", combat.weaknesses]

@@ -83,12 +83,21 @@ describe("R10 hold upgrade card", () => {
 describe("R10 unit stats", () => {
   it("mirrors the combat stats of the Rust sim", () => {
     const archetype = {
+      HIRD_WARRIORS: "HirdWarriors",
       SPEARMEN: "Spearmen",
-      ARCHERS: "Archers",
+      SHIELDMAIDENS: "Shieldmaidens",
+      VALKYRIE_GUARD: "ValkyrieGuard",
+      AXEMEN: "Axemen",
       HUSKARLS: "Huskarls",
-      AXEMEN: "HirdWarriors",
-      SHIP_CREW: "HirdWarriors",
-      SCOUTS: "Scouts"
+      BERSERKERS: "Berserkers",
+      ARCHERS: "Archers",
+      HUNTERS: "Hunters",
+      OUTRIDERS: "Outriders",
+      HEAVY_CAVALRY: "HeavyCavalry",
+      SLEIPNIR_RIDERS: "SleipnirRiders",
+      SCOUTS: "Scouts",
+      SHIP_CREW: "ShipCrew",
+      DRAKKAR_MARINES: "DrakkarMarines"
     } as const;
     for (const [kind, name] of Object.entries(archetype)) {
       const block = rust.match(new RegExp(`RegimentArchetype::${name} => ArchetypeStats \\{([^}]*)\\}`))![1]!;

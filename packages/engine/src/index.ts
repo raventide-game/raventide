@@ -126,7 +126,10 @@ export {
 export {
   MAX_REGIMENTS_PER_WARBAND,
   MAX_REGIMENT_XP,
+  QUARTER_TURNS_PER_TURN,
   RECRUITABLE_REGIMENT_KINDS,
+  REGIMENT_FAMILIES,
+  REGIMENT_FAMILY_LABELS,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
   computeWarbandMaxMp,
@@ -143,6 +146,7 @@ export {
   type Commander,
   type RecruitableRegimentKind,
   type Regiment,
+  type RegimentFamily,
   type RegimentKind,
   type RegimentRecruitSpec,
   type RegimentSpec,

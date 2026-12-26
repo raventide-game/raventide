@@ -43,6 +43,9 @@ struct ArchetypeStats {
     base_morale_bp: u32,
     stamina_drain_bp: u32,
     range: u8,
+    charge_bonus_pct: u32,
+    is_mounted: bool,
+    anti_mounted_pct: u32,
 }
 
 fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
@@ -58,6 +61,9 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             base_morale_bp: 7_600,
             stamina_drain_bp: 260,
             range: 0,
+            charge_bonus_pct: 0,
+            is_mounted: false,
+            anti_mounted_pct: 0,
         },
         RegimentArchetype::Spearmen => ArchetypeStats {
             melee_attack: 42,
@@ -70,6 +76,84 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             base_morale_bp: 7_900,
             stamina_drain_bp: 240,
             range: 0,
+            charge_bonus_pct: 0,
+            is_mounted: false,
+            anti_mounted_pct: 35,
+        },
+        RegimentArchetype::Shieldmaidens => ArchetypeStats {
+            melee_attack: 56,
+            melee_defense: 68,
+            armor: 44,
+            pierce: 30,
+            speed: 38,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 8_600,
+            stamina_drain_bp: 230,
+            range: 0,
+            charge_bonus_pct: 8,
+            is_mounted: false,
+            anti_mounted_pct: 35,
+        },
+        RegimentArchetype::ValkyrieGuard => ArchetypeStats {
+            melee_attack: 72,
+            melee_defense: 80,
+            armor: 58,
+            pierce: 42,
+            speed: 40,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 9_400,
+            stamina_drain_bp: 250,
+            range: 0,
+            charge_bonus_pct: 12,
+            is_mounted: false,
+            anti_mounted_pct: 40,
+        },
+        RegimentArchetype::Axemen => ArchetypeStats {
+            melee_attack: 64,
+            melee_defense: 44,
+            armor: 38,
+            pierce: 48,
+            speed: 35,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 8_100,
+            stamina_drain_bp: 280,
+            range: 0,
+            charge_bonus_pct: 12,
+            is_mounted: false,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::Huskarls => ArchetypeStats {
+            melee_attack: 74,
+            melee_defense: 72,
+            armor: 66,
+            pierce: 44,
+            speed: 24,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 9_200,
+            stamina_drain_bp: 340,
+            range: 0,
+            charge_bonus_pct: 10,
+            is_mounted: false,
+            anti_mounted_pct: 10,
+        },
+        RegimentArchetype::Berserkers => ArchetypeStats {
+            melee_attack: 88,
+            melee_defense: 36,
+            armor: 24,
+            pierce: 58,
+            speed: 44,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 9_600,
+            stamina_drain_bp: 310,
+            range: 0,
+            charge_bonus_pct: 28,
+            is_mounted: false,
+            anti_mounted_pct: 0,
         },
         RegimentArchetype::Archers => ArchetypeStats {
             melee_attack: 20,
@@ -82,6 +166,69 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             base_morale_bp: 7_000,
             stamina_drain_bp: 200,
             range: 7,
+            charge_bonus_pct: 0,
+            is_mounted: false,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::Hunters => ArchetypeStats {
+            melee_attack: 28,
+            melee_defense: 26,
+            armor: 22,
+            pierce: 60,
+            speed: 54,
+            ranged_attack: 68,
+            max_arrows: 20,
+            base_morale_bp: 7_800,
+            stamina_drain_bp: 200,
+            range: 8,
+            charge_bonus_pct: 0,
+            is_mounted: false,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::Outriders => ArchetypeStats {
+            melee_attack: 46,
+            melee_defense: 38,
+            armor: 26,
+            pierce: 28,
+            speed: 68,
+            ranged_attack: 34,
+            max_arrows: 10,
+            base_morale_bp: 7_600,
+            stamina_drain_bp: 210,
+            range: 4,
+            charge_bonus_pct: 18,
+            is_mounted: true,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::HeavyCavalry => ArchetypeStats {
+            melee_attack: 72,
+            melee_defense: 58,
+            armor: 56,
+            pierce: 46,
+            speed: 64,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 8_600,
+            stamina_drain_bp: 270,
+            range: 0,
+            charge_bonus_pct: 32,
+            is_mounted: true,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::SleipnirRiders => ArchetypeStats {
+            melee_attack: 86,
+            melee_defense: 66,
+            armor: 64,
+            pierce: 56,
+            speed: 70,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 9_300,
+            stamina_drain_bp: 280,
+            range: 0,
+            charge_bonus_pct: 42,
+            is_mounted: true,
+            anti_mounted_pct: 0,
         },
         RegimentArchetype::Scouts => ArchetypeStats {
             melee_attack: 30,
@@ -94,18 +241,39 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             base_morale_bp: 7_200,
             stamina_drain_bp: 180,
             range: 4,
+            charge_bonus_pct: 0,
+            is_mounted: false,
+            anti_mounted_pct: 0,
         },
-        RegimentArchetype::Huskarls => ArchetypeStats {
-            melee_attack: 70,
-            melee_defense: 68,
-            armor: 62,
-            pierce: 40,
-            speed: 22,
+        RegimentArchetype::ShipCrew => ArchetypeStats {
+            melee_attack: 52,
+            melee_defense: 48,
+            armor: 34,
+            pierce: 26,
+            speed: 36,
             ranged_attack: 0,
             max_arrows: 0,
-            base_morale_bp: 9_000,
-            stamina_drain_bp: 340,
+            base_morale_bp: 7_900,
+            stamina_drain_bp: 240,
             range: 0,
+            charge_bonus_pct: 5,
+            is_mounted: false,
+            anti_mounted_pct: 0,
+        },
+        RegimentArchetype::DrakkarMarines => ArchetypeStats {
+            melee_attack: 68,
+            melee_defense: 58,
+            armor: 48,
+            pierce: 42,
+            speed: 40,
+            ranged_attack: 0,
+            max_arrows: 0,
+            base_morale_bp: 8_800,
+            stamina_drain_bp: 250,
+            range: 0,
+            charge_bonus_pct: 15,
+            is_mounted: false,
+            anti_mounted_pct: 0,
         },
     }
 }
@@ -198,6 +366,12 @@ struct SimRegiment {
     kited: bool,
     action: UnitAction,
     target: Option<usize>,
+    attack_bonus_pct: u16,
+    defense_bonus_pct: u16,
+    ranged_bonus_pct: u16,
+    speed_bonus_pct: u16,
+    charge_bonus_pct: u16,
+    casualty_reduction_pct: u16,
 }
 
 impl SimRegiment {
@@ -217,6 +391,7 @@ impl SimRegiment {
         }
         let stats = archetype_stats(inp.kind);
         let (_, morale_bonus) = xp_rank_bonus_bp(inp.xp.min(MAX_XP));
+        let lord_morale = inp.morale_bonus_bp.min(4_000);
         let doctrine_morale_bonus = if doctrine == BattleDoctrine::ShieldWall {
             1_000
         } else {
@@ -226,6 +401,7 @@ impl SimRegiment {
         let base_morale = ((stats
             .base_morale_bp
             .saturating_add(morale_bonus)
+            .saturating_add(lord_morale)
             .saturating_add(doctrine_morale_bonus)) as u64
             * penalty_mult
             / 100)
@@ -263,6 +439,12 @@ impl SimRegiment {
             kited: false,
             action: UnitAction::Idle,
             target: None,
+            attack_bonus_pct: inp.attack_bonus_pct.min(100),
+            defense_bonus_pct: inp.defense_bonus_pct.min(100),
+            ranged_bonus_pct: inp.ranged_bonus_pct.min(100),
+            speed_bonus_pct: inp.speed_bonus_pct.min(60),
+            charge_bonus_pct: inp.charge_bonus_pct.min(60),
+            casualty_reduction_pct: inp.casualty_reduction_pct.min(30),
         })
     }
 
@@ -283,7 +465,7 @@ impl SimRegiment {
     }
 
     fn effective_speed(&self, doctrine: BattleDoctrine, is_kiting: bool) -> u32 {
-        let mut spd = self.stats.speed as u64;
+        let mut spd = (self.stats.speed as u64) * (100 + self.speed_bonus_pct as u64) / 100;
         if is_kiting {
             if self.order == GroupOrder::Skirmish {
                 spd = spd * 128 / 100;
@@ -351,6 +533,7 @@ fn compute_ranged_kills(
 
     let mut atk = (shooter.stats.ranged_attack as u64) * rank_mult / BP;
     atk = atk * gear_mult / BP;
+    atk = atk * (100 + shooter.ranged_bonus_pct as u64) / 100;
     atk = atk * shooter_ration / 100;
 
     if shooter_doctrine == BattleDoctrine::HitAndRun {
@@ -396,9 +579,10 @@ fn compute_ranged_kills(
     // Deterministic +/-6% variance
     let variance_bp = 9_400 + (rng.next_u32() % 1_201) as u64;
     let raw_power = (shooter.count as u64) * atk * mitigation_bp / BP * variance_bp / BP;
+    let reduced_power = raw_power * (100 - target.casualty_reduction_pct as u64) / 100;
     // Scale to casualties per volley tick
-    let kills = (raw_power / 390) as u32;
-    let min_kill = if raw_power >= 180 && kills == 0 { 1 } else { 0 };
+    let kills = (reduced_power / 390) as u32;
+    let min_kill = if reduced_power >= 180 && kills == 0 { 1 } else { 0 };
     kills.max(min_kill).min(target.count)
 }
 
@@ -434,8 +618,15 @@ fn compute_melee_kills(
     let def_ration = 100u64.saturating_sub(def_ration_penalty_pct.min(75) as u64);
 
     let mut atk = (attacker.stats.melee_attack as u64) * atk_rank / BP * atk_gear / BP;
+    atk = atk * (100 + attacker.attack_bonus_pct as u64) / 100;
     atk = atk * atk_stam / BP * atk_ration / 100;
 
+    if charge_bonus {
+        let total_charge = attacker.stats.charge_bonus_pct as u64 + attacker.charge_bonus_pct as u64;
+        if total_charge > 0 {
+            atk = atk * (100 + total_charge) / 100;
+        }
+    }
     if atk_doctrine == BattleDoctrine::WedgeCharge && charge_bonus {
         atk = atk * 135 / 100;
     } else if atk_doctrine == BattleDoctrine::ForestAmbush && ambush_shock {
@@ -459,6 +650,10 @@ fn compute_melee_kills(
     }
 
     let mut def = (defender.stats.melee_defense as u64) * def_rank / BP * def_gear / BP;
+    def = def * (100 + defender.defense_bonus_pct as u64) / 100;
+    if attacker.stats.is_mounted && defender.stats.anti_mounted_pct > 0 {
+        def = def * (100 + defender.stats.anti_mounted_pct as u64) / 100;
+    }
     def = def * def_stam / BP * def_ration / 100;
     if is_attacker_side {
         let t_def = terrain_defense_pct(terrain);
@@ -481,8 +676,9 @@ fn compute_melee_kills(
     let variance_bp = 9_400 + (rng.next_u32() % 1_201) as u64;
     let effective_men = (attacker.count as u64).min(defender.count as u64 * 2 + 12);
     let raw = effective_men * ratio_bp / BP * armor_mult_bp / BP * variance_bp / BP;
-    let kills = (raw / 14) as u32;
-    let min_kill = if raw >= 7 && kills == 0 { 1 } else { 0 };
+    let reduced = raw * (100 - defender.casualty_reduction_pct as u64) / 100;
+    let kills = (reduced / 14) as u32;
+    let min_kill = if reduced >= 7 && kills == 0 { 1 } else { 0 };
     kills.max(min_kill).min(defender.count)
 }
 
@@ -1309,6 +1505,13 @@ mod tests {
             order,
             x: None,
             y: None,
+            attack_bonus_pct: 0,
+            defense_bonus_pct: 0,
+            ranged_bonus_pct: 0,
+            morale_bonus_bp: 0,
+            speed_bonus_pct: 0,
+            charge_bonus_pct: 0,
+            casualty_reduction_pct: 0,
         }
     }
 
@@ -1694,11 +1897,82 @@ mod tests {
     }
 
     #[test]
-    fn axemen_and_ship_crews_fight_as_hird_warriors() {
-        for kind in ["AXEMEN", "SHIP_CREW"] {
-            let parsed: RegimentArchetype = serde_json::from_str(&format!("\"{kind}\"")).unwrap();
-            assert_eq!(parsed, RegimentArchetype::HirdWarriors);
-        }
+    fn axemen_and_ship_crews_have_distinct_combat_archetypes() {
+        let axemen: RegimentArchetype = serde_json::from_str("\"AXEMEN\"").unwrap();
+        let ship_crew: RegimentArchetype = serde_json::from_str("\"SHIP_CREW\"").unwrap();
+        assert_eq!(axemen, RegimentArchetype::Axemen);
+        assert_eq!(ship_crew, RegimentArchetype::ShipCrew);
+        assert!(archetype_stats(axemen).pierce > archetype_stats(RegimentArchetype::HirdWarriors).pierce);
+    }
+
+    #[test]
+    fn evolved_unit_tiers_beat_lower_tiers_and_mounted_charges_interact_with_spears() {
+        let duel = |a: RegimentArchetype, b: RegimentArchetype| {
+            let input = LandBattleInput {
+                seed: 901,
+                terrain: TerrainKind::Farmland,
+                season: SeasonKind::Summer,
+                attacker_elevation: 1,
+                defender_elevation: 1,
+                river_crossing: false,
+                fortification_pct: 0,
+                defender_ration_penalty_pct: 0,
+                attacker_doctrine: BattleDoctrine::WedgeCharge,
+                defender_doctrine: BattleDoctrine::ShieldWall,
+                attackers: vec![reg("a1", a, 60, GroupOrder::Flank)],
+                defenders: vec![reg("d1", b, 60, GroupOrder::Hold)],
+            };
+            simulate_land_battle(&input).unwrap()
+        };
+
+        assert_eq!(duel(RegimentArchetype::Shieldmaidens, RegimentArchetype::Spearmen).winner, BattleWinner::Attacker);
+        assert_eq!(duel(RegimentArchetype::ValkyrieGuard, RegimentArchetype::Shieldmaidens).winner, BattleWinner::Attacker);
+        assert_eq!(duel(RegimentArchetype::Huskarls, RegimentArchetype::Axemen).winner, BattleWinner::Attacker);
+        assert_eq!(duel(RegimentArchetype::SleipnirRiders, RegimentArchetype::HeavyCavalry).winner, BattleWinner::Attacker);
+        assert_eq!(duel(RegimentArchetype::DrakkarMarines, RegimentArchetype::ShipCrew).winner, BattleWinner::Attacker);
+
+        // Spears brace against mounted units better than unbraced Hird Warriors of equal defense baseline
+        let cav_vs_hird = duel(RegimentArchetype::HeavyCavalry, RegimentArchetype::HirdWarriors);
+        let cav_vs_spear = duel(RegimentArchetype::HeavyCavalry, RegimentArchetype::Spearmen);
+        assert!(
+            cav_vs_spear.attacker_casualties > cav_vs_hird.attacker_casualties
+                || cav_vs_spear.defender_casualties < cav_vs_hird.defender_casualties,
+            "Spearmen anti-mounted defense must resist cavalry better than Hird Warriors"
+        );
+    }
+
+    #[test]
+    fn lord_combat_bonuses_improve_battle_performance_deterministically() {
+        let mut buffed = reg("a1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Flank);
+        buffed.attack_bonus_pct = 20;
+        buffed.defense_bonus_pct = 15;
+        buffed.morale_bonus_bp = 1_200;
+        buffed.charge_bonus_pct = 15;
+        buffed.casualty_reduction_pct = 10;
+
+        let plain_input = LandBattleInput {
+            seed: 555,
+            terrain: TerrainKind::Farmland,
+            season: SeasonKind::Spring,
+            attacker_elevation: 1,
+            defender_elevation: 1,
+            river_crossing: false,
+            fortification_pct: 0,
+            defender_ration_penalty_pct: 0,
+            attacker_doctrine: BattleDoctrine::ShieldWall,
+            defender_doctrine: BattleDoctrine::ShieldWall,
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Hold)],
+        };
+        let buffed_input = LandBattleInput {
+            attackers: vec![buffed],
+            ..plain_input.clone()
+        };
+
+        let plain_res = simulate_land_battle(&plain_input).unwrap();
+        let buffed_res = simulate_land_battle(&buffed_input).unwrap();
+        assert_eq!(buffed_res.winner, BattleWinner::Attacker);
+        assert!(buffed_res.attacker_casualties < plain_res.attacker_casualties);
     }
 
     #[test]

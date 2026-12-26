@@ -19,93 +19,275 @@ import type { ObserverSpec } from "../hex/visibility.js";
 import type { FactionId, GameState } from "../state/types.js";
 import type { BuildingKind } from "./economy.js";
 
-export const MAX_REGIMENTS_PER_WARBAND = 8;
+export const MAX_REGIMENTS_PER_WARBAND = 12;
 export const MAX_REGIMENT_XP = 850;
+export const QUARTER_TURNS_PER_TURN = 4;
+
+export const REGIMENT_FAMILIES = [
+  "SHIELD_LINE",
+  "HEAVY_INFANTRY",
+  "RANGED",
+  "MOUNTED",
+  "RECON",
+  "SEAFARERS"
+] as const;
+
+export type RegimentFamily = (typeof REGIMENT_FAMILIES)[number];
+
+export const REGIMENT_FAMILY_LABELS: Readonly<Record<RegimentFamily, string>> = {
+  SHIELD_LINE: "Shield Line",
+  HEAVY_INFANTRY: "Heavy Infantry",
+  RANGED: "Ranged",
+  MOUNTED: "Mounted",
+  RECON: "Recon",
+  SEAFARERS: "Seafarers"
+};
 
 export type RegimentKind =
   | "HIRD_WARRIORS"
   | "SPEARMEN"
-  | "ARCHERS"
-  | "SCOUTS"
-  | "HUSKARLS"
+  | "SHIELDMAIDENS"
+  | "VALKYRIE_GUARD"
   | "AXEMEN"
-  | "SHIP_CREW";
+  | "HUSKARLS"
+  | "BERSERKERS"
+  | "ARCHERS"
+  | "HUNTERS"
+  | "OUTRIDERS"
+  | "HEAVY_CAVALRY"
+  | "SLEIPNIR_RIDERS"
+  | "SCOUTS"
+  | "SHIP_CREW"
+  | "DRAKKAR_MARINES";
 
 export interface RegimentSpec {
   readonly kind: RegimentKind;
   readonly label: string;
+  readonly family: RegimentFamily;
+  readonly evolutionTier: 1 | 2 | 3;
   readonly baseMp: number;
   readonly maxCount: number;
   readonly visionBonus: number;
   readonly detectsStealth: boolean;
+  readonly mounted: boolean;
+  readonly upkeepSilver: number;
+  readonly powerWeight: number;
 }
 
 export const REGIMENT_SPECS: Readonly<Record<RegimentKind, RegimentSpec>> = {
   HIRD_WARRIORS: {
     kind: "HIRD_WARRIORS",
     label: "Hird Warriors",
+    family: "HEAVY_INFANTRY",
+    evolutionTier: 1,
     baseMp: 40,
     maxCount: 80,
     visionBonus: 0,
-    detectsStealth: false
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 0,
+    powerWeight: 100
   },
   SPEARMEN: {
     kind: "SPEARMEN",
     label: "Fyrd Spearmen",
+    family: "SHIELD_LINE",
+    evolutionTier: 1,
     baseMp: 35,
     maxCount: 80,
     visionBonus: 0,
-    detectsStealth: false
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 0,
+    powerWeight: 100
+  },
+  SHIELDMAIDENS: {
+    kind: "SHIELDMAIDENS",
+    label: "Shieldmaidens",
+    family: "SHIELD_LINE",
+    evolutionTier: 2,
+    baseMp: 40,
+    maxCount: 70,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 2,
+    powerWeight: 135
+  },
+  VALKYRIE_GUARD: {
+    kind: "VALKYRIE_GUARD",
+    label: "Valkyrie Chosen",
+    family: "SHIELD_LINE",
+    evolutionTier: 3,
+    baseMp: 42,
+    maxCount: 60,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 5,
+    powerWeight: 190
+  },
+  AXEMEN: {
+    kind: "AXEMEN",
+    label: "Dane-Axe Raiders",
+    family: "HEAVY_INFANTRY",
+    evolutionTier: 2,
+    baseMp: 36,
+    maxCount: 70,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 2,
+    powerWeight: 130
+  },
+  HUSKARLS: {
+    kind: "HUSKARLS",
+    label: "Royal Huskarls",
+    family: "HEAVY_INFANTRY",
+    evolutionTier: 3,
+    baseMp: 32,
+    maxCount: 60,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 5,
+    powerWeight: 195
+  },
+  BERSERKERS: {
+    kind: "BERSERKERS",
+    label: "Ulfhednar Berserkers",
+    family: "HEAVY_INFANTRY",
+    evolutionTier: 3,
+    baseMp: 42,
+    maxCount: 50,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 4,
+    powerWeight: 185
   },
   ARCHERS: {
     kind: "ARCHERS",
     label: "Norse Archers",
+    family: "RANGED",
+    evolutionTier: 1,
     baseMp: 45,
     maxCount: 60,
     visionBonus: 0,
-    detectsStealth: false
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 0,
+    powerWeight: 100
+  },
+  HUNTERS: {
+    kind: "HUNTERS",
+    label: "Fjord Longbowmen",
+    family: "RANGED",
+    evolutionTier: 2,
+    baseMp: 46,
+    maxCount: 60,
+    visionBonus: 1,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 3,
+    powerWeight: 145
+  },
+  OUTRIDERS: {
+    kind: "OUTRIDERS",
+    label: "Steppe Outriders",
+    family: "MOUNTED",
+    evolutionTier: 1,
+    baseMp: 60,
+    maxCount: 45,
+    visionBonus: 1,
+    detectsStealth: false,
+    mounted: true,
+    upkeepSilver: 2,
+    powerWeight: 130
+  },
+  HEAVY_CAVALRY: {
+    kind: "HEAVY_CAVALRY",
+    label: "Jarl's Cataphracts",
+    family: "MOUNTED",
+    evolutionTier: 2,
+    baseMp: 55,
+    maxCount: 40,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: true,
+    upkeepSilver: 4,
+    powerWeight: 190
+  },
+  SLEIPNIR_RIDERS: {
+    kind: "SLEIPNIR_RIDERS",
+    label: "Valkyrie Lancers",
+    family: "MOUNTED",
+    evolutionTier: 3,
+    baseMp: 62,
+    maxCount: 36,
+    visionBonus: 1,
+    detectsStealth: false,
+    mounted: true,
+    upkeepSilver: 6,
+    powerWeight: 250
   },
   SCOUTS: {
     kind: "SCOUTS",
     label: "Raven Scouts",
+    family: "RECON",
+    evolutionTier: 1,
     baseMp: 60,
     maxCount: 30,
     visionBonus: 2,
-    detectsStealth: true
-  },
-  HUSKARLS: {
-    kind: "HUSKARLS",
-    label: "Huskarls",
-    baseMp: 35,
-    maxCount: 60,
-    visionBonus: 0,
-    detectsStealth: false
-  },
-  AXEMEN: {
-    kind: "AXEMEN",
-    label: "Axemen",
-    baseMp: 35,
-    maxCount: 70,
-    visionBonus: 0,
-    detectsStealth: false
+    detectsStealth: true,
+    mounted: false,
+    upkeepSilver: 0,
+    powerWeight: 100
   },
   SHIP_CREW: {
     kind: "SHIP_CREW",
     label: "Ship Crews",
+    family: "SEAFARERS",
+    evolutionTier: 1,
     baseMp: 40,
-    maxCount: 40,
+    maxCount: 50,
     visionBonus: 0,
-    detectsStealth: false
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 0,
+    powerWeight: 105
+  },
+  DRAKKAR_MARINES: {
+    kind: "DRAKKAR_MARINES",
+    label: "Drakkar Reavers",
+    family: "SEAFARERS",
+    evolutionTier: 2,
+    baseMp: 44,
+    maxCount: 55,
+    visionBonus: 0,
+    detectsStealth: false,
+    mounted: false,
+    upkeepSilver: 3,
+    powerWeight: 155
   }
 };
 
 export const RECRUITABLE_REGIMENT_KINDS = [
   "SPEARMEN",
-  "ARCHERS",
-  "HUSKARLS",
+  "SHIELDMAIDENS",
+  "VALKYRIE_GUARD",
+  "HIRD_WARRIORS",
   "AXEMEN",
+  "HUSKARLS",
+  "BERSERKERS",
+  "ARCHERS",
+  "HUNTERS",
+  "OUTRIDERS",
+  "HEAVY_CAVALRY",
+  "SLEIPNIR_RIDERS",
+  "SCOUTS",
   "SHIP_CREW",
-  "SCOUTS"
+  "DRAKKAR_MARINES"
 ] as const;
 
 export type RecruitableRegimentKind = (typeof RECRUITABLE_REGIMENT_KINDS)[number];
@@ -120,6 +302,9 @@ export interface RegimentRecruitSpec {
   readonly food: number;
   readonly silver: number;
   readonly iron: number;
+  /** Duration in quarter-turns (4 quarter-turns = 1 full turn; max 12 = 3 turns). */
+  readonly quarterTurns: number;
+  /** Legacy alias kept in sync during transition (= ceil(quarterTurns/2)). */
   readonly halfTurns: number;
 }
 
@@ -129,9 +314,76 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     buildingKind: "TRAINING_YARD",
     buildingMinTier: 1,
     karls: 20,
-    food: 30,
-    silver: 40,
+    food: 20,
+    silver: 35,
     iron: 0,
+    quarterTurns: 2,
+    halfTurns: 1
+  },
+  SHIELDMAIDENS: {
+    regiment: "SHIELDMAIDENS",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 1,
+    karls: 20,
+    food: 30,
+    silver: 65,
+    iron: 10,
+    quarterTurns: 4,
+    halfTurns: 2
+  },
+  VALKYRIE_GUARD: {
+    regiment: "VALKYRIE_GUARD",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 2,
+    karls: 18,
+    food: 45,
+    silver: 140,
+    iron: 30,
+    quarterTurns: 10,
+    halfTurns: 5
+  },
+  HIRD_WARRIORS: {
+    regiment: "HIRD_WARRIORS",
+    buildingKind: null,
+    buildingMinTier: 0,
+    karls: 20,
+    food: 25,
+    silver: 45,
+    iron: 5,
+    quarterTurns: 2,
+    halfTurns: 1
+  },
+  AXEMEN: {
+    regiment: "AXEMEN",
+    buildingKind: "IRON_MINE",
+    buildingMinTier: 1,
+    karls: 18,
+    food: 30,
+    silver: 70,
+    iron: 20,
+    quarterTurns: 5,
+    halfTurns: 3
+  },
+  HUSKARLS: {
+    regiment: "HUSKARLS",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 2,
+    karls: 16,
+    food: 45,
+    silver: 135,
+    iron: 35,
+    quarterTurns: 10,
+    halfTurns: 5
+  },
+  BERSERKERS: {
+    regiment: "BERSERKERS",
+    buildingKind: "TRAINING_YARD",
+    buildingMinTier: 2,
+    karls: 15,
+    food: 40,
+    silver: 125,
+    iron: 25,
+    quarterTurns: 8,
     halfTurns: 4
   },
   ARCHERS: {
@@ -139,40 +391,55 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     buildingKind: "ARCHERY_RANGE",
     buildingMinTier: 1,
     karls: 15,
-    food: 25,
-    silver: 60,
-    iron: 10,
-    halfTurns: 5
+    food: 20,
+    silver: 50,
+    iron: 5,
+    quarterTurns: 3,
+    halfTurns: 2
   },
-  HUSKARLS: {
-    regiment: "HUSKARLS",
-    buildingKind: "TRAINING_YARD",
+  HUNTERS: {
+    regiment: "HUNTERS",
+    buildingKind: "ARCHERY_RANGE",
     buildingMinTier: 2,
     karls: 15,
-    food: 40,
-    silver: 120,
-    iron: 30,
-    halfTurns: 8
+    food: 30,
+    silver: 95,
+    iron: 15,
+    quarterTurns: 6,
+    halfTurns: 3
   },
-  AXEMEN: {
-    regiment: "AXEMEN",
-    buildingKind: "IRON_MINE",
+  OUTRIDERS: {
+    regiment: "OUTRIDERS",
+    buildingKind: "STABLES",
     buildingMinTier: 1,
     karls: 15,
-    food: 25,
-    silver: 50,
-    iron: 20,
-    halfTurns: 5
-  },
-  SHIP_CREW: {
-    regiment: "SHIP_CREW",
-    buildingKind: "SHIPYARD",
-    buildingMinTier: 1,
-    karls: 20,
     food: 30,
-    silver: 60,
-    iron: 5,
-    halfTurns: 5
+    silver: 65,
+    iron: 10,
+    quarterTurns: 3,
+    halfTurns: 2
+  },
+  HEAVY_CAVALRY: {
+    regiment: "HEAVY_CAVALRY",
+    buildingKind: "STABLES",
+    buildingMinTier: 2,
+    karls: 15,
+    food: 45,
+    silver: 135,
+    iron: 30,
+    quarterTurns: 8,
+    halfTurns: 4
+  },
+  SLEIPNIR_RIDERS: {
+    regiment: "SLEIPNIR_RIDERS",
+    buildingKind: "STABLES",
+    buildingMinTier: 3,
+    karls: 14,
+    food: 55,
+    silver: 180,
+    iron: 45,
+    quarterTurns: 12,
+    halfTurns: 6
   },
   SCOUTS: {
     regiment: "SCOUTS",
@@ -182,7 +449,30 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 10,
     silver: 25,
     iron: 0,
+    quarterTurns: 1,
     halfTurns: 1
+  },
+  SHIP_CREW: {
+    regiment: "SHIP_CREW",
+    buildingKind: "SHIPYARD",
+    buildingMinTier: 1,
+    karls: 18,
+    food: 25,
+    silver: 55,
+    iron: 5,
+    quarterTurns: 3,
+    halfTurns: 2
+  },
+  DRAKKAR_MARINES: {
+    regiment: "DRAKKAR_MARINES",
+    buildingKind: "SHIPYARD",
+    buildingMinTier: 2,
+    karls: 18,
+    food: 35,
+    silver: 110,
+    iron: 25,
+    quarterTurns: 7,
+    halfTurns: 4
   }
 };
 
@@ -228,11 +518,19 @@ export interface WarbandExpedition {
 }
 
 export function computeWarbandPower(warband: {
-  readonly regiments: readonly Pick<Regiment, "count" | "gearTier">[];
+  readonly regiments: readonly (Pick<Regiment, "count" | "gearTier"> & {
+    readonly kind?: RegimentKind;
+    readonly attackBonusPct?: number;
+    readonly defenseBonusPct?: number;
+    readonly rangedBonusPct?: number;
+  })[];
 }): number {
   let power = 0;
   for (const r of warband.regiments) {
-    power += r.count * (100 + r.gearTier * 15);
+    const kindWeight = r.kind ? REGIMENT_SPECS[r.kind].powerWeight : 100;
+    const bonusPct =
+      Math.floor(((r.attackBonusPct ?? 0) + (r.defenseBonusPct ?? 0) + (r.rangedBonusPct ?? 0)) / 2);
+    power += Math.floor((r.count * kindWeight * (100 + r.gearTier * 15) * (100 + bonusPct)) / 10_000);
   }
   return Math.floor(power / 100);
 }

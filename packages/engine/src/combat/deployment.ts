@@ -24,7 +24,7 @@ const BATTLE_STYLES: Readonly<Record<BotPersonality, BattleStyle>> = {
 
 export function defaultGroupOrder(kind: CombatRegimentInput["kind"]): GroupOrder {
   if (BOARD_UNIT_STATS[kind].ranged) return "SKIRMISH";
-  return kind === "SPEARMEN" ? "HOLD" : "FLANK";
+  return kind === "SPEARMEN" || kind === "SHIELDMAIDENS" || kind === "VALKYRIE_GUARD" ? "HOLD" : "FLANK";
 }
 
 export function withDefaultOrders(

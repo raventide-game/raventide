@@ -22,12 +22,20 @@ const ROW_SPACING = 0.17;
 
 const FIGURE_KIND: Readonly<Record<RegimentKind, FigureKind>> = {
   HUSKARLS: "huskarl",
+  VALKYRIE_GUARD: "huskarl",
+  SLEIPNIR_RIDERS: "huskarl",
+  HEAVY_CAVALRY: "huskarl",
   HIRD_WARRIORS: "warrior",
-  SPEARMEN: "spearman",
-  ARCHERS: "archer",
-  SCOUTS: "scout",
   AXEMEN: "warrior",
-  SHIP_CREW: "spearman"
+  BERSERKERS: "warrior",
+  DRAKKAR_MARINES: "warrior",
+  SPEARMEN: "spearman",
+  SHIELDMAIDENS: "spearman",
+  SHIP_CREW: "spearman",
+  ARCHERS: "archer",
+  HUNTERS: "archer",
+  OUTRIDERS: "scout",
+  SCOUTS: "scout"
 };
 
 const RANK_ORDER: readonly FigureKind[] = ["huskarl", "warrior", "spearman", "archer", "scout"];

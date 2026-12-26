@@ -24,12 +24,21 @@ pub enum SeasonKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RegimentArchetype {
-    #[serde(alias = "AXEMEN", alias = "SHIP_CREW")]
     HirdWarriors,
     Spearmen,
-    Archers,
-    Scouts,
+    Shieldmaidens,
+    ValkyrieGuard,
+    Axemen,
     Huskarls,
+    Berserkers,
+    Archers,
+    Hunters,
+    Outriders,
+    HeavyCavalry,
+    SleipnirRiders,
+    Scouts,
+    ShipCrew,
+    DrakkarMarines,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +77,14 @@ pub enum BattleWinner {
     Draw,
 }
 
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CombatRegimentInput {
@@ -82,6 +99,20 @@ pub struct CombatRegimentInput {
     pub x: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub attack_bonus_pct: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub defense_bonus_pct: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub ranged_bonus_pct: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub morale_bonus_bp: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub speed_bonus_pct: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub charge_bonus_pct: u16,
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub casualty_reduction_pct: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

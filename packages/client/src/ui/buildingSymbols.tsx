@@ -80,6 +80,13 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
       <path d="M8 16L4 12M8 16L4 20" fill="none" stroke={P.blood} />
     </>
   ),
+  STABLES: (
+    <>
+      <path d="M8 27C8 17 10 9 18 6L24 9L21 14L24 17V27Z" fill={P.wood} />
+      <path d="M18 6L20 3M14 14L19 13" fill="none" />
+      <path d="M4 28H28" fill="none" stroke={P.woodDark} strokeWidth={3} />
+    </>
+  ),
   SHIPYARD: (
     <>
       <path d="M3 18H29L25 25H7Z" fill={P.wood} />

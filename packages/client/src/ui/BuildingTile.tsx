@@ -14,6 +14,7 @@ export const BUILDING_FLAVOUR: Record<BuildingKind, string> = {
   TRAINING_YARD: "Drill ground where young warriors learn the shield wall.",
   PALISADE: "Sharpened stakes and timber walls around the hold.",
   ARCHERY_RANGE: "Butts and bows for the skirmish line.",
+  STABLES: "Paddocks and warhorse stalls for swift riders and shock lancers.",
   SHIPYARD: "Keels laid on the shingle for the dragon ships.",
   RUNESTONE: "Carved stones that record the clan's deeds.",
   SHRINE: "A small place of offering to the household gods.",

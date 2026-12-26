@@ -120,7 +120,11 @@ export function computeVoyageLostPct(
     VOYAGE_CREW_SAFETY_CAP_PCT,
     Math.floor(computeWarbandPower(warband) / VOYAGE_CREW_POWER_PER_SAFETY_PCT)
   );
-  const shipCrew = warband.regiments.some((r) => r.kind === "SHIP_CREW") ? VOYAGE_SHIP_CREW_SAFETY_PCT : 0;
+  const shipCrew = warband.regiments.some((r) => r.kind === "DRAKKAR_MARINES")
+    ? VOYAGE_SHIP_CREW_SAFETY_PCT * 2
+    : warband.regiments.some((r) => r.kind === "SHIP_CREW")
+      ? VOYAGE_SHIP_CREW_SAFETY_PCT
+      : 0;
   const storm = season === "Winter" ? VOYAGE_WINTER_LOST_PCT : 0;
   const raw =
     VOYAGE_DESTINATION_SPECS[destination].lostPct + storm - VOYAGE_SHIP_SPECS[ship].safetyPct - shipCrew - crewBonus;

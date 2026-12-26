@@ -30,6 +30,13 @@ export interface CombatRegimentInput {
   readonly order: GroupOrder;
   readonly x?: number;
   readonly y?: number;
+  readonly attackBonusPct?: number;
+  readonly defenseBonusPct?: number;
+  readonly rangedBonusPct?: number;
+  readonly moraleBonusBp?: number;
+  readonly speedBonusPct?: number;
+  readonly chargeBonusPct?: number;
+  readonly casualtyReductionPct?: number;
 }
 
 export interface LandBattleInput {

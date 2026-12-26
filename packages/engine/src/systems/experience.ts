@@ -122,11 +122,19 @@ export function computeRegimentCombatRating(regiment: Regiment): number {
   const baseByKind: Readonly<Record<Regiment["kind"], number>> = {
     HIRD_WARRIORS: 100,
     SPEARMEN: 95,
+    SHIELDMAIDENS: 125,
+    VALKYRIE_GUARD: 165,
+    AXEMEN: 120,
+    HUSKARLS: 160,
+    BERSERKERS: 155,
     ARCHERS: 90,
+    HUNTERS: 130,
+    OUTRIDERS: 115,
+    HEAVY_CAVALRY: 155,
+    SLEIPNIR_RIDERS: 195,
     SCOUTS: 80,
-    HUSKARLS: 135,
-    AXEMEN: 110,
-    SHIP_CREW: 85
+    SHIP_CREW: 95,
+    DRAKKAR_MARINES: 140
   };
   const base = baseByKind[regiment.kind];
   const gearMultPct = 100 + regiment.gearTier * 15;

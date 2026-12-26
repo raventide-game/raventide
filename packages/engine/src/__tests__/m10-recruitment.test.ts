@@ -39,6 +39,7 @@ const EXPECTED_TRACKS: Record<BuildingKind, ConstructionTrack> = {
   TRAINING_YARD: "MILITARY",
   PALISADE: "MILITARY",
   ARCHERY_RANGE: "MILITARY",
+  STABLES: "MILITARY",
   SHIPYARD: "MILITARY"
 };
 
