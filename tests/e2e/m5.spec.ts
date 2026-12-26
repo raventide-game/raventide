@@ -126,7 +126,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
 
   // Focus moves inside modal on mount and Tab/Shift+Tab traps focus within the dialog
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByTestId("progression-modal").locator(".tree-node-card").last()).toBeFocused();
+  await expect(page.getByTestId("unlock-tradition-SEA_1")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("prog-tab-tradition")).toBeFocused();
 

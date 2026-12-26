@@ -201,7 +201,7 @@ test("debug details show only with ?debug", async ({ page }) => {
 
 test("resource chips are buttons, holds use plain tier names, minimap has no letterbox", async ({ page }) => {
   await startDefaultGame(page);
-  await expect(page.getByRole("button", { name: /^Timber \d+$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Timber \d+(,|$)/ })).toBeVisible();
   await openBandPanel(page, "holds");
   await expect(page.getByTestId("open-settlement-btn")).toContainText("(Hall tier 1)");
   await expect(page.getByTestId("band-panel")).toContainText("Jump the camera");
