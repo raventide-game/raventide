@@ -105,6 +105,26 @@ describe("fog edge wobble", () => {
   });
 });
 
+describe("smoke rebuild throttle", () => {
+  it("uploads only when the chosen halls or their draw order change", () => {
+    const atmosphere = createAtmosphere(field);
+    const last = hexMap.tiles.length - 1;
+    atmosphere.sync([hall("a", "clan-bjorn", 0), hall("b", "clan-bjorn", last)], "clan-bjorn", null);
+    const smoke = (atmosphere.group.getObjectByName("smoke") as THREE.Points).geometry;
+    const version = () => (smoke.getAttribute("position") as THREE.BufferAttribute).version;
+    const at = (i: number) => [field.tileCenters[i * 3]!, field.tileCenters[i * 3 + 2]!] as const;
+    atmosphere.update(1, 0, 0, false, ...at(0));
+    const before = version();
+    const [x, z] = at(0);
+    for (let step = 1; step <= 60; step++) atmosphere.update(1, 0, 0, false, x + step * 0.01, z);
+    atmosphere.setVisibility(null);
+    expect(version()).toBe(before);
+    atmosphere.update(1, 0, 0, false, ...at(last));
+    expect(version()).toBe(before + 1);
+    atmosphere.dispose();
+  });
+});
+
 describe("villages on fogged tiles", () => {
   const tiers = new Uint8Array(hexMap.tiles.length).fill(1);
   tiers[2] = VISIBILITY_VISIBLE;

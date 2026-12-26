@@ -12,6 +12,7 @@ const BIRD_FLIGHT_SECONDS = 18;
 const SNOW_BOX = 28;
 const SNOW_HEIGHT = 9;
 const SMOKE_BASE_LIFT = 0.55;
+const SMOKE_RESORT_DISTANCE = 1;
 const WINTER = 3;
 const SNOW_SIZE = 0.055;
 const SNOW_MAX_SIZE_SHARE = 0.025;
@@ -259,8 +260,14 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
   let season = 0;
   let tiers: Uint8Array | null = null;
   const camera = { x: 0, z: 0 };
+  const sortedFrom = { x: 0, z: 0, cameraX: 0, cameraZ: 0 };
+  let uploaded = "";
 
   const rebuildSmoke = (): void => {
+    sortedFrom.x = center.value.x;
+    sortedFrom.z = center.value.z;
+    sortedFrom.cameraX = camera.x;
+    sortedFrom.cameraZ = camera.z;
     const seats = viewer === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewer, tiers);
     const distanceToTarget = (seat: Settlement): number => {
       const tile = field.hexMap.getTileIndex(seat.coord.q, seat.coord.r);
@@ -280,6 +287,9 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
       .filter((tile) => tile !== -1)
       .slice(0, MAX_SMOKE_SOURCES)
       .sort((a, b) => distanceToCamera(b) - distanceToCamera(a));
+    const next = chosen.join();
+    if (next === uploaded) return;
+    uploaded = next;
     chosen.forEach((tile, source) => {
       const x = field.tileCenters[tile * 3]!;
       const z = field.tileCenters[tile * 3 + 2]!;
@@ -316,9 +326,14 @@ export function createAtmosphere(field: TerrainField): AtmosphereBundle {
     update(elapsedSeconds, targetX, targetZ, reducedMotion, cameraX = targetX, cameraZ = targetZ): void {
       time.value = reducedMotion ? 0 : elapsedSeconds;
       center.value.set(targetX, 0, targetZ);
-      if (cameraX !== camera.x || cameraZ !== camera.z) {
-        camera.x = cameraX;
-        camera.z = cameraZ;
+      camera.x = cameraX;
+      camera.z = cameraZ;
+      if (
+        Math.abs(targetX - sortedFrom.x) > SMOKE_RESORT_DISTANCE ||
+        Math.abs(targetZ - sortedFrom.z) > SMOKE_RESORT_DISTANCE ||
+        Math.abs(cameraX - sortedFrom.cameraX) > SMOKE_RESORT_DISTANCE ||
+        Math.abs(cameraZ - sortedFrom.cameraZ) > SMOKE_RESORT_DISTANCE
+      ) {
         rebuildSmoke();
       }
       snow.visible = season === WINTER && !reducedMotion;
