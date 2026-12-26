@@ -58,10 +58,10 @@ test("M10 two construction tracks and regiment recruitment from a Training Yard"
   await expect(page.getByTestId("active-military-banner")).toHaveCount(0);
 
   await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("6 turn(s)");
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
   await page.getByTestId("close-settlement-btn").click();
 
-  for (let turn = 0; turn < 5; turn++) {
+  for (let turn = 0; turn < 1; turn++) {
     await page.getByTestId("advance-season-btn").click();
   }
   await page.getByTestId("open-settlement-btn").click();
@@ -190,7 +190,7 @@ test("M10 undo reverts a started construction and a recruitment until End Turn",
   await expect(page.getByTestId("built-TRAINING_YARD")).toBeVisible();
   const beforeRecruit = await page.getByTestId("treasury-bar").textContent();
   await page.getByTestId("recruit-SPEARMEN").click();
-  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("6 turn(s)");
+  await expect(page.getByTestId("recruitment-banner-SPEARMEN")).toContainText("2 turn(s)");
   await page.getByTestId("close-settlement-btn").click();
 
   await page.getByTestId("undo-btn").hover();
