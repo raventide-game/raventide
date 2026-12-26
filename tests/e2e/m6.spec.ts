@@ -391,7 +391,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     );
     await page.getByTestId("load-file-input").setInputFiles(crisisViaReligionSavePath);
     await expect(page.getByTestId("faith-crisis-badge")).toBeVisible();
-    await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName("Silver 100");
+    await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName(/^Silver 100(,|$)/);
 
     await expect(dilemmaModal).toBeVisible();
     await closeDilemma();
@@ -405,7 +405,7 @@ test("M6 Religion (Norse Cults -> Christian Arrival 3-Way Choice), Faith Buildin
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("religion-modal")).toHaveCount(0);
 
-    await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName("Silver 115");
+    await expect(page.getByTestId("band-res-silver")).toHaveAccessibleName(/^Silver 115(,|$)/);
     await expect(page.getByTestId("faith-crisis-badge")).toHaveCount(0);
     if ((await dilemmaModal.count()) === 0) await page.getByTestId("open-dilemma-btn").click();
     await expect(page.getByTestId("dilemma-empty")).toBeVisible();
