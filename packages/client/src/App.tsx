@@ -1501,11 +1501,17 @@ export function App() {
   );
 
   const raidOptions = useMemo(() => {
-    if (!activeWarband || activeWarband.factionId !== activeFactionId || !activeWarband.embarked) {
+    const raider = activeWarband && orderState.warbands.find((w) => w.id === activeWarband.id);
+    if (!raider || raider.factionId !== activeFactionId || !raider.embarked) {
       return [];
     }
-    return listRaidOptions(gameState, hexMap, activeWarband, fogEnabled ? playerVisibility.tiers : undefined);
-  }, [activeWarband, activeFactionId, gameState, hexMap, fogEnabled, playerVisibility]);
+    return listRaidOptions(
+      orderState,
+      hexMap,
+      raider,
+      fogEnabled ? new Set(knownHostileHolds.map((s) => s.id)) : undefined
+    );
+  }, [activeWarband, activeFactionId, orderState, hexMap, fogEnabled, knownHostileHolds]);
 
   const villageNearWarband = useMemo(() => {
     if (!activeWarband) return null;
@@ -4489,6 +4495,7 @@ export function App() {
               const seaIcedNow = isSeaIced(gameState);
               const raidHold = gameState.settlements.find((s) => s.id === selectedRaid?.settlementId);
               const raidTier = raidHold && playerVisibility.tiers[hexMap.getTileIndex(raidHold.coord.q, raidHold.coord.r)];
+              const raidHoldInSight = !fogEnabled || raidTier === VISIBILITY_VISIBLE;
               const raidCoord =
                 raidHold && (!fogEnabled || (raidTier !== undefined && raidTier !== 0))
                   ? raidHold.coord
@@ -4544,7 +4551,9 @@ export function App() {
                       </select>
                       {selectedRaid && (
                         <div className="hud-muted" data-testid="raid-hint">
-                          {`Loot up to ${selectedRaid.lootCap} Silver · repel risk ${selectedRaid.repelPct}%`}
+                          {raidHoldInSight
+                            ? `Loot up to ${selectedRaid.lootCap} Silver · repel risk ${selectedRaid.repelPct}%`
+                            : "Out of sight: loot and repel risk unknown"}
                         </div>
                       )}
                       <div className="hud-chip-row">
