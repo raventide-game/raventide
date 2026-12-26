@@ -157,12 +157,13 @@ import {
 import { DiplomacyModal } from "./ui/DiplomacyModal";
 import { MapEditorModal } from "./ui/MapEditorModal";
 import { GameSetupScreen } from "./ui/GameSetupScreen";
+import { HoldCard } from "./ui/HoldCard";
 import { MainMenu } from "./ui/MainMenu";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
-import { SETTLEMENT_KIND_LABEL, SettlementDrawer } from "./ui/SettlementDrawer";
+import { SettlementDrawer } from "./ui/SettlementDrawer";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
 import { CoalitionBanner } from "./ui/CoalitionBanner";
 import { buildVillageSummary } from "./ui/villageView";
@@ -3866,23 +3867,12 @@ export function App() {
               <div className="hud-section-label">Clan Settlements</div>
               <div className="hud-warband-list">
                 {humanSettlements.map((s) => (
-                  <button
+                  <HoldCard
                     key={s.id}
-                    type="button"
-                    className="hud-warband-btn"
-                    data-testid={s.isCapital ? "open-settlement-btn" : `open-settlement-${s.id}`}
+                    settlement={s}
                     disabled={advancingTurn || (battleModalOpen && battleModalLocked)}
-                    onClick={() => openSettlementDrawer(s.id)}
-                  >
-                    <span className="hud-wb-name">
-                      Manage {s.name} (Hall tier {s.hallTier}){s.kind !== undefined && ` · ${SETTLEMENT_KIND_LABEL[s.kind]}`}
-                    </span>
-                    <span className="hud-wb-mp">
-                      {s.constructions.length > 0
-                        ? `Build ${Math.min(...s.constructions.map((c) => c.turnsRemaining))}t`
-                        : `${s.food} Food`}
-                    </span>
-                  </button>
+                    onOpen={() => openSettlementDrawer(s.id)}
+                  />
                 ))}
               </div>
             </>

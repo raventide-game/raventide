@@ -134,6 +134,45 @@ const ICONS = {
       <circle cx="12" cy="12" r="2.8" fill={P.night} stroke="none" />
     </g>
   ),
+  food: (
+    <>
+      <path d="M12 22V8" fill="none" stroke={P.wood} />
+      <path d="M12 9C9 8 9 4 12 2C15 4 15 8 12 9ZM11 14C7 14 5 11 5 8C9 8 11 11 11 14ZM13 14C17 14 19 11 19 8C15 8 13 11 13 14ZM11 19C7 19 5 16 5 13C9 13 11 16 11 19ZM13 19C17 19 19 16 19 13C15 13 13 16 13 19Z" fill={P.wood} />
+    </>
+  ),
+  build: (
+    <>
+      <path d="M13 9L4 21" fill="none" stroke={P.wood} strokeWidth={3} />
+      <path d="M9 4L13 2L22 9L19 13L15 12L11 7Z" fill={P.ironLight} />
+    </>
+  ),
+  ship: (
+    <>
+      <path d="M2 15H22Q19 21 12 21T2 15Z" fill={P.wood} />
+      <path d="M12 15V3" fill="none" stroke={P.wood} />
+      <path d="M6 5H18Q20 9 18 12H6Q8 9 6 5Z" fill={P.parchment} />
+    </>
+  ),
+  wave: (
+    <g fill="none" stroke={P.ironLight} strokeWidth={2.5}>
+      <path d="M2 9Q7 4 12 9T22 9" />
+      <path d="M2 16Q7 11 12 16T22 16" />
+    </g>
+  ),
+  axe: (
+    <>
+      <path d="M6 22L15 5" fill="none" stroke={P.wood} strokeWidth={3} />
+      <path d="M12 3Q20 2 22 12Q17 9 13 10Z" fill={P.ironLight} />
+    </>
+  ),
+  flame: <path d="M12 2C13 7 19 9 19 15A7 7 0 0 1 5 15C5 11 8 10 8 7C10 8 11 10 11 11C13 9 13 6 12 2Z" fill={P.wood} />,
+  check: <path d="M4 13L9 18L20 6" fill="none" stroke="currentColor" strokeWidth={3} />,
+  lock: (
+    <g fill="currentColor" stroke="currentColor">
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" />
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+    </g>
+  ),
   panLeft: <path d="M3 12L11 4V9H21V15H11V20Z" fill="currentColor" stroke="currentColor" />,
   panRight: <path d="M21 12L13 4V9H3V15H13V20Z" fill="currentColor" stroke="currentColor" />,
   panUp: <path d="M12 3L20 11H15V21H9V11H4Z" fill="currentColor" stroke="currentColor" />,
