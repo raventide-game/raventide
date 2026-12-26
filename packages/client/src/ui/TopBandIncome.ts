@@ -1,4 +1,5 @@
 import {
+  hasAnyVassals,
   isWarbandVisibleToFaction,
   type FactionId,
   type FactionVisibility,
@@ -29,7 +30,5 @@ export function incomeProjectionState(
 }
 
 export function excludesTribute(state: GameState, viewerFactionId: FactionId): boolean {
-  return state.diplomaticRelations.some(
-    (r) => r.overlordId === viewerFactionId && r.vassalId !== null && r.status !== "WAR"
-  );
+  return hasAnyVassals(state.diplomaticRelations, viewerFactionId);
 }
