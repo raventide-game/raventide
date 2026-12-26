@@ -1436,10 +1436,6 @@ export function getRecruitmentLock(
   return BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
 }
 
-export function isRecruitmentStarted(order: RecruitmentOrder): boolean {
-  return order.halfTurnsLeft < REGIMENT_RECRUIT_SPECS[order.regimentKind].halfTurns;
-}
-
 export function startRecruitment(
   faction: FactionState,
   settlement: Settlement,
@@ -1508,7 +1504,8 @@ export function startRecruitment(
 export function cancelRecruitment(
   faction: FactionState,
   settlement: Settlement,
-  orderId: string
+  orderId: string,
+  turn: number
 ): { faction: FactionState; settlement: Settlement; label: string; fullRefund: boolean } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
@@ -1517,7 +1514,7 @@ export function cancelRecruitment(
   if (!order) {
     throw new Error(`${settlement.name} has no recruitment order ${orderId}`);
   }
-  const fullRefund = !isRecruitmentStarted(order);
+  const fullRefund = order.startedTurn === turn;
   const refundShare = (amount: number): number => (fullRefund ? amount : Math.floor(amount / 2));
   const refund: ResourceBundle = {
     timber: 0,

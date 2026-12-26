@@ -187,7 +187,6 @@ export {
   FEAST_CONSTANTS,
   getRecruitmentLock,
   computeThrallCap,
-  isRecruitmentStarted,
   MAX_RECRUIT_QUEUE,
   MAX_RECRUIT_BATCH,
   HALF_TURNS_PER_TURN,

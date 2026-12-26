@@ -138,7 +138,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Recruit Queue**: A settlement queues up to `12` regiments. One order can queue `1` to `5` regiments of one type. The settlement pays the full cost when it queues them.
   - Each training building trains its own orders in queue order. Scouts have their own lane.
   - A lane gets `1` turn of progress each turn. Unused progress goes to the next order in the same lane.
-  - Cancel gives a full refund for an order with no progress. Cancel gives a 50% refund for a started order.
+  - Cancel gives a full refund in the turn of the order. Cancel gives a 50% refund in a later turn, also for a queued order.
   - The Recruit tab shows the queue in order. Each order shows its progress bar and the turns left.
   - Set the quantity of a unit, then select *Recruit*. To hire scouts with one click, use *Hire scouts ×1* or *×3*.
 - **Scouts**: Every settlement can hire Scouts. Scouts need no building. Scouts form their own warband (*<Settlement> Scouts*) and do not join an army.
@@ -486,7 +486,7 @@ Other budgets that tests guard:
   1. Canonicalize the payload JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `year`, `season`, `mapId`, `stateHash`, `mode: sp|mp`, optional MP chain fields `genesisChainHash`, `finalChainHash`, `chainLength`).
      - The payload is an envelope. Single-player: `{ state, marchOrder? }`. Multiplayer: `{ state, turnHashChain, marchOrder? }`.
      - `marchOrder` is `{ warbandId, destination, turn }`. Decode rejects an order for an unknown warband, a bad coordinate, a turn after the save turn, or an unknown key.
-     - The current `formatVersion` is 4. The `GameState` `schemaVersion` is 3. Older saves do not load.
+     - The current `formatVersion` is 4. The `GameState` `schemaVersion` is 4. Older saves do not load.
   2. Compress payload (`flate2` deflate).
   3. Generate random 16-byte `salt` + 12-byte `nonce` (sourced from browser CSPRNG passed into WASM).
   4. Derive 256-bit key via HKDF-SHA256 from `(compiled build key material inside WASM, salt, header AAD)`.

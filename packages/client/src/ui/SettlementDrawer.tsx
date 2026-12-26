@@ -605,6 +605,7 @@ export function SettlementDrawer({
                 settlement={settlement}
                 treasury={treasury}
                 faction={faction}
+                currentTurn={currentTurn}
                 onRecruit={onRecruit}
                 onCancelRecruitment={onCancelRecruitment}
               />

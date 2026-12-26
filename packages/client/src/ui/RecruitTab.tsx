@@ -3,7 +3,6 @@ import {
   canAfford,
   getRecruitmentLock,
   HALF_TURNS_PER_TURN,
-  isRecruitmentStarted,
   MAX_RECRUIT_BATCH,
   MAX_RECRUIT_QUEUE,
   RECRUITABLE_REGIMENT_KINDS,
@@ -28,6 +27,7 @@ interface RecruitTabProps {
   readonly settlement: Settlement;
   readonly treasury: FactionTreasury;
   readonly faction?: FactionState | undefined;
+  readonly currentTurn: number;
   readonly onRecruit: (regimentType: RecruitableRegimentKind, count: number) => void;
   readonly onCancelRecruitment: (orderId: string) => void;
 }
@@ -53,9 +53,11 @@ function recruitBlockers(
 
 function RecruitQueue({
   orders,
+  currentTurn,
   onCancel
 }: {
   readonly orders: readonly RecruitmentOrder[];
+  readonly currentTurn: number;
   readonly onCancel: (orderId: string) => void;
 }) {
   const laneHalfTurns = new Map<RecruitmentOrder["buildingKind"], number>();
@@ -84,7 +86,7 @@ function RecruitQueue({
               data-testid={`cancel-recruit-${order.regimentKind}`}
               onClick={() => onCancel(order.id)}
             >
-              Cancel ({isRecruitmentStarted(order) ? "50% Refund" : "Full Refund"})
+              Cancel ({order.startedTurn === currentTurn ? "Full Refund" : "50% Refund"})
             </button>
           </li>
         );
@@ -97,6 +99,7 @@ export function RecruitTab({
   settlement,
   treasury,
   faction,
+  currentTurn,
   onRecruit,
   onCancelRecruitment
 }: RecruitTabProps) {
@@ -123,7 +126,7 @@ export function RecruitTab({
         })}
       </div>
       {settlement.recruitments.length > 0 && (
-        <RecruitQueue orders={settlement.recruitments} onCancel={onCancelRecruitment} />
+        <RecruitQueue orders={settlement.recruitments} currentTurn={currentTurn} onCancel={onCancelRecruitment} />
       )}
       <div className="building-grid">
         {RECRUITABLE_REGIMENT_KINDS.map((kind) => {

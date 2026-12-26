@@ -13,11 +13,12 @@ const order = (id: string, kind: "SPEARMEN" | "SCOUTS", halfTurnsLeft: number): 
   costPaid: REGIMENT_RECRUIT_SPECS[kind]
 });
 
-const render = (recruitments: readonly RecruitmentOrder[], silver = 500) =>
+const render = (recruitments: readonly RecruitmentOrder[], silver = 500, currentTurn = 2) =>
   renderToStaticMarkup(
     createElement(RecruitTab, {
       settlement: { karls: 110, food: 130, buildings: [], recruitments } as unknown as Settlement,
       treasury: { timber: 0, iron: 0, stone: 0, silver },
+      currentTurn,
       onRecruit: () => {},
       onCancelRecruitment: () => {}
     })
@@ -29,6 +30,12 @@ describe("R10 recruit queue", () => {
     const turns = [...markup.matchAll(/([\d.]+) turns? left/g)].map((m) => m[1]);
     expect(turns).toEqual(["0.5", "0.5", "2.5"]);
     expect(markup).toContain('<progress max="4" value="3"');
+  });
+
+  it("promises a full refund only in the order turn", () => {
+    const queue = [order("a", "SPEARMEN", 3), order("b", "SPEARMEN", 4)];
+    expect(render(queue, 500, 1).match(/Full Refund/g)).toHaveLength(2);
+    expect(render(queue, 500, 2)).not.toContain("Full Refund");
   });
 
   it("offers quick scout hire and a quantity of 1 to 5 per unit", () => {

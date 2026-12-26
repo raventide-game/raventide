@@ -4,6 +4,7 @@ import {
   applyTurnBatch,
   BUILDING_SPECS,
   computeSettlementYield,
+  computeSiegeFoodDrain,
   computeStateHash,
   computeThrallCap,
   createInitialState,
@@ -124,6 +125,12 @@ describe("thrall houses", () => {
     expect(many.netFood).toBeGreaterThan(few.netFood);
   });
 
+  it("charges besieged thralls the same 1 food per 10 as the yield", () => {
+    const base = { ...capitalOf(newState()), hasHarbor: false };
+    const drain = (thralls: number) => computeSiegeFoodDrain({ ...base, thralls }, "FULL", false, "Summer");
+    expect(drain(40) - drain(20)).toBe(2);
+  });
+
   it("lets a bot build houses", () => {
     const planner = new TsBotPlanner();
     let state = newState();
@@ -175,13 +182,15 @@ describe("recruit queue", () => {
     expect(() => recruit(yard, "SPEARMEN", 5)).toThrow(/Insufficient/);
   });
 
-  it("refunds an unstarted unit in full and a started unit by half", () => {
+  it("refunds in full only in the order turn and by half after that, queued or started", () => {
     const yard = withBuildings(rich(patch(newState(), { food: 200 })), "TRAINING_YARD");
     const spec = REGIMENT_RECRUIT_SPECS.SPEARMEN;
-    const later = advance(recruit(yard, "SPEARMEN", 2), 1);
+    const ordered = recruit(yard, "SPEARMEN", 2);
+    expect(silverOf(cancel(ordered, capitalOf(ordered).recruitments[1]!.id))).toBe(silverOf(ordered) + spec.silver);
+    const later = advance(ordered, 1);
     const [started, waiting] = capitalOf(later).recruitments;
     const silver = silverOf(later);
-    expect(silverOf(cancel(later, waiting!.id))).toBe(silver + spec.silver);
+    expect(silverOf(cancel(later, waiting!.id))).toBe(silver + Math.floor(spec.silver / 2));
     expect(silverOf(cancel(later, started!.id))).toBe(silver + Math.floor(spec.silver / 2));
   });
 
