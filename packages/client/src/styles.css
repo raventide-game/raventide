@@ -2117,6 +2117,59 @@ body,
   background: rgba(244, 198, 92, 0.08);
 }
 
+.map-thumbnail {
+  width: 100%;
+  height: 110px;
+  border-radius: 6px;
+  background: #c4ad7f;
+}
+
+.map-thumbnail-start {
+  fill: #fff4d6;
+  stroke: #14100b;
+  stroke-width: 0.5;
+}
+
+.victory-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.victory-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 168, 212, 0.25);
+  background: rgba(18, 30, 42, 0.6);
+  cursor: pointer;
+}
+
+.victory-card:has(input:checked) {
+  border-color: rgba(244, 198, 92, 0.85);
+  background: rgba(244, 198, 92, 0.1);
+}
+
+.victory-card input {
+  width: 18px;
+  height: 18px;
+  accent-color: #c69c57;
+}
+
+.victory-card-title {
+  font-weight: 700;
+  color: #f4dfba;
+}
+
+.victory-card-text {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+  color: #c7d8e8;
+}
+
 .map-select-card-header {
   display: flex;
   align-items: center;

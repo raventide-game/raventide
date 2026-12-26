@@ -40,6 +40,7 @@ import {
   type GameSetupResult,
   type VictorySetupInput
 } from "../setup/gameSetup";
+import { mapThumbnail } from "./mapThumbnail";
 import { CAMERA_BLOCKED_KEYS, CLIMATE_LABELS, MAX_MAP_IMPORT_BYTES, SIZE_LABELS, getFocusableElements } from "./modalShared";
 
 export interface GameSetupScreenProps {
@@ -119,6 +120,10 @@ export function GameSetupScreen({
   onOpenEditor
 }: GameSetupScreenProps): JSX.Element | null {
   const builtinMaps = useMemo(() => listBuiltinMaps(), []);
+  const thumbnails = useMemo(
+    () => new Map(builtinMaps.map((map) => [map.id, mapThumbnail(map)])),
+    [builtinMaps]
+  );
 
   const initialSelectedMap = useMemo(() => {
     return builtinMaps.find((m) => m.id === currentMapId) ?? builtinMaps[0];
@@ -577,6 +582,20 @@ export function GameSetupScreen({
                           </span>
                         )}
                       </div>
+                      <svg
+                        className="map-thumbnail"
+                        data-testid={`map-thumbnail-${m.id}`}
+                        viewBox={thumbnails.get(m.id)!.viewBox}
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        {thumbnails.get(m.id)!.paths.map((path) => (
+                          <path key={path.colour} d={path.d} fill={path.colour} />
+                        ))}
+                        {thumbnails.get(m.id)!.starts.map((start, index) => (
+                          <circle key={index} className="map-thumbnail-start" cx={start.x} cy={start.y} r={1.8} />
+                        ))}
+                      </svg>
                       <p className="hud-muted">{m.description}</p>
                       <div className="map-select-card-meta">
                         <span className="building-meta">{m.tiles.length} tiles</span>
@@ -792,8 +811,8 @@ export function GameSetupScreen({
 
         <section className="settlement-section">
           <div className="hud-section-title">Victory Paths</div>
-          <div className="dip-select-group">
-            <label className="metric-label">
+          <div className="victory-cards">
+            <label className="victory-card">
               <input
                 type="checkbox"
                 data-testid="setup-victory-high-king"
@@ -802,10 +821,11 @@ export function GameSetupScreen({
                   const checked = ev.target.checked;
                   setVictoryInput((prev) => ({ ...prev, highKing: checked }));
                 }}
-              />{" "}
-              High King: hold a strict majority of all settlements, vassals included
+              />
+              <span className="victory-card-title">High King</span>
+              <span className="victory-card-text">Hold a strict majority of all settlements, vassals included.</span>
             </label>
-            <label className="metric-label">
+            <label className="victory-card">
               <input
                 type="checkbox"
                 data-testid="setup-victory-faith-hegemony"
@@ -814,10 +834,11 @@ export function GameSetupScreen({
                   const checked = ev.target.checked;
                   setVictoryInput((prev) => ({ ...prev, faithHegemony: checked }));
                 }}
-              />{" "}
-              Faith Hegemony: your faith holds a strict majority and you hold the most of it
+              />
+              <span className="victory-card-title">Faith Hegemony</span>
+              <span className="victory-card-text">Your faith holds a strict majority and you hold the most of it.</span>
             </label>
-            <label className="metric-label">
+            <label className="victory-card">
               <input
                 type="checkbox"
                 data-testid="setup-victory-saga-of-renown"
@@ -826,9 +847,12 @@ export function GameSetupScreen({
                   const checked = ev.target.checked;
                   setVictoryInput((prev) => ({ ...prev, sagaOfRenown: checked }));
                 }}
-              />{" "}
-              Saga of Renown: reach the renown target, or lead at turn 480
+              />
+              <span className="victory-card-title">Saga of Renown</span>
+              <span className="victory-card-text">Reach the renown target, or lead at turn 480.</span>
             </label>
+          </div>
+          <div className="dip-select-group">
             <label htmlFor="setup-renown-target-input" className="metric-label">
               Renown target
             </label>
