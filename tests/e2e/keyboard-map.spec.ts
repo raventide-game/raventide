@@ -2,7 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { TWIN_FJORDS_START, openBandPanel, openBandSettings, returnToMainMenuFromBand, startDefaultGame } from "./helpers";
 
 type KeyboardDebugWindow = Window & {
-  __RAVENTIDE_DEBUG__?: { getKeyboardCursor(): { q: number; r: number } | null };
+  __RAVENTIDE_DEBUG__?: {
+    getKeyboardCursor(): { q: number; r: number } | null;
+    getWarbandRenderState(id: string): { coord: { q: number; r: number } } | null;
+  };
 };
 
 function readKeyboardCursor(page: Page) {
@@ -105,6 +108,11 @@ test("keys pressed behind the main menu neither move the cursor nor confirm a pl
   await page.getByTestId("band-panel-heading").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+  const position = () =>
+    page.evaluate(
+      () => (window as KeyboardDebugWindow).__RAVENTIDE_DEBUG__!.getWarbandRenderState("clan-bjorn-hird")!.coord
+    );
+  const before = await position();
 
   await returnToMainMenuFromBand(page);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -112,6 +120,10 @@ test("keys pressed behind the main menu neither move the cursor nor confirm a pl
   await page.keyboard.press("Enter");
   await expect.poll(() => readKeyboardCursor(page)).toEqual(stepped);
   await expect(page.getByTestId("main-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("main-menu")).toHaveCount(0);
+  expect(await position()).toEqual(before);
+  await expect(page.getByTestId("march-plan-summary")).toHaveCount(1);
 });
 
 test("a dialog outside the app root does not block map keys", async ({ page }) => {

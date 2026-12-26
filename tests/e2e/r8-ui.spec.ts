@@ -172,8 +172,9 @@ test("the chip income never drops out while the next projection is computed", as
 test("a locked progression card is focusable and shows its reason on focus", async ({ page }) => {
   await startDefaultGame(page);
   await page.getByTestId("band-btn-progression").click();
-  const locked = page.locator('.tree-action-btn[aria-disabled="true"]').first();
-  const reason = page.locator(`[id="${await locked.getAttribute("aria-describedby")}"]`);
+  const reasonId = await page.locator('.tree-action-btn[aria-disabled="true"]').first().getAttribute("aria-describedby");
+  const locked = page.locator(`.tree-action-btn[aria-describedby="${reasonId}"]`);
+  const reason = page.locator(`[id="${reasonId}"]`);
   expect((await reason.boundingBox())!.width).toBeLessThanOrEqual(1);
   await page.getByTestId("tradition-tree-grid").focus();
   for (let i = 0; i < 40 && !(await locked.evaluate((el) => el === document.activeElement)); i++) {
