@@ -77,7 +77,6 @@ import {
   sellThralls,
   startSettlementConstruction,
   startWarbandRecruitment,
-  THRALL_CONSTANTS,
   type BuildingKind,
   type HallTier,
   type ResourceBundle,
@@ -907,7 +906,7 @@ function executeCommandInPlace(
       }
       const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
       if (lostSilver > 0 && Object.hasOwn(REGIMENT_RECRUIT_SPECS, cmd.regimentType)) {
-        const unitCost = computeArmyRecruitCost(cmd.regimentType, warbandList[wbIdx]!.commander);
+        const unitCost = computeArmyRecruitCost(cmd.regimentType, warbandList[wbIdx]!.commander, faction);
         const totalSilver = unitCost.silver * (cmd.count ?? 1);
         if (faction.treasury.silver < totalSilver && faction.treasury.silver + lostSilver >= totalSilver) {
           return false;
@@ -1815,7 +1814,7 @@ function executeCommandInPlace(
     if (currentStance === cmd.stance) {
       return false;
     }
-    const baseSeasonalMp = computeSeasonalWarbandMaxMp(wb, state.season);
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp(wb, state.season, faction);
     const nextSpec = WARBAND_STANCE_SPECS[cmd.stance];
     const forcedBonus = Math.floor((baseSeasonalMp * 35) / 100);
     const forcedCap = Math.floor((baseSeasonalMp * 135) / 100);
@@ -1997,7 +1996,7 @@ function executeCommandInPlace(
       regiments: [retinue],
       commander: lord,
       maxMp,
-      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, state.season),
+      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, state.season, faction),
       embarked: spawnEmbarked,
       fleetMode: faction.unlockedShipClass === "DRAKKAR" ? "naval_ocean" : "naval_shallow",
       fieldDrill: false,
@@ -2020,7 +2019,7 @@ function executeCommandInPlace(
     warbandList.push(created);
 
     if (map) {
-      const obs = computeWarbandObserver(map, created);
+      const obs = computeWarbandObserver(map, created, computeFactionVisionBonus(faction));
       if (obs) {
         exploredMap[cmd.factionId] = computeFactionVisibility(
           map,
@@ -2098,7 +2097,7 @@ function executeCommandInPlace(
       wbStance === "FIELD_DRILL"
         ? 0
         : Math.floor(
-            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, faction) *
               WARBAND_STANCE_SPECS[wbStance].mpMultPct) /
               100
           );
@@ -2114,7 +2113,7 @@ function executeCommandInPlace(
     };
     warbandList[wbIdx] = updatedWb;
     if (map) {
-      const obs = computeWarbandObserver(map, updatedWb);
+      const obs = computeWarbandObserver(map, updatedWb, computeFactionVisionBonus(faction));
       if (obs) {
         exploredMap[cmd.factionId] = computeFactionVisibility(
           map,
@@ -2147,7 +2146,7 @@ function executeCommandInPlace(
       wbStance === "FIELD_DRILL"
         ? 0
         : Math.floor(
-            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, faction) *
               WARBAND_STANCE_SPECS[wbStance].mpMultPct) /
               100
           );
@@ -2159,7 +2158,7 @@ function executeCommandInPlace(
     };
     warbandList[wbIdx] = updatedWb;
     if (map && nextLord.bonusVision > wb.commander.bonusVision) {
-      const obs = computeWarbandObserver(map, updatedWb);
+      const obs = computeWarbandObserver(map, updatedWb, computeFactionVisionBonus(faction));
       if (obs) {
         exploredMap[cmd.factionId] = computeFactionVisibility(
           map,
@@ -2210,7 +2209,7 @@ function executeCommandInPlace(
         st === "FIELD_DRILL"
           ? 0
           : Math.floor(
-              (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+              (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, faction) *
                 WARBAND_STANCE_SPECS[st].mpMultPct) /
                 100
             );
@@ -2602,7 +2601,7 @@ function executeCommandInPlace(
       computeFactionWarbandMpBonus(faction, resolved.embarked)
     );
     const rawRemainingMp = Math.max(0, warband.remainingMp - resolved.totalCost);
-    const navalSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+    const navalSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, faction);
     const landCappedMp =
       warband.embarked && resolved.landStepsCost > 0
         ? Math.min(rawRemainingMp, Math.max(0, seasonalLandMaxMp - resolved.landStepsCost))

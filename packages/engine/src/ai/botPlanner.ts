@@ -76,7 +76,6 @@ import {
   computeArmyRecruitCost,
   computeEffectiveBuildingCost,
   computeEffectiveFeastCooldown,
-  computeEffectiveRecruitCost,
   computeFeastCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
@@ -2030,7 +2029,7 @@ export class TsBotPlanner implements IBotPlanner {
             !ownedWarbands.some((w) => (w.recruitments ?? []).some((r) => r.regimentKind === "SCOUTS"));
           const canRecruitHere = (kind: RecruitableRegimentKind): boolean => {
             if (getRecruitmentLock(supplyHold, kind) !== null) return false;
-            const cost = computeArmyRecruitCost(kind, wb.commander);
+            const cost = computeArmyRecruitCost(kind, wb.commander, shadowFactionForCap);
             return (
               supplyHold.karls >= cost.karls &&
               supplyHold.food - cost.food >= RECRUIT_FOOD_FLOOR &&
@@ -2217,12 +2216,12 @@ export class TsBotPlanner implements IBotPlanner {
         if (cmd.type === "HOLD_FEAST") {
           const hold = ownedSettlements.find((s) => s.id === cmd.settlementId);
           if (hold) {
-            const fc = computeFeastCost(hold.karls);
+            const fc = computeFeastCost(hold.karls, shadowFactionForCap);
             settlementFoodUsed.set(hold.id, (settlementFoodUsed.get(hold.id) ?? 0) + fc.food);
           }
         }
         if (cmd.type === "FOUND_SETTLEMENT") {
-          const fc = getFoundingCost(faction);
+          const fc = getFoundingCost(shadowFactionForCap);
           settlementFoodUsed.set(cmd.settlementId, (settlementFoodUsed.get(cmd.settlementId) ?? 0) + fc.food);
           settlementKarlsUsed.set(cmd.settlementId, (settlementKarlsUsed.get(cmd.settlementId) ?? 0) + fc.karls);
         }
@@ -2232,7 +2231,10 @@ export class TsBotPlanner implements IBotPlanner {
             const pos = moveDestByWarband.get(wb.id) ?? wb.coord;
             const home = ownedSettlements.find((s) => s.hasHarbor && hexDistance(s.coord, pos) === 1);
             if (home) {
-              settlementFoodUsed.set(home.id, (settlementFoodUsed.get(home.id) ?? 0) + VOYAGE_PROVISIONS.food);
+              settlementFoodUsed.set(
+                home.id,
+                (settlementFoodUsed.get(home.id) ?? 0) + computeVoyageProvisions(shadowFactionForCap).food
+              );
             }
           }
         }

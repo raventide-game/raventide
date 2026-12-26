@@ -2,6 +2,8 @@ import { useState } from "react";
 import {
   canAfford,
   computeArmyRecruitCost,
+  computeFactionRecruitCostDiscountPct,
+  computeFactionRecruitStartXp,
   computeLordRecruitQuarterTurnBonus,
   computeLordRecruitSilverDiscountPct,
   getRecruitmentLock,
@@ -88,6 +90,10 @@ export function ArmyRecruitPanel({
   const hallQtBonus =
     activeSettlement === null ? 0 : activeSettlement.hallTier >= 5 ? 2 : activeSettlement.hallTier >= 3 ? 1 : 0;
   const silverDiscountPct = computeLordRecruitSilverDiscountPct(warband.commander);
+  const clanRecruitDiscount = faction
+    ? computeFactionRecruitCostDiscountPct(faction)
+    : { silverPct: 0, ironPct: 0 };
+  const clanStartXp = faction ? computeFactionRecruitStartXp(faction) : 0;
 
   const rateParts: string[] = ["Base 1.0t"];
   if (lordQtBonus > 0) rateParts.push(`Lord +${(lordQtBonus / 4).toFixed(2)}t`);
@@ -115,7 +121,7 @@ export function ArmyRecruitPanel({
     if (existingQueue.length + count > MAX_RECRUIT_QUEUE) {
       reasons.push("Recruit queue is full");
     }
-    const unitCost = computeArmyRecruitCost(kind, warband.commander);
+    const unitCost = computeArmyRecruitCost(kind, warband.commander, faction);
     if (activeSettlement.karls < unitCost.karls * count) reasons.push("Insufficient Karls");
     if (activeSettlement.food < unitCost.food * count) reasons.push("Insufficient food");
     if (
@@ -132,7 +138,7 @@ export function ArmyRecruitPanel({
   };
 
   const costPropsFor = (kind: RecruitableRegimentKind, count: number) => {
-    const unitCost = computeArmyRecruitCost(kind, warband.commander);
+    const unitCost = computeArmyRecruitCost(kind, warband.commander, faction);
     return {
       cost: {
         karls: unitCost.karls * count,
@@ -173,6 +179,9 @@ export function ArmyRecruitPanel({
             Slots {usedSlots}/{MAX_REGIMENTS_PER_WARBAND} · Rate {(qtRate / QUARTER_TURNS_PER_TURN).toFixed(2)}t/turn (
             {rateParts.join(" + ")})
             {silverDiscountPct > 0 ? ` · Lord -${silverDiscountPct}% silver` : ""}
+            {clanRecruitDiscount.silverPct > 0 ? ` · Clan -${clanRecruitDiscount.silverPct}% silver` : ""}
+            {clanRecruitDiscount.ironPct > 0 ? ` · Clan -${clanRecruitDiscount.ironPct}% iron` : ""}
+            {clanStartXp > 0 ? ` · +${clanStartXp} starting XP` : ""}
             {activeSettlement
               ? ` · Supply: ${activeSettlement.name} (Karls ${activeSettlement.karls}, Food ${activeSettlement.food})`
               : ""}

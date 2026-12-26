@@ -135,7 +135,7 @@ export function ArmyBar({
   const totalSoldiers = warband.regiments.reduce((s, r) => s + r.count, 0);
   const power = computeWarbandPower(warband);
   const upkeep = computeWarbandUpkeepSilver(warband);
-  const maxMp = computeSeasonalWarbandMaxMp(warband, season);
+  const maxMp = computeSeasonalWarbandMaxMp(warband, season, faction);
   const primaryHold = supplyingSettlements[0] ?? null;
   const qtRate = getWarbandRecruitQuarterTurnsPerTurn(warband, primaryHold ?? undefined);
 

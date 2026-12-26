@@ -4933,11 +4933,14 @@ export function App() {
                             </option>
                           ))}
                         </select>
-                        {preview && (
-                          <div className="hud-muted" data-testid="voyage-hint">
-                            {`Provisions: ${computeVoyageProvisions(humanFaction)} food · Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
-                          </div>
-                        )}
+                        {preview && (() => {
+                          const prov = computeVoyageProvisions(humanFaction);
+                          return (
+                            <div className="hud-muted" data-testid="voyage-hint">
+                              {`Provisions: ${prov.silver} silver, ${prov.food} food · Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
+                            </div>
+                          );
+                        })()}
                         <button
                           type="button"
                           className="hud-btn-secondary"
