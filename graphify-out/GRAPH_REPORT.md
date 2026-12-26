@@ -1,38 +1,38 @@
 # Graph Report - raventide  (2026-12-26)
 
 ## Corpus Check
-- 333 files · ~688,280 words
+- 333 files · ~688,571 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 6 file(s) not represented in the graph (top: (none) 3, .ico 1, .css 1)
 
 ## Summary
-- 3643 nodes · 12335 edges · 125 communities (116 shown, 9 thin omitted)
+- 3661 nodes · 12519 edges · 131 communities (120 shown, 11 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 306 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c9edfd9a`
+- Built from commit: `0d9c8c09`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- m24-renderer-minor.test.ts
+- minimap.ts
 - SimRegiment
-- turnReportLines.ts
+- DilemmaModal.tsx
 - deployMemory.ts
 - terrainMath.ts
 - index.ts
-- HexMap
+- GameState
 - WebRTC Mesh Transport
 - m10-expeditions.test.ts
 - proceduralGen.ts
 - App.tsx
 - villages.ts
-- m6-religion-dilemmas.test.ts
+- reducer.ts
 - progression.ts
-- P2PWireMessage
-- @playwright/test
-- Settlement
+- m9-p2p-sync.test.ts
+- MultiplayerController
+- villageView.ts
 - land.rs
 - WASM Memory ABI
 - Naval Battle Simulation
@@ -44,7 +44,7 @@
 - openBandPanel
 - TerrainKind
 - expeditions.ts
-- m8-maps-suite.test.ts
+- MapDefinition
 - types.rs
 - worldScene.ts
 - client/package.json
@@ -59,19 +59,19 @@
 - tsconfig.test.json
 - CI Build Workflow
 - WebRTC Test Doubles
-- classicTwinFjords.ts
-- m17-content.test.ts
 - P2PTurnSyncSession
+- m17-content.test.ts
+- villageMarkers.ts
 - hexNeighbors
 - warbands.ts
 - voyages.ts
-- reducer.ts
-- react-dom
-- m16-villages.test.ts
-- state/types.ts
+- siege.ts
+- react
+- hexDistance
+- m6-religion-dilemmas.test.ts
 - Xoshiro PRNG Rust
 - Shared TypeScript Config
-- siege.ts
+- m5-progression-xp.test.ts
 - simulate_land_battle
 - MapEditorModal.tsx
 - TopBand.tsx
@@ -82,76 +82,82 @@
 - applyCommand
 - GameSetupScreen.tsx
 - combat/types.ts
-- m22-field-attack.test.ts
-- m11b-victory.test.ts
+- hexNeighbors
+- FactionId
 - FakeElement
-- SettlementDrawer.tsx
-- PeerId
+- economy.ts
+- @playwright/test
 - compilerOptions
 - mpController.ts
-- deployment.ts
+- board.ts
 - Sim WASM Crate
 - BattleModal.tsx
 - AxialCoord
 - package.json
-- GameCommand
-- botPlanner.ts
+- botWorker.ts
+- HexMap
 - createInitialState
 - BattleBoard.tsx
-- validateWireMessage
+- warbandLayout.ts
 - saveCodec.ts
-- BotWorkerClient
+- .processStateHashAck
 - HexGridMode
 - relay/tsconfig.json
-- m14-unit-unlocks.test.ts
-- m12.spec.ts
-- m17-bot-battles.test.ts
-- r10-houses-recruit-queue.test.ts
-- m17-truce.test.ts
+- m11-income-projection.test.ts
+- IPeerTransport
+- m10-expeditions.test.ts
+- BuildingTile.tsx
+- UnitSummary.tsx
 - webrtcMesh.ts
 - compareCodeUnits
-- m18-pacing.test.ts
+- BotWorkerClient
+- buildTurnReportLines
 - worker.test.ts
 - check-relay.mjs
-- react
+- SettlementTabs.tsx
 - worker.ts
 - FakeWebSocket
-- scaledMap.ts
+- DeterministicMinHeap
 - terrainPatterns.ts
+- AtmosphereBundle
 - mod.rs
-- determinism.test.ts
-- .connect
-- .handleIncomingRaw
+- build-wasm.mjs
+- .acceptManualOffer
+- .safeCloseChannel
 - warbandRenderer.ts
-- r9-ui.spec.ts
+- REGIMENT_SPECS
 - summaries.ts
 - mpController.ts
-- m12-roads.spec.ts
-- settlementOverlay.ts
-- r8-ui.spec.ts
+- helpers.ts
+- SettlementOverlayBundle
+- .fromSeed
+- m14-seat-symmetry.test.ts
 - turnSync.ts
-- m12-roads.test.ts
-- m10-recruitment.test.ts
+- m8-procedural-gen.test.ts
+- r9-ui.spec.ts
 - turnReportHistory.ts
 - FirstTurnGuide.tsx
-- MoveMode
-- coords.ts
+- WarbandPanelTarget.tsx
+- classicTwinFjords.ts
+- granary-overflow.test.ts
 - m21-battle-board.test.ts
-- m11-income-projection.test.ts
-- m14-voyages.test.ts
-- .fromSeed
+- keyboard-map.spec.ts
+- r7-layout.spec.ts
+- MoveMode
+- m12-icons.spec.ts
+- r8-ui.spec.ts
 
 ## God Nodes (most connected - your core abstractions)
-1. `HexMap` - 153 edges
-2. `createInitialState()` - 126 edges
-3. `GameState` - 124 edges
-4. `vitest` - 120 edges
-5. `applyTurnBatch()` - 110 edges
-6. `P2PTurnSyncSession` - 97 edges
-7. `AxialCoord` - 96 edges
-8. `FactionId` - 93 edges
-9. `App()` - 86 edges
-10. `TWIN_FJORDS_MAP` - 79 edges
+1. `HexMap` - 152 edges
+2. `App()` - 145 edges
+3. `createInitialState()` - 124 edges
+4. `GameState` - 123 edges
+5. `vitest` - 120 edges
+6. `applyTurnBatch()` - 108 edges
+7. `AxialCoord` - 98 edges
+8. `P2PTurnSyncSession` - 97 edges
+9. `FactionId` - 94 edges
+10. `TWIN_FJORDS_MAP` - 78 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `findRoadTile()` --calls--> `hexDistance()`  [EXTRACTED]
@@ -168,67 +174,75 @@
 ## Import Cycles
 - None detected.
 
-## Communities (125 total, 9 thin omitted)
+## Communities (131 total, 11 thin omitted)
 
-### Community 0 - "m24-renderer-minor.test.ts"
-Cohesion: 0.08
-Nodes (34): BIRD_ALTITUDE, createMinimap(), cssColour(), layout(), MINIMAP_PIXELS, MINIMAP_WARBANDS_EVENT, MinimapBundle, MinimapExtent (+26 more)
+### Community 0 - "minimap.ts"
+Cohesion: 0.20
+Nodes (16): createMinimap(), cssColour(), layout(), MINIMAP_PIXELS, MINIMAP_WARBANDS_EVENT, MinimapExtent, MinimapMarker, minimapTileOwners() (+8 more)
 
 ### Community 1 - "SimRegiment"
 Cohesion: 0.23
 Nodes (20): apply_casualties_and_morale(), cell(), cheb(), deploy(), euclid2(), front_distance_cells(), move_to(), move_unit() (+12 more)
 
-### Community 2 - "turnReportLines.ts"
-Cohesion: 0.14
-Nodes (18): RESOURCES, renderDilemma(), flat, DilemmaModal(), buildNextHint(), buildTurnReportLines(), buildVoyageLines(), formatRenownGain() (+10 more)
+### Community 2 - "DilemmaModal.tsx"
+Cohesion: 0.17
+Nodes (17): renderDilemma(), CATEGORY_LABELS, DilemmaModal(), EffectChip, formatEffectChips(), SIGNED_EFFECT_METRICS, formatSigned(), getFocusableElements() (+9 more)
 
 ### Community 3 - "deployMemory.ts"
-Cohesion: 0.21
-Nodes (8): read(), recallDeployment(), rememberDeployment(), Remembered, StoreLike, isAmbushing(), CombatRegimentInput, GarrisonPlan
+Cohesion: 0.23
+Nodes (7): read(), recallDeployment(), rememberDeployment(), Remembered, StoreLike, inDeployZone(), CombatRegimentInput
 
 ### Community 4 - "terrainMath.ts"
-Cohesion: 0.09
-Nodes (26): AxialBounds, BiomeSample, catmullRom1D(), createTerrainField(), EDGE_COS0, EDGE_COS1, EDGE_SIN0, EDGE_SIN1 (+18 more)
+Cohesion: 0.07
+Nodes (32): AxialBounds, BiomeSample, catmullRom1D(), createTerrainField(), EDGE_COS0, EDGE_COS1, EDGE_SIN0, EDGE_SIN1 (+24 more)
 
 ### Community 5 - "index.ts"
 Cohesion: 0.05
-Nodes (87): DiplomacyModalProps, canAcceptProposalNow(), canProposeTreatyNow(), VisibilityEffect, VisibilityLabel, VisibilityTier, visibilityTierLabel(), StartBalanceEntry (+79 more)
+Nodes (77): canAcceptProposalNow(), canProposeTreatyNow(), BatchConflictTracker, DelayedEffectSpec, DILEMMA_CATALOG, DILEMMA_CATEGORIES, _dilemmaById, DilemmaCategory (+69 more)
 
-### Community 6 - "HexMap"
-Cohesion: 0.09
-Nodes (28): applyReplayedOrders(), chooseVillageAction(), computeFactionStrengths(), createBatchShadow(), holdGarrison(), isFaithRival(), isSameFaithCamp(), nearestSettlementDistanceBetween() (+20 more)
+### Community 6 - "GameState"
+Cohesion: 0.08
+Nodes (50): DiplomacyModalProps, FoundSettlementProps, applyReplayedOrders(), BOT_TRIBUTE_TARGET, BOT_VILLAGE_HOLD_TARGET, BOT_VOYAGE_DESTINATION, BotPersonalitySpec, chooseDilemmaOption() (+42 more)
+
+### Community 7 - "WebRTC Mesh Transport"
+Cohesion: 0.12
+Nodes (3): decodeBytesBase64(), utf8ByteLength(), WebRtcMeshTransport
 
 ### Community 8 - "m10-expeditions.test.ts"
 Cohesion: 0.06
-Nodes (10): bjornStrength(), coastalSettlementOf(), patchSettlement(), patchWarband(), raidSetup(), stateFor(), STRONG_REGIMENTS(), twinFjords (+2 more)
+Nodes (13): capitalOf(), EXPECTED_TRACKS, recruit(), start(), twinFjords, withSettlement(), withTrainingYard(), cancel() (+5 more)
 
 ### Community 9 - "proceduralGen.ts"
-Cohesion: 0.12
-Nodes (42): isWaterTerrain(), addSymmetricRiverEdge(), balanceStartNeighborhoods(), carveCorridorToComponent(), classifyWater(), clearRiverEdgesOnTile(), CLIMATE_LABELS, computeCoastDistance() (+34 more)
+Cohesion: 0.08
+Nodes (63): hexDistanceCoords(), isWaterTerrain(), addSymmetricRiverEdge(), balanceStartNeighborhoods(), carveCorridorToComponent(), classifyWater(), clearRiverEdgesOnTile(), CLIMATE_LABELS (+55 more)
 
 ### Community 10 - "App.tsx"
 Cohesion: 0.02
-Nodes (6): CHRISTIAN_ARRIVAL_OPTION_BY_FAITH, EMPTY_MP_SNAPSHOT, INITIAL_CONFIG, MOVEMENT_MODES, SPLIT_DIRECTIONS, Window
+Nodes (7): CHRISTIAN_ARRIVAL_OPTION_BY_FAITH, EMPTY_MP_SNAPSHOT, INITIAL_CONFIG, MOVEMENT_MODES, SPLIT_DIRECTIONS, DebugDetails(), DebugDetailsProps
 
 ### Community 11 - "villages.ts"
-Cohesion: 0.09
-Nodes (45): map, village, CostList(), FoundSettlementModal(), trapTabFocus(), ACTION_LABEL, ACTIONS, FoundSettlementControl() (+37 more)
+Cohesion: 0.15
+Nodes (27): createStartingSettlement(), applyRegimentLosses(), coastal(), collectTribute(), countMen(), faithLandKeys(), FOUNDED_NAMES, FoundingCost (+19 more)
 
-### Community 12 - "m6-religion-dilemmas.test.ts"
-Cohesion: 0.04
-Nodes (72): CATEGORY_LABELS, EffectChip, formatEffectChips(), SIGNED_EFFECT_METRICS, DIPLOMACY_TABS, DiplomacyModal(), DiplomacyTab, getBreakTreatyTooltip() (+64 more)
+### Community 12 - "reducer.ts"
+Cohesion: 0.05
+Nodes (67): DIPLOMACY_TABS, DiplomacyModal(), DiplomacyTab, getBreakTreatyTooltip(), getDeclareWarTooltip(), hasAnyVassals(), hasExistingOverlord(), PEACE_PROPOSAL_BUTTONS (+59 more)
 
 ### Community 13 - "progression.ts"
-Cohesion: 0.05
-Nodes (98): BRANCH_ICONS, CATEGORY_TABS, EDGE_Z_ORDER, EdgeState, GraphEdge, nodePos(), NormalizedNode, ProgressionModal() (+90 more)
+Cohesion: 0.06
+Nodes (85): BRANCH_ICONS, CATEGORY_TABS, EDGE_Z_ORDER, EdgeState, GraphEdge, nodePos(), NormalizedNode, ProgressionModal() (+77 more)
 
-### Community 15 - "@playwright/test"
+### Community 14 - "m9-p2p-sync.test.ts"
+Cohesion: 0.06
+Nodes (30): CHAIN_ENTRY_ALLOWED_KEYS, FORBIDDEN_KEYS, GENESIS_HASH, LobbyHelloMessage, LobbyStartMessage, MAX_COMMANDS_PER_REVEAL, MAX_COMMIT_NONCE_LENGTH, MAX_MP_PLAYERS (+22 more)
+
+### Community 15 - "MultiplayerController"
 Cohesion: 0.16
-Nodes (6): @playwright/test, openBandPanel(), openSettlementTab(), startDefaultGame(), CASES, selectHird()
+Nodes (3): hasWebCryptoSubtle(), MultiplayerController, P2PSessionSnapshot
 
-### Community 16 - "Settlement"
-Cohesion: 0.12
-Nodes (22): render(), hold, describeRecruitGear(), RecruitGearSummary, QUANTITIES, QUICK_SCOUT_COUNTS, recruitBlockers(), recruitCost() (+14 more)
+### Community 16 - "villageView.ts"
+Cohesion: 0.16
+Nodes (20): map, village, CostList(), FoundSettlementModal(), trapTabFocus(), ACTION_LABEL, ACTIONS, FoundSettlementControl() (+12 more)
 
 ### Community 17 - "land.rs"
 Cohesion: 0.06
@@ -271,36 +285,36 @@ Cohesion: 0.09
 Nodes (23): archetype_stats(), ArchetypeStats, compute_melee_kills(), compute_ranged_kills(), gear_tier_mult_bp(), terrain_defense_pct(), terrain_kite_factor_bp(), xp_rank_bonus_bp() (+15 more)
 
 ### Community 27 - "expeditions.ts"
-Cohesion: 0.12
-Nodes (29): hasUnchartedSea(), applyPillageLoot(), computePillageBaseLoot(), beginExpedition(), canExplore(), computeGarrisonPower(), computeRepelPct(), computeSeaReach() (+21 more)
+Cohesion: 0.10
+Nodes (29): hasUnchartedSea(), assertWarbandCanSail(), beginExpedition(), canExplore(), computeGarrisonPower(), computeRepelPct(), computeSeaReach(), EXPEDITION_RANGE_BY_SHIP (+21 more)
 
-### Community 28 - "m8-maps-suite.test.ts"
-Cohesion: 0.08
-Nodes (24): compareAxial(), NORTHERN_EUROPE_MAP, NORTHERN_EUROPE_ROWS, NORTH_SEA_RIM_MAP, NORTH_SEA_RIM_ROWS, BUILTIN_MAPS, listBuiltinMaps(), MAX_MAP_JSON_BYTES (+16 more)
+### Community 28 - "MapDefinition"
+Cohesion: 0.07
+Nodes (37): computeRiverEdgePolylines(), hexEdgeDistance(), raycastTerrain(), benchmarkRaycasts(), axialToWorld(), TerrainType, NORTHERN_EUROPE_MAP, NORTHERN_EUROPE_ROWS (+29 more)
 
 ### Community 29 - "types.rs"
 Cohesion: 0.05
 Nodes (52): BattleDoctrine, FeignedRetreat, ForestAmbush, HitAndRun, ShieldWall, WedgeCharge, BattleWinner, Attacker (+44 more)
 
 ### Community 30 - "worldScene.ts"
-Cohesion: 0.07
-Nodes (33): cameraDistanceLimits(), MENU_PAN_REACH, menuPanOffset(), MIN_CAMERA_DISTANCE, createRoads(), DIRT, LANES, RoadsBundle (+25 more)
+Cohesion: 0.10
+Nodes (27): cameraDistanceLimits(), menuPanOffset(), createRoads(), DIRT, LANES, RoadsBundle, cycleHexGridMode(), TerrainField (+19 more)
 
 ### Community 31 - "client/package.json"
-Cohesion: 0.11
-Nodes (22): AudioLike, createMusicPlayer(), createElement(), loadTrack(), musicPlayer, MusicPlayerDeps, START_EVENTS, CC0 (+14 more)
+Cohesion: 0.12
+Nodes (21): AudioLike, createMusicPlayer(), createElement(), loadTrack(), musicPlayer, MusicPlayerDeps, START_EVENTS, CC0 (+13 more)
 
 ### Community 32 - "App"
 Cohesion: 0.07
-Nodes (30): App(), countRiverEdges(), formatMoveCost(), formatMovementModeLabel(), formatVisibility(), readCameraControlsVisible(), undoLabel(), warbandReorganiseBlock() (+22 more)
+Nodes (34): App(), initWasm(), countRiverEdges(), formatMoveCost(), formatMovementModeLabel(), formatVisibility(), readCameraControlsVisible(), undoLabel() (+26 more)
 
 ### Community 33 - "compilerOptions"
 Cohesion: 0.20
 Nodes (9): compilerOptions, jsx, lib, noEmit, paths, extends, include, ../../tsconfig.base.json (+1 more)
 
 ### Community 34 - "m23-art-style.test.ts"
-Cohesion: 0.11
-Nodes (19): AtmosphereBundle, BIRD_WING_SPAN, birdFade(), birdFlight(), buildBirdGeometry(), buildSnowGeometry(), createAtmosphere(), hash01() (+11 more)
+Cohesion: 0.09
+Nodes (33): BIRD_ALTITUDE, BIRD_WING_SPAN, birdFade(), birdFlight(), buildBirdGeometry(), buildSnowGeometry(), createAtmosphere(), hash01() (+25 more)
 
 ### Community 35 - "tsconfig.typecheck.json"
 Cohesion: 0.25
@@ -311,8 +325,8 @@ Cohesion: 0.11
 Nodes (7): Hash, IncomingMessage, node:crypto, node:http, Server, ServerResponse, Socket
 
 ### Community 37 - "worldProps.ts"
-Cohesion: 0.17
-Nodes (20): hashCoords(), buildGrassTuft(), buildLonghouseRoofs(), buildLonghouseWalls(), buildLongshipHull(), buildMassifRock(), buildMultiTierPineFoliage(), buildPalisadeRing() (+12 more)
+Cohesion: 0.11
+Nodes (23): hashCoords(), HEX_RADIUS, TerrainPatternSet, buildGrassTuft(), buildLonghouseRoofs(), buildLonghouseWalls(), buildLongshipHull(), buildMassifRock() (+15 more)
 
 ### Community 38 - "client/package.json"
 Cohesion: 0.09
@@ -331,48 +345,48 @@ Cohesion: 0.05
 Nodes (43): if, needs, runs-on, steps, runs-on, steps, concurrency, cancel-in-progress (+35 more)
 
 ### Community 42 - "WebRTC Test Doubles"
-Cohesion: 0.11
-Nodes (5): RTCDataChannelLike, FakeRTCDataChannel, FakeRtcNetwork, FakeRTCPeerConnection, onmessage()
+Cohesion: 0.13
+Nodes (4): FakeRTCDataChannel, FakeRtcNetwork, FakeRTCPeerConnection, onmessage()
 
-### Community 43 - "classicTwinFjords.ts"
-Cohesion: 0.14
-Nodes (14): StartPosition, buildTwinFjordsMap(), charToTerrain(), LEFT_RIVER_OFFSET_PAIRS, mirrorOffsetColumn(), offsetToAxial(), RIVER_OFFSET_PAIRS, SETTLEMENT_METADATA (+6 more)
+### Community 43 - "P2PTurnSyncSession"
+Cohesion: 0.20
+Nodes (10): LobbyPeerEntry, buildStepResult(), computeTurnCommitHash(), P2PTurnSyncSession, validateMpRevealCommands(), P2PStepResult, PeerId, TurnCommitMessage (+2 more)
 
 ### Community 44 - "m17-content.test.ts"
-Cohesion: 0.14
-Nodes (19): announceWinter(), applyWinterDisaster(), getWinterDisaster(), getWinterSeverity(), WINTER_CONSTANTS, winterPlan(), act(), advance() (+11 more)
+Cohesion: 0.11
+Nodes (25): MP_PROTOCOL_VERSION, announceWinter(), applyWinterDisaster(), AUTUMN_START_MONTH, getWinterDisaster(), getWinterSeverity(), isSeaIced(), WINTER_CONSTANTS (+17 more)
 
-### Community 45 - "P2PTurnSyncSession"
-Cohesion: 0.18
-Nodes (9): buildStepResult(), CommittedTurnEntry, computeTurnCommitHash(), isValidNonce(), validateMpRevealCommands(), P2PStepResult, PeerId, TurnCommitMessage (+1 more)
+### Community 45 - "villageMarkers.ts"
+Cohesion: 0.15
+Nodes (6): MinimapBundle, HUT_OFFSETS, Piece, PieceMesh, VillageMarkersBundle, KnownSite
 
 ### Community 46 - "hexNeighbors"
-Cohesion: 0.12
-Nodes (17): line(), lineRoutes(), distanceRoute(), listMarchDestinations(), MarchDestination, marchTargetFor(), NamedPlace, furthestStop() (+9 more)
+Cohesion: 0.17
+Nodes (12): line(), lineRoutes(), distanceRoute(), listMarchDestinations(), MarchDestination, marchTargetFor(), NamedPlace, furthestStop() (+4 more)
 
 ### Community 47 - "warbands.ts"
-Cohesion: 0.08
-Nodes (46): HEX_DIRECTIONS, HexDirection, hexDistanceCoords(), hexRing(), MAX_ABS_COORD, SQRT3, IPathfinder, MAX_PATH_COST (+38 more)
+Cohesion: 0.09
+Nodes (34): assertPositiveHexRadius(), compareAxial(), HEX_DIRECTIONS, HexDirection, hexRing(), hexSpiral(), MAX_ABS_COORD, SQRT3 (+26 more)
 
 ### Community 48 - "voyages.ts"
-Cohesion: 0.11
-Nodes (21): canAfford(), assertWarbandCanSail(), beginVoyage(), computeVoyageDuration(), computeVoyageLostPct(), GOODS_RESOURCES, resolveVoyagesForTurn(), rollOutcome() (+13 more)
+Cohesion: 0.08
+Nodes (30): computeVoyageDuration(), computeVoyageLostPct(), GOODS_RESOURCES, resolveVoyagesForTurn(), rollOutcome(), VOYAGE_CREW_POWER_PER_SAFETY_PCT, VOYAGE_CREW_SAFETY_CAP_PCT, VOYAGE_DESTINATIONS (+22 more)
 
-### Community 49 - "reducer.ts"
-Cohesion: 0.04
-Nodes (89): rotl32(), ApplyTurnBatchOptions, assertCanReorganise(), assertSafeInt(), autoDeclareWarIfNeeded(), builtinMapCache, cloneBatchConflictTracker(), commandPhase() (+81 more)
+### Community 49 - "siege.ts"
+Cohesion: 0.06
+Nodes (62): after, before, buildNextHint(), buildProvisionLines(), formatStarvationCountdown(), LOCAL_ONLY_KINDS, RENOWN_SOURCE_LABEL, REPORTED_EVENT_KINDS (+54 more)
 
-### Community 50 - "react-dom"
-Cohesion: 0.40
-Nodes (4): render(), settlement(), TREASURY, react-dom
+### Community 50 - "react"
+Cohesion: 0.13
+Nodes (14): rootEl, ZERO, render(), settlement(), TREASURY, BUILDING_SYMBOL_KINDS, SYMBOL_PARTS, BAND_COUNTERS (+6 more)
 
-### Community 51 - "m16-villages.test.ts"
-Cohesion: 0.10
-Nodes (19): MP_PROTOCOL_VERSION, FOUNDING_CONSTANTS, besideVillage(), botGame(), capital(), found(), foundingSite(), freeNeighbor() (+11 more)
+### Community 51 - "hexDistance"
+Cohesion: 0.07
+Nodes (26): nearestSettlementDistanceBetween(), hexDistance(), turnFactionRank(), FOUNDING_CONSTANTS, getFoundingSiteBlock(), besideVillage(), botGame(), capital() (+18 more)
 
-### Community 52 - "state/types.ts"
-Cohesion: 0.10
-Nodes (41): DilemmaModalProps, FoundSettlementProps, HoldUpgradeCardProps, ProgressionModalProps, RecruitTabProps, ReligionModalProps, SettlementDrawerProps, BatchShadow (+33 more)
+### Community 52 - "m6-religion-dilemmas.test.ts"
+Cohesion: 0.07
+Nodes (45): MAX_HEADER_BYTES, MAX_PAYLOAD_BYTES, SaveFileHeader, applyDilemmaEffectBundle(), assertSafeInt(), computeDilemmaWeight(), DILEMMA_TRIGGER_CHANCE_PCT, DISCOVERY_REVEAL_RADIUS (+37 more)
 
 ### Community 53 - "Xoshiro PRNG Rust"
 Cohesion: 0.24
@@ -382,25 +396,25 @@ Nodes (5): deterministic_sequence_for_same_seed(), different_seeds_diverge(), Sp
 Cohesion: 0.12
 Nodes (15): compilerOptions, exactOptionalPropertyTypes, forceConsistentCasingInFileNames, isolatedModules, module, moduleResolution, noFallthroughCasesInSwitch, noImplicitOverride (+7 more)
 
-### Community 55 - "siege.ts"
-Cohesion: 0.13
-Nodes (37): siegeRatio(), withDefaultOrders(), hashString32(), isHostileActionBlockedByTreaty(), computeSettlementCapacity(), degradeBuildingMasteryOnPillage(), computeFactionCaptureRenownBonus(), computeFactionCombatRenownBonusPct() (+29 more)
+### Community 55 - "m5-progression-xp.test.ts"
+Cohesion: 0.09
+Nodes (27): GAME_VERSION, SAVE_FORMAT_VERSION, SettlementBuilding, MAX_WORKSHOP_MASTERY_XP, RankProgress, RankSpec, TRAINING_GAIN_FIELD_DRILL, TRAINING_GAIN_MEAD_HALL (+19 more)
 
 ### Community 56 - "simulate_land_battle"
 Cohesion: 0.17
 Nodes (26): ambush_flags(), at(), base(), coast_gives_negative_defense_skirmish_does_not_speed_shieldwall_and_shieldwall_boosts_morale(), default_formation_puts_melee_in_front_and_mirrors_defenders(), deploy_rejects_bad_cells_and_allows_ambush_mid_board(), duplicate_regiment_ids_are_rejected(), each_regiment_moves_at_its_own_speed() (+18 more)
 
 ### Community 57 - "MapEditorModal.tsx"
-Cohesion: 0.12
-Nodes (42): village, ALL_DIRECTIONS, applyTerrainPaint(), buildTileIndexMap(), clearRiverOnEdge(), cloneMapDefinition(), compactStartSlots(), DEFAULT_HOLD_NAMES (+34 more)
+Cohesion: 0.15
+Nodes (37): ALL_DIRECTIONS, applyTerrainPaint(), buildTileIndexMap(), clearRiverOnEdge(), cloneMapDefinition(), compactStartSlots(), DEFAULT_HOLD_NAMES, defaultFactionCountFor() (+29 more)
 
 ### Community 58 - "TopBand.tsx"
-Cohesion: 0.11
-Nodes (27): render(), TopBandProps, ZERO, ZERO_DELTAS, hexMap, state, computeTooltipShift(), Tooltip() (+19 more)
+Cohesion: 0.09
+Nodes (33): render(), TopBandProps, ZERO, ZERO_DELTAS, hexMap, state, HoldCard(), HoldCardProps (+25 more)
 
 ### Community 59 - "TWIN_FJORDS_MAP"
-Cohesion: 0.11
-Nodes (19): encodeSaveFile(), GAME_VERSION, SAVE_FORMAT_VERSION, engineRoot, wasmPath, engineRoot, wasmPath, engineRoot (+11 more)
+Cohesion: 0.09
+Nodes (19): encodeSaveFile(), CustomThing, engineRoot, wasmPath, engineRoot, wasmPath, engineRoot, wasmPath (+11 more)
 
 ### Community 60 - "relay/package.json"
 Cohesion: 0.18
@@ -416,75 +430,83 @@ Nodes (5): Hash, node:crypto, node:fs, node:path, node:url
 
 ### Community 63 - "applyCommand"
 Cohesion: 0.11
-Nodes (25): canUndoLastCommand(), isUndoableCommand(), planUndo(), recordCommand(), replayCommands(), UNDO_CLASS_BY_TYPE, UndoClass, undoLastCommand() (+17 more)
+Nodes (24): canUndoLastCommand(), isUndoableCommand(), planUndo(), recordCommand(), replayCommands(), UNDO_CLASS_BY_TYPE, UndoClass, undoLastCommand() (+16 more)
 
 ### Community 64 - "GameSetupScreen.tsx"
 Cohesion: 0.07
-Nodes (47): minimapTerrainColor(), botCountRange(), BotPersonalityChoice, buildGameConfigFromSetup(), buildMatchConfig(), DEFAULT_PLAYER_NAME, defaultBotPersonality(), EXTRA_BOT_CLANS (+39 more)
+Nodes (46): minimapTerrainColor(), botCountRange(), BotPersonalityChoice, buildGameConfigFromSetup(), buildMatchConfig(), DEFAULT_PLAYER_NAME, defaultBotPersonality(), EXTRA_BOT_CLANS (+38 more)
 
 ### Community 65 - "combat/types.ts"
+Cohesion: 0.08
+Nodes (31): BattleModalProps, DEFAULT_NAVAL_ATTACKERS, DEFAULT_NAVAL_DEFENDERS, DISTANCE_BANDS, DOCTRINE_LABELS, LAND_PRESETS, LandBattleContext, LiveSiegeBattleMeta (+23 more)
+
+### Community 66 - "hexNeighbors"
 Cohesion: 0.18
-Nodes (10): BattleWinner, DistanceBand, NAVAL_TACTICS, NavalEnvironment, NavalShipInput, NavalShipOutcome, NavalTactic, RegimentOutcome (+2 more)
+Nodes (18): hexNeighbors(), baseState(), besiegedState(), duel(), map, openPair(), siegeState(), skippedMessages() (+10 more)
 
-### Community 66 - "m22-field-attack.test.ts"
-Cohesion: 0.35
-Nodes (9): atWar(), band(), baseState(), duel(), fieldInput(), findPair(), map, run() (+1 more)
+### Community 67 - "FactionId"
+Cohesion: 0.08
+Nodes (39): base, DilemmaModalProps, HoldUpgradeCardProps, RecruitTabProps, SettlementDrawerProps, BatchShadow, M7MutableContext, ZERO (+31 more)
 
-### Community 67 - "m11b-victory.test.ts"
-Cohesion: 0.10
-Nodes (18): base, rowLabels(), VICTORY_CAUSES, VictoryOverlay(), VictoryOverlayProps, buildVictoryProgressRows(), renownTooltipText(), DEFAULT_RENOWN_TARGET (+10 more)
-
-### Community 69 - "SettlementDrawer.tsx"
+### Community 69 - "economy.ts"
 Cohesion: 0.07
-Nodes (60): HallSymbol(), BUILDING_FLAVOUR, BuildingTile(), BuildingTileProps, ChainArrow(), TierPips(), CostAmounts, describeHallUnlocks() (+52 more)
+Nodes (62): HallSymbol(), ChainArrow(), describeHallUnlocks(), HoldUpgradeCard(), CONSTRUCTION_TRACKS, formatSigned(), SettlementDrawer(), TRACK_LABEL (+54 more)
+
+### Community 70 - "@playwright/test"
+Cohesion: 0.16
+Nodes (6): @playwright/test, openBandMenu(), openBandPanel(), openSettlementTab(), startDefaultGame(), selectHird()
 
 ### Community 71 - "compilerOptions"
 Cohesion: 0.18
 Nodes (10): compilerOptions, lib, module, moduleResolution, outDir, rootDir, types, extends (+2 more)
 
 ### Community 72 - "mpController.ts"
-Cohesion: 0.08
+Cohesion: 0.07
 Nodes (27): bytesToHex(), canonicalizePublicKeyJwk(), computePublicKeyFingerprint(), createSignedPeerIdentity(), FORBIDDEN_PEER_IDS, generatePeerId(), generateSessionNonce(), generateTurnNonce() (+19 more)
 
-### Community 73 - "deployment.ts"
-Cohesion: 0.13
-Nodes (20): ambushFlags(), ATK_ZONE_MAX_X, BOARD_H, BOARD_UNIT_STATS, BOARD_W, BoardSide, BoardUnitStats, DEF_ZONE_MIN_X (+12 more)
+### Community 73 - "board.ts"
+Cohesion: 0.14
+Nodes (21): LandPreset, ambushFlags(), ATK_ZONE_MAX_X, BOARD_H, BOARD_W, BoardSide, BoardUnitStats, DEF_ZONE_MIN_X (+13 more)
 
 ### Community 76 - "BattleModal.tsx"
-Cohesion: 0.11
-Nodes (32): plain, terrains, applyPlayerGearTier(), BattleModal(), buildSandboxNavalAttackers(), contextFromLandInput(), DEFAULT_NAVAL_ATTACKERS, DEFAULT_NAVAL_DEFENDERS (+24 more)
+Cohesion: 0.16
+Nodes (19): plain, terrains, applyPlayerGearTier(), BattleModal(), buildSandboxNavalAttackers(), contextFromLandInput(), unpinned(), battleHeadline() (+11 more)
 
 ### Community 77 - "AxialCoord"
-Cohesion: 0.06
-Nodes (13): WarbandRendererBundle, WorldSceneHandle, AxialCoord, PathResult, ReachableTile, FactionVisibility, LandContext, SavedMarchOrder (+5 more)
+Cohesion: 0.07
+Nodes (11): Window, WarbandRendererBundle, WorldSceneHandle, AxialCoord, PathResult, ReachableTile, FactionVisibility, LandContext (+3 more)
 
 ### Community 78 - "package.json"
 Cohesion: 0.10
 Nodes (20): devDependencies, @playwright/test@^1.52.0, typescript@^5.8.2, vitest@^3.1.1, license, name, private, scripts (+12 more)
 
-### Community 79 - "GameCommand"
+### Community 79 - "botWorker.ts"
 Cohesion: 0.18
 Nodes (10): BotWorkerRequest, BotWorkerResponse, BotWorkerScope, builtinMapCache, customMapCache, getOrBuildMap(), planner, workerScope (+2 more)
 
-### Community 80 - "botPlanner.ts"
-Cohesion: 0.07
-Nodes (35): BattleModalProps, BOT_TRIBUTE_TARGET, BOT_VILLAGE_HOLD_TARGET, BOT_VOYAGE_DESTINATION, BotPersonalitySpec, chooseDilemmaOption(), CONSTRUCTION_TRACKS, findNeighborDirection() (+27 more)
+### Community 80 - "HexMap"
+Cohesion: 0.10
+Nodes (29): axialEquals(), isLandPassable(), hasLineOfSight(), isNudgedLineClear(), IVisibilityEngine, ObserverSpec, roundIntDiv(), TsVisibilityEngine (+21 more)
 
 ### Community 81 - "createInitialState"
 Cohesion: 0.04
-Nodes (68): after, before, stateWithWarbandOnVillage(), TWIN_FJORDS_MAP, formatCalendarLabel(), applyCommand(), applyTurnBatch(), createInitialState() (+60 more)
+Nodes (79): stateWithWarbandOnVillage(), TWIN_FJORDS_MAP, formatCalendarLabel(), applyCommand(), applyTurnBatch(), createInitialState(), makeStartingRegiment(), rebuildOwnedSettlements() (+71 more)
 
 ### Community 82 - "BattleBoard.tsx"
-Cohesion: 0.19
-Nodes (18): ACTION_TEXT, BattleBoard(), BattleBoardProps, BoardMarker, describeUnit(), nearestEnemy(), GLYPHS, Scenery() (+10 more)
+Cohesion: 0.18
+Nodes (19): ACTION_TEXT, BattleBoard(), BattleBoardProps, BoardMarker, describeUnit(), nearestEnemy(), GLYPHS, Scenery() (+11 more)
 
-### Community 83 - "validateWireMessage"
-Cohesion: 0.25
-Nodes (19): hasForbiddenKeys(), hasOnlyAllowedKeys(), isKnownBuildingKind(), isKnownRegimentKind(), isKnownVoyageDestination(), isPlainObject(), isSafeInt(), isSafeString() (+11 more)
+### Community 83 - "warbandLayout.ts"
+Cohesion: 0.18
+Nodes (14): MOVE_STEP_MS, pathAnimationDurationMs(), PathSample, samplePath(), trimPathToDestination(), FIGURE_KIND, FigureKind, figuresForRegiment() (+6 more)
 
 ### Community 84 - "saveCodec.ts"
-Cohesion: 0.07
-Nodes (62): NavalBattleResult, isFaith(), isRealmName(), ISimEngine, COORD_KEYS, DecodedSaveFile, decodeSaveFile(), DecodeSaveOptions (+54 more)
+Cohesion: 0.10
+Nodes (52): isFaith(), isRealmName(), COORD_KEYS, DecodedSaveFile, decodeSaveFile(), DecodeSaveOptions, EncodeSaveOptions, FORBIDDEN_KEYS (+44 more)
+
+### Community 85 - ".processStateHashAck"
+Cohesion: 0.30
+Nodes (5): AdvanceProtocolOutcome, P2PSecurityViolation, StateHashAckMessage, TurnHashChainEntry, TurnResult
 
 ### Community 86 - "HexGridMode"
 Cohesion: 0.13
@@ -494,53 +516,57 @@ Nodes (5): HexGridMode, TerrainMeshBundle, WaterAndRiversBundle, WorldSceneCallb
 Cohesion: 0.25
 Nodes (7): compilerOptions, lib, noEmit, types, extends, include, ../../tsconfig.base.json
 
-### Community 88 - "m14-unit-unlocks.test.ts"
-Cohesion: 0.29
-Nodes (7): advance(), capitalOf(), newState(), patchCapital(), recruit(), twinFjords, withBuilding()
+### Community 88 - "m11-income-projection.test.ts"
+Cohesion: 0.24
+Nodes (8): minimapWarbandMarkers(), map, state, visibility, excludesTribute(), incomeProjectionState(), UNKNOWN_RIVAL_TREASURY, isWarbandVisibleToFaction()
 
-### Community 89 - "m12.spec.ts"
-Cohesion: 0.20
-Nodes (5): TWIN_FJORDS_EMBARK_TILE, TWIN_FJORDS_LAND_TARGET, TWIN_FJORDS_SHROUD_TILE, RenderStats, WarbandRenderState
+### Community 89 - "IPeerTransport"
+Cohesion: 0.15
+Nodes (7): MultiplayerControllerOptions, IPeerTransport, PeerSigningIdentity, PeerTransportEvents, isValidRelayUrl(), relayRoomUrl(), WebRtcMeshOptions
 
-### Community 90 - "m17-bot-battles.test.ts"
-Cohesion: 0.38
-Nodes (8): baseState(), besiegedState(), duel(), map, openPair(), siegeState(), skippedMessages(), soldiers()
+### Community 90 - "m10-expeditions.test.ts"
+Cohesion: 0.06
+Nodes (21): commandPhase(), commandUnlockTier(), compareCommands(), orderTurnCommands(), bjornStrength(), coastalSettlementOf(), patchSettlement(), patchWarband() (+13 more)
 
-### Community 91 - "r10-houses-recruit-queue.test.ts"
-Cohesion: 0.23
-Nodes (8): advance(), cancel(), capitalOf(), map, newState(), patch(), recruit(), withBuildings()
+### Community 91 - "BuildingTile.tsx"
+Cohesion: 0.25
+Nodes (9): BuildingSymbol(), BUILDING_FLAVOUR, BuildingTile(), BuildingTileProps, TierPips(), CostAmounts, CostResource, RESOURCES (+1 more)
 
-### Community 92 - "m17-truce.test.ts"
-Cohesion: 0.47
-Nodes (5): game(), map, offered(), patch(), sink
+### Community 92 - "UnitSummary.tsx"
+Cohesion: 0.36
+Nodes (9): HoverCard(), HoverCardProps, RegimentStats, SettlementStats, WarbandStats, RegimentSummary(), SettlementSummary(), WarbandSummary() (+1 more)
 
 ### Community 93 - "webrtcMesh.ts"
 Cohesion: 0.08
-Nodes (37): isValidPeerId(), isValidPublicKeyJwk(), PeerPublicKeyJwk, PeerTransportEvents, sanitizeRoomCode(), ALLOWED_ICE_CANDIDATE_KEYS, BufferedIceCandidate, canonicalizeManualSdpBytes() (+29 more)
+Nodes (40): isValidPeerId(), isValidPublicKeyJwk(), PeerPublicKeyJwk, sanitizeRoomCode(), ALLOWED_ICE_CANDIDATE_KEYS, BufferedIceCandidate, canonicalizeManualSdpBytes(), canonicalizeSignalBytes() (+32 more)
 
 ### Community 94 - "compareCodeUnits"
-Cohesion: 0.15
-Nodes (12): compareCodeUnits(), attestationQuorum(), computeCommitsRootHash(), computeSlotsHash(), computeTurnRoster(), electCoordinator(), electCoordinatorExcluding(), majorityOf() (+4 more)
+Cohesion: 0.13
+Nodes (10): compareCodeUnits(), attestationQuorum(), computeSlotsHash(), computeTurnRoster(), electCoordinator(), electCoordinatorExcluding(), majorityOf(), P2PWireMessage (+2 more)
 
-### Community 95 - "m18-pacing.test.ts"
-Cohesion: 0.40
-Nodes (4): demands(), game(), map, sink
+### Community 96 - "buildTurnReportLines"
+Cohesion: 0.25
+Nodes (7): RESOURCES, flat, buildTurnReportLines(), buildVoyageLines(), formatRenownGain(), signed(), TurnReportEvent
 
 ### Community 97 - "worker.test.ts"
 Cohesion: 0.22
 Nodes (4): MAX_PEERS_PER_ROOM, RATE_MAX_MESSAGES, FakeSocket, joinedRoom()
 
-### Community 99 - "react"
-Cohesion: 0.13
-Nodes (17): ZERO, BUILDING_SYMBOL_KINDS, BuildingSymbol(), SYMBOL_PARTS, CostResource, RESOURCES, HoldCard(), HoldCardProps (+9 more)
+### Community 99 - "SettlementTabs.tsx"
+Cohesion: 0.25
+Nodes (5): CoalitionBanner(), resetSettlementTab(), SETTLEMENT_TABS, SettlementTabId, SettlementTabs()
 
 ### Community 100 - "worker.ts"
 Cohesion: 0.31
 Nodes (6): isAllowedOrigin(), parseRoomPath(), RateState, Env, fetch(), SocketAttachment
 
-### Community 102 - "scaledMap.ts"
-Cohesion: 0.10
-Nodes (22): DeterministicMinHeap, computeRoadSegments(), buildVertexGraph(), centerOf(), detailed(), distanceBetween(), indexOf(), mirrorEast() (+14 more)
+### Community 101 - "FakeWebSocket"
+Cohesion: 0.15
+Nodes (4): WebSocketLike, FakeWebSocket, FakeWebSocketHub, UnopenedWebSocket
+
+### Community 102 - "DeterministicMinHeap"
+Cohesion: 0.47
+Nodes (3): DeterministicMinHeap, computeRoadSegments(), traceRiver()
 
 ### Community 103 - "terrainPatterns.ts"
 Cohesion: 0.55
@@ -550,57 +576,49 @@ Nodes (12): buildCliffStrataPattern(), buildEarthCoastPattern(), buildHighlandPa
 Cohesion: 0.50
 Nodes (3): MAX_COMBAT_REQ_BYTES, MAX_REGIMENTS_PER_SIDE, MAX_SHIPS_PER_SIDE
 
-### Community 106 - "determinism.test.ts"
-Cohesion: 0.12
-Nodes (8): CustomThing, engineRoot, wasmPath, manifestPath, root, sizeKb, targets, wasmSrc
-
-### Community 107 - ".connect"
-Cohesion: 0.10
-Nodes (4): BroadcastChannelLike, RTCPeerConnectionLike, WebSocketLike, UnopenedWebSocket
-
-### Community 108 - ".handleIncomingRaw"
-Cohesion: 0.18
-Nodes (7): exceedsSignalLimitOrForbidden(), isChunkEnvelopeCandidate(), isInternalFrameCandidate(), isRecord(), measureBoundedSignalValue(), sanitizeIceCandidateInit(), utf8ByteLength()
+### Community 106 - "build-wasm.mjs"
+Cohesion: 0.29
+Nodes (5): manifestPath, root, sizeKb, targets, wasmSrc
 
 ### Community 109 - "warbandRenderer.ts"
-Cohesion: 0.08
-Nodes (41): createEmblemGeometry(), EMBLEM_KINDS, EMBLEM_OUTLINES, emblemPathData(), EmblemPoint, emblemUnitOutline(), FactionEmblem, MOVE_STEP_MS (+33 more)
+Cohesion: 0.10
+Nodes (34): createEmblemGeometry(), EMBLEM_KINDS, EMBLEM_OUTLINES, emblemPathData(), EmblemPoint, emblemUnitOutline(), FactionEmblem, PathPoint (+26 more)
 
-### Community 110 - "r9-ui.spec.ts"
-Cohesion: 0.14
-Nodes (10): showCameraControls(), BUTTONS, CAMERA, CHIPS, Box, VIEWPORTS, expectGuideAboveHold(), expectGuideBar() (+2 more)
+### Community 110 - "REGIMENT_SPECS"
+Cohesion: 0.40
+Nodes (4): BOARD_UNIT_STATS, defaultGroupOrder(), withDefaultOrders(), REGIMENT_SPECS
 
 ### Community 111 - "summaries.ts"
-Cohesion: 0.08
-Nodes (36): ENEMY_TOWN, ENEMY_VIEW, OWN_TOWN, OWN_VIEW, regiment(), warband(), HoverCard(), HoverCardProps (+28 more)
+Cohesion: 0.05
+Nodes (54): ENEMY_TOWN, ENEMY_VIEW, OWN_TOWN, OWN_VIEW, regiment(), warband(), render(), hold (+46 more)
 
 ### Community 112 - "mpController.ts"
-Cohesion: 0.08
-Nodes (27): exceedsManualTokenSizeLimit(), extractRoomIdFromManualToken(), FORBIDDEN_NAMES, hasWebCryptoSubtle(), JoinRoomParams, LobbyPeerEntry, MP_FACTION_IDS, MpControllerSnapshot (+19 more)
+Cohesion: 0.14
+Nodes (21): exceedsManualTokenSizeLimit(), extractRoomIdFromManualToken(), FORBIDDEN_NAMES, JoinRoomParams, MP_FACTION_IDS, MpControllerSnapshot, sanitizePlayerName(), textDecoder (+13 more)
 
-### Community 113 - "m12-roads.spec.ts"
-Cohesion: 0.10
-Nodes (14): addLoopbackIceTwins(), NORTH_SEA_RIM_LABEL, openBandSettings(), openNewGameFromBand(), restartDefaultGame(), returnToMainMenuFromBand(), RIVERS_OF_THE_RUS_LABEL, TWIN_FJORDS_HEX_COUNT (+6 more)
-
-### Community 114 - "settlementOverlay.ts"
+### Community 113 - "helpers.ts"
 Cohesion: 0.09
-Nodes (23): createSettlementOverlay(), Nameplate, SettlementOverlayBundle, hexEdgeEndpoints(), CAPITAL_TERRITORY_RADIUS, computeTerritoryBorderEdges(), computeTerritoryOwners(), LAND_STYLE (+15 more)
+Nodes (18): addLoopbackIceTwins(), NORTH_SEA_RIM_LABEL, openNewGameFromBand(), restartDefaultGame(), returnToMainMenuFromBand(), RIVERS_OF_THE_RUS_LABEL, showCameraControls(), TWIN_FJORDS_EMBARK_TILE (+10 more)
 
-### Community 115 - "r8-ui.spec.ts"
-Cohesion: 0.67
-Nodes (3): addReadyBadge(), BAND_BUTTONS, expectOneBandRow()
+### Community 115 - ".fromSeed"
+Cohesion: 0.18
+Nodes (8): createBotTurnRng(), SplitMix64, DILEMMA_MIN_GAP_TURNS, holds, map, state, triggersAt(), buildLargeBenchmarkMap()
+
+### Community 116 - "m14-seat-symmetry.test.ts"
+Cohesion: 0.47
+Nodes (3): axialOf(), mirrorAxial(), offsetOf()
 
 ### Community 117 - "turnSync.ts"
-Cohesion: 0.05
-Nodes (64): canonicalStringify(), canonicalStringifyInternal(), computeStateHash(), MAX_CANONICAL_DEPTH, rotr32(), SHA256_K, sha256Hex(), utf8Encoder (+56 more)
+Cohesion: 0.09
+Nodes (53): canonicalStringify(), canonicalStringifyInternal(), computeStateHash(), MAX_CANONICAL_DEPTH, rotr32(), SHA256_K, sha256Hex(), utf8Encoder (+45 more)
 
-### Community 118 - "m12-roads.test.ts"
-Cohesion: 0.24
-Nodes (9): MAP_CLIMATES, MapClimate, MapSizePreset, ProceduralMapConfig, TsMapGenerator, serializeMapJson(), IMapGenerator, SEED_MATRIX (+1 more)
+### Community 118 - "m8-procedural-gen.test.ts"
+Cohesion: 0.14
+Nodes (15): village, CAMERA_BLOCKED_KEYS, CLIMATE_LABELS, FOCUSABLE_SELECTOR, MAX_MAP_IMPORT_BYTES, SIZE_LABELS, MAP_CLIMATES, MAP_SIZE_PRESETS (+7 more)
 
-### Community 119 - "m10-recruitment.test.ts"
-Cohesion: 0.19
-Nodes (10): BUILDING_KINDS, advance(), capitalOf(), EXPECTED_TRACKS, newState(), recruit(), start(), twinFjords (+2 more)
+### Community 119 - "r9-ui.spec.ts"
+Cohesion: 0.53
+Nodes (4): expectGuideAboveHold(), expectGuideBar(), hitAtCentre(), MAP_CONTROLS
 
 ### Community 120 - "turnReportHistory.ts"
 Cohesion: 0.35
@@ -610,49 +628,53 @@ Nodes (10): record(), TurnReport(), closeTurnReport(), EMPTY_TURN_REPORT_LOG, MA
 Cohesion: 0.27
 Nodes (10): start, factionHasMarched(), FIRST_TURN_GUIDE_STORAGE_KEY, FirstTurnGuide(), FirstTurnGuideProps, FirstTurnStep, firstTurnStep(), readDismissed() (+2 more)
 
-### Community 122 - "MoveMode"
+### Community 122 - "WarbandPanelTarget.tsx"
 Cohesion: 0.50
-Nodes (4): MoveMode, Advance, Flee, Kite
+Nodes (3): describeTargetPosition(), DIRECTION_NAMES, TargetHighlight()
 
-### Community 123 - "coords.ts"
-Cohesion: 0.13
-Nodes (17): computeRiverEdgePolylines(), hexEdgeDistance(), benchmarkRaycasts(), buildLargeMap(), buildSyntheticMap(), assertHexDirection(), assertPositiveHexRadius(), axialToWorld() (+9 more)
+### Community 123 - "classicTwinFjords.ts"
+Cohesion: 0.16
+Nodes (15): buildLargeMap(), buildSyntheticMap(), assertHexDirection(), setRiverOnEdge(), buildTwinFjordsMap(), charToTerrain(), CLASSIC_TWIN_FJORDS_MAP, LEFT_RIVER_OFFSET_PAIRS (+7 more)
+
+### Community 124 - "granary-overflow.test.ts"
+Cohesion: 0.50
+Nodes (4): base, map, siltedSettlement(), silverAfterMonth()
 
 ### Community 125 - "m21-battle-board.test.ts"
 Cohesion: 0.15
 Nodes (13): visibleBoardUnits(), BATTLE_DOCTRINES, GROUP_ORDERS, UnitFrame, battle(), engineRoot, KINDS, reg() (+5 more)
 
-### Community 126 - "m11-income-projection.test.ts"
-Cohesion: 0.21
-Nodes (9): minimapWarbandMarkers(), map, state, visibility, excludesTribute(), incomeProjectionState(), UNKNOWN_RIVAL_TREASURY, isWarbandVisibleToFaction() (+1 more)
+### Community 128 - "MoveMode"
+Cohesion: 0.50
+Nodes (4): MoveMode, Advance, Flee, Kite
 
-### Community 127 - "m14-voyages.test.ts"
-Cohesion: 0.19
-Nodes (13): UnlockedShipClass, VOYAGE_DESTINATIONS, VOYAGE_PROVISIONS, advance(), depart(), Destination, embarkedAtHold(), harbourTile() (+5 more)
+### Community 129 - "m12-icons.spec.ts"
+Cohesion: 0.50
+Nodes (3): BUTTONS, CAMERA, CHIPS
 
-### Community 130 - ".fromSeed"
-Cohesion: 0.17
-Nodes (9): createBotTurnRng(), SplitMix64, DILEMMA_MIN_GAP_TURNS, holds, map, state, triggersAt(), buildLargeBenchmarkMap() (+1 more)
+### Community 130 - "r8-ui.spec.ts"
+Cohesion: 0.67
+Nodes (3): addReadyBadge(), BAND_BUTTONS, expectOneBandRow()
 
 ## Knowledge Gaps
-- **56 isolated node(s):** `Advance`, `Flee`, `Kite`, `../../tsconfig.base.json`, `Archers` (+51 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 1054 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **9 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **56 isolated node(s):** `raventide-sim-wasm`, `Advance`, `Flee`, `Kite`, `../../tsconfig.base.json` (+51 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 1064 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `vitest` connect `createInitialState` to `m24-renderer-minor.test.ts`, `turnReportLines.ts`, `deployMemory.ts`, `.fromSeed`, `HexMap`, `m10-expeditions.test.ts`, `villages.ts`, `m6-religion-dilemmas.test.ts`, `progression.ts`, `Settlement`, `devServer.ts`, `m8-maps-suite.test.ts`, `worldScene.ts`, `client/package.json`, `App`, `m23-art-style.test.ts`, `classicTwinFjords.ts`, `m17-content.test.ts`, `hexNeighbors`, `warbands.ts`, `react-dom`, `m16-villages.test.ts`, `state/types.ts`, `MapEditorModal.tsx`, `TopBand.tsx`, `TWIN_FJORDS_MAP`, `applyCommand`, `GameSetupScreen.tsx`, `m22-field-attack.test.ts`, `m11b-victory.test.ts`, `SettlementDrawer.tsx`, `mpController.ts`, `deployment.ts`, `BattleModal.tsx`, `package.json`, `m14-unit-unlocks.test.ts`, `m17-bot-battles.test.ts`, `r10-houses-recruit-queue.test.ts`, `m17-truce.test.ts`, `m18-pacing.test.ts`, `worker.test.ts`, `react`, `determinism.test.ts`, `warbandRenderer.ts`, `summaries.ts`, `mpController.ts`, `settlementOverlay.ts`, `turnSync.ts`, `m12-roads.test.ts`, `m10-recruitment.test.ts`, `turnReportHistory.ts`, `FirstTurnGuide.tsx`, `coords.ts`, `m21-battle-board.test.ts`, `m11-income-projection.test.ts`, `m14-voyages.test.ts`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
-- **What connects `Advance`, `Flee`, `Kite` to the rest of the system?**
+- **Why does `vitest` connect `createInitialState` to `minimap.ts`, `DilemmaModal.tsx`, `deployMemory.ts`, `terrainMath.ts`, `m10-expeditions.test.ts`, `reducer.ts`, `progression.ts`, `m9-p2p-sync.test.ts`, `villageView.ts`, `devServer.ts`, `MapDefinition`, `worldScene.ts`, `client/package.json`, `App`, `m23-art-style.test.ts`, `worldProps.ts`, `m17-content.test.ts`, `hexNeighbors`, `warbands.ts`, `voyages.ts`, `siege.ts`, `react`, `hexDistance`, `m6-religion-dilemmas.test.ts`, `m5-progression-xp.test.ts`, `TopBand.tsx`, `TWIN_FJORDS_MAP`, `applyCommand`, `GameSetupScreen.tsx`, `hexNeighbors`, `FactionId`, `economy.ts`, `mpController.ts`, `BattleModal.tsx`, `package.json`, `HexMap`, `warbandLayout.ts`, `m11-income-projection.test.ts`, `m10-expeditions.test.ts`, `buildTurnReportLines`, `worker.test.ts`, `SettlementTabs.tsx`, `warbandRenderer.ts`, `REGIMENT_SPECS`, `summaries.ts`, `mpController.ts`, `.fromSeed`, `m14-seat-symmetry.test.ts`, `turnSync.ts`, `m8-procedural-gen.test.ts`, `turnReportHistory.ts`, `FirstTurnGuide.tsx`, `WarbandPanelTarget.tsx`, `granary-overflow.test.ts`, `m21-battle-board.test.ts`?**
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
+- **Are the 7 inferred relationships involving `App()` (e.g. with `readCameraControlsVisible()` and `.dispose()`) actually correct?**
+  _`App()` has 7 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `raventide-sim-wasm`, `Advance`, `Flee` to the rest of the system?**
   _56 weakly-connected nodes found - possible missing edges._
-- **Should `m24-renderer-minor.test.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07575757575757576 - nodes in this community are weakly interconnected._
-- **Why does `AxialCoord` connect `AxialCoord` to `m24-renderer-minor.test.ts`, `terrainMath.ts`, `index.ts`, `HexMap`, `villages.ts`, `m6-religion-dilemmas.test.ts`, `@playwright/test`, `openBandPanel`, `expeditions.ts`, `worldScene.ts`, `classicTwinFjords.ts`, `m17-content.test.ts`, `hexNeighbors`, `warbands.ts`, `reducer.ts`, `m16-villages.test.ts`, `state/types.ts`, `siege.ts`, `MapEditorModal.tsx`, `applyCommand`, `m22-field-attack.test.ts`, `botPlanner.ts`, `saveCodec.ts`, `warbandRenderer.ts`, `m12-roads.spec.ts`, `settlementOverlay.ts`, `coords.ts`, `m14-voyages.test.ts`?**
-  _High betweenness centrality (0.026) - this node is a cross-community bridge._
-- **Should `turnReportLines.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.13852813852813853 - nodes in this community are weakly interconnected._
-- **Why does `HexMap` connect `HexMap` to `m24-renderer-minor.test.ts`, `.fromSeed`, `terrainMath.ts`, `index.ts`, `proceduralGen.ts`, `villages.ts`, `m6-religion-dilemmas.test.ts`, `progression.ts`, `@playwright/test`, `openBandPanel`, `expeditions.ts`, `m8-maps-suite.test.ts`, `worldScene.ts`, `m23-art-style.test.ts`, `classicTwinFjords.ts`, `m17-content.test.ts`, `warbands.ts`, `reducer.ts`, `m16-villages.test.ts`, `state/types.ts`, `siege.ts`, `TopBand.tsx`, `TWIN_FJORDS_MAP`, `applyCommand`, `GameSetupScreen.tsx`, `m22-field-attack.test.ts`, `m11b-victory.test.ts`, `SettlementDrawer.tsx`, `GameCommand`, `botPlanner.ts`, `createInitialState`, `BotWorkerClient`, `m14-unit-unlocks.test.ts`, `m17-bot-battles.test.ts`, `r10-houses-recruit-queue.test.ts`, `m17-truce.test.ts`, `compareCodeUnits`, `m18-pacing.test.ts`, `warbandRenderer.ts`, `m12-roads.spec.ts`, `settlementOverlay.ts`, `turnSync.ts`, `m12-roads.test.ts`, `m10-recruitment.test.ts`, `FirstTurnGuide.tsx`, `coords.ts`, `m11-income-projection.test.ts`, `m14-voyages.test.ts`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
 - **Should `terrainMath.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.09401709401709402 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06825396825396825 - nodes in this community are weakly interconnected._
+- **Why does `HexMap` connect `HexMap` to `minimap.ts`, `terrainMath.ts`, `index.ts`, `GameState`, `proceduralGen.ts`, `App.tsx`, `villages.ts`, `reducer.ts`, `progression.ts`, `m9-p2p-sync.test.ts`, `villageView.ts`, `openBandPanel`, `expeditions.ts`, `MapDefinition`, `worldScene.ts`, `m23-art-style.test.ts`, `worldProps.ts`, `P2PTurnSyncSession`, `m17-content.test.ts`, `warbands.ts`, `voyages.ts`, `siege.ts`, `hexDistance`, `m6-religion-dilemmas.test.ts`, `m5-progression-xp.test.ts`, `TopBand.tsx`, `TWIN_FJORDS_MAP`, `applyCommand`, `GameSetupScreen.tsx`, `hexNeighbors`, `FactionId`, `economy.ts`, `@playwright/test`, `botWorker.ts`, `createInitialState`, `m11-income-projection.test.ts`, `m10-expeditions.test.ts`, `BotWorkerClient`, `warbandRenderer.ts`, `helpers.ts`, `.fromSeed`, `m14-seat-symmetry.test.ts`, `turnSync.ts`, `m8-procedural-gen.test.ts`, `FirstTurnGuide.tsx`, `granary-overflow.test.ts`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Should `index.ts` be split into smaller, more focused modules?**
+  _Cohesion score 0.050156739811912224 - nodes in this community are weakly interconnected._
+- **Why does `FactionId` connect `FactionId` to `index.ts`, `GameState`, `App.tsx`, `villages.ts`, `reducer.ts`, `m9-p2p-sync.test.ts`, `MultiplayerController`, `villageView.ts`, `expeditions.ts`, `worldScene.ts`, `m23-art-style.test.ts`, `P2PTurnSyncSession`, `voyages.ts`, `siege.ts`, `m6-religion-dilemmas.test.ts`, `TWIN_FJORDS_MAP`, `economy.ts`, `AxialCoord`, `HexMap`, `createInitialState`, `m11-income-projection.test.ts`, `UnitSummary.tsx`, `compareCodeUnits`, `warbandRenderer.ts`, `summaries.ts`, `mpController.ts`, `turnSync.ts`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
