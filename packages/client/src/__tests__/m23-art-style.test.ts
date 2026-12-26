@@ -151,26 +151,29 @@ describe("atmosphere", () => {
 
   it("spends the smoke cap on own halls first, then on halls near the camera", () => {
     const atmosphere = createAtmosphere(field);
-    const tiles = hexMap.tiles.slice(0, MAX_SMOKE_SOURCES + 10);
-    const own = tiles[tiles.length - 1]!;
-    const near = tiles[tiles.length - 2]!;
     const center = (t: { q: number; r: number }): [number, number] => {
       const i = hexMap.getTileIndex(t.q, t.r);
       return [field.tileCenters[i * 3]!, field.tileCenters[i * 3 + 2]!];
     };
-    atmosphere.update(1, ...center(near), false);
+    const tiles = hexMap.tiles.slice(0, MAX_SMOKE_SOURCES + 10);
+    const target = center(tiles[0]!);
+    const distance = (t: { q: number; r: number }): number =>
+      Math.hypot(center(t)[0] - target[0], center(t)[1] - target[1]);
+    const byDistance = [...tiles].sort((a, b) => distance(a) - distance(b));
+    const own = byDistance[byDistance.length - 1]!;
+    atmosphere.update(1, ...target, false);
     atmosphere.sync(
       tiles.map((t) => hall(`s${t.q},${t.r}`, t === own ? "clan-bjorn" : "clan-astrid", t)),
       "clan-bjorn",
       null
     );
     const positions = child(atmosphere.group, "smoke").geometry.getAttribute("position");
-    const smoked = Array.from({ length: MAX_SMOKE_SOURCES }, (_, n) => [
-      positions.getX(n * SMOKE_PUFFS),
-      positions.getZ(n * SMOKE_PUFFS)
-    ]);
-    expect(smoked).toContainEqual(center(own));
-    expect(smoked).toContainEqual(center(near));
+    const key = (x: number, z: number): string => `${x.toFixed(3)},${z.toFixed(3)}`;
+    const smoked = Array.from({ length: MAX_SMOKE_SOURCES }, (_, n) =>
+      key(positions.getX(n * SMOKE_PUFFS), positions.getZ(n * SMOKE_PUFFS))
+    );
+    const expected = [own, ...byDistance.slice(0, MAX_SMOKE_SOURCES - 1)].map((t) => key(...center(t)));
+    expect([...smoked].sort()).toEqual(expected.sort());
     atmosphere.dispose();
   });
 
