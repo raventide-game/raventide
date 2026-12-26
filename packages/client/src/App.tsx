@@ -1616,7 +1616,7 @@ export function App() {
 
   const unitePartners = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
-    return gameState.warbands
+    return orderState.warbands
       .filter(
         (w) =>
           w.id !== activeWarband.id &&
@@ -3889,7 +3889,7 @@ export function App() {
                             title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                           >
-                            +Tower ({formatCost(towerSpec.cost)})
+                            +Tower <CostList cost={towerSpec.cost} have={humanFaction?.treasury} />
                           </button>
                           <button
                             type="button"
@@ -4640,7 +4640,12 @@ export function App() {
             })()}
             </SessionSection>
             {activeWarband.factionId === activeFactionId && (
-            <PanelSection id="exchange" title="Split / Exchange" open={exchangeOpen} onOpenChange={setExchangeOpen}>
+            <PanelSection id="exchange" title="Split / Exchange" open={exchangeOpen}
+              onOpenChange={(open) => {
+                setExchangeOpen(open);
+                if (!open) setReorganiseSelection(null);
+              }}
+            >
               <div className="hud-reorganise" data-testid="warband-reorganise">
                 {activeReorganiseBlock === undefined && <div className="hud-muted">Tick regiments under Units, then split or send them.</div>}
                 {activeReorganiseBlock !== undefined ? (
@@ -4828,6 +4833,21 @@ export function App() {
           </div>
         )}
 
+        <div className="hud-section-label">Route Preview (Shift+Click)</div>
+        <div className="hud-chip-row">
+          {MOVEMENT_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`hud-chip ${movementMode === m.id ? "active" : ""}`}
+              data-testid={`mode-${m.id}`}
+              onClick={() => setMovementMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
         <div className="hud-path-box" data-testid="path-summary">
           {pathResult ? (
             pathResult.found ? (
@@ -4955,21 +4975,6 @@ export function App() {
         )}
         </>
         )}
-
-        <div className="hud-section-label">Route Preview (Shift+Click)</div>
-        <div className="hud-chip-row">
-          {MOVEMENT_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`hud-chip ${movementMode === m.id ? "active" : ""}`}
-              data-testid={`mode-${m.id}`}
-              onClick={() => setMovementMode(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
 
         {hoveredTile && (
           <div className="hud-hover-line" data-testid="hover-hex">

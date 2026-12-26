@@ -37,6 +37,36 @@ test("panel sections start compact and remember their state", async ({ page }) =
   await expect(page.getByTestId("preview-rival-route-btn")).toHaveCount(0);
 });
 
+test("the movement mode stays reachable while the Hex Inspector is closed", async ({ page }) => {
+  await startDefaultGame(page);
+  await selectHird(page);
+  await expect(page.getByTestId("panel-section-inspector")).not.toHaveAttribute("open", "");
+  await expect(page.getByTestId("mode-land")).toBeVisible();
+});
+
+test("closing Split / Exchange drops the regiment selection", async ({ page }) => {
+  await startDefaultGame(page);
+  await selectHird(page);
+  const summary = page.getByTestId("panel-section-exchange").locator("summary");
+  const box = page.locator("[data-testid^='regiment-select-']").first();
+  await summary.click();
+  await box.check();
+  await summary.click();
+  await expect(box).toHaveCount(0);
+  await summary.click();
+  await expect(box).not.toBeChecked();
+});
+
+test("a touch press shows the target highlight", async ({ page }) => {
+  await startDefaultGame(page);
+  await selectHird(page);
+  const target = page.getByTestId("unite-with-clan-bjorn-scout").locator("..");
+  await target.dispatchEvent("pointerdown", { pointerType: "touch" });
+  expect(await highlight(page)).not.toBeNull();
+  await target.dispatchEvent("pointerout", { pointerType: "touch" });
+  expect(await highlight(page)).toBeNull();
+});
+
 test("unites two warbands, highlights the partner and can be undone", async ({ page }) => {
   await startDefaultGame(page);
   await selectHird(page);

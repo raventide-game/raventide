@@ -36,6 +36,8 @@ This document describes the game rules and the architecture. Keep it in line wit
 - **Right Panel**: the panel shows the selected warband or hex.
   - The warband name, movement and status always show.
   - The sections *Units*, *Actions* and *Orders* are open at first. The sections *Split / Exchange*, *Details* and *Hex Inspector* are closed at first.
+  - The movement mode buttons stay above the route summary when the *Hex Inspector* is closed.
+  - If you close *Split / Exchange*, the game clears the regiment selection.
   - Click a section title to open or close it. The browser remembers the choice for the session.
   - Each regiment row shows its men and its XP inside the current rank, for example `Rank 2 · 12/150 XP`. A regiment at the top rank shows `Max rank`. Hover or focus the row to read all values.
   - Each attack, siege, pillage, raid and unite button names its target. Hover or focus the button to mark the target on the map.
