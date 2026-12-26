@@ -32,6 +32,7 @@ This document describes the game rules and the architecture. Keep it in line wit
     - Enter or Space on a focused button activates the button, not the cursor. An arrow step removes the focus from a button, so Enter after the step plans the route.
   - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Single-player saves and auto-saves keep the active order. A loaded order stays only if its warband still exists and belongs to the player. A new game clears the order.
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
+  - **Destination list**: the list offers only holds and villages on explored hexes. With fog of war off, all hexes count as explored.
 - **Right Panel**: the panel shows the selected warband or hex.
   - The warband name, movement and status always show.
   - The sections *Units*, *Actions* and *Orders* are open at first. The sections *Split / Exchange*, *Details* and *Hex Inspector* are closed at first.
@@ -42,8 +43,12 @@ This document describes the game rules and the architecture. Keep it in line wit
   - *Resource chips* show Timber, Iron, Stone, Silver, thralls, Renown, victory progress and research. If the screen is 1320 px wide or less, one chip replaces the victory and research chips. With a mouse, hover or focus opens the chip tooltip. On touch, a tap toggles it. Click, Enter or Space toggles the tooltip. Escape closes an open tooltip and does not reach the map. Each chip has a description for screen readers. The victory chip shows the renown and the renown target. If Saga of Renown is off, it shows only the renown. If no victory path is on, the victory tooltip and description say so.
   - *Buttons* open Save / Load, Army, Holds, Progression, Faith, Diplomacy and Settings. Undo and End turn are also in the band. If the screen is 1280 px wide or more, each button shows a text label. On smaller screens, the buttons show icons only. If the screen is 780 px to 1279 px wide, the band has two rows: chips and buttons, then turn and End turn. The tooltip and the accessible name always give the full name, for example the chosen faith.
   - *Phone layout*: if the screen is less than 780 px wide, the band has three rows: chips, turn and End turn, buttons. The buttons stay in one row down to a width of 320 px. If the screen is less than 320 px wide, the buttons can wrap to a second row. On a touch screen less than 320 px wide, they wrap and the band is 188 px high. On touch screens, touch targets are at least 44 px high and the band buttons are at least 44 px wide. If a touch screen is less than 360 px wide, the band buttons are at least 40 px wide.
-- **Settings Menu**: the menu sets the hex grid, the fog of war display, the camera buttons and the music. It also opens the Main Menu, Multiplayer, the Tactical Battle Simulator and the Map Editor.
+- **Settings Menu**: the menu sets the hex grid, the camera buttons and the music. It also opens the Main Menu, Multiplayer, the Tactical Battle Simulator and the Map Editor.
   - *Debug section*: this section shows the WASM and WebGL status, fog counts and the `stateHash`. It is hidden by default. It shows only in a dev build, with the `?debug` URL parameter, or after a WebGL or WASM load error.
+- **Turn Report**: the report opens at the bottom right after the player ends a turn.
+  - The *Turn report* button below the top band opens the latest report again.
+  - *Previous* and *Next* show the reports of earlier turns. The label shows the turn number. The buttons are disabled at the two ends.
+  - The game keeps the last 50 reports. A new match or a loaded save clears them.
 - **Minimap**: the minimap is in the bottom-left corner. It shows explored terrain, territory colours, settlements, villages and the camera view. Click or tap the minimap to move the camera.
 - **First-Turn Guide**: the guide lists three steps on turn 1. It closes after turn 1 or when the player presses *Got it*. The browser remembers *Got it*.
   - The guide is in the bottom-right corner. If no panel is open, the Army and Holds buttons have a highlight ring.
@@ -223,6 +228,8 @@ This document describes the game rules and the architecture. Keep it in line wit
    - Unlocks concrete hardware: Ships (*Coastal Boat → Karve → Knarr → Drakkar*), Metallurgy (*Wood/Bone → Bog Iron → Steel → Mail & Dane Axes*), Engineering (*Palisades → Rams/Towers → Stone Keeps*), Agriculture & Navigation (*Iron Plow, Sunstone, Herbal Medicine*).
 3. **Equipment Progression**: Early units use primitive gear and coastal boats; unlocking and forging better tiers upgrades unit stats and unlocks elite classes (*Huskarls*, *Berserkers*, *Heavy Archers*, *Drakkar Fleets*).
 
+**Tree screen**: each card has the height of the tallest card in the tree. No card cuts off its text. The tree area scrolls in both directions.
+
 ### 3.4 Experience, Training Cap & Inactivity Decay
 - **Soldier Experience (Regiment Ranks 1–5)**:
   - XP Thresholds (configurable constants): `Rank 1: 0`, `Rank 2: 100`, `Rank 3: 250`, `Rank 4: 450`, `Rank 5: 700` (max `850`).
@@ -306,6 +313,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - Sea ice: no voyage and no expedition can depart that month.
 - Hard frost: each settlement without a Granary loses 15% of its food. Besieged settlements keep their food.
 
+- **Fog setting**: the player sets fog of war on or off when a match starts. The default is on. The host sets it for a multiplayer match. Saves keep it. It cannot change during a match.
 - **3-Tier Visibility**:
   1. `UNEXPLORED` (black/dark shroud)
   2. `FOG` (terrain & static settlements dimmed; armies hidden)
