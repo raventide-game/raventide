@@ -127,7 +127,8 @@ import {
   mountWorldScene,
   type CameraViewState,
   type HexGridMode,
-  type WorldSceneHandle
+  type WorldSceneHandle,
+  ownsActivationKeys
 } from "./renderer/worldScene";
 import { cycleHexGridMode } from "./renderer/terrainMath";
 import {
@@ -3153,25 +3154,23 @@ export function App() {
 
   useEffect(() => {
     if (targetTile === null) return;
+    const modalOpen =
+      openSettlementId !== null ||
+      progressionModalOpen ||
+      religionModalOpen ||
+      dilemmaModalOpen ||
+      diplomacyModalOpen ||
+      mapEditorModalOpen ||
+      multiplayerModalOpen ||
+      battleModalOpen;
     const onKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "Escape") {
-        if (
-          openSettlementId !== null ||
-          progressionModalOpen ||
-          religionModalOpen ||
-          dilemmaModalOpen ||
-          diplomacyModalOpen ||
-          mapEditorModalOpen ||
-          multiplayerModalOpen ||
-          battleModalOpen
-        ) {
-          return;
-        }
+        if (modalOpen) return;
         setTargetTile(null);
         if (activeWarband) sceneRef.current?.setKeyboardCursor(activeWarband.coord);
         return;
       }
-      if (ev.key !== "Enter" || !marchPlan || ev.target instanceof HTMLButtonElement) return;
+      if (ev.key !== "Enter" || !marchPlan || modalOpen || ownsActivationKeys(ev.target)) return;
       const cursor = sceneRef.current?.getKeyboardCursor() ?? null;
       if (cursor && cursor.q === targetTile.q && cursor.r === targetTile.r) {
         ev.preventDefault();

@@ -36,7 +36,7 @@ test("arrow keys pan the camera on a single tap when no warband cursor is active
   await expect.poll(() => readCameraLabel(page)).not.toBe(before);
 });
 
-test("Enter on a focusable non-button element does not plan a march", async ({ page }) => {
+test("Enter on a focusable non-button element neither plans nor confirms a march", async ({ page }) => {
   await startDefaultGame(page);
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
@@ -46,9 +46,15 @@ test("Enter on a focusable non-button element does not plan a march", async ({ p
   await page.getByTestId("warband-name").focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  await expect(page.getByTestId("march-warband-btn")).not.toHaveText("Confirm march");
+  await expect(page.getByTestId("march-plan-summary")).toHaveCount(0);
 
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.getByTestId("band-panel-heading").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+
+  await page.getByTestId("warband-name").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
 });

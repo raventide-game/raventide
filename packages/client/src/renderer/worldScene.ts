@@ -216,6 +216,13 @@ function createConformingHexRing(
   return { mesh, geometry, material, updateForCoord };
 }
 
+export function ownsActivationKeys(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.closest('button, a, select, summary, [contenteditable], [tabindex]:not([tabindex^="-"])') !== null
+  );
+}
+
 export function mountWorldScene(
   container: HTMLElement,
   hexMap: HexMap,
@@ -890,13 +897,13 @@ export function mountWorldScene(
         return;
       }
       const k = ev.key.toLowerCase();
-      if ((k === "enter" || k === " ") && ev.target instanceof HTMLElement && ev.target.closest("button, a, select, summary, [contenteditable], [tabindex]")) {
+      if ((k === "enter" || k === " ") && ownsActivationKeys(ev.target)) {
         return;
       }
       const cursorDirection = CURSOR_KEY_DIRECTIONS[k];
       if (keyboardCursor !== null && cursorDirection !== undefined) {
         ev.preventDefault();
-        if (ev.target instanceof HTMLButtonElement) ev.target.blur();
+        if (ownsActivationKeys(ev.target)) (ev.target as HTMLElement).blur();
         stepKeyboardCursor(cursorDirection);
         wakeRenderLoop();
       } else if (keyboardCursor !== null && k === "enter") {
