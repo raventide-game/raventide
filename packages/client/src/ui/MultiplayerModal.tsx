@@ -710,16 +710,19 @@ export function MultiplayerModal({
                       />
                     </div>
 
-                    <label className="setup-fog-option">
-                      <input
-                        type="checkbox"
-                        data-testid="mp-fog-of-war"
-                        checked={fogOfWar}
-                        disabled={!snapshot.isLocalCoordinator}
-                        onChange={(ev) => setFogOfWar(ev.target.checked)}
-                      />
-                      Fog of war
-                    </label>
+                    {snapshot.isLocalCoordinator ? (
+                      <label className="setup-fog-option">
+                        <input
+                          type="checkbox"
+                          data-testid="mp-fog-of-war"
+                          checked={fogOfWar}
+                          onChange={(ev) => setFogOfWar(ev.target.checked)}
+                        />
+                        Fog of war
+                      </label>
+                    ) : (
+                      <p className="hud-muted">Fog of war: set by host</p>
+                    )}
                   </div>
 
                   {!snapshot.isLocalCoordinator ? (
