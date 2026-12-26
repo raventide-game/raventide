@@ -1480,6 +1480,7 @@ export function App() {
     }
     return sim;
   }, [isMpMatch, gameState, mpQueuedCommands, hexMap]);
+  const orderTreasury = (orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction)?.treasury;
 
   const openSettlement = useMemo(
     () =>
@@ -1503,8 +1504,8 @@ export function App() {
     if (!activeWarband || activeWarband.factionId !== activeFactionId || !activeWarband.embarked) {
       return [];
     }
-    return listRaidOptions(gameState, hexMap, activeWarband);
-  }, [activeWarband, activeFactionId, gameState, hexMap]);
+    return listRaidOptions(gameState, hexMap, activeWarband, fogEnabled ? playerVisibility.tiers : undefined);
+  }, [activeWarband, activeFactionId, gameState, hexMap, fogEnabled, playerVisibility]);
 
   const villageNearWarband = useMemo(() => {
     if (!activeWarband) return null;
@@ -1616,12 +1617,13 @@ export function App() {
 
   const unitePartners = useMemo(() => {
     if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
+    const from = orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband;
     return orderState.warbands
       .filter(
         (w) =>
           w.id !== activeWarband.id &&
           w.factionId === activeFactionId &&
-          hexDistance(w.coord, activeWarband.coord) <= 1
+          hexDistance(w.coord, from.coord) <= 1
       )
       .map((partner) => {
         const command: GameCommand = {
@@ -3829,11 +3831,11 @@ export function App() {
                   const canBuildRam =
                     humanFaction !== null &&
                     sg.rams < ramSpec.maxCount &&
-                    canAfford(humanFaction.treasury, ramSpec.cost);
+                    orderTreasury !== undefined && canAfford(orderTreasury, ramSpec.cost);
                   const canBuildTower =
                     humanFaction !== null &&
                     sg.towers < towerSpec.maxCount &&
-                    canAfford(humanFaction.treasury, towerSpec.cost);
+                    orderTreasury !== undefined && canAfford(orderTreasury, towerSpec.cost);
                   const besiegerWb = gameState.warbands.find((w) => w.id === sg.besiegerWarbandId);
                   const assaultedThisTurn =
                     target !== undefined && target.lastAssaultedTurn === gameState.turn;
@@ -3875,7 +3877,7 @@ export function App() {
                             title={`Cost: ${formatCost(ramSpec.cost)} (-${ramSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "RAM")}
                           >
-                            +Ram <CostList cost={ramSpec.cost} have={humanFaction?.treasury} />
+                            +Ram <CostList cost={ramSpec.cost} have={orderTreasury} />
                           </button>
                           <button
                             type="button"
@@ -3889,7 +3891,7 @@ export function App() {
                             title={`Cost: ${formatCost(towerSpec.cost)} (-${towerSpec.fortReductionPct + siegeCraftBonus}% fort)`}
                             onClick={() => handleBuildSiegeEquipment(sg.id, "TOWER")}
                           >
-                            +Tower <CostList cost={towerSpec.cost} have={humanFaction?.treasury} />
+                            +Tower <CostList cost={towerSpec.cost} have={orderTreasury} />
                           </button>
                           <button
                             type="button"
@@ -4542,7 +4544,7 @@ export function App() {
                       </select>
                       {selectedRaid && (
                         <div className="hud-muted" data-testid="raid-hint">
-                          {`Expected loot ~${selectedRaid.lootEstimate} Silver · repel risk ${selectedRaid.repelPct}%`}
+                          {`Loot up to ${selectedRaid.lootCap} Silver · repel risk ${selectedRaid.repelPct}%`}
                         </div>
                       )}
                       <div className="hud-chip-row">
@@ -5111,7 +5113,7 @@ export function App() {
       {openSettlement && humanFaction && (
         <SettlementDrawer
           settlement={orderState.settlements.find((s) => s.id === openSettlement.id) ?? openSettlement}
-          treasury={(orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction).treasury}
+          treasury={orderTreasury ?? humanFaction.treasury}
           faction={humanFaction}
           diplomaticRelations={activeDiplomaticRelations}
           season={gameState.season}
