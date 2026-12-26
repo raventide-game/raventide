@@ -68,6 +68,7 @@ export interface RaidOption {
   readonly seaDistance: number;
   readonly repelPct: number;
   readonly lootEstimate: number;
+  readonly lootCap: number;
 }
 
 export interface SeaNode {
@@ -197,11 +198,17 @@ function findRaidOption(
     lootEstimate: victim
       ? Math.min(victim.treasury.silver, computePillageBaseLoot(settlement)) +
         Math.min(10, settlement.food)
-      : Math.min(10, settlement.food)
+      : Math.min(10, settlement.food),
+    lootCap: computePillageBaseLoot(settlement) + 10
   };
 }
 
-export function listRaidOptions(state: GameState, map: HexMap, warband: Warband): RaidOption[] {
+export function listRaidOptions(
+  state: GameState,
+  map: HexMap,
+  warband: Warband,
+  visibilityTiers?: ArrayLike<number>
+): RaidOption[] {
   const view = viewOfState(state, map);
   const faction = view.factionMap.get(warband.factionId);
   if (!faction || !warband.embarked || warband.expedition) {
@@ -210,6 +217,7 @@ export function listRaidOptions(state: GameState, map: HexMap, warband: Warband)
   const reach = computeSeaReach(view.map, warband.coord, getExpeditionRange(faction, view.season));
   const options: RaidOption[] = [];
   for (const settlement of view.settlements) {
+    if (visibilityTiers && !visibilityTiers[map.getTileIndex(settlement.coord.q, settlement.coord.r)]) continue;
     const option = findRaidOption(view, warband, settlement, reach);
     if (typeof option !== "string") options.push(option);
   }

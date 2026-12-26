@@ -538,3 +538,30 @@ describe("M10 expedition reach hints", () => {
     expect(nextExpeditionShipClass("DRAKKAR")).toBeNull();
   });
 });
+
+describe("R10 raid options: hidden information", () => {
+  it("omits holds on unexplored tiles when tiers are given", () => {
+    const { state, targetId } = raidSetup();
+    const raider = warbandOf(state, BJORN_HIRD);
+    const target = state.settlements.find((s) => s.id === targetId)!;
+    const tiers = new Uint8Array(twinFjords.tiles.length).fill(1);
+    tiers[twinFjords.getTileIndex(target.coord.q, target.coord.r)] = 0;
+    expect(listRaidOptions(state, twinFjords, raider, tiers).map((o) => o.settlementId)).not.toContain(targetId);
+    tiers.fill(1);
+    expect(listRaidOptions(state, twinFjords, raider, tiers).map((o) => o.settlementId)).toContain(targetId);
+  });
+
+  it("gives a loot cap that does not depend on the victim treasury", () => {
+    const { state, targetId } = raidSetup();
+    const capOf = (silver: number) => {
+      const s = {
+        ...state,
+        factions: state.factions.map((f) => (f.id === ASTRID ? { ...f, treasury: { ...f.treasury, silver } } : f))
+      };
+      return listRaidOptions(s, twinFjords, warbandOf(s, BJORN_HIRD)).find((o) => o.settlementId === targetId)!
+        .lootCap;
+    };
+    expect(capOf(0)).toBeGreaterThan(0);
+    expect(capOf(0)).toBe(capOf(5000));
+  });
+});
