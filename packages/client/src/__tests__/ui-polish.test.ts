@@ -149,6 +149,24 @@ describe("progression cards", () => {
     expect(html).toContain(">Unlocked<");
     expect(html).not.toContain("Owned");
   });
+
+  it("lets keyboard users scroll the tree and names why a card is locked", () => {
+    const p1 = state.factions.find((f) => f.id === "p1")!;
+    const html = renderToStaticMarkup(
+      createElement(ProgressionModal, {
+        faction: p1,
+        settlements: state.settlements,
+        monthInSeason: 1,
+        onUnlockTradition: () => {},
+        onUnlockScience: () => {},
+        onClose: () => {}
+      })
+    );
+    expect(html).toMatch(/<div class="tree-canvas-scroll"[^>]*tabindex="0"/);
+    const describedBy = [...html.matchAll(/<button[^>]*disabled=""[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]!);
+    expect(describedBy.length).toBeGreaterThan(0);
+    for (const id of describedBy) expect(html).toMatch(new RegExp(`id="${id}"[^>]*>Requires `));
+  });
 });
 
 describe("setup and holds", () => {

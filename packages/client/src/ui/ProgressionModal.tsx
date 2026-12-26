@@ -633,6 +633,7 @@ export function ProgressionModal({
           <div
             className="tree-canvas-scroll"
             role="tabpanel"
+            tabIndex={0}
             id={`tree-panel-${activeTreeSpec.id}`}
             aria-labelledby={`tree-tab-${activeTreeSpec.id}`}
             data-testid={activeTab === "tradition" ? "tradition-tree-grid" : "science-tree-grid"}
@@ -763,6 +764,7 @@ export function ProgressionModal({
                         data-testid={`unlock-${node.kind}-${node.id}`}
                         disabled={!node.prereqsMet || !node.canAfford}
                         title={node.disabledReason}
+                        aria-describedby={node.disabledReason ? `${node.kind}-reason-${node.id}` : undefined}
                         onClick={() =>
                           node.kind === "tradition"
                             ? onUnlockTradition(node.id as TraditionId)
@@ -771,6 +773,11 @@ export function ProgressionModal({
                       >
                         {node.kind === "tradition" ? "Unlock" : "Research"}
                       </button>
+                    )}
+                    {node.disabledReason && (
+                      <span className="visually-hidden" id={`${node.kind}-reason-${node.id}`}>
+                        {node.disabledReason}
+                      </span>
                     )}
                   </div>
                 </div>
