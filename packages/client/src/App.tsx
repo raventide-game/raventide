@@ -150,6 +150,7 @@ import { resetSettlementTab } from "./ui/SettlementTabs";
 import { closeTurnReport, EMPTY_TURN_REPORT_LOG, recordTurnReport } from "./ui/turnReportHistory";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import { listMarchDestinations, marchTargetFor } from "./ui/marchDestinations";
+import { queuedOrderBlock, viewerState } from "./ui/orderQueue";
 import {
   buildNextHint,
   buildProvisionLines,
@@ -319,16 +320,6 @@ const SPLIT_DIRECTIONS = [
   { name: "north-west", arrow: "↖" },
   { name: "north-east", arrow: "↗" }
 ] as const;
-
-function queuedOrderBlock(state: GameState, queue: readonly GameCommand[], hexMap: HexMap): string | undefined {
-  let sim = state;
-  try {
-    for (const command of orderTurnCommands(queue)) sim = applyCommand(sim, command, hexMap).state;
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
-  }
-  return undefined;
-}
 
 function warbandReorganiseBlock(state: GameState, warband: Warband): string | undefined {
   if (warband.embarked) return "Embarked warbands cannot reorganise";
@@ -578,15 +569,11 @@ export function App() {
     sceneRef.current?.setKeyboardCursor(keyboardCursorCoord);
   }, [activeWarband?.id, activeWarband?.coord.q, activeWarband?.coord.r, activeFactionId]);
 
-  const visibleWarbands = useMemo(
-    () =>
-      fogEnabled
-        ? gameState.warbands.filter((wb) =>
-            isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility)
-          )
-        : gameState.warbands,
-    [fogEnabled, gameState.warbands, hexMap, playerVisibility, activeFactionId]
+  const seenState = useMemo(
+    () => (fogEnabled ? viewerState(gameState, hexMap, activeFactionId, playerVisibility) : gameState),
+    [fogEnabled, gameState, hexMap, playerVisibility, activeFactionId]
   );
+  const visibleWarbands = seenState.warbands;
 
   const hostileSettlements = useMemo(
     () => gameState.settlements.filter((s) => s.factionId !== activeFactionId),
@@ -794,7 +781,7 @@ export function App() {
         };
       }
       const nextQueue = [...mpQueuedCommandsRef.current, command];
-      const queueBlock = queuedOrderBlock(gameState, nextQueue, hexMap);
+      const queueBlock = queuedOrderBlock(seenState, nextQueue, hexMap);
       if (queueBlock !== undefined) {
         return { ok: false, message: queueBlock };
       }
@@ -806,7 +793,7 @@ export function App() {
       localIsConnectedHuman,
       mpSnapshot.localCommittedThisTurn,
       mpSnapshot.session,
-      gameState,
+      seenState,
       hexMap,
       setMpQueuedCommandsSynced
     ]
@@ -1464,7 +1451,7 @@ export function App() {
 
   const [reorganiseState, orderState] = useMemo(() => {
     if (!isMpMatch) return [gameState, gameState];
-    let sim = gameState;
+    let sim = seenState;
     let reorganiseSim: GameState | undefined;
     for (const command of orderTurnCommands(mpQueuedCommands)) {
       if (reorganiseSim === undefined && commandPhase(command) > 1) reorganiseSim = sim;
@@ -1475,11 +1462,10 @@ export function App() {
       }
     }
     return [reorganiseSim ?? sim, sim];
-  }, [isMpMatch, gameState, mpQueuedCommands, hexMap]);
+  }, [isMpMatch, gameState, seenState, mpQueuedCommands, hexMap]);
   const orderTreasury = (orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction)?.treasury;
   const candidateBlock = useMemo(() => {
     const queue = isMpMatch ? mpQueuedCommands : [];
-    const seenState = { ...gameState, warbands: visibleWarbands };
     const base = queue.length > 0 && queuedOrderBlock(seenState, queue, hexMap) !== undefined ? [] : queue;
     const cache = new Map<string, string | undefined>();
     return (command: GameCommand): string | undefined => {
@@ -1487,7 +1473,7 @@ export function App() {
       if (!cache.has(key)) cache.set(key, queuedOrderBlock(seenState, [...base, command], hexMap));
       return cache.get(key);
     };
-  }, [isMpMatch, gameState, visibleWarbands, mpQueuedCommands, hexMap]);
+  }, [isMpMatch, seenState, mpQueuedCommands, hexMap]);
   const plannedWarband = activeWarband ? reorganiseState.warbands.find((w) => w.id === activeWarband.id) : undefined;
   const activeReorganiseBlock =
     activeWarband && activeWarband.factionId === activeFactionId
