@@ -8,6 +8,7 @@ import {
   computeFactionTrainingSpeedBonus
 } from "./progression.js";
 import type { SiegeState } from "./siege.js";
+import { computeLordTrainingXpBonus } from "./lords.js";
 import { MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 export type RegimentRank = 1 | 2 | 3 | 4 | 5;
@@ -157,7 +158,8 @@ export function getWarbandTrainingStatus(
   settlements: readonly Settlement[],
   sieges: readonly SiegeState[] = []
 ): WarbandTrainingStatus {
-  const drillBonus = computeFactionTrainingSpeedBonus(faction);
+  const drillBonus =
+    computeFactionTrainingSpeedBonus(faction) + computeLordTrainingXpBonus(warband.commander);
 
   // Check if stationed inside an unbesieged friendly settlement with a Training Yard / Mead Hall
   if (!warband.embarked) {

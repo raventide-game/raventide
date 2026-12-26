@@ -40,11 +40,21 @@ import {
 } from "./diplomacy.js";
 import { canBuildFaithBuilding, computeReligionThrallOutputBonusPct } from "./religion.js";
 import {
+  awardLordXp,
+  computeLordRaidLootBonusPct,
+  computeLordReplenishmentBonusPct,
+  computeLordWinterAttritionReliefPct,
+  LORD_XP_AWARDS
+} from "./lords.js";
+import {
   computeWarbandMaxMp,
+  computeWarbandUpkeepSilver,
+  getWarbandStance,
   MAX_REGIMENTS_PER_WARBAND,
   RECRUIT_GEAR_PER_BUILDING_TIER,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
+  WARBAND_STANCE_SPECS,
   type RecruitableRegimentKind,
   type Regiment,
   type RegimentRecruitSpec,
@@ -1789,8 +1799,8 @@ export function pillageSettlement(
   if (warband.factionId !== faction.id) {
     throw new Error(`Warband ${warband.id} not owned by faction ${faction.id}`);
   }
-  if (warband.fieldDrill) {
-    throw new Error(`Cannot pillage with ${warband.name} while Field Drill is active`);
+  if (warband.fieldDrill || getWarbandStance(warband) === "FORCED_MARCH" || getWarbandStance(warband) === "ENCAMP") {
+    throw new Error(`Cannot pillage with ${warband.name} in its current stance`);
   }
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot pillage a settlement directly");
@@ -1836,7 +1846,8 @@ export function applyPillageLoot(
     ? Math.min(victimFaction.treasury.silver, baseLoot)
     : 0;
   const localPlunder = Math.min(10, settlement.food);
-  const lootBonusPct = 100 + computeFactionRaidLootBonusPct(faction);
+  const lootBonusPct =
+    100 + computeFactionRaidLootBonusPct(faction) + computeLordRaidLootBonusPct(warband.commander);
   const silverLooted = Math.floor(((stolenFromTreasury + localPlunder) * lootBonusPct) / 100);
   const combatRenownBonusPct = computeFactionCombatRenownBonusPct(faction);
   const basePillageRenown = 5;
@@ -1862,6 +1873,9 @@ export function applyPillageLoot(
       }
     : undefined;
 
+  const nextCommander = warband.commander
+    ? awardLordXp(warband.commander, LORD_XP_AWARDS.VILLAGE_OR_PILLAGE).lord
+    : undefined;
   return {
     faction: {
       ...faction,
@@ -1881,6 +1895,7 @@ export function applyPillageLoot(
     ...(nextVictimFaction ? { victimFaction: nextVictimFaction } : {}),
     warband: {
       ...warband,
+      ...(nextCommander ? { commander: nextCommander } : {}),
       remainingMp: 0
     },
     settlement: {
@@ -2271,23 +2286,51 @@ export function resolveEconomyAndSeasonTurn(
     }
   }
 
-  // Apply winter attrition to warbands stationed outside friendly settlements & replenish seasonal MP
+  // Deduct army upkeep for evolved/elite regiments (Tier I levies have 0 upkeep)
+  for (const wb of warbands) {
+    const wbFaction = factionMap.get(wb.factionId);
+    if (!wbFaction) continue;
+    const upkeep = computeWarbandUpkeepSilver(wb);
+    if (upkeep > 0) {
+      factionMap.set(wbFaction.id, {
+        ...wbFaction,
+        treasury: {
+          ...wbFaction.treasury,
+          silver: Math.max(0, wbFaction.treasury.silver - upkeep)
+        }
+      });
+    }
+  }
+
+  // Apply winter attrition, casualty replenishment, Lord passive XP, and stance-aware seasonal MP
   const resolvingMod = SEASON_MODIFIERS[resolvingSeason];
   const nextWarbands: Warband[] = [];
   const winterLosses = new Map<string, { men: number; warbands: number }>();
 
   for (const wb of warbands) {
     const wbFaction = factionMap.get(wb.factionId);
-    const sheltered = nextSettlements.some(
+    const stance = getWarbandStance(wb);
+    const stanceSpec = WARBAND_STANCE_SPECS[stance];
+    const nearbyFriendlyHold = nextSettlements.find(
       (s) =>
         s.factionId === wb.factionId &&
-        s.coord.q === wb.coord.q &&
-        s.coord.r === wb.coord.r
+        !(siegesBySettlement?.has(s.id) ?? false) &&
+        hexDistance(s.coord, wb.coord) <= 1
     );
+    const sheltered =
+      stanceSpec.winterAttritionImmune ||
+      nextSettlements.some(
+        (s) =>
+          s.factionId === wb.factionId &&
+          s.coord.q === wb.coord.q &&
+          s.coord.r === wb.coord.r
+      );
 
-    const attritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
+    const factionAttritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
+    const lordReliefPct = computeLordWinterAttritionReliefPct(wb.commander);
+    const effectiveAttritionScale = Math.floor((factionAttritionScale * (100 - lordReliefPct)) / 100);
     const scaledBp = seasonalShare(
-      resolvingMod.winterAttritionPct * attritionScale,
+      resolvingMod.winterAttritionPct * effectiveAttritionScale,
       resolvingMonthInSeason
     );
 
@@ -2307,14 +2350,53 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
+    // Casualty replenishment when near a friendly unbesieged hold or in ENCAMP stance (not Forced March / embarked)
+    const canReplenish =
+      !wb.embarked &&
+      stance !== "FORCED_MARCH" &&
+      (stance === "ENCAMP" || (nearbyFriendlyHold !== undefined && nearbyFriendlyHold.food > 0));
+    if (canReplenish) {
+      const baseReplenishPct =
+        (nearbyFriendlyHold !== undefined ? 12 : 0) +
+        stanceSpec.encampReplenishPct +
+        computeLordReplenishmentBonusPct(wb.commander);
+      if (baseReplenishPct > 0) {
+        nextRegiments = nextRegiments.map((reg) => {
+          if (reg.count >= reg.maxCount) return reg;
+          const healed = Math.max(1, Math.floor((reg.maxCount * baseReplenishPct) / 100));
+          return { ...reg, count: Math.min(reg.maxCount, reg.count + healed) };
+        });
+      }
+    }
+
+    // Passive turn XP for Lords
+    let nextCommander = wb.commander;
+    if (nextCommander) {
+      const awarded = awardLordXp(nextCommander, LORD_XP_AWARDS.PASSIVE_TURN);
+      nextCommander = awarded.lord;
+      if (awarded.levelsGained > 0) {
+        events.push({
+          turn,
+          kind: "LORD_LEVELED_UP",
+          factionId: wb.factionId,
+          message: `${nextCommander.name} reached Level ${nextCommander.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+        });
+      }
+    }
+
     const factionMpBonus = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
-    const recomputedMaxMp = computeWarbandMaxMp(nextRegiments, wb.commander, factionMpBonus);
-    const seasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
+    const recomputedMaxMp = computeWarbandMaxMp(nextRegiments, nextCommander, factionMpBonus);
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
+    const stanceSeasonalMp =
+      stance === "FIELD_DRILL"
+        ? 0
+        : Math.floor((baseSeasonalMp * stanceSpec.mpMultPct) / 100);
     nextWarbands.push({
       ...wb,
+      ...(nextCommander ? { commander: nextCommander } : {}),
       maxMp: recomputedMaxMp,
       regiments: nextRegiments,
-      remainingMp: seasonalMp
+      remainingMp: stanceSeasonalMp
     });
   }
 

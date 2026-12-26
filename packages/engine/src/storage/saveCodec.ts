@@ -68,10 +68,23 @@ import {
   type TurnHashChainEntry
 } from "../net/types.js";
 import {
+  computeLordDerivedStats,
+  getLordLevelForXp,
+  getLordLinePoints,
+  getLordTotalSpentPoints,
+  LORD_ARCHETYPE_SPECS,
+  LORD_SKILL_SPECS,
+  MAX_LORD_LEVEL,
+  MAX_LORD_XP,
+  type LordArchetype,
+  type LordSkillId
+} from "../systems/lords.js";
+import {
   MAX_REGIMENTS_PER_WARBAND,
   MAX_REGIMENT_XP,
   REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
+  WARBAND_STANCE_SPECS,
   type RecruitableRegimentKind,
   type Regiment,
   type Warband
@@ -508,16 +521,53 @@ function isValidRegiment(value: unknown): boolean {
 function isValidCommander(value: unknown): boolean {
   if (value === undefined) return true;
   if (!isPlainObject(value)) return false;
-  return (
-    isNonEmptyString(value.id) &&
-    typeof value.name === "string" &&
-    isSafeInt(value.bonusMp) &&
-    value.bonusMp >= MIN_COMMANDER_BONUS_MP &&
-    value.bonusMp <= MAX_COMMANDER_BONUS_MP &&
-    isSafeInt(value.bonusVision) &&
-    value.bonusVision >= MIN_COMMANDER_BONUS_VISION &&
-    value.bonusVision <= MAX_COMMANDER_BONUS_VISION
-  );
+  if (!isNonEmptyString(value.id) || typeof value.name !== "string") return false;
+  if (
+    !isSafeInt(value.bonusMp) ||
+    value.bonusMp < MIN_COMMANDER_BONUS_MP ||
+    value.bonusMp > MAX_COMMANDER_BONUS_MP
+  ) {
+    return false;
+  }
+  if (
+    !isSafeInt(value.bonusVision) ||
+    value.bonusVision < MIN_COMMANDER_BONUS_VISION ||
+    value.bonusVision > MAX_COMMANDER_BONUS_VISION
+  ) {
+    return false;
+  }
+  if (typeof value.archetype !== "string" || !Object.hasOwn(LORD_ARCHETYPE_SPECS, value.archetype)) {
+    return false;
+  }
+  if (!isSafeInt(value.level) || value.level < 1 || value.level > MAX_LORD_LEVEL) return false;
+  if (!isSafeInt(value.xp) || value.xp < 0 || value.xp > MAX_LORD_XP) return false;
+  if (value.level < getLordLevelForXp(value.xp)) return false;
+  if (!isSafeInt(value.skillPoints) || value.skillPoints < 0 || value.skillPoints > MAX_LORD_LEVEL) {
+    return false;
+  }
+  if (!isPlainObject(value.skills)) return false;
+  const skills = value.skills as Record<string, unknown>;
+  for (const [k, v] of Object.entries(skills)) {
+    if (!Object.hasOwn(LORD_SKILL_SPECS, k)) return false;
+    const spec = LORD_SKILL_SPECS[k as LordSkillId];
+    if (!isSafeInt(v) || v < 1 || v > spec.maxRank) return false;
+  }
+  const typedSkills = skills as Readonly<Partial<Record<LordSkillId, number>>>;
+  const spent = getLordTotalSpentPoints({ skills: typedSkills });
+  if (spent + value.skillPoints > value.level) return false;
+  for (const [k, v] of Object.entries(typedSkills)) {
+    if (!v) continue;
+    const spec = LORD_SKILL_SPECS[k as LordSkillId];
+    const otherLinePoints = getLordLinePoints({ skills: typedSkills }, spec.line) - v;
+    if (spec.requiredLinePoints > 0 && otherLinePoints < spec.requiredLinePoints) {
+      return false;
+    }
+  }
+  const expected = computeLordDerivedStats(value.archetype as LordArchetype, typedSkills);
+  if (value.bonusMp !== expected.bonusMp || value.bonusVision !== expected.bonusVision) {
+    return false;
+  }
+  return true;
 }
 
 function isValidWarband(value: unknown): boolean {
@@ -541,6 +591,9 @@ function isValidWarband(value: unknown): boolean {
   if (typeof value.embarked !== "boolean") return false;
   if (value.fleetMode !== "naval_shallow" && value.fleetMode !== "naval_ocean") return false;
   if (typeof value.fieldDrill !== "boolean") return false;
+  if (value.stance !== undefined && (typeof value.stance !== "string" || !Object.hasOwn(WARBAND_STANCE_SPECS, value.stance))) {
+    return false;
+  }
   if (value.fieldDrill && value.remainingMp !== 0) return false;
   if (value.expedition !== undefined && !isValidExpedition(value.expedition)) return false;
   return true;

@@ -129,13 +129,26 @@ import {
   type Voyage
 } from "../systems/voyages.js";
 import {
+  awardLordXp,
+  createLord,
+  LORD_APPOINT_COST_SILVER,
+  LORD_ARCHETYPE_SPECS,
+  LORD_RECRUIT_COST,
+  LORD_SKILL_SPECS,
+  LORD_XP_AWARDS,
+  pickLordDefaultName,
+  unlockLordSkill
+} from "../systems/lords.js";
+import {
   computeWarbandMaxMp,
   computeWarbandObserver,
   findAdjacentSpawnTile,
   getFactionObservers,
+  getWarbandStance,
   MAX_REGIMENTS_PER_WARBAND,
   REGIMENT_SPECS,
   resolveWarbandMove,
+  WARBAND_STANCE_SPECS,
   type Regiment,
   type Warband
 } from "../systems/warbands.js";
@@ -296,19 +309,15 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
         makeStartingRegiment(`${faction.id}-hird-r2`, "HIRD_WARRIORS"),
         makeStartingRegiment(`${faction.id}-hird-r3`, "ARCHERS")
       ];
-      const hirdMaxMp = computeWarbandMaxMp(hirdRegs);
+      const hirdLord = createLord(`${faction.id}-jarl`, `Jarl of ${start.name}`, "WARLORD");
+      const hirdMaxMp = computeWarbandMaxMp(hirdRegs, hirdLord);
       warbands.push({
         id: `${faction.id}-hird`,
         factionId: faction.id,
         name: `${faction.name} Hird`,
         coord: holdCoord,
         regiments: hirdRegs,
-        commander: {
-          id: `${faction.id}-jarl`,
-          name: `Jarl of ${start.name}`,
-          bonusMp: 0,
-          bonusVision: 0
-        },
+        commander: hirdLord,
         maxMp: hirdMaxMp,
         remainingMp: hirdMaxMp,
         embarked: false,
@@ -945,6 +954,10 @@ function executeCommandInPlace(
       throw new Error(`Faction ${cmd.factionId} has no warband ${cmd.warbandId}`);
     }
     const village = land.villages[vIdx]!;
+    const actingWb = warbandList[wbIdx]!;
+    if (getWarbandStance(actingWb) === "FORCED_MARCH" || getWarbandStance(actingWb) === "ENCAMP") {
+      throw new Error(`Cannot act on ${village.name} while ${actingWb.name} is in its current stance`);
+    }
     const action = VILLAGE_COMMAND_ACTION[cmd.type];
     const result = resolveVillageAction({
       state: {
@@ -956,13 +969,26 @@ function executeCommandInPlace(
       },
       map,
       faction,
-      warband: warbandList[wbIdx]!,
+      warband: actingWb,
       village,
       action,
       settlements: settlementList
     });
+    let updatedVillageWb = result.warband;
+    if (updatedVillageWb.commander) {
+      const awarded = awardLordXp(updatedVillageWb.commander, LORD_XP_AWARDS.VILLAGE_OR_PILLAGE);
+      updatedVillageWb = { ...updatedVillageWb, commander: awarded.lord };
+      if (awarded.levelsGained > 0) {
+        events.push({
+          turn: state.turn,
+          kind: "LORD_LEVELED_UP",
+          factionId: cmd.factionId,
+          message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+        });
+      }
+    }
     factionMap.set(cmd.factionId, result.faction);
-    warbandList[wbIdx] = result.warband;
+    warbandList[wbIdx] = updatedVillageWb;
     settlementList.splice(0, settlementList.length, ...result.settlements);
     if (result.village) {
       land.villages[vIdx] = result.village;
@@ -1615,6 +1641,7 @@ function executeCommandInPlace(
       warbandList[wbIdx] = {
         ...wb,
         fieldDrill: true,
+        stance: "FIELD_DRILL",
         remainingMp: 0
       };
     } else {
@@ -1624,6 +1651,7 @@ function executeCommandInPlace(
       warbandList[wbIdx] = {
         ...wb,
         fieldDrill: false,
+        stance: "MARCH",
         remainingMp: seasonalMaxMp
       };
     }
@@ -1631,6 +1659,328 @@ function executeCommandInPlace(
       turn: state.turn,
       kind: "WARBAND_DRILL_CHANGED",
       message: `${wb.name} ${cmd.enabled ? "began" : "ended"} Field Drill`
+    });
+    return false;
+  }
+
+  if (cmd.type === "SET_WARBAND_STANCE") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const wb = warbandList[wbIdx]!;
+    if (!Object.hasOwn(WARBAND_STANCE_SPECS, cmd.stance)) {
+      throw new Error(`Unknown warband stance: ${String(cmd.stance)}`);
+    }
+    if (wb.embarked) {
+      throw new Error("Embarked warbands cannot change land stance");
+    }
+    if (wb.expedition) {
+      throw new Error("Warbands on an expedition cannot change stance");
+    }
+    if (siegeList.some((s) => s.besiegerWarbandId === wb.id)) {
+      throw new Error("Besieging warbands cannot change stance");
+    }
+    const currentStance = getWarbandStance(wb);
+    if (currentStance === cmd.stance) {
+      return false;
+    }
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp(wb, state.season);
+    const nextSpec = WARBAND_STANCE_SPECS[cmd.stance];
+    let nextRemainingMp = wb.remainingMp;
+
+    if (cmd.stance === "FIELD_DRILL") {
+      if (wb.remainingMp < baseSeasonalMp) {
+        throw new Error("Warband must have full movement points to begin Field Drill");
+      }
+      nextRemainingMp = 0;
+    } else if (currentStance === "FIELD_DRILL") {
+      nextRemainingMp = Math.floor((baseSeasonalMp * nextSpec.mpMultPct) / 100);
+    } else if (cmd.stance === "FORCED_MARCH") {
+      const bonus = Math.floor((baseSeasonalMp * 35) / 100);
+      nextRemainingMp = Math.min(Math.floor((baseSeasonalMp * 135) / 100), wb.remainingMp + bonus);
+    } else if (cmd.stance === "ENCAMP") {
+      const cap = Math.floor((baseSeasonalMp * 50) / 100);
+      if (wb.remainingMp < cap && currentStance === "MARCH") {
+        throw new Error(`${wb.name} needs at least 50% movement points to Encamp`);
+      }
+      nextRemainingMp = Math.min(wb.remainingMp, cap);
+    } else if (cmd.stance === "AMBUSH") {
+      const cap = Math.floor((baseSeasonalMp * 75) / 100);
+      nextRemainingMp = Math.min(wb.remainingMp, cap);
+    } else {
+      // Returning to MARCH
+      nextRemainingMp = Math.min(wb.remainingMp, baseSeasonalMp);
+    }
+
+    warbandList[wbIdx] = {
+      ...wb,
+      stance: cmd.stance,
+      fieldDrill: cmd.stance === "FIELD_DRILL",
+      remainingMp: nextRemainingMp
+    };
+    events.push({
+      turn: state.turn,
+      kind: "WARBAND_STANCE_CHANGED",
+      factionId: cmd.factionId,
+      message: `${wb.name} adopted ${nextSpec.label} stance`
+    });
+    return false;
+  }
+
+  if (cmd.type === "RECRUIT_LORD") {
+    const sIdx = settlementList.findIndex((s) => s.id === cmd.settlementId);
+    if (sIdx === -1) {
+      throw new Error(`Unknown settlementId in RECRUIT_LORD: ${cmd.settlementId}`);
+    }
+    const settlement = settlementList[sIdx]!;
+    if (settlement.factionId !== cmd.factionId) {
+      throw new Error(`Faction ${cmd.factionId} does not own settlement ${settlement.id}`);
+    }
+    if (siegeList.some((s) => s.settlementId === settlement.id)) {
+      throw new Error(`Cannot recruit a Lord at besieged settlement ${settlement.name}`);
+    }
+    if (!Object.hasOwn(LORD_ARCHETYPE_SPECS, cmd.archetype)) {
+      throw new Error(`Unknown Lord archetype: ${String(cmd.archetype)}`);
+    }
+    if (settlement.karls < LORD_RECRUIT_COST.karls) {
+      throw new Error(`Insufficient Karls at ${settlement.name} to raise a Lord's retinue`);
+    }
+    if (settlement.food < LORD_RECRUIT_COST.food) {
+      throw new Error(`Insufficient food at ${settlement.name} to provision a Lord`);
+    }
+    if (
+      faction.treasury.silver < LORD_RECRUIT_COST.silver ||
+      faction.treasury.iron < LORD_RECRUIT_COST.iron
+    ) {
+      throw new Error("Insufficient treasury resources to recruit a Lord");
+    }
+
+    const occupiedCoords = warbandList.map((w) => w.coord);
+    const holdOccupied = occupiedCoords.some((c) => axialEquals(c, settlement.coord));
+    let spawnCoord: AxialCoord = settlement.coord;
+    let spawnEmbarked = false;
+    if (holdOccupied) {
+      if (!map) {
+        throw new Error(`Settlement ${settlement.name} is occupied and no map is available to spawn adjacent`);
+      }
+      const adj = findAdjacentSpawnTile(map, settlement.coord, occupiedCoords);
+      spawnCoord = adj.coord;
+      spawnEmbarked = adj.embarked;
+    }
+
+    const existingNames = new Set(
+      warbandList.map((w) => w.commander?.name).filter((n): n is string => typeof n === "string")
+    );
+    const rawName = cmd.name?.trim();
+    const lordName =
+      rawName && rawName.length > 0 && rawName.length <= 48
+        ? rawName
+        : pickLordDefaultName(cmd.archetype, existingNames);
+    let serial = 1;
+    while (
+      warbandList.some((w) => w.id === `${cmd.factionId}-host-t${state.turn}-${serial}`) ||
+      voyageList.some((v) => v.warband.id === `${cmd.factionId}-host-t${state.turn}-${serial}`)
+    ) {
+      serial += 1;
+    }
+    const wbId = `${cmd.factionId}-host-t${state.turn}-${serial}`;
+    const lord = createLord(`${wbId}-lord`, lordName, cmd.archetype);
+    const retinueKind = LORD_ARCHETYPE_SPECS[cmd.archetype].retinueKind;
+    const retinueSpec = REGIMENT_SPECS[retinueKind];
+    const retinue: Regiment = {
+      id: `${wbId}-r1`,
+      kind: retinueKind,
+      count: retinueSpec.maxCount,
+      maxCount: retinueSpec.maxCount,
+      xp: 0,
+      gearTier: 0,
+      turnsSinceCombat: 0,
+      peakRank: 1
+    };
+    const mpBonus = computeFactionWarbandMpBonus(faction, spawnEmbarked);
+    const maxMp = computeWarbandMaxMp([retinue], lord, mpBonus);
+    const created: Warband = {
+      id: wbId,
+      factionId: cmd.factionId,
+      name: `${lordName}'s Host`,
+      coord: spawnCoord,
+      regiments: [retinue],
+      commander: lord,
+      maxMp,
+      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, state.season),
+      embarked: spawnEmbarked,
+      fleetMode: faction.unlockedShipClass === "DRAKKAR" ? "naval_ocean" : "naval_shallow",
+      fieldDrill: false,
+      stance: "MARCH"
+    };
+
+    factionMap.set(cmd.factionId, {
+      ...faction,
+      treasury: {
+        ...faction.treasury,
+        silver: faction.treasury.silver - LORD_RECRUIT_COST.silver,
+        iron: faction.treasury.iron - LORD_RECRUIT_COST.iron
+      }
+    });
+    settlementList[sIdx] = {
+      ...settlement,
+      karls: settlement.karls - LORD_RECRUIT_COST.karls,
+      food: settlement.food - LORD_RECRUIT_COST.food
+    };
+    warbandList.push(created);
+
+    if (map) {
+      const obs = computeWarbandObserver(map, created);
+      if (obs) {
+        exploredMap[cmd.factionId] = computeFactionVisibility(
+          map,
+          Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [],
+          [obs]
+        ).exploredIndices;
+      }
+    }
+    events.push({
+      turn: state.turn,
+      kind: "LORD_RECRUITED",
+      factionId: cmd.factionId,
+      message: `${lordName} (${LORD_ARCHETYPE_SPECS[cmd.archetype].title}) raised a warband at ${settlement.name}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "APPOINT_LORD") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const wb = warbandList[wbIdx]!;
+    if (wb.commander) {
+      throw new Error(`${wb.name} is already led by ${wb.commander.name}`);
+    }
+    if (wb.embarked) {
+      throw new Error("Cannot appoint a Lord while embarked at sea");
+    }
+    const settlement = settlementList.find((s) => s.id === cmd.settlementId);
+    if (!settlement || settlement.factionId !== cmd.factionId) {
+      throw new Error(`Faction ${cmd.factionId} does not own settlement ${cmd.settlementId}`);
+    }
+    if (siegeList.some((s) => s.settlementId === settlement.id)) {
+      throw new Error(`Cannot appoint a Lord from besieged settlement ${settlement.name}`);
+    }
+    if (hexDistance(wb.coord, settlement.coord) > 1) {
+      throw new Error(`${wb.name} must be in or adjacent to ${settlement.name} to appoint a Lord`);
+    }
+    if (!Object.hasOwn(LORD_ARCHETYPE_SPECS, cmd.archetype)) {
+      throw new Error(`Unknown Lord archetype: ${String(cmd.archetype)}`);
+    }
+    if (faction.treasury.silver < LORD_APPOINT_COST_SILVER) {
+      throw new Error(`Insufficient silver to appoint a Lord (need ${LORD_APPOINT_COST_SILVER})`);
+    }
+    const existingNames = new Set(
+      warbandList.map((w) => w.commander?.name).filter((n): n is string => typeof n === "string")
+    );
+    const rawName = cmd.name?.trim();
+    const lordName =
+      rawName && rawName.length > 0 && rawName.length <= 48
+        ? rawName
+        : pickLordDefaultName(cmd.archetype, existingNames);
+    const lord = createLord(`${wb.id}-lord-t${state.turn}`, lordName, cmd.archetype);
+    const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
+    const nextMaxMp = computeWarbandMaxMp(wb.regiments, lord, mpBonus);
+    const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+    factionMap.set(cmd.factionId, {
+      ...faction,
+      treasury: { ...faction.treasury, silver: faction.treasury.silver - LORD_APPOINT_COST_SILVER }
+    });
+    const updatedWb: Warband = {
+      ...wb,
+      commander: lord,
+      maxMp: nextMaxMp,
+      remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+    };
+    warbandList[wbIdx] = updatedWb;
+    if (map) {
+      const obs = computeWarbandObserver(map, updatedWb);
+      if (obs) {
+        exploredMap[cmd.factionId] = computeFactionVisibility(
+          map,
+          Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [],
+          [obs]
+        ).exploredIndices;
+      }
+    }
+    events.push({
+      turn: state.turn,
+      kind: "LORD_APPOINTED",
+      factionId: cmd.factionId,
+      message: `${lordName} took command of ${wb.name}`
+    });
+    return false;
+  }
+
+  if (cmd.type === "UNLOCK_LORD_SKILL") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const wb = warbandList[wbIdx]!;
+    if (!wb.commander) {
+      throw new Error(`${wb.name} has no Lord to train skills`);
+    }
+    const nextLord = unlockLordSkill(wb.commander, cmd.skillId);
+    const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
+    const nextMaxMp = computeWarbandMaxMp(wb.regiments, nextLord, mpBonus);
+    const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+    const updatedWb: Warband = {
+      ...wb,
+      commander: nextLord,
+      maxMp: nextMaxMp,
+      remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+    };
+    warbandList[wbIdx] = updatedWb;
+    if (map && nextLord.bonusVision > wb.commander.bonusVision) {
+      const obs = computeWarbandObserver(map, updatedWb);
+      if (obs) {
+        exploredMap[cmd.factionId] = computeFactionVisibility(
+          map,
+          Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [],
+          [obs]
+        ).exploredIndices;
+      }
+    }
+    events.push({
+      turn: state.turn,
+      kind: "LORD_SKILL_UNLOCKED",
+      factionId: cmd.factionId,
+      message: `${nextLord.name} learned ${LORD_SKILL_SPECS[cmd.skillId].label} (Rank ${nextLord.skills[cmd.skillId]})`
+    });
+    return false;
+  }
+
+  if (cmd.type === "DISBAND_REGIMENT") {
+    const wbIdx = findOwnWarbandIndex(warbandList, cmd.warbandId, cmd.factionId);
+    const wb = warbandList[wbIdx]!;
+    if (wb.expedition) {
+      throw new Error(`Cannot disband regiments while ${wb.name} is on an expedition`);
+    }
+    if (siegeList.some((s) => s.besiegerWarbandId === wb.id)) {
+      throw new Error(`Cannot disband regiments while ${wb.name} is maintaining a siege`);
+    }
+    const target = wb.regiments.find((r) => r.id === cmd.regimentId);
+    if (!target) {
+      throw new Error(`${wb.name} has no regiment ${cmd.regimentId}`);
+    }
+    const remaining = wb.regiments.filter((r) => r.id !== cmd.regimentId);
+    const label = REGIMENT_SPECS[target.kind].label;
+    if (remaining.length === 0) {
+      warbandList.splice(wbIdx, 1);
+    } else {
+      const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
+      const nextMaxMp = computeWarbandMaxMp(remaining, wb.commander, mpBonus);
+      warbandList[wbIdx] = {
+        ...wb,
+        regiments: remaining,
+        maxMp: nextMaxMp,
+        remainingMp: Math.min(wb.remainingMp, computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season))
+      };
+    }
+    events.push({
+      turn: state.turn,
+      kind: "REGIMENT_DISBANDED",
+      factionId: cmd.factionId,
+      message: `Disbanded ${label} from ${wb.name}`
     });
     return false;
   }
@@ -1920,7 +2270,9 @@ function executeCommandInPlace(
     }
 
     const landMaxMp = computeWarbandMaxMp(warband.regiments, warband.commander, 0);
-    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+    const baseSeasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+    const stanceSpec = WARBAND_STANCE_SPECS[getWarbandStance(warband)];
+    const seasonalLandMaxMp = Math.floor((baseSeasonalLandMaxMp * Math.max(100, stanceSpec.mpMultPct)) / 100);
 
     const resolved = resolveWarbandMove(
       warbandList,

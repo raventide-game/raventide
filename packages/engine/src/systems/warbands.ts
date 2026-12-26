@@ -18,6 +18,99 @@ import type { MapTile } from "../maps/schema.js";
 import type { ObserverSpec } from "../hex/visibility.js";
 import type { FactionId, GameState } from "../state/types.js";
 import type { BuildingKind } from "./economy.js";
+import {
+  computeLordCombatBonuses,
+  computeLordUpkeepDiscountPct,
+  type Commander
+} from "./lords.js";
+
+export type { Commander } from "./lords.js";
+
+export const WARBAND_STANCES = [
+  "MARCH",
+  "FORCED_MARCH",
+  "ENCAMP",
+  "FIELD_DRILL",
+  "AMBUSH"
+] as const;
+
+export type WarbandStance = (typeof WARBAND_STANCES)[number];
+
+export interface WarbandStanceSpec {
+  readonly id: WarbandStance;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly summary: string;
+  readonly mpMultPct: number;
+  readonly canAttack: boolean;
+  readonly canRecruit: boolean;
+  readonly bonusRecruitQuarterTurns: number;
+  readonly winterAttritionImmune: boolean;
+  readonly encampReplenishPct: number;
+}
+
+export const WARBAND_STANCE_SPECS: Readonly<Record<WarbandStance, WarbandStanceSpec>> = {
+  MARCH: {
+    id: "MARCH",
+    label: "Standard March",
+    shortLabel: "March",
+    summary: "Full movement, attacks, sieges, and normal replenishment near holds.",
+    mpMultPct: 100,
+    canAttack: true,
+    canRecruit: true,
+    bonusRecruitQuarterTurns: 0,
+    winterAttritionImmune: false,
+    encampReplenishPct: 0
+  },
+  FORCED_MARCH: {
+    id: "FORCED_MARCH",
+    label: "Forced March",
+    shortLabel: "Forced",
+    summary: "+35% movement range. Cannot attack, siege, raid, recruit, or replenish.",
+    mpMultPct: 135,
+    canAttack: false,
+    canRecruit: false,
+    bonusRecruitQuarterTurns: 0,
+    winterAttritionImmune: false,
+    encampReplenishPct: 0
+  },
+  ENCAMP: {
+    id: "ENCAMP",
+    label: "Encamp & Muster",
+    shortLabel: "Encamp",
+    summary: "50% MP cap. Replenishes +10% men anywhere on land, avoids winter attrition, +0.25t/turn recruitment speed.",
+    mpMultPct: 50,
+    canAttack: false,
+    canRecruit: true,
+    bonusRecruitQuarterTurns: 1,
+    winterAttritionImmune: true,
+    encampReplenishPct: 10
+  },
+  FIELD_DRILL: {
+    id: "FIELD_DRILL",
+    label: "Field Drill",
+    shortLabel: "Drill",
+    summary: "Locks movement (0 MP). Trains regiment XP up to Rank 2 and halts XP decay.",
+    mpMultPct: 0,
+    canAttack: false,
+    canRecruit: true,
+    bonusRecruitQuarterTurns: 0,
+    winterAttritionImmune: false,
+    encampReplenishPct: 0
+  },
+  AMBUSH: {
+    id: "AMBUSH",
+    label: "Ambush Stance",
+    shortLabel: "Ambush",
+    summary: "75% MP cap. Conceals warband in forests and hills for surprise strikes.",
+    mpMultPct: 75,
+    canAttack: true,
+    canRecruit: false,
+    bonusRecruitQuarterTurns: 0,
+    winterAttritionImmune: false,
+    encampReplenishPct: 0
+  }
+};
 
 export const MAX_REGIMENTS_PER_WARBAND = 12;
 export const MAX_REGIMENT_XP = 850;
@@ -487,13 +580,6 @@ export interface Regiment {
   readonly peakRank: 1 | 2 | 3 | 4 | 5;
 }
 
-export interface Commander {
-  readonly id: string;
-  readonly name: string;
-  readonly bonusMp: number;
-  readonly bonusVision: number;
-}
-
 export interface Warband {
   readonly id: string;
   readonly factionId: FactionId;
@@ -506,7 +592,25 @@ export interface Warband {
   readonly embarked: boolean;
   readonly fleetMode: "naval_shallow" | "naval_ocean";
   readonly fieldDrill: boolean;
+  readonly stance?: WarbandStance;
   readonly expedition?: WarbandExpedition;
+}
+
+export function getWarbandStance(warband: Pick<Warband, "stance" | "fieldDrill">): WarbandStance {
+  if (warband.stance) return warband.stance;
+  return warband.fieldDrill ? "FIELD_DRILL" : "MARCH";
+}
+
+export function computeWarbandUpkeepSilver(
+  warband: Pick<Warband, "regiments" | "commander">
+): number {
+  let raw = 0;
+  for (const r of warband.regiments) {
+    raw += REGIMENT_SPECS[r.kind].upkeepSilver;
+  }
+  if (raw === 0) return 0;
+  const discountPct = computeLordUpkeepDiscountPct(warband.commander);
+  return Math.max(0, Math.floor((raw * (100 - discountPct)) / 100));
 }
 
 export type ExpeditionKind = "RAID" | "EXPLORE";
@@ -524,12 +628,22 @@ export function computeWarbandPower(warband: {
     readonly defenseBonusPct?: number;
     readonly rangedBonusPct?: number;
   })[];
+  readonly commander?: Commander;
 }): number {
   let power = 0;
-  for (const r of warband.regiments) {
+  for (let i = 0; i < warband.regiments.length; i++) {
+    const r = warband.regiments[i]!;
     const kindWeight = r.kind ? REGIMENT_SPECS[r.kind].powerWeight : 100;
-    const bonusPct =
-      Math.floor(((r.attackBonusPct ?? 0) + (r.defenseBonusPct ?? 0) + (r.rangedBonusPct ?? 0)) / 2);
+    let atkBonus = r.attackBonusPct ?? 0;
+    let defBonus = r.defenseBonusPct ?? 0;
+    let rngBonus = r.rangedBonusPct ?? 0;
+    if (warband.commander && r.kind && atkBonus === 0 && defBonus === 0 && rngBonus === 0) {
+      const lordBonus = computeLordCombatBonuses(warband.commander, r.kind, i === 0);
+      atkBonus = lordBonus.attackBonusPct;
+      defBonus = lordBonus.defenseBonusPct;
+      rngBonus = lordBonus.rangedBonusPct;
+    }
+    const bonusPct = Math.floor((atkBonus + defBonus + rngBonus) / 2);
     power += Math.floor((r.count * kindWeight * (100 + r.gearTier * 15) * (100 + bonusPct)) / 10_000);
   }
   return Math.floor(power / 100);
@@ -569,7 +683,15 @@ export function isWarbandStealthed(map: HexMap, warband: Warband): boolean {
     return false;
   }
   const tile = map.getTile(warband.coord);
-  return tile !== undefined && TERRAIN_SPECS[tile.terrain].hidesUnits;
+  if (!tile) return false;
+  if (TERRAIN_SPECS[tile.terrain].hidesUnits) return true;
+  if (
+    getWarbandStance(warband) === "AMBUSH" &&
+    (tile.terrain === "LIGHT_FOREST" || tile.terrain === "HILLS")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function computeWarbandObserver(map: HexMap, warband: Warband): ObserverSpec | null {

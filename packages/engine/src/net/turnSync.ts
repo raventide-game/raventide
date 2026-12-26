@@ -18,7 +18,15 @@ import {
 import { isValidGameState } from "../storage/saveCodec.js";
 import { BUILDING_SPECS } from "../systems/economy.js";
 import { MAX_RECRUIT_BATCH } from "../systems/economy.js";
-import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_RECRUIT_SPECS } from "../systems/warbands.js";
+import {
+  LORD_ARCHETYPE_SPECS,
+  LORD_SKILL_SPECS
+} from "../systems/lords.js";
+import {
+  MAX_REGIMENTS_PER_WARBAND,
+  REGIMENT_RECRUIT_SPECS,
+  WARBAND_STANCE_SPECS
+} from "../systems/warbands.js";
 import {
   computeChainEntryHash,
   GENESIS_HASH,
@@ -103,6 +111,11 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   UNLOCK_TRADITION: new Set(["type", "factionId", "nodeId"]),
   UNLOCK_SCIENCE: new Set(["type", "factionId", "nodeId"]),
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
+  SET_WARBAND_STANCE: new Set(["type", "factionId", "warbandId", "stance"]),
+  RECRUIT_LORD: new Set(["type", "factionId", "settlementId", "archetype", "name"]),
+  APPOINT_LORD: new Set(["type", "factionId", "warbandId", "settlementId", "archetype", "name"]),
+  UNLOCK_LORD_SKILL: new Set(["type", "factionId", "warbandId", "skillId"]),
+  DISBAND_REGIMENT: new Set(["type", "factionId", "warbandId", "regimentId"]),
   SPLIT_WARBAND: new Set(["type", "factionId", "warbandId", "regimentIds", "to"]),
   TRANSFER_REGIMENTS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId", "regimentIds"]),
   MERGE_WARBANDS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId"]),
@@ -701,6 +714,35 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
       return isSafeString(raw.nodeId, 64);
     case "SET_WARBAND_DRILL":
       return isSafeString(raw.warbandId, 128) && typeof raw.enabled === "boolean";
+    case "SET_WARBAND_STANCE":
+      return (
+        isSafeString(raw.warbandId, 128) &&
+        typeof raw.stance === "string" &&
+        Object.hasOwn(WARBAND_STANCE_SPECS, raw.stance)
+      );
+    case "RECRUIT_LORD":
+      return (
+        isSafeString(raw.settlementId, 128) &&
+        typeof raw.archetype === "string" &&
+        Object.hasOwn(LORD_ARCHETYPE_SPECS, raw.archetype) &&
+        (raw.name === undefined || isSafeString(raw.name, 48))
+      );
+    case "APPOINT_LORD":
+      return (
+        isSafeString(raw.warbandId, 128) &&
+        isSafeString(raw.settlementId, 128) &&
+        typeof raw.archetype === "string" &&
+        Object.hasOwn(LORD_ARCHETYPE_SPECS, raw.archetype) &&
+        (raw.name === undefined || isSafeString(raw.name, 48))
+      );
+    case "UNLOCK_LORD_SKILL":
+      return (
+        isSafeString(raw.warbandId, 128) &&
+        typeof raw.skillId === "string" &&
+        Object.hasOwn(LORD_SKILL_SPECS, raw.skillId)
+      );
+    case "DISBAND_REGIMENT":
+      return isSafeString(raw.warbandId, 128) && isSafeString(raw.regimentId, 128);
     case "SPLIT_WARBAND":
       return (
         isSafeString(raw.warbandId, 128) &&

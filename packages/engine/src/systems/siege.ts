@@ -57,7 +57,20 @@ import {
   getFactionWinterFoodReliefPct
 } from "./progression.js";
 import { canBuildFaithBuilding } from "./religion.js";
-import { computeWarbandMaxMp, MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
+import {
+  awardLordXp,
+  computeLordBattleXpBonusPct,
+  computeLordCombatBonuses,
+  computeLordFortReductionPct,
+  LORD_XP_AWARDS
+} from "./lords.js";
+import {
+  computeWarbandMaxMp,
+  getWarbandStance,
+  MAX_REGIMENT_XP,
+  type Regiment,
+  type Warband
+} from "./warbands.js";
 import { withDefaultOrders } from "../combat/deployment.js";
 
 function assertSafeInt(val: number, label: string): number {
@@ -301,8 +314,8 @@ export function startSiege(
   if (!warband || warband.factionId !== factionId) {
     throw new Error(`Warband ${warbandId} not owned by faction ${factionId}`);
   }
-  if (warband.fieldDrill) {
-    throw new Error(`Cannot lay siege with ${warband.name} while Field Drill is active`);
+  if (warband.fieldDrill || getWarbandStance(warband) === "FORCED_MARCH") {
+    throw new Error(`Cannot lay siege with ${warband.name} in its current stance`);
   }
   if (warband.embarked) {
     throw new Error("Embarked warbands cannot initiate a land siege");
@@ -477,9 +490,12 @@ function collectSiegeGarrisonPlan(
   );
 
   for (const wb of stationedWarbands) {
+    let idx = 0;
     for (const r of wb.regiments) {
       if (r.count <= 0) continue;
       if (stationed.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+      const bonuses = computeLordCombatBonuses(wb.commander, r.kind, idx === 0);
+      idx += 1;
       stationed.push({
         id: assertUniqueRegimentId(r.id, usedIds),
         kind: r.kind,
@@ -487,7 +503,8 @@ function collectSiegeGarrisonPlan(
         maxCount: r.maxCount,
         xp: r.xp,
         gearTier: r.gearTier,
-        order
+        order,
+        ...bonuses
       });
     }
   }
@@ -602,9 +619,10 @@ export function buildSiegeAssaultInput(
     siege.towers * (SIEGE_EQUIPMENT_SPECS.TOWER.fortReductionPct + siegeCraftBonus);
   const gateSabotagePenalty =
     state.turn < settlement.gateSabotagedUntilTurn ? GATE_SABOTAGE_FORT_PENALTY_PCT : 0;
+  const lordFortReduction = computeLordFortReductionPct(besieger.commander);
   const effectiveFortPct = Math.max(
     0,
-    cap.defenseBonusPct - equipmentReduction - gateSabotagePenalty
+    cap.defenseBonusPct - equipmentReduction - gateSabotagePenalty - lordFortReduction
   );
 
   const rationSpec = RATIONING_SPECS[siege.rationing];
@@ -613,9 +631,12 @@ export function buildSiegeAssaultInput(
 
   const usedIds = new Set<string>();
   const attackers: CombatRegimentInput[] = [];
+  let atkIdx = 0;
   for (const r of besieger.regiments) {
     if (r.count <= 0) continue;
     if (attackers.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, atkIdx === 0);
+    atkIdx += 1;
     attackers.push({
       id: assertUniqueRegimentId(r.id, usedIds),
       kind: r.kind,
@@ -623,7 +644,8 @@ export function buildSiegeAssaultInput(
       maxCount: r.maxCount,
       xp: r.xp,
       gearTier: r.gearTier,
-      order: "HOLD"
+      order: "HOLD",
+      ...bonuses
     });
   }
   if (attackers.length === 0) {
@@ -694,9 +716,12 @@ export function buildSiegeSallyOutInput(
   }
 
   const defenders: CombatRegimentInput[] = [];
+  let defIdx = 0;
   for (const r of besieger.regiments) {
     if (r.count <= 0) continue;
     if (defenders.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
+    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, defIdx === 0);
+    defIdx += 1;
     defenders.push({
       id: assertUniqueRegimentId(r.id, usedIds),
       kind: r.kind,
@@ -704,7 +729,8 @@ export function buildSiegeSallyOutInput(
       maxCount: r.maxCount,
       xp: r.xp,
       gearTier: r.gearTier,
-      order: "HOLD"
+      order: "HOLD",
+      ...bonuses
     });
   }
   if (defenders.length === 0) {
@@ -753,14 +779,15 @@ export function buildWarbandBattleInput(
     warband.regiments
       .filter((r) => r.count > 0)
       .slice(0, MAX_COMBAT_REGIMENTS_PER_SIDE)
-      .map((r) => ({
+      .map((r, idx) => ({
         id: assertUniqueRegimentId(r.id, usedIds),
         kind: r.kind,
         count: Math.min(r.count, r.maxCount),
         maxCount: r.maxCount,
         xp: r.xp,
         gearTier: r.gearTier,
-        order
+        order,
+        ...computeLordCombatBonuses(warband.commander, r.kind, idx === 0)
       }));
   const attackerTile = map.getTile(attacker.coord);
   const defenderTile = map.getTile(defender.coord);
@@ -895,8 +922,12 @@ function applyOutcomesToWarband(
   outcomeById: ReadonlyMap<string, RegimentOutcome>,
   consumeRemainingMp = false,
   wbFaction?: FactionState,
-  season: Season = "Spring"
+  season: Season = "Spring",
+  lordXpAward = 0,
+  turn?: number,
+  events?: TurnEvent[]
 ): Warband | null {
+  const battleXpBonusPct = computeLordBattleXpBonusPct(wb.commander);
   const updatedRegs: Regiment[] = [];
   for (const reg of wb.regiments) {
     const out = outcomeById.get(reg.id);
@@ -907,7 +938,8 @@ function applyOutcomesToWarband(
     if (out.remainingCount <= 0) continue;
     const nextCount = Math.min(reg.count, reg.maxCount, out.remainingCount);
     if (nextCount <= 0) continue;
-    const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + out.xpGained);
+    const scaledXp = Math.floor((out.xpGained * (100 + battleXpBonusPct)) / 100);
+    const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + scaledXp);
     const nextPeakRank = Math.max(reg.peakRank, getRegimentRank(nextXp)) as RegimentRank;
     updatedRegs.push({
       ...reg,
@@ -920,11 +952,25 @@ function applyOutcomesToWarband(
   if (updatedRegs.length === 0) {
     return null;
   }
+  let nextCommander = wb.commander;
+  if (nextCommander && lordXpAward > 0) {
+    const awarded = awardLordXp(nextCommander, lordXpAward);
+    nextCommander = awarded.lord;
+    if (awarded.levelsGained > 0 && events && turn !== undefined) {
+      events.push({
+        turn,
+        kind: "LORD_LEVELED_UP",
+        factionId: wb.factionId,
+        message: `${nextCommander.name} reached Level ${nextCommander.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+      });
+    }
+  }
   const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
-  const maxMp = computeWarbandMaxMp(updatedRegs, wb.commander, factionBonusMp);
+  const maxMp = computeWarbandMaxMp(updatedRegs, nextCommander, factionBonusMp);
   const seasonalMaxMp = computeSeasonalWarbandMaxMp({ maxMp }, season);
   return {
     ...wb,
+    ...(nextCommander ? { commander: nextCommander } : {}),
     regiments: updatedRegs,
     maxMp,
     remainingMp: consumeRemainingMp ? 0 : Math.min(wb.remainingMp, seasonalMaxMp)
@@ -1190,9 +1236,31 @@ export function applySiegeAssaultOutcome(
       nextWarbands.push(wb);
       continue;
     }
+    const besiegerWon = isSallyOut ? result.winner === "DEFENDER" : result.winner === "ATTACKER";
+    const garrisonWon = isSallyOut ? result.winner === "ATTACKER" : result.winner === "DEFENDER";
     const updated = isBesieger
-      ? applyOutcomesToWarband(wb, besiegerOutcomes, !isSallyOut, factions?.get(wb.factionId), season)
-      : applyOutcomesToWarband(wb, garrisonOutcomes, false, factions?.get(wb.factionId), season);
+      ? applyOutcomesToWarband(
+          wb,
+          besiegerOutcomes,
+          !isSallyOut,
+          factions?.get(wb.factionId),
+          season,
+          besiegerWon
+            ? LORD_XP_AWARDS.BATTLE_WIN + (!isSallyOut ? LORD_XP_AWARDS.SETTLEMENT_CAPTURE : 0)
+            : LORD_XP_AWARDS.BATTLE_LOSS_OR_DRAW,
+          turn,
+          events
+        )
+      : applyOutcomesToWarband(
+          wb,
+          garrisonOutcomes,
+          false,
+          factions?.get(wb.factionId),
+          season,
+          garrisonWon ? LORD_XP_AWARDS.BATTLE_WIN : LORD_XP_AWARDS.BATTLE_LOSS_OR_DRAW,
+          turn,
+          events
+        );
     if (updated) {
       nextWarbands.push(updated);
     }
@@ -1349,8 +1417,8 @@ export function applyWarbandBattleOutcome(
   if (atk.factionId !== factionId) {
     throw new Error(`Faction ${factionId} does not own attacking warband ${attackerWarbandId}`);
   }
-  if (atk.fieldDrill) {
-    throw new Error(`Cannot attack with ${atk.name} while Field Drill is active`);
+  if (atk.fieldDrill || getWarbandStance(atk) === "FORCED_MARCH" || getWarbandStance(atk) === "ENCAMP") {
+    throw new Error(`Cannot attack with ${atk.name} in its current stance`);
   }
   if (atk.factionId === def.factionId) {
     throw new Error("Cannot resolve battle between friendly warbands");
@@ -1419,8 +1487,30 @@ export function applyWarbandBattleOutcome(
     }
     const updated =
       wb.id === attackerWarbandId
-        ? applyOutcomesToWarband(wb, attackerOutcomes, true, factionMap?.get(wb.factionId), season)
-        : applyOutcomesToWarband(wb, defenderOutcomes, false, factionMap?.get(wb.factionId), season);
+        ? applyOutcomesToWarband(
+            wb,
+            attackerOutcomes,
+            true,
+            factionMap?.get(wb.factionId),
+            season,
+            result.winner === "ATTACKER"
+              ? LORD_XP_AWARDS.BATTLE_WIN
+              : LORD_XP_AWARDS.BATTLE_LOSS_OR_DRAW,
+            turn,
+            events
+          )
+        : applyOutcomesToWarband(
+            wb,
+            defenderOutcomes,
+            false,
+            factionMap?.get(wb.factionId),
+            season,
+            result.winner === "DEFENDER"
+              ? LORD_XP_AWARDS.BATTLE_WIN
+              : LORD_XP_AWARDS.BATTLE_LOSS_OR_DRAW,
+            turn,
+            events
+          );
     if (updated) nextWarbands.push(updated);
   }
   warbands.length = 0;

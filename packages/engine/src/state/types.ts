@@ -42,10 +42,12 @@ import type { RationingPolicy, SiegeEquipmentKind, SiegeState } from "../systems
 import type { Village } from "../systems/villages.js";
 import type { VictoryConfig, VictoryResult, VictoryRules } from "../systems/victory.js";
 import type { Voyage, VoyageDestination } from "../systems/voyages.js";
+import type { LordArchetype, LordSkillId } from "../systems/lords.js";
 import type {
   ExpeditionKind,
   RecruitableRegimentKind,
-  Warband
+  Warband,
+  WarbandStance
 } from "../systems/warbands.js";
 export type { IPathfinder } from "../hex/pathfinder.js";
 export type { IVisibilityEngine } from "../hex/visibility.js";
@@ -262,6 +264,39 @@ export type GameCommand =
       readonly enabled: boolean;
     }
   | {
+      readonly type: "SET_WARBAND_STANCE";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly stance: WarbandStance;
+    }
+  | {
+      readonly type: "RECRUIT_LORD";
+      readonly factionId: FactionId;
+      readonly settlementId: string;
+      readonly archetype: LordArchetype;
+      readonly name?: string;
+    }
+  | {
+      readonly type: "APPOINT_LORD";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly settlementId: string;
+      readonly archetype: LordArchetype;
+      readonly name?: string;
+    }
+  | {
+      readonly type: "UNLOCK_LORD_SKILL";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly skillId: LordSkillId;
+    }
+  | {
+      readonly type: "DISBAND_REGIMENT";
+      readonly factionId: FactionId;
+      readonly warbandId: string;
+      readonly regimentId: string;
+    }
+  | {
       readonly type: "PILLAGE_SETTLEMENT";
       readonly factionId: FactionId;
       readonly warbandId: string;
@@ -406,6 +441,12 @@ export interface TurnEvent {
     | "TRADITION_UNLOCKED"
     | "SCIENCE_UNLOCKED"
     | "WARBAND_DRILL_CHANGED"
+    | "WARBAND_STANCE_CHANGED"
+    | "LORD_RECRUITED"
+    | "LORD_APPOINTED"
+    | "LORD_LEVELED_UP"
+    | "LORD_SKILL_UNLOCKED"
+    | "REGIMENT_DISBANDED"
     | "WARBAND_SPLIT"
     | "REGIMENTS_TRANSFERRED"
     | "TRAINING_HALTED"
