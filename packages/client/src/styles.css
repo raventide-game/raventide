@@ -625,7 +625,7 @@ body,
 .settlement-overlay {
   position: absolute;
   inset: 0;
-  z-index: 50;
+  z-index: 20;
   background: rgba(6, 11, 17, 0.72);
   display: flex;
   align-items: center;
@@ -4987,25 +4987,30 @@ body,
   position: fixed;
   left: 200px;
   right: 296px;
-  bottom: 10px;
-  z-index: 28;
+  bottom: 8px;
+  z-index: 14;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
-.app-shell:has(.army-bar-shell) .hud-bottom-bar {
-  display: none;
-}
+@media (min-width: 1024px) {
+  .app-shell:has(.army-bar-shell) .hud-bottom-bar {
+    top: calc(var(--band-height) + 8px);
+    bottom: auto;
+    padding: 4px 10px;
+    z-index: 14;
+  }
 
-.app-shell:has(.army-bar-shell) .hud-left {
-  max-height: calc(100vh - 250px);
-}
+  .app-shell:has(.army-bar-shell) .hud-left {
+    max-height: calc(100vh - 220px);
+  }
 
-.app-shell:has(.army-bar-shell) .turn-report,
-.app-shell:has(.army-bar-shell) .first-turn-guide {
-  bottom: 196px;
+  .app-shell:has(.army-bar-shell) .turn-report,
+  .app-shell:has(.army-bar-shell):not(:has([data-testid="settlement-drawer"])) .first-turn-guide {
+    bottom: 180px;
+  }
 }
 
 .army-status-toast {
@@ -6026,7 +6031,33 @@ body,
 @media (max-width: 1080px) {
   .army-bar-shell {
     left: 12px;
-    right: 12px;
+    right: 296px;
+    bottom: 8px;
+  }
+  .army-bar-main {
+    grid-template-columns: 184px minmax(0, 1fr) 92px;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .lord-tree-columns {
+    grid-template-columns: 1fr;
+  }
+  .army-family-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  .app-shell:has(.hud-left, .hud-right, .hud-mp, [data-testid="settlement-drawer"])
+    .army-bar-shell:not(:has(.army-recruit-drawer, .army-appoint-drawer)) {
+    display: none;
+  }
+}
+
+@media (max-width: 779.98px) {
+  .army-bar-shell {
+    left: 8px;
+    right: 8px;
     bottom: 8px;
   }
   .army-bar-main {
@@ -6037,11 +6068,5 @@ body,
     padding-bottom: 8px;
     border-right: none;
     border-bottom: 1px solid rgba(214, 174, 96, 0.22);
-  }
-  .lord-tree-columns {
-    grid-template-columns: 1fr;
-  }
-  .army-family-row {
-    grid-template-columns: 1fr;
   }
 }
