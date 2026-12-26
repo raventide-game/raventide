@@ -110,6 +110,8 @@ vec4 computeHexGridMask(vec2 worldXZ) {
 }
 `;
 
+export const FOG_WOBBLE = { warp: 0.035, lobe: 0.07, lobeMean: 0.64 } as const;
+
 export const FOG_OF_WAR_GLSL = /* glsl */ `
 uniform sampler2D uFogTex;
 uniform vec2 uFogTexSize;
@@ -132,7 +134,7 @@ vec2 fetchFogCoverage(vec2 qr) {
 vec2 computeFogWarp(vec2 wp) {
   float wx = sin(wp.x * 0.43 + wp.y * 0.29) * 0.55 + sin(wp.x * 0.87 - wp.y * 0.61) * 0.45;
   float wz = cos(wp.x * 0.37 - wp.y * 0.49) * 0.55 + cos(wp.x * 0.79 + wp.y * 0.71) * 0.45;
-  return vec2(wx, wz) * (0.05 * uHexRadius);
+  return vec2(wx, wz) * (${FOG_WOBBLE.warp} * uHexRadius);
 }
 
 /**
@@ -149,8 +151,8 @@ float sampleFogVisibility(vec2 worldXZ) {
   vec2 lobes = vec2(
     abs(sin(worldXZ.x * 3.1 + worldXZ.y * 1.7)),
     abs(sin(worldXZ.y * 3.4 - worldXZ.x * 1.3))
-  ) - 0.64;
-  p += lobes * (0.1 * uHexRadius);
+  ) - ${FOG_WOBBLE.lobeMean};
+  p += lobes * (${FOG_WOBBLE.lobe} * uHexRadius);
   float qf = ((sqrt3 / 3.0) * p.x - (1.0 / 3.0) * p.y) / uHexRadius;
   float rf = ((2.0 / 3.0) * p.y) / uHexRadius;
 
