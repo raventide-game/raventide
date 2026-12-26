@@ -375,6 +375,7 @@ export function mountWorldScene(
 
     let minimapSettlements: readonly Settlement[] = [];
     let minimapVillages: readonly Village[] = [];
+    let minimapViewer: FactionId | null = null;
     const minimap = track(
       createMinimap(field, container, (x, z) => {
         targetX = x;
@@ -395,7 +396,7 @@ export function mountWorldScene(
       roadsBundle.updateVisibility(currentVisibilityTiers);
     }
 
-    minimap.update(minimapSettlements, currentVisibilityTiers, minimapVillages);
+    minimap.update(minimapSettlements, currentVisibilityTiers, minimapVillages, minimapViewer);
 
     let currentSelectedCoord: AxialCoord | null = null;
     let currentHoveredCoord: AxialCoord | null = null;
@@ -1176,7 +1177,7 @@ export function mountWorldScene(
         settlementOverlay.setVisibility(tiers);
         villageMarkers.setVisibility(tiers);
         atmosphere.setVisibility(tiers);
-        minimap.update(minimapSettlements, tiers, minimapVillages);
+        minimap.update(minimapSettlements, tiers, minimapVillages, minimapViewer);
         selectedRing.updateForCoord(
           currentSelectedCoord,
           field,
@@ -1206,14 +1207,15 @@ export function mountWorldScene(
         settlementOverlay.sync(settlements, viewerFactionId, currentVisibilityTiers);
         atmosphere.sync(settlements, viewerFactionId, currentVisibilityTiers);
         minimapSettlements = settlements;
-        minimap.update(settlements, currentVisibilityTiers, minimapVillages);
+        minimapViewer = viewerFactionId;
+        minimap.update(settlements, currentVisibilityTiers, minimapVillages, minimapViewer);
         wakeRenderLoop();
       },
       syncVillages(villages: readonly Village[], ruins: readonly AxialCoord[], turn: number): void {
         if (disposed) return;
         villageMarkers.sync(villages, ruins, turn);
         minimapVillages = villages;
-        minimap.update(minimapSettlements, currentVisibilityTiers, villages);
+        minimap.update(minimapSettlements, currentVisibilityTiers, villages, minimapViewer);
         wakeRenderLoop();
       },
       animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {

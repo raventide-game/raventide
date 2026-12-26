@@ -10,7 +10,6 @@ import {
   type FactionVisibility
 } from "@raventide/engine";
 import {
-  minimapSeatColor,
   minimapTileOwners,
   minimapUnexploredColor,
   minimapWarbandMarkers
@@ -77,11 +76,16 @@ describe("minimap fog and warbands", () => {
     const enemy = state.settlements.find((s) => s.factionId === "p2")!;
     const fogged = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_FOG);
     const seen = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_VISIBLE);
-    expect(minimapTileOwners(hexMap, [enemy], fogged).every((o) => o === null)).toBe(true);
-    expect(minimapTileOwners(hexMap, [enemy], seen)).toContain("p2");
-    expect(minimapTileOwners(hexMap, [enemy], null)).toContain("p2");
-    expect(minimapSeatColor("p2", VISIBILITY_FOG)).not.toBe(minimapSeatColor("p2", VISIBILITY_VISIBLE));
-    expect(minimapSeatColor("p2", VISIBILITY_FOG)).toBe(minimapSeatColor("p1", VISIBILITY_FOG));
+    expect(minimapTileOwners(hexMap, [enemy], fogged, "p1").every((o) => o === null)).toBe(true);
+    expect(minimapTileOwners(hexMap, [enemy], seen, "p1")).toContain("p2");
+    expect(minimapTileOwners(hexMap, [enemy], null, "p1")).toContain("p2");
+  });
+
+  it("tints territory like the main map: own holds under fog, nothing on unexplored tiles", () => {
+    const own = state.settlements.find((s) => s.factionId === "p1")!;
+    const fogged = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_FOG);
+    expect(minimapTileOwners(hexMap, [own], fogged, "p1")).toContain("p1");
+    expect(minimapTileOwners(hexMap, [own], new Uint8Array(hexMap.tiles.length), "p1").every((o) => o === null)).toBe(true);
   });
 });
 

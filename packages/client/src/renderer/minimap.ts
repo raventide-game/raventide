@@ -1,6 +1,6 @@
 import type { FactionVisibility, HexMap, Settlement, TerrainType, Village, Warband } from "@raventide/engine";
-import { isWarbandVisibleToFaction, isWaterTerrain, VISIBILITY_VISIBLE } from "@raventide/engine";
-import { computeTerritoryOwners } from "./territory";
+import { isWarbandVisibleToFaction, isWaterTerrain } from "@raventide/engine";
+import { computeTerritoryOwners, seatsVisibleTo } from "./territory";
 import type { TerrainField } from "./terrainMath";
 import { factionPalette } from "./warbandRenderer";
 
@@ -16,7 +16,8 @@ export interface MinimapBundle {
   update(
     settlements: readonly Settlement[],
     tiers: Uint8Array | null,
-    villages: readonly Village[]
+    villages: readonly Village[],
+    viewerFactionId: string | null
   ): void;
   setViewport(corners: readonly { x: number; z: number }[]): void;
   dispose(): void;
@@ -63,15 +64,11 @@ export function minimapWarbandMarkers(
 export function minimapTileOwners(
   hexMap: HexMap,
   settlements: readonly Settlement[],
-  tiers: Uint8Array | null
+  tiers: Uint8Array | null,
+  viewerFactionId: string
 ): Array<string | null> {
-  const visible = (idx: number) => tiers === null || tiers[idx] === VISIBILITY_VISIBLE;
-  const seats = settlements.filter((s) => visible(hexMap.getTileIndex(s.coord.q, s.coord.r)));
-  return computeTerritoryOwners(hexMap, seats).map((owner, idx) => (visible(idx) ? owner : null));
-}
-
-export function minimapSeatColor(factionId: string, tier: number | null): number {
-  return tier === null || tier === VISIBILITY_VISIBLE ? factionPalette(factionId).accent : VILLAGE_MINIMAP_COLOUR;
+  const seats = seatsVisibleTo(hexMap, settlements, viewerFactionId, tiers);
+  return computeTerritoryOwners(hexMap, seats).map((owner, idx) => (tiers === null || (tiers[idx] ?? 0) > 0 ? owner : null));
 }
 
 export function minimapTerrainColor(terrain: TerrainType): number {
@@ -195,10 +192,12 @@ export function createMinimap(
   const update = (
     settlements: readonly Settlement[],
     tiers: Uint8Array | null,
-    villages: readonly Village[]
+    villages: readonly Village[],
+    viewerFactionId: string | null
   ): void => {
     if (!baseCtx) return;
-    const owners = minimapTileOwners(field.hexMap, settlements, tiers);
+    const seats = viewerFactionId === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewerFactionId, tiers);
+    const owners = viewerFactionId === null ? [] : minimapTileOwners(field.hexMap, settlements, tiers, viewerFactionId);
     baseCtx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
     const size = tileSize();
     const half = size / 2;
@@ -214,11 +213,11 @@ export function createMinimap(
       baseCtx.fillStyle = cssColour(colour);
       baseCtx.fillRect(p.x - half, p.y - half, size, size);
     }
-    for (const s of settlements) {
+    for (const s of seats) {
       const idx = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
       const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
-      baseCtx.fillStyle = cssColour(minimapSeatColor(s.factionId, tiers === null ? null : tiers[idx]!));
+      baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
       baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
     }
     for (const v of villages) {
