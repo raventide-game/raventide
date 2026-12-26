@@ -25,6 +25,7 @@ import {
   type TraditionBranch,
   type TraditionId
 } from "@raventide/engine";
+import { Icon, type IconName } from "./icons";
 import { CAMERA_BLOCKED_KEYS, getFocusableElements } from "./modalShared";
 
 export interface ProgressionModalProps {
@@ -104,6 +105,24 @@ const SHIP_LABELS: Readonly<Record<ShipClass, string>> = {
   KNARR: "Knarr",
   DRAKKAR: "Drakkar"
 };
+
+const BRANCH_ICONS: Readonly<Record<TraditionBranch | ScienceBranch, IconName>> = {
+  SEA: "wave",
+  AXE: "axe",
+  THING: "diplomacy",
+  HEARTH: "flame",
+  SHIPBUILDING: "ship",
+  METALLURGY: "iron",
+  ENGINEERING: "build",
+  AGRICULTURE: "food"
+};
+
+const STATE_BADGES = {
+  unlocked: { label: "Owned", icon: "check" },
+  ready: { label: "Ready", icon: "renown" },
+  available: { label: "Too costly", icon: null },
+  locked: { label: "Locked", icon: "lock" }
+} as const;
 
 const EDGE_Z_ORDER: Readonly<Record<EdgeState, number>> = {
   locked: 0,
@@ -685,6 +704,9 @@ export function ProgressionModal({
                   key={node.id}
                   className={`tree-node-card ${node.isKeystone ? "keystone" : ""} ${stateClass}`}
                   data-testid={`${node.kind}-node-${node.id}`}
+                  tabIndex={node.isReady ? undefined : 0}
+                  aria-label={`${node.label}, ${STATE_BADGES[stateClass].label}. ${node.description}`}
+                  role="group"
                   style={{
                     left: `${node.x}px`,
                     top: `${node.y}px`,
@@ -694,6 +716,7 @@ export function ProgressionModal({
                 >
                   <div className="tree-node-top">
                     <div className="tree-node-header">
+                      <Icon name={BRANCH_ICONS[activeTreeSpec.id]} />
                       <span className="tree-node-name">{node.label}</span>
                       {node.isKeystone ? (
                         <span className="tree-keystone-pill">KEYSTONE</span>
@@ -712,6 +735,10 @@ export function ProgressionModal({
                       </div>
                     )}
 
+                    <span className="tree-state-badge">
+                      {STATE_BADGES[stateClass].icon && <Icon name={STATE_BADGES[stateClass].icon} />}
+                      {STATE_BADGES[stateClass].label}
+                    </span>
                     <div className="tree-node-desc">{node.description}</div>
                   </div>
 

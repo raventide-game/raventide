@@ -1551,6 +1551,43 @@ body,
   -webkit-line-clamp: 3;
 }
 
+.tree-state-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #9bb8d4;
+}
+
+.tree-state-badge .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.tree-node-card.unlocked .tree-state-badge {
+  color: #8ee89f;
+}
+
+.tree-node-card.ready .tree-state-badge {
+  color: #f4c462;
+}
+
+.tree-node-card.locked {
+  border-style: dashed;
+}
+
+.tree-node-card:is(:hover, :focus-within) {
+  height: auto !important;
+  min-height: 122px;
+  z-index: 3;
+}
+
+.tree-node-card:is(:hover, :focus-within) .tree-node-desc {
+  -webkit-line-clamp: unset;
+}
+
 .tree-node-footer {
   display: flex;
   justify-content: space-between;
