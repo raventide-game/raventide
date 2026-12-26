@@ -1953,7 +1953,10 @@ export function App() {
     setDilemmaModalOpen(false);
   }, []);
 
-  useEffect(() => setTurnReportLog(EMPTY_TURN_REPORT_LOG), [matchNonce]);
+  useEffect(() => {
+    setTurnReportLog(EMPTY_TURN_REPORT_LOG);
+    resetSettlementTab();
+  }, [matchNonce]);
 
   const autoOpenedDilemmaRef = useRef<string>("");
   useEffect(() => {

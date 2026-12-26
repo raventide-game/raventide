@@ -602,6 +602,7 @@ export function SettlementDrawer({
             ),
             recruit: (
               <RecruitTab
+                key={settlement.id}
                 settlement={settlement}
                 treasury={treasury}
                 faction={faction}

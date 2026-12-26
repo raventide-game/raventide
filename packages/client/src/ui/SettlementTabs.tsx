@@ -12,6 +12,10 @@ export type SettlementTabId = (typeof SETTLEMENT_TABS)[number]["id"];
 
 let lastTab: SettlementTabId = "overview";
 
+export function resetSettlementTab(): void {
+  lastTab = "overview";
+}
+
 export function SettlementTabs({ panels }: { readonly panels: Readonly<Record<SettlementTabId, ReactNode>> }) {
   const [active, setActive] = useState<SettlementTabId>(lastTab);
   const select = (id: SettlementTabId): void => {
