@@ -55,7 +55,9 @@ export function sceneryFor(terrain: CombatTerrainKind, context: SceneryContext):
     features.push(...spread("hill", 4, side === 0 ? 0.8 : BOARD_W - 4.8, 4, side + 7));
   }
   if (context.riverCrossing || context.river) {
-    for (let y = 0; y <= BOARD_H; y++) features.push({ type: "river", x: BOARD_W / 2 + (y % 4 < 2 ? 0 : 0.7), y });
+    const bed = context.riverCrossing ? BOARD_W / 2 : BOARD_W - 1;
+    const bend = context.riverCrossing ? 0.7 : 0.4;
+    for (let y = 0; y <= BOARD_H; y++) features.push({ type: "river", x: bed + (y % 4 < 2 ? 0 : bend), y });
   }
   if (context.walls) {
     for (let y = 0; y < BOARD_H; y++) features.push({ type: "wall", x: DEF_ZONE_MIN_X - 0.5, y: y + 0.5 });

@@ -29,10 +29,14 @@ describe("battle view helpers", () => {
     expect([full.has("river"), full.has("wall"), full.has("hill")]).toEqual([true, true, true]);
   });
 
-  it("paints the river of a river tile without a river crossing", () => {
-    const tile = sceneryFor("SETTLEMENT", { ...plain, walls: true, river: true });
-    const crossing = sceneryFor("SETTLEMENT", { ...plain, walls: true, riverCrossing: true });
-    expect(tile).toEqual(crossing);
+  it("paints the river of a river tile behind the walls, not between the armies", () => {
+    const rivers = (context: { river?: boolean; riverCrossing?: boolean }) =>
+      sceneryFor("SETTLEMENT", { ...plain, walls: true, ...context }).filter((f) => f.type === "river");
+    const tile = rivers({ river: true });
+    expect(tile.length).toBeGreaterThan(0);
+    for (const f of tile) expect(f.x).toBeGreaterThan(22);
+    for (const f of rivers({ riverCrossing: true })) expect(f.x).toBeLessThan(14);
+    expect(rivers({ river: true, riverCrossing: true })).toEqual(rivers({ riverCrossing: true }));
   });
 
   it("draws hills only on the higher side", () => {
