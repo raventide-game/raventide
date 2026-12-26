@@ -1,12 +1,14 @@
 import {
   applyCommand,
+  compareCodeUnits,
   isWarbandVisibleToFaction,
   orderTurnCommands,
   type FactionId,
   type FactionVisibility,
   type GameCommand,
   type GameState,
-  type HexMap
+  type HexMap,
+  type TurnResult
 } from "@raventide/engine";
 
 export function viewerState(
@@ -21,10 +23,56 @@ export function viewerState(
   };
 }
 
-export function queuedOrderBlock(state: GameState, queue: readonly GameCommand[], hexMap: HexMap): string | undefined {
+function byId(a: { readonly id: string }, b: { readonly id: string }): number {
+  return compareCodeUnits(a.id, b.id);
+}
+
+export function walkedCommand(command: GameCommand, result: TurnResult): GameCommand {
+  if (command.type !== "MOVE_WARBAND" || !result.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED")) return command;
+  const end = result.state.warbands.find((w) => w.id === command.warbandId)?.coord;
+  const index = end ? command.path.findIndex((step) => step.q === end.q && step.r === end.r) : -1;
+  return index < 0 ? command : { ...command, path: command.path.slice(0, index + 1) };
+}
+
+export function applySeenCommand(
+  state: GameState,
+  command: GameCommand,
+  hexMap: HexMap,
+  knownHoldTiles: ReadonlySet<number>
+): GameState {
+  if (command.type !== "MOVE_WARBAND") return applyCommand(state, command, hexMap).state;
+  const unseen = new Set(
+    state.settlements
+      .filter(
+        (s) => s.factionId !== command.factionId && !knownHoldTiles.has(hexMap.getTileIndex(s.coord.q, s.coord.r))
+      )
+      .map((s) => s.id)
+  );
+  if (unseen.size === 0) return applyCommand(state, command, hexMap).state;
+  const next = applyCommand(
+    { ...state, settlements: state.settlements.filter((s) => !unseen.has(s.id)) },
+    command,
+    hexMap
+  ).state;
+  return {
+    ...next,
+    settlements: [...next.settlements, ...state.settlements.filter((s) => unseen.has(s.id))].sort(byId),
+    sieges: [
+      ...next.sieges.filter((sg) => !unseen.has(sg.settlementId)),
+      ...state.sieges.filter((sg) => unseen.has(sg.settlementId))
+    ].sort(byId)
+  };
+}
+
+export function queuedOrderBlock(
+  state: GameState,
+  queue: readonly GameCommand[],
+  hexMap: HexMap,
+  knownHoldTiles: ReadonlySet<number>
+): string | undefined {
   let sim = state;
   try {
-    for (const command of orderTurnCommands(queue)) sim = applyCommand(sim, command, hexMap).state;
+    for (const command of orderTurnCommands(queue)) sim = applySeenCommand(sim, command, hexMap, knownHoldTiles);
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

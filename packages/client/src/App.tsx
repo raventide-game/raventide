@@ -163,7 +163,7 @@ import { resetSettlementTab } from "./ui/SettlementTabs";
 import { closeTurnReport, EMPTY_TURN_REPORT_LOG, recordTurnReport } from "./ui/turnReportHistory";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import { listMarchDestinations, marchTargetFor } from "./ui/marchDestinations";
-import { queuedOrderBlock, viewerState } from "./ui/orderQueue";
+import { applySeenCommand, queuedOrderBlock, viewerState, walkedCommand } from "./ui/orderQueue";
 import {
   buildNextHint,
   buildProvisionLines,
@@ -481,8 +481,8 @@ export function App() {
   const dismissVictory = useCallback(() => setDismissedVictoryKey(victoryKey), [victoryKey]);
   const [undoLog, setUndoLog] = useState<UndoLog | null>(null);
   const applyLocalCommand = (command: GameCommand): TurnResult => {
-    const res = applyCommand(gameState, command, hexMap);
-    setUndoLog((prev) => recordCommand(prev, gameState, command, res.state));
+    const res = applyCommand(gameState, command, hexMap, true);
+    setUndoLog((prev) => recordCommand(prev, gameState, walkedCommand(command, res), res.state));
     return res;
   };
   const [wasmStatus, setWasmStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -590,27 +590,67 @@ export function App() {
     sceneRef.current?.setKeyboardCursor(keyboardCursorCoord);
   }, [activeWarband?.id, activeWarband?.coord.q, activeWarband?.coord.r, activeFactionId]);
 
-  const seenState = useMemo(
-    () => (fogEnabled ? viewerState(gameState, hexMap, activeFactionId, playerVisibility) : gameState),
-    [fogEnabled, gameState, hexMap, playerVisibility, activeFactionId]
-  );
-  const visibleWarbands = seenState.warbands;
-
   const hostileSettlements = useMemo(
     () => gameState.settlements.filter((s) => s.factionId !== activeFactionId),
     [gameState.settlements, activeFactionId]
   );
 
+  const landMemoryRef = useRef<{
+    matchNonce: number;
+    hexMap: HexMap;
+    byFaction: Map<FactionId, LandMemory>;
+    holdsByFaction: Map<FactionId, Map<number, Settlement>>;
+  } | null>(null);
+  const knownSites = useMemo(() => {
+    let store = landMemoryRef.current;
+    if (store?.matchNonce !== matchNonce || store.hexMap !== hexMap) {
+      store = { matchNonce, hexMap, byFaction: new Map(), holdsByFaction: new Map() };
+      landMemoryRef.current = store;
+    }
+    let memory = store.byFaction.get(activeFactionId);
+    if (!memory) {
+      memory = new Map();
+      store.byFaction.set(activeFactionId, memory);
+    }
+    return observeLand(
+      memory,
+      hexMap,
+      gameState.villages,
+      gameState.ruins,
+      activeFactionId,
+      fogEnabled ? playerVisibility.tiers : null
+    );
+  }, [matchNonce, hexMap, activeFactionId, gameState.villages, gameState.ruins, playerVisibility, fogEnabled]);
+  const knownVillages = useMemo(() => knownSites.flatMap((site) => (site.village ? [site.village] : [])), [knownSites]);
+  const knownHostileHolds = useMemo(() => {
+    const store = landMemoryRef.current!;
+    let memory = store.holdsByFaction.get(activeFactionId);
+    if (!memory) {
+      memory = new Map();
+      store.holdsByFaction.set(activeFactionId, memory);
+    }
+    return rememberSeats(memory, hexMap, hostileSettlements, activeFactionId, fogEnabled ? playerVisibility.tiers : null);
+  }, [knownSites, hexMap, hostileSettlements, activeFactionId, playerVisibility, fogEnabled]);
+
   const hostileSettlementTileIndices: ReadonlySet<number> = useMemo(() => {
     const indices = new Set<number>();
-    for (const s of hostileSettlements) {
+    for (const s of knownHostileHolds) {
       const idx = hexMap.getTileIndex(s.coord.q, s.coord.r);
       if (idx !== -1) {
         indices.add(idx);
       }
     }
     return indices;
-  }, [hostileSettlements, hexMap]);
+  }, [knownHostileHolds, hexMap]);
+
+  const seenState = useMemo(
+    () =>
+      fogEnabled
+        ? viewerState(gameState, hexMap, activeFactionId, playerVisibility)
+        : gameState,
+    [fogEnabled, gameState, hexMap, playerVisibility, activeFactionId]
+  );
+  const visibleWarbands = seenState.warbands;
 
   const reachableTiles: readonly ReachableTile[] = useMemo(() => {
     if (
@@ -632,13 +672,13 @@ export function App() {
       (entry) =>
         !visibleWarbands.some(
           (other) => other.id !== activeWarband.id && axialEquals(other.coord, entry.coord)
-        ) && !hostileSettlements.some((s) => axialEquals(s.coord, entry.coord))
+        ) && !knownHostileHolds.some((s) => axialEquals(s.coord, entry.coord))
     );
   }, [
     activeWarband,
     activeFactionId,
     visibleWarbands,
-    hostileSettlements,
+    knownHostileHolds,
     hostileSettlementTileIndices,
     hexMap,
     pathfinder
@@ -696,7 +736,7 @@ export function App() {
     if (
       pathResult.path
         .slice(1)
-        .some((step) => hostileSettlements.some((s) => axialEquals(s.coord, step)))
+        .some((step) => knownHostileHolds.some((s) => axialEquals(s.coord, step)))
     ) {
       return null;
     }
@@ -720,7 +760,7 @@ export function App() {
     activeWarband,
     pathResult,
     visibleWarbands,
-    hostileSettlements,
+    knownHostileHolds,
     gameState.season,
     gameState.factions,
     findMarchRoute
@@ -805,7 +845,7 @@ export function App() {
         };
       }
       const nextQueue = [...mpQueuedCommandsRef.current, command];
-      const queueBlock = queuedOrderBlock(seenState, nextQueue, hexMap);
+      const queueBlock = queuedOrderBlock(seenState, nextQueue, hexMap, hostileSettlementTileIndices);
       if (queueBlock !== undefined) {
         return { ok: false, message: queueBlock };
       }
@@ -819,6 +859,7 @@ export function App() {
       mpSnapshot.session,
       seenState,
       hexMap,
+      hostileSettlementTileIndices,
       setMpQueuedCommandsSynced
     ]
   );
@@ -859,7 +900,7 @@ export function App() {
         setMoveFeedback(`Cannot march ${warband.name} while Field Drill is active`);
         return false;
       }
-      if (hostileSettlements.some((s) => axialEquals(s.coord, destTile))) {
+      if (knownHostileHolds.some((s) => axialEquals(s.coord, destTile))) {
         setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
         return false;
       }
@@ -903,7 +944,7 @@ export function App() {
       if (
         route.path
           .slice(1)
-          .some((step) => hostileSettlements.some((s) => axialEquals(s.coord, step)))
+          .some((step) => knownHostileHolds.some((s) => axialEquals(s.coord, step)))
       ) {
         setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
         return false;
@@ -934,30 +975,42 @@ export function App() {
         }
         return false;
       }
+      const blockMessage = (rawMessage: string): string =>
+        /hostile settlement/i.test(rawMessage)
+          ? "Cannot march into a hostile settlement — move adjacent and Lay Siege"
+          : /occupied by warband|blocked at .* by enemy warband/i.test(rawMessage)
+            ? "Blocked: enemy forces detected along the route"
+            : rawMessage;
+      const seenBlock = queuedOrderBlock(seenState, [moveCmd], hexMap, hostileSettlementTileIndices);
+      if (seenBlock !== undefined) {
+        setMoveFeedback(blockMessage(seenBlock));
+        return false;
+      }
       try {
         const res = applyLocalCommand(moveCmd);
-        sceneRef.current?.animateWarbandMove(warband.id, route.path);
+        const moved = res.state.warbands.find((w) => w.id === warband.id);
+        const halted = res.events.some((e) => e.kind === "WARBAND_MOVE_BLOCKED");
+        const walked = moved
+          ? route.path.slice(0, route.path.findIndex((step) => axialEquals(step, moved.coord)) + 1)
+          : route.path;
+        sceneRef.current?.animateWarbandMove(warband.id, walked);
         stateGenRef.current += 1;
         setGameState(res.state);
-        setSelectedTile(destTile);
+        setSelectedTile(hexMap.getTile(walked[walked.length - 1]!) ?? destTile);
         setSelectedWarbandId(warband.id);
         setTargetTile(null);
-        setMarchOrder(nextOrder);
+        setMarchOrder(halted ? null : nextOrder);
+        const spent = ((warband.remainingMp - (moved?.remainingMp ?? warband.remainingMp)) / MOVE_COST_SCALE).toFixed(1);
         setMoveFeedback(
-          nextOrder
-            ? `Marching ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP this turn). The order continues next turn.`
-            : `Marched ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP)`
+          halted
+            ? `${warband.name} halted: unseen forces block the route (${spent} MP)`
+            : nextOrder
+              ? `Marching ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP this turn). The order continues next turn.`
+              : `Marched ${warband.name} (${(route.totalCost / MOVE_COST_SCALE).toFixed(1)} MP)`
         );
         return true;
       } catch (err) {
-        const rawMessage = err instanceof Error ? err.message : String(err);
-        if (/hostile settlement/i.test(rawMessage)) {
-          setMoveFeedback("Cannot march into a hostile settlement — move adjacent and Lay Siege");
-        } else if (/occupied by warband|blocked at .* by enemy warband/i.test(rawMessage)) {
-          setMoveFeedback("Blocked: enemy forces detected along the route");
-        } else {
-          setMoveFeedback(rawMessage);
-        }
+        setMoveFeedback(blockMessage(err instanceof Error ? err.message : String(err)));
         return false;
       }
     },
@@ -965,8 +1018,9 @@ export function App() {
       gameState,
       hexMap,
       pathfinder,
-      hostileSettlements,
+      knownHostileHolds,
       hostileSettlementTileIndices,
+      seenState,
       activeFactionId,
       isMpMatch,
       mpSnapshot.session,
@@ -1250,43 +1304,6 @@ export function App() {
     villagesRef.current = gameState.villages;
   }, [gameState.villages]);
 
-  const landMemoryRef = useRef<{
-    matchNonce: number;
-    hexMap: HexMap;
-    byFaction: Map<FactionId, LandMemory>;
-    holdsByFaction: Map<FactionId, Map<number, Settlement>>;
-  } | null>(null);
-  const knownSites = useMemo(() => {
-    let store = landMemoryRef.current;
-    if (store?.matchNonce !== matchNonce || store.hexMap !== hexMap) {
-      store = { matchNonce, hexMap, byFaction: new Map(), holdsByFaction: new Map() };
-      landMemoryRef.current = store;
-    }
-    let memory = store.byFaction.get(activeFactionId);
-    if (!memory) {
-      memory = new Map();
-      store.byFaction.set(activeFactionId, memory);
-    }
-    return observeLand(
-      memory,
-      hexMap,
-      gameState.villages,
-      gameState.ruins,
-      activeFactionId,
-      fogEnabled ? playerVisibility.tiers : null
-    );
-  }, [matchNonce, hexMap, activeFactionId, gameState.villages, gameState.ruins, playerVisibility, fogEnabled]);
-  const knownVillages = useMemo(() => knownSites.flatMap((site) => (site.village ? [site.village] : [])), [knownSites]);
-  const knownHostileHolds = useMemo(() => {
-    const store = landMemoryRef.current!;
-    let memory = store.holdsByFaction.get(activeFactionId);
-    if (!memory) {
-      memory = new Map();
-      store.holdsByFaction.set(activeFactionId, memory);
-    }
-    return rememberSeats(memory, hexMap, hostileSettlements, activeFactionId, fogEnabled ? playerVisibility.tiers : null);
-  }, [knownSites, hexMap, hostileSettlements, activeFactionId, playerVisibility, fogEnabled]);
-
   useEffect(() => {
     sceneRef.current?.syncVillages(knownSites, gameState.turn);
   }, [knownSites, gameState.turn]);
@@ -1480,24 +1497,24 @@ export function App() {
     for (const command of orderTurnCommands(mpQueuedCommands)) {
       if (reorganiseSim === undefined && commandPhase(command) > 1) reorganiseSim = sim;
       try {
-        sim = applyCommand(sim, command, hexMap).state;
+        sim = applySeenCommand(sim, command, hexMap, hostileSettlementTileIndices);
       } catch {
         break;
       }
     }
     return [reorganiseSim ?? sim, sim];
-  }, [isMpMatch, gameState, seenState, mpQueuedCommands, hexMap]);
+  }, [isMpMatch, gameState, seenState, mpQueuedCommands, hexMap, hostileSettlementTileIndices]);
   const orderTreasury = (orderState.factions.find((f) => f.id === activeFactionId) ?? humanFaction)?.treasury;
   const candidateBlock = useMemo(() => {
     const queue = isMpMatch ? mpQueuedCommands : [];
-    const base = queue.length > 0 && queuedOrderBlock(seenState, queue, hexMap) !== undefined ? [] : queue;
+    const base = queue.length > 0 && queuedOrderBlock(seenState, queue, hexMap, hostileSettlementTileIndices) !== undefined ? [] : queue;
     const cache = new Map<string, string | undefined>();
     return (command: GameCommand): string | undefined => {
       const key = JSON.stringify(command);
-      if (!cache.has(key)) cache.set(key, queuedOrderBlock(seenState, [...base, command], hexMap));
+      if (!cache.has(key)) cache.set(key, queuedOrderBlock(seenState, [...base, command], hexMap, hostileSettlementTileIndices));
       return cache.get(key);
     };
-  }, [isMpMatch, seenState, mpQueuedCommands, hexMap]);
+  }, [isMpMatch, seenState, mpQueuedCommands, hexMap, hostileSettlementTileIndices]);
   const plannedWarband = activeWarband ? reorganiseState.warbands.find((w) => w.id === activeWarband.id) : undefined;
   const activeReorganiseBlock =
     activeWarband && activeWarband.factionId === activeFactionId
@@ -1753,11 +1770,13 @@ export function App() {
   const undoPlan = useMemo(
     () =>
       isMpMatch
-        ? planUndo(gameState, mpQueuedCommands, hexMap)
+        ? planUndo(seenState, mpQueuedCommands, hexMap, (state, command) =>
+            applySeenCommand(state, command, hexMap, hostileSettlementTileIndices)
+          )
         : undoLog !== null && undoLog.state === gameState
           ? planUndo(undoLog.base, undoLog.commands, hexMap)
           : null,
-    [isMpMatch, gameState, mpQueuedCommands, hexMap, undoLog]
+    [isMpMatch, gameState, seenState, mpQueuedCommands, hexMap, hostileSettlementTileIndices, undoLog]
   );
   const undoTopCommand: GameCommand | undefined = undoPlan?.removed;
   const turnOrders = isMpMatch ? mpQueuedCommands : undoLog?.state === gameState ? undoLog.commands : [];
