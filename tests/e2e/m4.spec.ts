@@ -62,6 +62,12 @@ test("M4 client tactical battle flow: deploy and preview, forest ambush, tick re
   await page.getByTestId("fight-land-battle-btn").click();
   await expect(page.getByTestId("battle-replay-panel")).toBeVisible();
   await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
+  // The replay starts on its own
+  await expect(page.getByTestId("replay-play-btn")).toHaveText("Pause");
+  await expect(page.getByTestId("replay-tick-label")).toContainText(/Tick [2-9] \//);
+  await page.getByTestId("replay-play-btn").click();
+  await expect(page.getByTestId("replay-play-btn")).toHaveText("Play");
+  await page.getByLabel("Replay tick").fill("0");
   await expect(page.getByTestId("replay-tick-label")).toContainText("Tick 1 /");
   await expect(page.getByTestId("replay-atk-metrics")).toContainText("Morale ");
 
@@ -81,6 +87,7 @@ test("M4 client tactical battle flow: deploy and preview, forest ambush, tick re
   await expect(page.getByTestId("atk-doctrine-FOREST_AMBUSH")).toHaveClass(/active/);
   await page.getByTestId("fight-land-battle-btn").click();
   await expect(page.getByTestId("ambush-badge")).toBeVisible();
+  await page.getByLabel("Replay tick").fill("0");
   await expect(page.getByTestId("replay-phase")).toContainText("ForestAmbush");
   await expect(page.getByTestId("replay-distance-band")).toContainText("MELEE");
 
@@ -91,6 +98,8 @@ test("M4 client tactical battle flow: deploy and preview, forest ambush, tick re
   await page.getByTestId("fight-naval-battle-btn").click();
   await expect(page.getByTestId("battle-replay-panel")).toBeVisible();
   await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
+  await expect(page.getByTestId("replay-play-btn")).toHaveText("Pause");
+  await page.getByLabel("Replay tick").fill("0");
   await expect(page.getByTestId("replay-tick-label")).toContainText("Tick 1 /");
   await expect(page.getByTestId("replay-atk-metrics")).toContainText("Hull ");
 

@@ -600,7 +600,7 @@ export function BattleModal({
       setLandResult(res);
       setCommittedOutcome(false);
       setFrameIndex(0);
-      setIsPlaying(false);
+      setIsPlaying(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
@@ -621,7 +621,7 @@ export function BattleModal({
       const res = sim.simulateNavalBattle(req);
       setNavalResult(res);
       setFrameIndex(0);
-      setIsPlaying(false);
+      setIsPlaying(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
