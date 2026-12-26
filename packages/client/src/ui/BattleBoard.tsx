@@ -150,75 +150,77 @@ export function BattleBoard({ markers, scenery, fronts = [], selectedId = null, 
         {zoomed ? "Show whole field" : "Zoom in"}
       </button>
       <div className={`board-scroll ${zoomed ? "zoomed" : ""}`}>
-    <div className="battle-board" data-testid="battle-board">
-      <svg className="board-scenery" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none" aria-hidden="true">
-        <Scenery features={scenery} />
-        {fronts.map((f) => (
-          <line key={f.side} className={`front-line side-${f.side}`} x1={f.x} y1={0} x2={f.x} y2={BOARD_H} />
-        ))}
-      </svg>
-      {cells}
-      <svg className="board-lines" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none">
-        {lines.map(({ from, to }) => (
-          <line
-            key={from.id}
-            className={from.action === "SHOOT" ? "shot" : "clash"}
-            x1={from.x + 0.5}
-            y1={from.y + 0.5}
-            x2={to.x + 0.5}
-            y2={to.y + 0.5}
-          />
-        ))}
-      </svg>
-      {markers.map((m) => {
-        const own = m.side === 0 && onSelect !== undefined;
-        const title = `${m.side === 0 ? "Yours" : "Enemy"}: ${REGIMENT_SPECS[m.kind].label} (${m.count})` +
-          ` · strength ${percent(m.count, m.maxCount)}%` +
-          (m.action ? ` · ${ACTION_TEXT[m.action]}` : "") +
-          (m.routed ? " · routed" : "");
-        return (
-          <button
-            key={m.id}
-            type="button"
-            className={[
-              "board-marker",
-              m.side === 0 ? "own" : "enemy",
-              m.id === selectedId ? "selected" : "",
-              m.action ? `act-${m.action}` : "",
-              m.routed ? "routed" : ""
-            ].join(" ")}
-            style={{
-              left: `${(m.x / BOARD_W) * 100}%`,
-              top: `${(m.y / BOARD_H) * 100}%`,
-              width: `${100 / BOARD_W}%`,
-              height: `${100 / BOARD_H}%`
-            }}
-            data-testid={`board-unit-${m.id}`}
-            data-x={m.x}
-            data-y={m.y}
-            title={title}
-            aria-label={title}
-            aria-pressed={own ? m.id === selectedId : undefined}
-            disabled={!own}
-            draggable={own}
-            onDragStart={(e) => {
-              e.dataTransfer.setData("text/plain", m.id);
-              onSelect?.(m.id);
-            }}
-            onDragOver={(e) => {
-              if (own && canPlace?.(m.x, m.y)) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (own && m.id !== selectedId && canPlace?.(m.x, m.y)) onPlace?.(m.x, m.y);
-            }}
-            onClick={() => onSelect?.(m.id)}
-          >
-            <UnitToken kind={m.kind} side={m.side} strength={percent(m.count, m.maxCount)} />
-          </button>
-        );
-      })}
-    </div>
+      <div className="battle-board" data-testid="battle-board">
+        <svg className="board-scenery" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none" aria-hidden="true">
+          <Scenery features={scenery} />
+          {fronts.map((f) => (
+            <line key={f.side} className={`front-line side-${f.side}`} x1={f.x} y1={0} x2={f.x} y2={BOARD_H} />
+          ))}
+        </svg>
+        {cells}
+        <svg className="board-lines" viewBox={`0 0 ${BOARD_W} ${BOARD_H}`} preserveAspectRatio="none">
+          {lines.map(({ from, to }) => (
+            <line
+              key={from.id}
+              className={from.action === "SHOOT" ? "shot" : "clash"}
+              x1={from.x + 0.5}
+              y1={from.y + 0.5}
+              x2={to.x + 0.5}
+              y2={to.y + 0.5}
+            />
+          ))}
+        </svg>
+        {markers.map((m) => {
+          const own = m.side === 0 && onSelect !== undefined;
+          const title = `${m.side === 0 ? "Yours" : "Enemy"}: ${REGIMENT_SPECS[m.kind].label} (${m.count})` +
+            ` · strength ${percent(m.count, m.maxCount)}%` +
+            (m.action ? ` · ${ACTION_TEXT[m.action]}` : "") +
+            (m.routed ? " · routed" : "");
+          return (
+            <button
+              key={m.id}
+              type="button"
+              className={[
+                "board-marker",
+                m.side === 0 ? "own" : "enemy",
+                m.id === selectedId ? "selected" : "",
+                m.action ? `act-${m.action}` : "",
+                m.routed ? "routed" : ""
+              ].join(" ")}
+              style={{
+                left: `${(m.x / BOARD_W) * 100}%`,
+                top: `${(m.y / BOARD_H) * 100}%`,
+                width: `${100 / BOARD_W}%`,
+                height: `${100 / BOARD_H}%`
+              }}
+              data-testid={`board-unit-${m.id}`}
+              data-x={m.x}
+              data-y={m.y}
+              title={title}
+              aria-label={title}
+              aria-pressed={own ? m.id === selectedId : undefined}
+              aria-disabled={own ? undefined : true}
+              draggable={own}
+              onDragStart={(e) => {
+                e.dataTransfer.setData("text/plain", m.id);
+                onSelect?.(m.id);
+              }}
+              onDragOver={(e) => {
+                if (own && canPlace?.(m.x, m.y)) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (own && m.id !== selectedId && canPlace?.(m.x, m.y)) onPlace?.(m.x, m.y);
+              }}
+              onClick={() => {
+                if (own) onSelect(m.id);
+              }}
+            >
+              <UnitToken kind={m.kind} side={m.side} strength={percent(m.count, m.maxCount)} />
+            </button>
+          );
+        })}
+      </div>
       </div>
       <details className="board-help" data-testid="board-help">
         <summary>How to read the board</summary>
@@ -228,10 +230,10 @@ export function BattleBoard({ markers, scenery, fronts = [], selectedId = null, 
               <UnitGlyph kind={kind} /> {REGIMENT_SPECS[kind].label}
             </li>
           ))}
-          <li>Blue round shield: yours. Red pointed shield: enemy.</li>
+          <li>Blue heater shield: yours. Red six-sided shield: enemy.</li>
           <li>Bar under a shield: soldiers left of the full strength.</li>
           <li>Red glow: fighting in melee. Gold glow: shooting. Faded: routed.</li>
-          <li>Dashed lines: the front edge of each deploy zone.</li>
+          {fronts.length > 0 && <li>Dashed lines: the front edge of each deploy zone.</li>}
           <li>XP and Gear raise combat strength. Morale at zero breaks a regiment.</li>
           <li>Painted scenery is decoration. The Terrain line above gives the battle ground.</li>
         </ul>

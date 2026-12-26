@@ -20,6 +20,20 @@ for (const width of [390, 280]) {
     const fitted = (await unit.boundingBox())!.width;
     await page.getByTestId("board-zoom-btn").click();
     expect((await unit.boundingBox())!.width).toBeGreaterThan(Math.max(fitted, 19));
+    const inside = await unit.evaluate((el) => {
+      const cell = el.getBoundingClientRect();
+      const token = el.querySelector(".unit-token")!.getBoundingClientRect();
+      return token.left >= cell.left - 0.5 && token.right <= cell.right + 0.5 &&
+        token.top >= cell.top - 0.5 && token.bottom <= cell.bottom + 0.5;
+    });
+    expect(inside).toBe(true);
+    const enemy = page.getByTestId("board-unit-def-husk-1");
+    await enemy.focus();
+    await expect(enemy).toBeFocused();
+    await expect(enemy).toHaveAccessibleName(/Enemy: .*strength/);
+    await page.setViewportSize({ width: 900, height: 500 });
+    await expect(page.getByTestId("battle-board")).not.toHaveCSS("width", "576px");
+    await page.setViewportSize({ width, height: 800 });
     await unit.click();
     await page.getByTestId("board-cell-1-1").click();
     await expect(unit).toHaveAttribute("data-x", "1");
