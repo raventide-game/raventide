@@ -481,7 +481,7 @@ describe("M10 naval expeditions: saves and multiplayer", () => {
 
   it("accepts expedition commands on the wire and rejects malformed ones", () => {
     const reveal = (command: unknown): unknown => ({
-      protocolVersion: 5,
+      protocolVersion: 6,
       roomId: "ROOM01",
       type: "TURN_REVEAL",
       turn: 1,

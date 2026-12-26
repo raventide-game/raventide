@@ -20,7 +20,8 @@ export const BUILDING_FLAVOUR: Record<BuildingKind, string> = {
   SHRINE: "A small place of offering to the household gods.",
   CHURCH: "A stone house for the new faith.",
   THRALL_QUARTERS: "Long huts for the unfree who work the land.",
-  THING_ASSEMBLY: "The ring where the clan meets to judge and decide."
+  THING_ASSEMBLY: "The ring where the clan meets to judge and decide.",
+  HOUSES: "Low turf huts. More roofs raise more thralls, and more mouths."
 };
 
 export function CostIcons({ cost }: { cost: ResourceBundle }) {

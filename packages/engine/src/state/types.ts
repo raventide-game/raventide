@@ -160,12 +160,13 @@ export type GameCommand =
       readonly factionId: FactionId;
       readonly settlementId: string;
       readonly regimentType: RecruitableRegimentKind;
+      readonly count?: number;
     }
   | {
       readonly type: "CANCEL_RECRUITMENT";
       readonly factionId: FactionId;
       readonly settlementId: string;
-      readonly regimentType: RecruitableRegimentKind;
+      readonly orderId: string;
     }
   | {
       readonly type: "START_EXPEDITION";

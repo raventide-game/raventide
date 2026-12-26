@@ -119,6 +119,14 @@ const SYMBOL_PARTS: Record<BuildingKind, ReactNode> = {
       <path d="M6 28V23H10V28M21 28V23H25V28" fill={P.night} />
     </>
   ),
+  HOUSES: (
+    <>
+      <path d="M3 28V20Q10 9 17 20V28Z" fill={P.woodDark} />
+      <path d="M15 28V18Q22 7 29 18V28Z" fill={P.woodDark} />
+      <path d="M1 29H31" fill="none" />
+      <path d="M8 28V23H12V28M20 28V22H24V28" fill={P.night} />
+    </>
+  ),
   THING_ASSEMBLY: (
     <>
       {[0, 90, 180, 270].map((angle) => (

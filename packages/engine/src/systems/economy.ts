@@ -165,7 +165,8 @@ export const BUILDING_KINDS = [
   "SHRINE",
   "CHURCH",
   "THRALL_QUARTERS",
-  "THING_ASSEMBLY"
+  "THING_ASSEMBLY",
+  "HOUSES"
 ] as const;
 
 export type BuildingKind = (typeof BUILDING_KINDS)[number];
@@ -187,6 +188,8 @@ export interface BuildingTierSpec {
   readonly defenseBonusPct: number;
   readonly thrallOutputBonusPct: number;
   readonly revoltRiskDelta: number;
+  readonly thrallCap?: number;
+  readonly thrallGrowth?: number;
 }
 
 export interface BuildingChainSpec {
@@ -769,6 +772,53 @@ export const BUILDING_SPECS: Readonly<Record<BuildingKind, BuildingChainSpec>> =
         revoltRiskDelta: -5
       }
     ]
+  },
+  HOUSES: {
+    kind: "HOUSES",
+    category: "Goods",
+    requiresHarbor: false,
+    tiers: [
+      {
+        tier: 1,
+        label: "Thrall Huts",
+        cost: { timber: 40, iron: 0, stone: 0, silver: 35 },
+        buildTurns: 2,
+        cropFood: 0,
+        fishingFood: 0,
+        granaryCapBonus: 0,
+        timber: 0,
+        iron: 0,
+        stone: 0,
+        silver: 0,
+        renown: 0,
+        cohesionBonus: 0,
+        defenseBonusPct: 0,
+        thrallOutputBonusPct: 0,
+        revoltRiskDelta: 0,
+        thrallCap: 40,
+        thrallGrowth: 6
+      },
+      {
+        tier: 2,
+        label: "Turf Longhouses",
+        cost: { timber: 60, iron: 0, stone: 20, silver: 60 },
+        buildTurns: 3,
+        cropFood: 0,
+        fishingFood: 0,
+        granaryCapBonus: 0,
+        timber: 0,
+        iron: 0,
+        stone: 0,
+        silver: 0,
+        renown: 0,
+        cohesionBonus: 0,
+        defenseBonusPct: 0,
+        thrallOutputBonusPct: 0,
+        revoltRiskDelta: 0,
+        thrallCap: 65,
+        thrallGrowth: 9
+      }
+    ]
   }
 };
 
@@ -804,10 +854,11 @@ export interface RecruitmentCost {
 }
 
 export interface RecruitmentOrder {
+  readonly id: string;
   readonly regimentKind: RecruitableRegimentKind;
   readonly buildingKind: RegimentRecruitSpec["buildingKind"];
   readonly startedTurn: number;
-  readonly turnsRemaining: number;
+  readonly halfTurnsLeft: number;
   readonly costPaid: RecruitmentCost;
 }
 
@@ -938,6 +989,20 @@ export function computeSettlementCapacity(
   };
 }
 
+export function computeThrallCap(settlement: Pick<Settlement, "buildings">): number {
+  return settlement.buildings.reduce(
+    (cap, b) => cap + (BUILDING_SPECS[b.kind].tiers[b.tier - 1]?.thrallCap ?? 0),
+    0
+  );
+}
+
+function computeThrallGrowth(settlement: Pick<Settlement, "buildings">): number {
+  return settlement.buildings.reduce(
+    (growth, b) => growth + (BUILDING_SPECS[b.kind].tiers[b.tier - 1]?.thrallGrowth ?? 0),
+    0
+  );
+}
+
 export function computeSlaveRevoltRiskPct(
   settlement: Settlement,
   faction?: FactionState
@@ -1066,7 +1131,7 @@ export function computeSettlementYield(
     Math.floor((totalCrop * mod.cropYieldPct) / 100) + fishBase;
   const baseBurn =
     Math.ceil(settlement.karls / 10) +
-    Math.ceil(settlement.thralls / 20) +
+    Math.ceil(settlement.thralls / 10) +
     Math.ceil(settlement.refugees / 10) +
     4;
   const winterReliefPct =
@@ -1352,11 +1417,18 @@ export function cancelSettlementConstruction(
   };
 }
 
+export const MAX_RECRUIT_QUEUE = 12;
+export const MAX_RECRUIT_BATCH = 5;
+export const HALF_TURNS_PER_TURN = 2;
+
 export function getRecruitmentLock(
   settlement: Settlement,
   regimentKind: RecruitableRegimentKind
 ): string | null {
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  if (spec.buildingKind === null) {
+    return null;
+  }
   const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
   if (building && building.tier >= spec.buildingMinTier) {
     return null;
@@ -1364,17 +1436,25 @@ export function getRecruitmentLock(
   return BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
 }
 
+export function isRecruitmentStarted(order: RecruitmentOrder): boolean {
+  return order.halfTurnsLeft < REGIMENT_RECRUIT_SPECS[order.regimentKind].halfTurns;
+}
+
 export function startRecruitment(
   faction: FactionState,
   settlement: Settlement,
   regimentKind: RecruitableRegimentKind,
-  turn: number
+  turn: number,
+  count = 1
 ): { faction: FactionState; settlement: Settlement; label: string } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   if (!Object.hasOwn(REGIMENT_RECRUIT_SPECS, regimentKind)) {
     throw new Error(`Unknown regiment type: ${regimentKind}`);
+  }
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RECRUIT_BATCH) {
+    throw new RangeError(`Recruit count must be 1 to ${MAX_RECRUIT_BATCH}, got ${count}`);
   }
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
   const label = REGIMENT_SPECS[regimentKind].label;
@@ -1382,60 +1462,63 @@ export function startRecruitment(
   if (requiredBuilding !== null) {
     throw new Error(`${settlement.name} needs a ${requiredBuilding} to recruit ${label}`);
   }
-  if (settlement.recruitments.some((r) => r.buildingKind === spec.buildingKind)) {
-    throw new Error(`${settlement.name} is already training a regiment at its ${BUILDING_SPECS[spec.buildingKind].tiers[0]!.label}`);
+  if (settlement.recruitments.length + count > MAX_RECRUIT_QUEUE) {
+    throw new Error(`${settlement.name} recruit queue is full (${MAX_RECRUIT_QUEUE})`);
   }
-  if (settlement.karls < spec.karls) {
+  if (settlement.karls < spec.karls * count) {
     throw new Error(`Insufficient Karls to recruit ${label}`);
   }
-  if (settlement.food < spec.food) {
+  if (settlement.food < spec.food * count) {
     throw new Error(`Insufficient food to recruit ${label}`);
   }
-  const cost: ResourceBundle = { timber: 0, iron: spec.iron, stone: 0, silver: spec.silver };
+  const cost: ResourceBundle = { timber: 0, iron: spec.iron * count, stone: 0, silver: spec.silver * count };
   if (!canAfford(faction.treasury, cost)) {
     throw new Error(`Insufficient resources to recruit ${label}`);
   }
 
   const costPaid: RecruitmentCost = { karls: spec.karls, food: spec.food, silver: spec.silver, iron: spec.iron };
+  const recruitments = [...settlement.recruitments];
+  let serial = 0;
+  for (let i = 0; i < count; i++) {
+    let id: string;
+    do {
+      id = `${regimentKind}-t${turn}-${serial++}`;
+    } while (recruitments.some((r) => r.id === id));
+    recruitments.push({
+      id,
+      regimentKind,
+      buildingKind: spec.buildingKind,
+      startedTurn: turn,
+      halfTurnsLeft: spec.halfTurns,
+      costPaid
+    });
+  }
   return {
     faction: { ...faction, treasury: subtractResources(faction.treasury, cost) },
     settlement: {
       ...settlement,
-      karls: settlement.karls - spec.karls,
-      food: settlement.food - spec.food,
-      recruitments: [
-        ...settlement.recruitments,
-        {
-          regimentKind,
-          buildingKind: spec.buildingKind,
-          startedTurn: turn,
-          turnsRemaining: spec.turns,
-          costPaid
-        }
-      ]
+      karls: settlement.karls - spec.karls * count,
+      food: settlement.food - spec.food * count,
+      recruitments
     },
-    label
+    label: count === 1 ? label : `${label} ×${count}`
   };
 }
 
 export function cancelRecruitment(
   faction: FactionState,
   settlement: Settlement,
-  regimentKind: RecruitableRegimentKind,
-  turn: number
-): { faction: FactionState; settlement: Settlement; label: string } {
+  orderId: string
+): { faction: FactionState; settlement: Settlement; label: string; fullRefund: boolean } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
-  if (!Object.hasOwn(REGIMENT_RECRUIT_SPECS, regimentKind)) {
-    throw new Error(`Unknown regiment type: ${regimentKind}`);
-  }
-  const order = settlement.recruitments.find((r) => r.regimentKind === regimentKind);
+  const order = settlement.recruitments.find((r) => r.id === orderId);
   if (!order) {
-    throw new Error(`${settlement.name} is not training ${REGIMENT_SPECS[regimentKind].label}`);
+    throw new Error(`${settlement.name} has no recruitment order ${orderId}`);
   }
-  const refundShare = (amount: number): number =>
-    order.startedTurn === turn ? amount : Math.floor(amount / 2);
+  const fullRefund = !isRecruitmentStarted(order);
+  const refundShare = (amount: number): number => (fullRefund ? amount : Math.floor(amount / 2));
   const refund: ResourceBundle = {
     timber: 0,
     iron: refundShare(order.costPaid.iron),
@@ -1450,7 +1533,8 @@ export function cancelRecruitment(
       food: settlement.food + refundShare(order.costPaid.food),
       recruitments: settlement.recruitments.filter((r) => r !== order)
     },
-    label: REGIMENT_SPECS[regimentKind].label
+    label: REGIMENT_SPECS[order.regimentKind].label,
+    fullRefund
   };
 }
 
@@ -1764,9 +1848,11 @@ function placeRecruitedRegiment(
   season: Season
 ): Warband[] {
   const mpBonus = computeFactionWarbandMpBonus(faction, false);
+  const scouts = REGIMENT_SPECS[regiment.kind].detectsStealth;
   const idx = warbands.findIndex(
     (w) =>
       w.factionId === settlement.factionId &&
+      w.regiments.every((r) => REGIMENT_SPECS[r.kind].detectsStealth) === scouts &&
       !w.embarked &&
       w.regiments.length < MAX_REGIMENTS_PER_WARBAND &&
       axialEquals(w.coord, settlement.coord)
@@ -1789,7 +1875,7 @@ function placeRecruitedRegiment(
     {
       id: `warband-${regiment.id}`,
       factionId: settlement.factionId,
-      name: `${settlement.name} Levy`,
+      name: `${settlement.name} ${scouts ? "Scouts" : "Levy"}`,
       coord: settlement.coord,
       regiments: [regiment],
       maxMp,
@@ -1820,17 +1906,20 @@ export function resolveRecruitmentForTurn(
     }
 
     const remainingOrders: RecruitmentOrder[] = [];
+    const laneBudget = new Map<RecruitmentOrder["buildingKind"], number>();
     for (const order of s.recruitments) {
-      const remaining = order.turnsRemaining - 1;
-      if (remaining > 0) {
-        remainingOrders.push({ ...order, turnsRemaining: remaining });
+      const budget = laneBudget.get(order.buildingKind) ?? HALF_TURNS_PER_TURN;
+      const spent = Math.min(budget, order.halfTurnsLeft);
+      laneBudget.set(order.buildingKind, budget - spent);
+      if (order.halfTurnsLeft > spent) {
+        remainingOrders.push(spent === 0 ? order : { ...order, halfTurnsLeft: order.halfTurnsLeft - spent });
         continue;
       }
       const label = REGIMENT_SPECS[order.regimentKind].label;
       const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
       const trainedAt = s.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
       const regiment: Regiment = {
-        id: `rec-${s.id}-${order.regimentKind}-t${order.startedTurn}`,
+        id: `rec-${s.id}-${order.id}`,
         kind: order.regimentKind,
         count: order.costPaid.karls,
         maxCount: REGIMENT_SPECS[order.regimentKind].maxCount,
@@ -1994,6 +2083,17 @@ export function resolveEconomyAndSeasonTurn(
           seasonalShare(Math.max(1, Math.floor(nextKarls / 30)), resolvingMonthInSeason)
         );
         nextKarls += growth;
+        const thrallRoom = Math.max(
+          0,
+          Math.min(
+            computeThrallCap(draftAfterBuild) - nextThralls,
+            cap.popCap - (nextKarls + nextThralls + nextRefugees)
+          )
+        );
+        nextThralls += Math.min(
+          thrallRoom,
+          seasonalShare(computeThrallGrowth(draftAfterBuild), resolvingMonthInSeason)
+        );
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {

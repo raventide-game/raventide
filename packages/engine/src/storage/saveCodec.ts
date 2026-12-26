@@ -36,7 +36,8 @@ import {
   getBuildingTrack,
   type BuildingKind,
   type Settlement,
-  type SettlementBuilding
+  type SettlementBuilding,
+  MAX_RECRUIT_QUEUE
 } from "../systems/economy.js";
 import {
   getRegimentRank,
@@ -390,20 +391,26 @@ function isValidRecruitments(
   value: unknown,
   buildingTiers: ReadonlyMap<BuildingKind, number>
 ): boolean {
-  if (!Array.isArray(value)) return false;
-  const usedBuildings = new Set<BuildingKind>();
+  if (!Array.isArray(value) || value.length > MAX_RECRUIT_QUEUE) return false;
+  const ids = new Set<string>();
+  const lanes = new Set<BuildingKind | null>();
   for (const entry of value) {
     if (!isPlainObject(entry)) return false;
     if (typeof entry.regimentKind !== "string" || !Object.hasOwn(REGIMENT_RECRUIT_SPECS, entry.regimentKind)) {
       return false;
     }
     const spec = REGIMENT_RECRUIT_SPECS[entry.regimentKind as RecruitableRegimentKind];
-    if (entry.buildingKind !== spec.buildingKind || usedBuildings.has(spec.buildingKind)) return false;
-    usedBuildings.add(spec.buildingKind);
-    const tier = buildingTiers.get(spec.buildingKind);
-    if (tier === undefined || tier < spec.buildingMinTier) return false;
+    if (!isNonEmptyString(entry.id) || entry.id.length > 64 || ids.has(entry.id)) return false;
+    ids.add(entry.id);
+    if (entry.buildingKind !== spec.buildingKind) return false;
+    if (spec.buildingKind !== null) {
+      const tier = buildingTiers.get(spec.buildingKind);
+      if (tier === undefined || tier < spec.buildingMinTier) return false;
+    }
     if (!isSafeInt(entry.startedTurn) || entry.startedTurn < 0) return false;
-    if (!isSafeInt(entry.turnsRemaining) || entry.turnsRemaining < 1 || entry.turnsRemaining > spec.turns) {
+    const minLeft = lanes.has(spec.buildingKind) ? spec.halfTurns : 1;
+    lanes.add(spec.buildingKind);
+    if (!isSafeInt(entry.halfTurnsLeft) || entry.halfTurnsLeft < minLeft || entry.halfTurnsLeft > spec.halfTurns) {
       return false;
     }
     const paid = entry.costPaid;

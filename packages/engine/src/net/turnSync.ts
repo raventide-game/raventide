@@ -17,6 +17,7 @@ import {
 } from "../state/types.js";
 import { isValidGameState } from "../storage/saveCodec.js";
 import { BUILDING_SPECS } from "../systems/economy.js";
+import { MAX_RECRUIT_BATCH } from "../systems/economy.js";
 import { MAX_REGIMENTS_PER_WARBAND, REGIMENT_RECRUIT_SPECS } from "../systems/warbands.js";
 import {
   computeChainEntryHash,
@@ -84,8 +85,8 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   MOVE_WARBAND: new Set(["type", "factionId", "warbandId", "path"]),
   START_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "action", "buildingKind"]),
   CANCEL_CONSTRUCTION: new Set(["type", "factionId", "settlementId", "buildingKind"]),
-  RECRUIT_REGIMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
-  CANCEL_RECRUITMENT: new Set(["type", "factionId", "settlementId", "regimentType"]),
+  RECRUIT_REGIMENT: new Set(["type", "factionId", "settlementId", "regimentType", "count"]),
+  CANCEL_RECRUITMENT: new Set(["type", "factionId", "settlementId", "orderId"]),
   START_SIEGE: new Set(["type", "factionId", "warbandId", "settlementId"]),
   SET_SIEGE_RATIONS: new Set(["type", "factionId", "settlementId", "policy"]),
   BUILD_SIEGE_EQUIPMENT: new Set(["type", "factionId", "siegeId", "equipment"]),
@@ -649,8 +650,14 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
         (raw.buildingKind === undefined || isKnownBuildingKind(raw.buildingKind))
       );
     case "RECRUIT_REGIMENT":
+      return (
+        isSafeString(raw.settlementId, 128) &&
+        isKnownRegimentKind(raw.regimentType) &&
+        (raw.count === undefined ||
+          (isSafeInt(raw.count) && raw.count >= 1 && raw.count <= MAX_RECRUIT_BATCH))
+      );
     case "CANCEL_RECRUITMENT":
-      return isSafeString(raw.settlementId, 128) && isKnownRegimentKind(raw.regimentType);
+      return isSafeString(raw.settlementId, 128) && isSafeString(raw.orderId, 128);
     case "START_EXPEDITION":
       return (
         isSafeString(raw.warbandId, 128) &&

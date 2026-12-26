@@ -18,6 +18,9 @@ export function describeRecruitGear(
   kind: RecruitableRegimentKind
 ): RecruitGearSummary {
   const spec = REGIMENT_RECRUIT_SPECS[kind];
+  if (spec.buildingKind === null) {
+    return { gearTier: 0, text: "Gear tier 0, no building needed" };
+  }
   const building = settlement.buildings.find((b) => b.kind === spec.buildingKind);
   const tier = building?.tier ?? spec.buildingMinTier;
   const unlocked = faction?.unlockedGearTier ?? 0;

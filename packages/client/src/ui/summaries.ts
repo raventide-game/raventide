@@ -10,6 +10,7 @@ import {
   MOVE_COST_SCALE,
   RANK_SPECS,
   REGIMENT_RECRUIT_SPECS,
+  HALF_TURNS_PER_TURN,
   REGIMENT_SPECS,
   type ActiveConstruction,
   type BuildingTierSpec,
@@ -205,7 +206,7 @@ export function buildSettlementSummary(
     recruitments: isOwn
       ? settlement.recruitments.map((order) => ({
           label: REGIMENT_SPECS[order.regimentKind].label,
-          turnsRemaining: order.turnsRemaining
+          turnsRemaining: order.halfTurnsLeft / HALF_TURNS_PER_TURN
         }))
       : null
   };
@@ -232,6 +233,8 @@ export function describeBuildingTier(spec: BuildingTierSpec): string[] {
   add(spec.defenseBonusPct, "% defense");
   add(spec.thrallOutputBonusPct, "% thrall output");
   add(spec.revoltRiskDelta, " revolt risk");
+  add(spec.thrallCap ?? 0, " thrall housing");
+  add(spec.thrallGrowth ?? 0, " thralls per season");
   return lines;
 }
 
@@ -247,17 +250,20 @@ export function formatCost(cost: ResourceBundle): string {
 export function buildRegimentTypeSummary(kind: RecruitableRegimentKind): RegimentTypeDetail {
   const spec = REGIMENT_RECRUIT_SPECS[kind];
   const regiment = REGIMENT_SPECS[kind];
-  const buildingTier = BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1];
+  const building =
+    spec.buildingKind === null
+      ? "the Hall"
+      : (BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]?.label ?? spec.buildingKind);
   return {
     label: regiment.label,
     baseMp: regiment.baseMp,
     maxCount: regiment.maxCount,
     visionBonus: regiment.visionBonus,
-    building: buildingTier?.label ?? spec.buildingKind,
+    building,
     karls: spec.karls,
     food: spec.food,
     iron: spec.iron,
     silver: spec.silver,
-    turns: spec.turns
+    turns: spec.halfTurns / HALF_TURNS_PER_TURN
   };
 }

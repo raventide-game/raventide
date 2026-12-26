@@ -104,7 +104,8 @@ export const RECRUITABLE_REGIMENT_KINDS = [
   "ARCHERS",
   "HUSKARLS",
   "AXEMEN",
-  "SHIP_CREW"
+  "SHIP_CREW",
+  "SCOUTS"
 ] as const;
 
 export type RecruitableRegimentKind = (typeof RECRUITABLE_REGIMENT_KINDS)[number];
@@ -113,13 +114,13 @@ export const RECRUIT_GEAR_PER_BUILDING_TIER = 1;
 
 export interface RegimentRecruitSpec {
   readonly regiment: RecruitableRegimentKind;
-  readonly buildingKind: BuildingKind;
+  readonly buildingKind: BuildingKind | null;
   readonly buildingMinTier: number;
   readonly karls: number;
   readonly food: number;
   readonly silver: number;
   readonly iron: number;
-  readonly turns: number;
+  readonly halfTurns: number;
 }
 
 export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, RegimentRecruitSpec>> = {
@@ -131,7 +132,7 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 30,
     silver: 40,
     iron: 0,
-    turns: 6
+    halfTurns: 4
   },
   ARCHERS: {
     regiment: "ARCHERS",
@@ -141,7 +142,7 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 25,
     silver: 60,
     iron: 10,
-    turns: 6
+    halfTurns: 5
   },
   HUSKARLS: {
     regiment: "HUSKARLS",
@@ -151,7 +152,7 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 40,
     silver: 120,
     iron: 30,
-    turns: 9
+    halfTurns: 8
   },
   AXEMEN: {
     regiment: "AXEMEN",
@@ -161,7 +162,7 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 25,
     silver: 50,
     iron: 20,
-    turns: 6
+    halfTurns: 5
   },
   SHIP_CREW: {
     regiment: "SHIP_CREW",
@@ -171,7 +172,17 @@ export const REGIMENT_RECRUIT_SPECS: Readonly<Record<RecruitableRegimentKind, Re
     food: 30,
     silver: 60,
     iron: 5,
-    turns: 6
+    halfTurns: 5
+  },
+  SCOUTS: {
+    regiment: "SCOUTS",
+    buildingKind: null,
+    buildingMinTier: 0,
+    karls: 10,
+    food: 10,
+    silver: 25,
+    iron: 0,
+    halfTurns: 1
   }
 };
 

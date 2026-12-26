@@ -218,7 +218,7 @@ describe("M11 building and regiment type details", () => {
       label: REGIMENT_SPECS.ARCHERS.label,
       baseMp: REGIMENT_SPECS.ARCHERS.baseMp,
       maxCount: REGIMENT_SPECS.ARCHERS.maxCount,
-      turns: REGIMENT_RECRUIT_SPECS.ARCHERS.turns
+      turns: REGIMENT_RECRUIT_SPECS.ARCHERS.halfTurns / 2
     });
   });
 });

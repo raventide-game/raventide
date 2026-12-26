@@ -240,7 +240,7 @@ describe("M22 multiplayer wire", () => {
   });
 
   it("bumps the protocol for the new command", () => {
-    expect(MP_PROTOCOL_VERSION).toBe(5);
+    expect(MP_PROTOCOL_VERSION).toBe(6);
   });
 
   it("accepts ATTACK_WARBAND and rejects malformed ones", () => {

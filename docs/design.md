@@ -123,9 +123,22 @@ This document describes the game rules and the architecture. Keep it in line wit
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 6 → 7 → 8 → 9` in Capital; `2 → 3 → 3 → 4 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
-- **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thing Assembly.
+- **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thrall Huts/Turf Longhouses, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
-- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and takes several turns. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season. A levy that forms on the last autumn turn has the winter march penalty. A regiment that joins a warband caps the movement points of that warband at the seasonal maximum.
+- **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and training time. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season. A levy that forms on the last autumn turn has the winter march penalty. A regiment that joins a warband caps the movement points of that warband at the seasonal maximum.
+- **Recruit Queue**: A settlement queues up to `12` regiments. One order can queue `1` to `5` regiments of one type. The settlement pays the full cost when it queues them.
+  - Each training building trains its own orders in queue order. Scouts have their own lane.
+  - A lane gets `1` turn of progress each turn. Unused progress goes to the next order in the same lane.
+  - Cancel gives a full refund for an order with no progress. Cancel gives a 50% refund for a started order.
+- **Scouts**: Every settlement can hire Scouts. Scouts need no building. Scouts form their own warband (*<Settlement> Scouts*) and do not join an army.
+
+| Unit | Training time (turns) |
+|------|-----------------------|
+| Raven Scouts | 0.5 |
+| Spearmen | 2 |
+| Archers, Axemen, Ship Crew | 2.5 |
+| Huskarls | 4 |
+
 - **Unit Types by Building**: A hold recruits a unit type only with its building. A locked unit shows the building it needs.
 
 | Unit | Required building (min tier) | Notes |
@@ -137,7 +150,11 @@ This document describes the game rules and the architecture. Keep it in line wit
 | Ship Crews | Shipyard (1) | Lower loss risk on voyages |
 
 - **Gear by Building Tier**: Each building tier above the unit minimum adds one gear tier to new recruits. Faction gear caps the result. Existing regiments keep their gear.
-- **Thralls**: A hold stores thralls. Voyages and raids add thralls. Thralls add output and revolt risk as before. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
+- **Thralls**: A hold stores thralls. Voyages and raids add thralls. Thralls add crop and timber output and revolt risk. Every `10` thralls eat `1` Food each season. A hold can sell thralls for 20 Silver each. A hold can free thralls for 1 renown each; freed thralls become Karls.
+- **Thrall Housing**: *Thrall Huts* and *Turf Longhouses* raise thralls over time. Thrall Huts house `40` thralls and add `6` thralls each season. Turf Longhouses house `65` thralls and add `9` thralls each season.
+  - Growth stops at the housing limit and at the population cap.
+  - Growth stops during a siege, a famine, or low cohesion.
+  - Thralls above the housing limit stay, but the houses add no more.
 - **Feasts**: A hold holds a feast once every 5 turns. A feast costs food and silver. Food is 20 plus 4 per 10 Karls. Silver is 30 plus 6 per 10 Karls. A feast gives +3 renown and +10 cohesion, capped at 100.
 - **Resources**:
   - **Food** (per-settlement Granary stockpile for winter & sieges + upkeep). Food above the granary cap converts to Silver at 2 food per Silver each month. Besieged holds do not convert.
@@ -146,7 +163,7 @@ This document describes the game rules and the architecture. Keep it in line wit
   - **Valuables** (Hacksilver/Silver, Prestige/Renown).
 - **Social Strata**:
   - **Karls (Freemen)**: Core economic & levy base; sensitive to food, cohesion, and faith.
-  - **Thralls (Slaves)**: Acquired via raids or events; high raw output, low food upkeep, drives non-linear **Slave Revolt Risk** based on `thrall_share`.
+  - **Thralls (Slaves)**: Acquired via raids or events; high raw output, food upkeep, drives non-linear **Slave Revolt Risk** based on `thrall_share`.
   - **Refugees / Outsiders**: Temporary demographic tag generating **Cultural Tension** proportional to share until assimilated.
 
 #### Independent Villages

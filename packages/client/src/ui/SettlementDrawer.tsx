@@ -11,6 +11,9 @@ import {
   FEAST_CONSTANTS,
   getMaxHallTier,
   getRecruitmentLock,
+  isRecruitmentStarted,
+  MAX_RECRUIT_QUEUE,
+  HALF_TURNS_PER_TURN,
   THRALL_CONSTANTS,
   canBuildFaithBuilding,
   computeSettlementCapacity,
@@ -97,7 +100,7 @@ export interface SettlementDrawerProps {
   readonly onUpgradeHall: () => void;
   readonly onCancelConstruction: (buildingKind: BuildingKind | undefined) => void;
   readonly onRecruit: (regimentType: RecruitableRegimentKind) => void;
-  readonly onCancelRecruitment: (regimentType: RecruitableRegimentKind) => void;
+  readonly onCancelRecruitment: (orderId: string) => void;
   readonly onHoldFeast: () => void;
   readonly onSellThrall: () => void;
   readonly onFreeThrall: () => void;
@@ -696,12 +699,8 @@ export function SettlementDrawer({
           <div className="building-grid">
             {RECRUITABLE_REGIMENT_KINDS.map((kind) => {
               const spec = REGIMENT_RECRUIT_SPECS[kind];
-              const buildingLabel =
-                BUILDING_SPECS[spec.buildingKind].tiers[spec.buildingMinTier - 1]!.label;
+              const buildingLabel = buildRegimentTypeSummary(kind).building;
               const lock = getRecruitmentLock(settlement, kind);
-              const buildingTraining = settlement.recruitments.some(
-                (r) => r.buildingKind === spec.buildingKind
-              );
               const cost: ResourceBundle = {
                 timber: 0,
                 iron: spec.iron,
@@ -712,8 +711,8 @@ export function SettlementDrawer({
               if (lock !== null) {
                 disabledReasons.push(`Requires ${lock}`);
               }
-              if (buildingTraining) {
-                disabledReasons.push("Building already training a regiment");
+              if (settlement.recruitments.length >= MAX_RECRUIT_QUEUE) {
+                disabledReasons.push("Recruit queue is full");
               }
               if (settlement.karls < spec.karls) {
                 disabledReasons.push("Insufficient Karls");
@@ -731,7 +730,7 @@ export function SettlementDrawer({
                   </Tooltip>
                   <div className="building-meta">
                     {buildingLabel} · {spec.karls} Karls · {spec.food} Food · {formatCost(cost)} ·{" "}
-                    {spec.turns}t
+                    {spec.halfTurns / HALF_TURNS_PER_TURN}t
                   </div>
                   <div className="building-meta" data-testid={`recruit-gear-${kind}`}>
                     {describeRecruitGear(settlement, faction, kind).text}
@@ -757,21 +756,21 @@ export function SettlementDrawer({
           </div>
           {settlement.recruitments.map((order) => (
             <div
-              key={order.regimentKind}
+              key={order.id}
               className="construction-banner"
               data-testid={`recruitment-banner-${order.regimentKind}`}
             >
               <div>
                 <strong>Training:</strong> {REGIMENT_SPECS[order.regimentKind].label} (
-                {order.turnsRemaining} turn(s) remaining)
+                {order.halfTurnsLeft / HALF_TURNS_PER_TURN} turn(s) remaining)
               </div>
               <button
                 type="button"
                 className="cam-btn"
                 data-testid={`cancel-recruit-${order.regimentKind}`}
-                onClick={() => onCancelRecruitment(order.regimentKind)}
+                onClick={() => onCancelRecruitment(order.id)}
               >
-                Cancel ({order.startedTurn === currentTurn ? "Full Refund" : "50% Refund"})
+                Cancel ({isRecruitmentStarted(order) ? "50% Refund" : "Full Refund"})
               </button>
             </div>
           ))}

@@ -844,7 +844,13 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in RECRUIT_REGIMENT: ${cmd.settlementId}`);
     }
-    const result = startRecruitment(faction, settlementList[sIdx]!, cmd.regimentType, state.turn);
+    const result = startRecruitment(
+      faction,
+      settlementList[sIdx]!,
+      cmd.regimentType,
+      state.turn,
+      cmd.count
+    );
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({
@@ -860,13 +866,13 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in CANCEL_RECRUITMENT: ${cmd.settlementId}`);
     }
-    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.regimentType, state.turn);
+    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.orderId);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({
       turn: state.turn,
       kind: "RECRUITMENT_CANCELLED",
-      message: `${result.settlement.name} cancelled recruiting ${result.label} (refunded)`
+      message: `${result.settlement.name} cancelled recruiting ${result.label} (${result.fullRefund ? "full refund" : "50% refunded"})`
     });
     return false;
   }

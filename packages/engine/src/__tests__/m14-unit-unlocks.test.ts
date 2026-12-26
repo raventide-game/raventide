@@ -113,23 +113,23 @@ describe("M14 building-unlocked unit types", () => {
 
   it("recruits Axemen at gear tier 0 from a tier 1 Iron Mine", () => {
     const state = patchFaction(withBuilding(newState(), "IRON_MINE", 1), { unlockedGearTier: 1 });
-    const after = advance(recruit(state, "AXEMEN"), REGIMENT_RECRUIT_SPECS.AXEMEN.turns);
+    const after = advance(recruit(state, "AXEMEN"), Math.ceil(REGIMENT_RECRUIT_SPECS.AXEMEN.halfTurns / 2));
     expect(completedRegiment(after, "AXEMEN")?.gearTier).toBe(0);
   });
 
   it("gives Axemen from a tier 2 Iron Mine better armour, capped by faction gear", () => {
     const state = patchFaction(withBuilding(newState(), "IRON_MINE", 2), { unlockedGearTier: 1 });
-    const after = advance(recruit(state, "AXEMEN"), REGIMENT_RECRUIT_SPECS.AXEMEN.turns);
+    const after = advance(recruit(state, "AXEMEN"), Math.ceil(REGIMENT_RECRUIT_SPECS.AXEMEN.halfTurns / 2));
     expect(completedRegiment(after, "AXEMEN")?.gearTier).toBe(1);
 
     const capped = patchFaction(withBuilding(newState(), "IRON_MINE", 2), { unlockedGearTier: 0 });
-    const cappedAfter = advance(recruit(capped, "AXEMEN"), REGIMENT_RECRUIT_SPECS.AXEMEN.turns);
+    const cappedAfter = advance(recruit(capped, "AXEMEN"), Math.ceil(REGIMENT_RECRUIT_SPECS.AXEMEN.halfTurns / 2));
     expect(completedRegiment(cappedAfter, "AXEMEN")?.gearTier).toBe(0);
   });
 
   it("keeps Huskarls at gear tier 0 from the Mead Hall", () => {
     const state = patchFaction(withBuilding(newState(), "TRAINING_YARD", 2), { unlockedGearTier: 1 });
-    const after = advance(recruit(state, "HUSKARLS"), REGIMENT_RECRUIT_SPECS.HUSKARLS.turns);
+    const after = advance(recruit(state, "HUSKARLS"), Math.ceil(REGIMENT_RECRUIT_SPECS.HUSKARLS.halfTurns / 2));
     expect(completedRegiment(after, "HUSKARLS")?.gearTier).toBe(0);
   });
 });

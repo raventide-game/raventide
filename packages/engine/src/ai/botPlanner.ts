@@ -1,5 +1,5 @@
 import { compareCodeUnits, hashString32 } from "../hash.js";
-import { getMaxHallTier } from "../systems/economy.js";
+import { getMaxHallTier, MAX_RECRUIT_QUEUE } from "../systems/economy.js";
 import {
   getFoundingBlock,
   getFoundingCost,
@@ -164,6 +164,7 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
 
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
+const BOT_QUEUE_DEPTH = 2;
 const BOT_EXPLORE_PCT = 20;
 const BOT_WAR_GRACE_TURNS = 12;
 const BOT_DUEL_WAR_GRACE_TURNS = 42;
@@ -205,6 +206,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "ARCHERY_RANGE",
       "IRON_MINE",
       "LUMBER_CAMP",
+      "HOUSES",
       "PALISADE",
       "FARMSTEAD",
       "SHRINE",
@@ -226,6 +228,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "RUNESTONE",
       "FARMSTEAD",
       "PALISADE",
+      "HOUSES",
       "LUMBER_CAMP",
       "IRON_MINE",
       "GRANARY",
@@ -247,6 +250,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "FARMSTEAD",
       "LUMBER_CAMP",
       "GRANARY",
+      "HOUSES",
       "PALISADE",
       "IRON_MINE",
       "WHARF",
@@ -267,6 +271,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "GRANARY",
       "FARMSTEAD",
       "TRAINING_YARD",
+      "HOUSES",
       "ARCHERY_RANGE",
       "LUMBER_CAMP",
       "IRON_MINE",
@@ -288,6 +293,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "PALISADE",
       "FARMSTEAD",
       "GRANARY",
+      "HOUSES",
       "LUMBER_CAMP",
       "IRON_MINE",
       "SHRINE",
@@ -1592,6 +1598,9 @@ export class TsBotPlanner implements IBotPlanner {
       unlockedSciences: [...unlockedSciences]
     };
 
+    const wantsScout =
+      !ownedWarbands.some(isScoutWarband) &&
+      !ownedSettlements.some((s) => s.recruitments.some((r) => r.regimentKind === "SCOUTS"));
     for (const s of ownedSettlements) {
       let occupiedSlots = s.buildings.length + countPendingBuilds(s);
       for (const track of CONSTRUCTION_TRACKS) {
@@ -1614,7 +1623,13 @@ export class TsBotPlanner implements IBotPlanner {
       }
       if (faction.pendingDilemmas.length === 0) {
         commands.push(
-          ...this.planSettlementRecruitment(s, faction.id, profile, remainingTreasury)
+          ...this.planSettlementRecruitment(
+            s,
+            faction.id,
+            profile,
+            remainingTreasury,
+            s.isCapital && wantsScout
+          )
         );
       }
       const availableThralls = Math.max(0, s.thralls - (thrallLossByHold.get(s.id) ?? 0));
@@ -2581,35 +2596,44 @@ export class TsBotPlanner implements IBotPlanner {
     settlement: Settlement,
     factionId: FactionId,
     profile: PersonalityProfile,
-    treasury: MutableTreasury
+    treasury: MutableTreasury,
+    wantsScout: boolean
   ): GameCommand[] {
     const commands: GameCommand[] = [];
     let karls = settlement.karls;
     let food = settlement.food;
-    for (const building of settlement.buildings) {
-      if (settlement.recruitments.some((r) => r.buildingKind === building.kind)) continue;
-      const regimentKind = profile.recruitOrder.find((kind) => {
-        const spec = REGIMENT_RECRUIT_SPECS[kind];
-        return (
-          spec.buildingKind === building.kind &&
-          building.tier >= spec.buildingMinTier &&
-          karls >= spec.karls &&
-          food - spec.food >= RECRUIT_FOOD_FLOOR &&
-          treasury.silver - spec.silver >= profile.recruitSilverReserve &&
-          treasury.iron >= spec.iron
-        );
-      });
-      if (!regimentKind) continue;
+    let queued = settlement.recruitments.length;
+    const enqueue = (regimentKind: RecruitableRegimentKind): void => {
       const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
       subtractCost(treasury, { timber: 0, iron: spec.iron, stone: 0, silver: spec.silver });
       karls -= spec.karls;
       food -= spec.food;
+      queued += 1;
       commands.push({
         type: "RECRUIT_REGIMENT",
         factionId,
         settlementId: settlement.id,
         regimentType: regimentKind
       });
+    };
+    const affordable = (regimentKind: RecruitableRegimentKind): boolean => {
+      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+      return (
+        queued < MAX_RECRUIT_QUEUE &&
+        karls >= spec.karls &&
+        food - spec.food >= RECRUIT_FOOD_FLOOR &&
+        treasury.silver - spec.silver >= profile.recruitSilverReserve &&
+        treasury.iron >= spec.iron
+      );
+    };
+    if (wantsScout && affordable("SCOUTS")) enqueue("SCOUTS");
+    for (const building of settlement.buildings) {
+      if (settlement.recruitments.filter((r) => r.buildingKind === building.kind).length >= BOT_QUEUE_DEPTH) continue;
+      const regimentKind = profile.recruitOrder.find((kind) => {
+        const spec = REGIMENT_RECRUIT_SPECS[kind];
+        return spec.buildingKind === building.kind && building.tier >= spec.buildingMinTier && affordable(kind);
+      });
+      if (regimentKind) enqueue(regimentKind);
     }
     return commands;
   }

@@ -2121,13 +2121,13 @@ export function App() {
     }
   };
 
-  const handleCancelRecruitment = (settlementId: string, regimentType: RecruitableRegimentKind) => {
+  const handleCancelRecruitment = (settlementId: string, orderId: string) => {
     if (advancingTurnRef.current) return;
     const cmd: GameCommand = {
       type: "CANCEL_RECRUITMENT",
       factionId: activeFactionId,
       settlementId,
-      regimentType
+      orderId
     };
     if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
       return;
@@ -5122,9 +5122,7 @@ export function App() {
           onUpgradeHall={() => handleUpgradeHall(openSettlement.id)}
           onCancelConstruction={(buildingKind) => handleCancelConstruction(openSettlement.id, buildingKind)}
           onRecruit={(regimentType) => handleRecruit(openSettlement.id, regimentType)}
-          onCancelRecruitment={(regimentType) =>
-            handleCancelRecruitment(openSettlement.id, regimentType)
-          }
+          onCancelRecruitment={(orderId) => handleCancelRecruitment(openSettlement.id, orderId)}
           onHoldFeast={() =>
             handleHoldAction({ type: "HOLD_FEAST", factionId: activeFactionId, settlementId: openSettlement.id })
           }

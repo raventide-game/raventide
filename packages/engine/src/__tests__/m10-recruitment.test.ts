@@ -35,6 +35,7 @@ const EXPECTED_TRACKS: Record<BuildingKind, ConstructionTrack> = {
   CHURCH: "CIVIL",
   THRALL_QUARTERS: "CIVIL",
   THING_ASSEMBLY: "CIVIL",
+  HOUSES: "CIVIL",
   TRAINING_YARD: "MILITARY",
   PALISADE: "MILITARY",
   ARCHERY_RANGE: "MILITARY",
@@ -390,15 +391,15 @@ describe("M10 regiment recruitment", () => {
     expect(after.recruitments[0]!.regimentKind).toBe("SPEARMEN");
   });
 
-  it("allows one recruitment per military building at a time", () => {
-    const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");
-    expect(() => recruit(recruiting, "SPEARMEN")).toThrow(/already training/);
+  it("queues a second regiment at a busy military building", () => {
+    const recruiting = recruit(recruit(withTrainingYard(newState()), "SPEARMEN"), "SPEARMEN");
+    expect(capitalOf(recruiting).recruitments).toHaveLength(2);
   });
 
   it("spawns the regiment after exactly its duration and joins the stationed warband", () => {
     const recruiting = recruit(withTrainingYard(newState()), "SPEARMEN");
     const hirdBefore = recruiting.warbands.find((w) => w.id === "clan-bjorn-hird")!;
-    const duration = 6;
+    const duration = 2;
 
     const almost = advance(recruiting, duration - 1);
     expect(bjornRegimentCount(almost)).toBe(bjornRegimentCount(recruiting));
@@ -432,7 +433,7 @@ describe("M10 regiment recruitment", () => {
         : w
     );
     const recruiting = recruit({ ...yard, warbands: full }, "SPEARMEN");
-    const done = advance(recruiting, 6);
+    const done = advance(recruiting, 2);
     const newWarband = done.warbands.find((w) => w.id.startsWith("warband-rec-"))!;
     expect(newWarband.factionId).toBe("clan-bjorn");
     expect(newWarband.coord).toEqual(capital.coord);
@@ -443,13 +444,13 @@ describe("M10 regiment recruitment", () => {
   });
 
   it("caps the movement of a new levy warband that forms in winter", () => {
-    const yard = { ...withTrainingYard(newState()), monthIndex: 3, seasonIndex: 1, season: "Summer" as const };
+    const yard = { ...withTrainingYard(newState()), monthIndex: 7, seasonIndex: 2, season: "Autumn" as const };
     const full = yard.warbands.map((w) =>
       w.id === "clan-bjorn-hird"
         ? { ...w, regiments: Array.from({ length: 8 }, (_, i) => ({ ...w.regiments[0]!, id: `full-${i}` })) }
         : w
     );
-    const done = advance(recruit({ ...yard, warbands: full }, "SPEARMEN"), 6);
+    const done = advance(recruit({ ...yard, warbands: full }, "SPEARMEN"), 2);
     const levy = done.warbands.find((w) => w.id.startsWith("warband-rec-"))!;
     expect(done.season).toBe("Winter");
     expect(levy.remainingMp).toBe(computeSeasonalWarbandMaxMp(levy, "Winter"));
@@ -457,7 +458,7 @@ describe("M10 regiment recruitment", () => {
   });
 
   it("keeps the summer movement of a warband that a new regiment joins", () => {
-    const yard = { ...withTrainingYard(newState()), monthIndex: 9, seasonIndex: 3, season: "Winter" as const };
+    const yard = { ...withTrainingYard(newState()), monthIndex: 1, seasonIndex: 0, season: "Spring" as const };
     const before = yard.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length;
     let state = recruit(yard, "SPEARMEN");
     while (state.warbands.find((w) => w.id === "clan-bjorn-hird")!.regiments.length === before) {
@@ -480,7 +481,7 @@ describe("M10 regiment recruitment", () => {
         type: "CANCEL_RECRUITMENT",
         factionId: "clan-bjorn",
         settlementId: capital.id,
-        regimentType: "SPEARMEN"
+        orderId: capitalOf(recruiting).recruitments[0]!.id
       },
       twinFjords
     ).state;
@@ -497,7 +498,12 @@ describe("M10 regiment recruitment", () => {
     const cancel = (state: GameState): GameState =>
       applyCommand(
         state,
-        { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId: capitalOf(state).id, regimentType: "SPEARMEN" },
+        {
+          type: "CANCEL_RECRUITMENT",
+          factionId: "clan-bjorn",
+          settlementId: capitalOf(state).id,
+          orderId: capitalOf(state).recruitments[0]!.id
+        },
         twinFjords
       ).state;
 
@@ -604,7 +610,7 @@ describe("M10 regiment recruitment", () => {
 describe("M10 save validation and multiplayer command validation", () => {
   function revealWith(command: unknown): unknown {
     return {
-      protocolVersion: 5,
+      protocolVersion: 6,
       roomId: "ROOM01",
       type: "TURN_REVEAL",
       turn: 1,
@@ -632,7 +638,7 @@ describe("M10 save validation and multiplayer command validation", () => {
           type: "CANCEL_RECRUITMENT",
           factionId: "clan-bjorn",
           settlementId: "clan-bjorn-hold-1_1",
-          regimentType: "HUSKARLS"
+          orderId: "HUSKARLS-t1-0"
         })
       )
     ).not.toBeNull();
@@ -709,8 +715,8 @@ describe("M10 save validation and multiplayer command validation", () => {
       applyCommand(state, { type: "RECRUIT_REGIMENT", factionId: "clan-bjorn", settlementId, regimentType: "BOGUS" as never }, twinFjords)
     ).toThrow(/Unknown regiment type: BOGUS/);
     expect(() =>
-      applyCommand(state, { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId, regimentType: "BOGUS" as never }, twinFjords)
-    ).toThrow(/Unknown regiment type: BOGUS/);
+      applyCommand(state, { type: "CANCEL_RECRUITMENT", factionId: "clan-bjorn", settlementId, orderId: "BOGUS" }, twinFjords)
+    ).toThrow(/no recruitment order BOGUS/);
   });
 
   it("accepts a mid-recruitment save and rejects tampered recruitment state", () => {
