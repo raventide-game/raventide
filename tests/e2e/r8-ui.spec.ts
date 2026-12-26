@@ -130,8 +130,6 @@ for (const width of [390, 280]) {
     await expect(page.getByTestId("treasury-progress")).toBeInViewport({ ratio: 1 });
     await page.locator(".band-res").evaluateAll((els) =>
       els.forEach((el) => {
-        const income = el.querySelector(".band-income");
-        if (income) income.textContent = "+88";
         const amount = el.querySelector('[data-testid^="treasury-"]:not([data-testid="treasury-research"])');
         if (amount) amount.textContent = el.matches('[data-testid="band-progress"]') ? "2999/3000" : "999";
       })
@@ -139,7 +137,55 @@ for (const width of [390, 280]) {
     const overflow = await page.locator(".band-resources").evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
+
+  test(`a ${width}px phone offers the hidden income in the chip name and tooltip`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await startDefaultGame(page);
+    const silver = page.getByTestId("band-res-silver");
+    await expect(silver).toHaveAccessibleName(/per turn$/);
+    await expect(page.getByTestId("band-income-silver")).toBeHidden();
+    await silver.focus();
+    await expect(page.getByTestId("band-delta-silver")).toBeVisible();
+  });
 }
+
+test("the chip income never drops out while the next projection is computed", async ({ page }) => {
+  await startDefaultGame(page);
+  const silver = page.getByTestId("band-res-silver");
+  await expect(silver).toHaveAccessibleName(/per turn$/);
+  await silver.evaluate((el) => {
+    const names: string[] = [];
+    (window as unknown as { silverNames: string[] }).silverNames = names;
+    new MutationObserver(() => names.push(el.getAttribute("aria-label")!)).observe(el, {
+      attributes: true,
+      attributeFilter: ["aria-label"]
+    });
+  });
+  const turn = await page.getByTestId("turn-label").textContent();
+  await page.getByTestId("advance-season-btn").click();
+  await expect(page.getByTestId("turn-label")).not.toHaveText(turn!);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { silverNames: string[] }).silverNames.length)).toBeGreaterThan(0);
+  const names = await page.evaluate(() => (window as unknown as { silverNames: string[] }).silverNames);
+  expect(names.filter((name) => !name.endsWith("per turn"))).toEqual([]);
+});
+
+test("a locked progression card is focusable and shows its reason on focus", async ({ page }) => {
+  await startDefaultGame(page);
+  await page.getByTestId("band-btn-progression").click();
+  const locked = page.locator('.tree-action-btn[aria-disabled="true"]').first();
+  const reason = page.locator(`[id="${await locked.getAttribute("aria-describedby")}"]`);
+  expect((await reason.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await page.getByTestId("tradition-tree-grid").focus();
+  for (let i = 0; i < 40 && !(await locked.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(locked).toBeFocused();
+  expect((await reason.boundingBox())!.width).toBeGreaterThan(40);
+  await expect(reason).toContainText("Requires ");
+  await expect(locked).not.toHaveAttribute("title");
+  await page.keyboard.press("Enter");
+  await expect(locked).toHaveAttribute("aria-disabled", "true");
+});
 
 test.describe("tablet", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
