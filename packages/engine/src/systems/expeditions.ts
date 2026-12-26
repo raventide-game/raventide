@@ -15,6 +15,7 @@ import { DILEMMA_BY_ID, DISCOVERY_DILEMMA_IDS } from "./dilemmaCatalog.js";
 import { queueDilemma } from "./dilemmas.js";
 import { applyPillageLoot, computePillageBaseLoot, type Settlement } from "./economy.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
+import { computeFactionRaidLootBonusPct } from "./progression.js";
 import { computeIntrinsicGarrisonBase, type SiegeState } from "./siege.js";
 import {
   computeWarbandObserver,
@@ -188,6 +189,7 @@ function findRaidOption(
     return `${settlement.name} is out of expedition range over water`;
   }
   const victim = view.factionMap.get(settlement.factionId);
+  const raider = view.factionMap.get(warband.factionId);
   const raiderPower = computeWarbandPower(warband);
   const garrisonPower = computeGarrisonPower(view, settlement);
   return {
@@ -199,7 +201,11 @@ function findRaidOption(
       ? Math.min(victim.treasury.silver, computePillageBaseLoot(settlement)) +
         Math.min(10, settlement.food)
       : Math.min(10, settlement.food),
-    lootCap: computePillageBaseLoot(settlement) + 10
+    lootCap: Math.floor(
+      ((victim ? computePillageBaseLoot(settlement) + 10 : 10) *
+        (100 + (raider ? computeFactionRaidLootBonusPct(raider) : 0))) /
+        100
+    )
   };
 }
 
@@ -207,7 +213,7 @@ export function listRaidOptions(
   state: GameState,
   map: HexMap,
   warband: Warband,
-  visibilityTiers?: ArrayLike<number>
+  knownSettlementIds?: ReadonlySet<string>
 ): RaidOption[] {
   const view = viewOfState(state, map);
   const faction = view.factionMap.get(warband.factionId);
@@ -217,7 +223,7 @@ export function listRaidOptions(
   const reach = computeSeaReach(view.map, warband.coord, getExpeditionRange(faction, view.season));
   const options: RaidOption[] = [];
   for (const settlement of view.settlements) {
-    if (visibilityTiers && !visibilityTiers[map.getTileIndex(settlement.coord.q, settlement.coord.r)]) continue;
+    if (knownSettlementIds && !knownSettlementIds.has(settlement.id)) continue;
     const option = findRaidOption(view, warband, settlement, reach);
     if (typeof option !== "string") options.push(option);
   }

@@ -540,15 +540,13 @@ describe("M10 expedition reach hints", () => {
 });
 
 describe("R10 raid options: hidden information", () => {
-  it("omits holds on unexplored tiles when tiers are given", () => {
+  it("lists only holds the viewer knows when known ids are given", () => {
     const { state, targetId } = raidSetup();
     const raider = warbandOf(state, BJORN_HIRD);
-    const target = state.settlements.find((s) => s.id === targetId)!;
-    const tiers = new Uint8Array(twinFjords.tiles.length).fill(1);
-    tiers[twinFjords.getTileIndex(target.coord.q, target.coord.r)] = 0;
-    expect(listRaidOptions(state, twinFjords, raider, tiers).map((o) => o.settlementId)).not.toContain(targetId);
-    tiers.fill(1);
-    expect(listRaidOptions(state, twinFjords, raider, tiers).map((o) => o.settlementId)).toContain(targetId);
+    expect(listRaidOptions(state, twinFjords, raider, new Set()).map((o) => o.settlementId)).toEqual([]);
+    expect(listRaidOptions(state, twinFjords, raider, new Set([targetId])).map((o) => o.settlementId)).toEqual([
+      targetId
+    ]);
   });
 
   it("gives a loot cap that does not depend on the victim treasury", () => {
