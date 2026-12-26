@@ -105,6 +105,8 @@ for (const tc of CASES) test(`M22 attack an adjacent bot warband from the map an
       const report = page.locator(".battle-side-card", { hasText: "Defender Regiment Report" });
       await expect(report.locator(".regiment-order-row")).toHaveText("Unknown forces");
       await expect(page.getByTestId("battle-def-casualties")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId("battle-def-casualties")).toBeVisible();
     }
     await page.getByTestId("commit-battle-outcome-btn").click();
     await expect(page.getByTestId("battle-modal")).toHaveCount(0);
