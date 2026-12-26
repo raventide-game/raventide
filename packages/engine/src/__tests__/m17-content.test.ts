@@ -180,7 +180,7 @@ describe("village tribute", () => {
 
   it("round trips saves, rejects forged patrons and validates the wire command", async () => {
     const next = act(beside(newGame()), "TRIBUTE").state;
-    expect(next.schemaVersion).toBe(3);
+    expect(next.schemaVersion).toBe(4);
     const sim = await loadSimWasm(readFileSync(wasmPath));
     const decoded = decodeSaveFile(sim, encodeSaveFile(sim, next));
     expect(decoded.state.villages[0]!.tributaryOf).toBe("a");

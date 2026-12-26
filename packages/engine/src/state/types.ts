@@ -86,7 +86,7 @@ export interface FactionState {
 }
 
 export interface GameState {
-  readonly schemaVersion: 3;
+  readonly schemaVersion: 4;
   readonly seed: number;
   readonly mapId: string;
   readonly turn: number;

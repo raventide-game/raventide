@@ -344,7 +344,7 @@ export function createInitialState(config: NewGameConfig, customMap?: HexMap): G
   settlements.sort((a, b) => compareCodeUnits(a.id, b.id));
 
   const draftState: GameState = {
-    schemaVersion: 3,
+    schemaVersion: 4,
     seed,
     mapId: config.mapId,
     turn: 1,
@@ -867,7 +867,7 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in CANCEL_RECRUITMENT: ${cmd.settlementId}`);
     }
-    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.orderId);
+    const result = cancelRecruitment(faction, settlementList[sIdx]!, cmd.orderId, state.turn);
     factionMap.set(cmd.factionId, result.faction);
     settlementList[sIdx] = result.settlement;
     events.push({

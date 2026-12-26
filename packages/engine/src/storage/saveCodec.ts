@@ -671,7 +671,7 @@ function isValidLand(
 
 export function isValidGameState(state: unknown): state is GameState {
   if (!isPlainObject(state)) return false;
-  if (state.schemaVersion !== 3) return false;
+  if (state.schemaVersion !== 4) return false;
   if (!isSafeInt(state.seed) || state.seed < 0) return false;
   if (!isNonEmptyString(state.mapId)) return false;
   if (!isSafeInt(state.turn) || state.turn < 1) return false;
