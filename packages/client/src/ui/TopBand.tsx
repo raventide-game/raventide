@@ -92,8 +92,15 @@ function ResourceTip({
 
 const NO_VICTORY_PATH = "No victory path is on";
 
-export function deferIncome(getDeltas: () => ResourceDeltas, publish: (net: ResourceBundle) => void): () => void {
-  const run = () => publish(getDeltas().net);
+export function deferIncome(getDeltas: () => ResourceDeltas, publish: (net: ResourceBundle | null) => void): () => void {
+  const run = () => {
+    try {
+      publish(getDeltas().net);
+    } catch (err) {
+      publish(null);
+      throw err;
+    }
+  };
   if (typeof requestIdleCallback === "function") {
     const handle = requestIdleCallback(run, { timeout: 500 });
     return () => cancelIdleCallback(handle);

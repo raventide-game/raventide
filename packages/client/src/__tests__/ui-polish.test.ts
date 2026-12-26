@@ -132,6 +132,17 @@ describe("top band income", () => {
     expect(getDeltas).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
+
+  it("publishes null instead of keeping a stale income when the projection throws", () => {
+    vi.useFakeTimers();
+    const publish = vi.fn();
+    deferIncome(() => {
+      throw new Error("bad state");
+    }, publish);
+    expect(() => vi.runAllTimers()).toThrow("bad state");
+    expect(publish).toHaveBeenCalledWith(null);
+    vi.useRealTimers();
+  });
 });
 
 describe("progression cards", () => {
