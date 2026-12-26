@@ -247,6 +247,12 @@ export type GameCommand =
       readonly regimentIds: readonly string[];
     }
   | {
+      readonly type: "MERGE_WARBANDS";
+      readonly factionId: FactionId;
+      readonly fromWarbandId: string;
+      readonly toWarbandId: string;
+    }
+  | {
       readonly type: "SET_WARBAND_DRILL";
       readonly factionId: FactionId;
       readonly warbandId: string;

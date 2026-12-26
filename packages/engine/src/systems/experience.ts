@@ -100,6 +100,22 @@ export function getRegimentRank(xp: number): RegimentRank {
   return 1;
 }
 
+export interface RankProgress {
+  readonly rank: RegimentRank;
+  readonly current: number;
+  readonly needed: number;
+  readonly label: string;
+}
+
+export function describeRankProgress(xp: number): RankProgress {
+  const rank = getRegimentRank(xp);
+  if (rank === 5) return { rank, current: 0, needed: 0, label: `Rank ${rank} · Max rank` };
+  const floor = RANK_SPECS[rank].minXp;
+  const current = xp - floor;
+  const needed = RANK_SPECS[(rank + 1) as RegimentRank].minXp - floor;
+  return { rank, current, needed, label: `Rank ${rank} · ${current}/${needed} XP` };
+}
+
 export function computeRegimentCombatRating(regiment: Regiment): number {
   const rank = getRegimentRank(regiment.xp);
   const rankSpec = RANK_SPECS[rank];

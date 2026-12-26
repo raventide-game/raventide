@@ -428,7 +428,7 @@ function renownSourceOf(cmd: GameCommand): RenownSource {
 }
 
 function commandPhase(cmd: GameCommand): number {
-  if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS") {
+  if (cmd.type === "SPLIT_WARBAND" || cmd.type === "TRANSFER_REGIMENTS" || cmd.type === "MERGE_WARBANDS") {
     return 1;
   }
   if (cmd.type === "SET_WARBAND_DRILL") {
@@ -1712,7 +1712,7 @@ function executeCommandInPlace(
     return false;
   }
 
-  if (cmd.type === "TRANSFER_REGIMENTS") {
+  if (cmd.type === "TRANSFER_REGIMENTS" || cmd.type === "MERGE_WARBANDS") {
     if (cmd.fromWarbandId === cmd.toWarbandId) {
       throw new Error("Cannot transfer regiments to the same warband");
     }
@@ -1729,14 +1729,21 @@ function executeCommandInPlace(
     if (stepCost === null || stepCost > from.remainingMp) {
       throw new Error(`${from.name} lacks the movement points to reach ${to.name}`);
     }
-    const { moved, kept } = partitionRegiments(from, cmd.regimentIds);
+    const { moved, kept } =
+      cmd.type === "MERGE_WARBANDS"
+        ? { moved: from.regiments, kept: [] }
+        : partitionRegiments(from, cmd.regimentIds);
     const regiments = [...to.regiments, ...moved];
     if (regiments.length > MAX_REGIMENTS_PER_WARBAND) {
       throw new Error(`${to.name} can hold at most ${MAX_REGIMENTS_PER_WARBAND} regiments`);
     }
     const merged = kept.length === 0;
     if (merged && from.commander && to.commander) {
-      throw new Error(`Both warbands have a commander; keep one regiment with ${from.name}`);
+      throw new Error(
+        cmd.type === "MERGE_WARBANDS"
+          ? `${from.name} and ${to.name} both have a commander and cannot unite`
+          : `Both warbands have a commander; keep one regiment with ${from.name}`
+      );
     }
     const mpBonus = computeFactionWarbandMpBonus(faction, false);
     const commander = to.commander ?? (merged ? from.commander : undefined);

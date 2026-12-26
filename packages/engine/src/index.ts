@@ -366,6 +366,8 @@ export {
   computeWorkshopMasteryRank,
   degradeBuildingMasteryOnPillage,
   getRegimentRank,
+  describeRankProgress,
+  type RankProgress,
   getWarbandTrainingStatus,
   isWorkshopBuilding,
   resolveWarbandExperienceTurn,

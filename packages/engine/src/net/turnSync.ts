@@ -104,6 +104,7 @@ const GAME_COMMAND_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   SET_WARBAND_DRILL: new Set(["type", "factionId", "warbandId", "enabled"]),
   SPLIT_WARBAND: new Set(["type", "factionId", "warbandId", "regimentIds", "to"]),
   TRANSFER_REGIMENTS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId", "regimentIds"]),
+  MERGE_WARBANDS: new Set(["type", "factionId", "fromWarbandId", "toWarbandId"]),
   PILLAGE_SETTLEMENT: new Set(["type", "factionId", "warbandId", "settlementId"]),
   RAID_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
   CAPTURE_VILLAGE: new Set(["type", "factionId", "warbandId", "villageId"]),
@@ -704,6 +705,8 @@ function isValidGameCommand(raw: unknown): raw is GameCommand {
         isSafeString(raw.toWarbandId, 128) &&
         isValidRegimentIdList(raw.regimentIds)
       );
+    case "MERGE_WARBANDS":
+      return isSafeString(raw.fromWarbandId, 128) && isSafeString(raw.toWarbandId, 128);
     case "PILLAGE_SETTLEMENT":
     case "FOUND_SETTLEMENT":
       return isSafeString(raw.warbandId, 128) && isSafeString(raw.settlementId, 128);

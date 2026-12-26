@@ -51,6 +51,7 @@ const EXPECTED_UNDOABLE: Record<GameCommand["type"], boolean> = {
   SET_WARBAND_DRILL: true,
   SPLIT_WARBAND: false,
   TRANSFER_REGIMENTS: true,
+  MERGE_WARBANDS: true,
   PILLAGE_SETTLEMENT: false,
   RAID_VILLAGE: false,
   CAPTURE_VILLAGE: false,
