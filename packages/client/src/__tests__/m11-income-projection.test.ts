@@ -8,7 +8,7 @@ import {
   TWIN_FJORDS_MAP,
   type GameState
 } from "@raventide/engine";
-import { incomeProjectionState } from "../ui/TopBandIncome.js";
+import { excludesTribute, incomeProjectionState } from "../ui/TopBandIncome.js";
 
 const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
 const state = createInitialState(
@@ -69,5 +69,19 @@ describe("income projection state", () => {
     expect(projected.factions.find((f) => f.id === "clan-bjorn")).toBe(
       state.factions.find((f) => f.id === "clan-bjorn")
     );
+  });
+});
+
+describe("income before tribute", () => {
+  const relation = (status: "PEACE" | "WAR", overlordId: string, vassalId: string) => ({
+    ...state,
+    diplomaticRelations: state.diplomaticRelations.map((r) => ({ ...r, status, overlordId, vassalId }))
+  });
+
+  it("marks only an overlord whose vassal is not at war, whatever the vassal holds", () => {
+    expect(excludesTribute(state, "clan-bjorn")).toBe(false);
+    expect(excludesTribute(relation("PEACE", "clan-bjorn", "clan-astrid"), "clan-bjorn")).toBe(true);
+    expect(excludesTribute(relation("WAR", "clan-bjorn", "clan-astrid"), "clan-bjorn")).toBe(false);
+    expect(excludesTribute(relation("PEACE", "clan-astrid", "clan-bjorn"), "clan-bjorn")).toBe(false);
   });
 });

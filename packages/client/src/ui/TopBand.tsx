@@ -37,6 +37,8 @@ interface TopBandProps {
   resources: ResourceBundle;
   thralls: number;
   getDeltas: () => ResourceDeltas;
+  incomeKey: string;
+  incomeBeforeTribute: boolean;
   renown: number;
   renownTarget: number | null;
   victoryRows: readonly VictoryProgressRow[];
@@ -70,10 +72,12 @@ function DeltaLine({ label, value }: { label: string; value: number }) {
 
 function ResourceTip({
   resourceKey,
-  getDeltas
+  getDeltas,
+  beforeTribute
 }: {
   resourceKey: ResourceKey;
   getDeltas: () => ResourceDeltas;
+  beforeTribute: boolean;
 }) {
   const deltas = getDeltas();
   const netDelta = formatSignedDelta(deltas.net[resourceKey]);
@@ -83,6 +87,7 @@ function ResourceTip({
       <span className="band-tip-meaning">{RESOURCE_MEANING[resourceKey]}</span>
       <span className={`band-tip-net band-tone-${netDelta.tone}`} data-testid={`band-delta-${resourceKey}`}>
         Net per turn {netDelta.text}
+        {beforeTribute && BEFORE_TRIBUTE}
       </span>
       <DeltaLine label="Production" value={deltas.production[resourceKey]} />
       <DeltaLine label="Other (upkeep, tribute, raids)" value={deltas.other[resourceKey]} />
@@ -109,8 +114,11 @@ export function deferIncome(getDeltas: () => ResourceDeltas, publish: (net: Reso
   return () => clearTimeout(timer);
 }
 
-export function resourceName(label: string, amount: number, income: number | undefined): string {
-  return income ? `${label} ${amount}, ${formatSignedDelta(income).text} per turn` : `${label} ${amount}`;
+const BEFORE_TRIBUTE = ", before tribute";
+
+export function resourceName(label: string, amount: number, income: number | undefined, beforeTribute = false): string {
+  if (!income) return `${label} ${amount}`;
+  return `${label} ${amount}, ${formatSignedDelta(income).text} per turn${beforeTribute ? BEFORE_TRIBUTE : ""}`;
 }
 
 export function IncomeFigure({ resource, value }: { resource: ResourceKey; value: number }) {
@@ -129,6 +137,8 @@ export function TopBand({
   resources,
   thralls,
   getDeltas,
+  incomeKey,
+  incomeBeforeTribute,
   renown,
   renownTarget,
   victoryRows,
@@ -144,8 +154,12 @@ export function TopBand({
   saveMenu,
   settingsMenu
 }: TopBandProps) {
-  const [income, setIncome] = useState<ResourceBundle | null>(null);
-  useEffect(() => deferIncome(getDeltas, setIncome), [getDeltas]);
+  const [published, setPublished] = useState<{ key: string; net: ResourceBundle | null } | null>(null);
+  const income = published?.key === incomeKey ? published.net : null;
+  useEffect(
+    () => deferIncome(getDeltas, (net) => setPublished({ key: incomeKey, net })),
+    [getDeltas, incomeKey]
+  );
   const victoryText = victoryRows.map((row) => `${row.label}: ${row.detail}`).join(". ");
   const renownText = renownTarget === null ? String(renown) : `${renown}/${renownTarget}`;
   const [openMenu, setOpenMenu] = useState<BandMenu | null>(null);
@@ -176,12 +190,23 @@ export function TopBand({
             <Tooltip
               key={key}
               description={RESOURCE_MEANING[key]}
-              content={<ResourceTip resourceKey={key} getDeltas={getDeltas} />}
+              content={
+                <ResourceTip
+                  resourceKey={key}
+                  getDeltas={getDeltas}
+                  beforeTribute={incomeBeforeTribute && key === "silver"}
+                />
+              }
             >
               <button
                 type="button"
                 className="band-res"
-                aria-label={resourceName(BAND_COUNTERS[key].label, resources[key], income?.[key])}
+                aria-label={resourceName(
+                  BAND_COUNTERS[key].label,
+                  resources[key],
+                  income?.[key],
+                  incomeBeforeTribute && key === "silver"
+                )}
                 data-testid={`band-res-${key}`}
               >
                 <Icon name={BAND_COUNTERS[key].icon} />

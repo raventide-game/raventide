@@ -27,3 +27,9 @@ export function incomeProjectionState(
     delayedConsequences: state.delayedConsequences.filter((c) => c.factionId === viewerFactionId)
   };
 }
+
+export function excludesTribute(state: GameState, viewerFactionId: FactionId): boolean {
+  return state.diplomaticRelations.some(
+    (r) => r.overlordId === viewerFactionId && r.vassalId !== null && r.status !== "WAR"
+  );
+}

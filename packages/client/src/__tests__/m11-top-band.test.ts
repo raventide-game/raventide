@@ -16,6 +16,8 @@ function render(overrides: Partial<TopBandProps> = {}) {
     resources: ZERO,
     thralls: 0,
     getDeltas,
+    incomeKey: "0:p1",
+    incomeBeforeTribute: false,
     renown: 0,
     renownTarget: 3000,
     victoryRows: [],

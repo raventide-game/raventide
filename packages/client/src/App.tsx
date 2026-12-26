@@ -163,7 +163,7 @@ import { HoldCard } from "./ui/HoldCard";
 import { MainMenu } from "./ui/MainMenu";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
-import { incomeProjectionState } from "./ui/TopBandIncome";
+import { excludesTribute, incomeProjectionState } from "./ui/TopBandIncome";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
@@ -3416,6 +3416,8 @@ export function App() {
           .filter((s) => s.factionId === activeFactionId)
           .reduce((sum, s) => sum + s.thralls, 0)}
         getDeltas={getResourceDeltas}
+        incomeKey={`${matchNonce}:${activeFactionId}`}
+        incomeBeforeTribute={excludesTribute(gameState, activeFactionId)}
         renown={humanFaction?.renown ?? 0}
         renownTarget={gameState.victoryRules.sagaOfRenown ? gameState.victoryRules.renownTarget : null}
         victoryRows={buildVictoryProgressRows(gameState, humanFaction?.id ?? "")}

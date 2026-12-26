@@ -24,6 +24,8 @@ describe("m12 band icons", () => {
         resources: { ...ZERO, timber: 140 },
         thralls: 0,
         getDeltas: () => ({ net: ZERO, production: ZERO, other: ZERO }),
+        incomeKey: "0:p1",
+        incomeBeforeTribute: false,
         renown: 5,
         renownTarget: 3000,
         victoryRows: [],

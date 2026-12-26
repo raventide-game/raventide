@@ -117,6 +117,7 @@ describe("top band income", () => {
     expect(resourceName("Iron", 4, -3)).toBe("Iron 4, \u22123 per turn");
     expect(resourceName("Stone", 0, 0)).toBe("Stone 0");
     expect(resourceName("Stone", 0, undefined)).toBe("Stone 0");
+    expect(resourceName("Silver", 90, 7, true)).toBe("Silver 90, +7 per turn, before tribute");
   });
 
   it("publishes the income only after a deferred computation that can be cancelled", () => {

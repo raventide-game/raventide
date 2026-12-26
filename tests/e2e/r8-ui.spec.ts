@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { startDefaultGame, openBandPanel, openBandSettings } from "./helpers";
+import { startDefaultGame, openBandPanel, openBandSettings, returnToMainMenuFromBand } from "./helpers";
 
 const BAND_BUTTONS = [
   "undo-btn",
@@ -167,6 +167,26 @@ test("the chip income never drops out while the next projection is computed", as
   await expect.poll(() => page.evaluate(() => (window as unknown as { silverNames: string[] }).silverNames.length)).toBeGreaterThan(0);
   const names = await page.evaluate(() => (window as unknown as { silverNames: string[] }).silverNames);
   expect(names.filter((name) => !name.endsWith("per turn"))).toEqual([]);
+});
+
+test("a new game does not keep the previous game's chip income", async ({ page }) => {
+  await startDefaultGame(page);
+  const silver = page.getByTestId("band-res-silver");
+  await expect(silver).toHaveAccessibleName(/per turn$/);
+  await silver.evaluate((el) => {
+    const names: string[] = [];
+    (window as unknown as { silverNames: string[] }).silverNames = names;
+    new MutationObserver(() => names.push(el.getAttribute("aria-label")!)).observe(el, {
+      attributes: true,
+      attributeFilter: ["aria-label"]
+    });
+  });
+  await returnToMainMenuFromBand(page);
+  await page.getByTestId("main-menu-new-game-btn").click();
+  await page.getByTestId("setup-start-btn").click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { silverNames: string[] }).silverNames))
+    .toContainEqual(expect.not.stringContaining("per turn"));
 });
 
 test("a locked progression card is focusable and shows its reason on focus", async ({ page }) => {
