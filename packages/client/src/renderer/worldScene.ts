@@ -889,7 +889,7 @@ export function mountWorldScene(
         return;
       }
       const k = ev.key.toLowerCase();
-      if ((k === "enter" || k === " ") && ev.target instanceof HTMLElement && ev.target.closest("button, a, select, [contenteditable]")) {
+      if ((k === "enter" || k === " ") && ev.target instanceof HTMLElement && ev.target.closest("button, a, select, summary, [contenteditable], [tabindex]")) {
         return;
       }
       const cursorDirection = CURSOR_KEY_DIRECTIONS[k];

@@ -35,3 +35,20 @@ test("arrow keys pan the camera on a single tap when no warband cursor is active
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => readCameraLabel(page)).not.toBe(before);
 });
+
+test("Enter on a focusable non-button element does not plan a march", async ({ page }) => {
+  await startDefaultGame(page);
+  await openBandPanel(page, "army");
+  await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => readKeyboardCursor(page)).toEqual({ q: TWIN_FJORDS_START.q + 1, r: TWIN_FJORDS_START.r });
+
+  await page.getByTestId("warband-name").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("march-warband-btn")).not.toHaveText("Confirm march");
+
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("march-warband-btn")).toHaveText("Confirm march");
+});
