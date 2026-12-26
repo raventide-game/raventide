@@ -163,6 +163,7 @@ import { HoldCard } from "./ui/HoldCard";
 import { MainMenu } from "./ui/MainMenu";
 import { MultiplayerModal } from "./ui/MultiplayerModal";
 import { MusicSettingsPanel } from "./ui/MusicSettingsPanel";
+import { incomeProjectionState } from "./ui/TopBandIncome";
 import { ProgressionModal } from "./ui/ProgressionModal";
 import { ReligionModal } from "./ui/ReligionModal";
 import { SettlementDrawer } from "./ui/SettlementDrawer";
@@ -3324,10 +3325,14 @@ export function App() {
   const getResourceDeltas = useMemo(() => {
     let cached: ReturnType<typeof computeResourceDeltas> | null = null;
     return () => {
-      cached ??= computeResourceDeltas(gameState, activeFactionId, hexMap);
+      cached ??= computeResourceDeltas(
+        incomeProjectionState(gameState, activeFactionId, hexMap, fogEnabled ? playerVisibility : null),
+        activeFactionId,
+        hexMap
+      );
       return cached;
     };
-  }, [gameState, activeFactionId, hexMap]);
+  }, [gameState, activeFactionId, hexMap, fogEnabled, playerVisibility]);
   const undoTooltip =
     undoTopCommand !== undefined && canUndo
       ? `Undo: ${undoLabel(undoTopCommand)}${undoPlan?.commands.some((c) => c.type === "MOVE_WARBAND") ? " (warband moves are kept)" : ""}`
