@@ -194,7 +194,7 @@ export function buildSettlementSummary(
     population: settlement.karls + settlement.thralls + settlement.refugees,
     popCap: capacity.popCap,
     cohesion: settlement.cohesion,
-    garrison: isOwn ? computeIntrinsicGarrisonBase(settlement) : null,
+    garrison: isOwn ? garrisonStrength(settlement) : null,
     religiousUnrestTurns: isOwn ? view.religiousUnrestTurns : null,
     constructions: isOwn
       ? settlement.constructions.map((c) => ({
@@ -209,6 +209,10 @@ export function buildSettlementSummary(
         }))
       : null
   };
+}
+
+export function garrisonStrength(settlement: Settlement): number {
+  return Math.max(0, computeIntrinsicGarrisonBase(settlement) - settlement.garrisonCasualties);
 }
 
 export function describeBuildingTier(spec: BuildingTierSpec): string[] {

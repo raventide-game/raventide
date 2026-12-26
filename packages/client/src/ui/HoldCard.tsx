@@ -1,6 +1,7 @@
-import { computeIntrinsicGarrisonBase, type Settlement } from "@raventide/engine";
+import type { Settlement } from "@raventide/engine";
 import { Icon } from "./icons";
 import { SETTLEMENT_KIND_LABEL } from "./SettlementDrawer";
+import { garrisonStrength } from "./summaries";
 
 interface HoldCardProps {
   readonly settlement: Settlement;
@@ -30,7 +31,7 @@ export function HoldCard({ settlement: s, disabled, onOpen }: HoldCardProps) {
         <span className="hold-card-stat" title="Garrison">
           <Icon name="army" />
           <span className="visually-hidden">Garrison </span>
-          {computeIntrinsicGarrisonBase(s)}
+          {garrisonStrength(s)}
         </span>
         <span className="hold-card-stat" title="Build queue">
           <Icon name="build" />
