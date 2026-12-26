@@ -123,6 +123,10 @@ This document describes the game rules and the architecture. Keep it in line wit
 
 ### 3.2 Settlements, Economy & Social Fabric (*Total War* Style)
 - **Main Village & Colonies**: Upgrading the central chain (*Longhouse → Palisaded Village → Ringfort → Jarl's Hold → Royal Thingstead*) unlocks building slots (`4 → 6 → 7 → 8 → 9` in Capital; `2 → 3 → 3 → 4 → 4` in foreign outposts/colonies), garrison size, population cap, and Granary storage.
+- **Settlement Window**: The window has five tabs: Overview, Build, Recruit, Population and Defense. Use the arrow keys to move between tabs. The window opens on the last tab that you used.
+  - The Build tab shows a card for the central chain. The card shows the next tier, its cost, its build time and what it unlocks.
+  - Point at a unit name in the Recruit tab, or move focus to it. A card shows attack, defense, men, speed, range, upkeep, training time, role, strengths and weaknesses.
+- **Costs**: A resource that you cannot pay is red. Point at it to see how much you need and how much you have.
 - **Building Chains**: Farmstead/Wharf/Granary, Lumber Camp/Iron Mine, Trading Post/Shipyard, **Training Yard** (enables unit training & decay halt; tier 2 is the **Huskarl Mead Hall**), Palisade/Stone Rampart, Runestone/Skald Hall (Scholars), Norse Hof *or* Christian Stave Church/Monastery Abbey, Thrall Quarters, Thrall Huts/Turf Longhouses, Thing Assembly.
 - **Two Construction Tracks**: Each settlement has a **Civil** track (food, resources, trade, faith, scholars) and a **Military** track (Training Yard / Huskarl Mead Hall, Archery Range, Shipyard, Palisade). Each turn, a settlement can start or expand one building per track.
 - **Recruitment**: Military buildings train new regiments from Karl population. Each regiment costs Karls, Food, and Silver (elite units also cost Iron) and training time. A finished regiment joins an own warband on the settlement that has fewer than `8` regiments. If there is none, the regiment forms a new warband (*<Settlement> Levy*) there. The new warband gets the movement points of the coming season. A levy that forms on the last autumn turn has the winter march penalty. A regiment that joins a warband caps the movement points of that warband at the seasonal maximum.
@@ -184,6 +188,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 | Tribute | The village stays a village and pays 4 Silver and 3 food each month. It does not count for victory. |
 
 - A warband that is stronger than the militia demands tribute for free. A weaker warband pays 50 Silver.
+- The village panel says when you pay, and what the village pays you each month.
 - A tribute demand costs no men. A village with a patron refuses a second demand.
 - A raid, capture or raze by any faction ends the tribute. The patron loses 10 renown for a raid or raze of its tributary.
 - The tribute lapses if the patron holds no settlement. Food does not reach a besieged home settlement.
@@ -191,6 +196,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 
 #### Founding Settlements
 - A warband on open land leads settlers from one of the faction's settlements.
+- Select **Found settlement…** to open a dialog. The dialog shows the site, the costs, the requirements and what you get. Select **Found settlement** to confirm. Press Escape to close the dialog.
 - The site must be 4 hexes or more from each settlement and village.
 
 | Cost | First founding | Each later founding adds |
