@@ -205,9 +205,8 @@ body,
 .turn-report {
   position: absolute;
   bottom: 72px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(420px, calc(100vw - 16px));
+  right: 16px;
+  width: min(420px, calc(100vw - 32px));
   z-index: 19;
   pointer-events: none;
   padding: 10px 14px;
@@ -4453,6 +4452,40 @@ body,
 .recruit-queue progress {
   display: block;
   width: 100%;
+}
+
+.turn-report-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.turn-report-nav button {
+  pointer-events: auto;
+}
+
+.turn-report-nav button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.turn-report-reopen {
+  position: absolute;
+  top: calc(var(--band-height) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+}
+
+.app-shell:has(.main-menu) > .turn-report-reopen {
+  display: none;
+}
+
+@media (min-width: 780px) {
+  .app-shell:has(.hud-right) .turn-report {
+    right: 352px;
+  }
 }
 
 .setup-fog-option {

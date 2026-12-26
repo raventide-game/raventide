@@ -145,6 +145,7 @@ import { MINIMAP_WARBANDS_EVENT, minimapWarbandMarkers } from "./renderer/minima
 import { FirstTurnGuide, factionHasMarched, firstTurnStep } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
+import { closeTurnReport, EMPTY_TURN_REPORT_LOG, recordTurnReport } from "./ui/turnReportHistory";
 import { furthestStop, planMarchTurns, type MarchRoute } from "./ui/marchPlanning";
 import { listMarchDestinations, marchTargetFor } from "./ui/marchDestinations";
 import {
@@ -406,7 +407,7 @@ export function App() {
     message: string;
   }>({ kind: "", message: "" });
   const [dilemmaModalOpen, setDilemmaModalOpen] = useState<boolean>(false);
-  const [turnReportLines, setTurnReportLines] = useState<readonly string[]>([]);
+  const [turnReportLog, setTurnReportLog] = useState(EMPTY_TURN_REPORT_LOG);
   const [dilemmaStatus, setDilemmaStatus] = useState<{
     kind: "ok" | "err" | "";
     message: string;
@@ -1785,12 +1786,13 @@ export function App() {
       const reportEvents = [...pendingTurnEventsRef.current, ...res.events];
       pendingTurnEventsRef.current = [];
       if (treasuryBefore && treasuryAfter) {
-        setTurnReportLines([
+        const lines = [
           ...buildTurnReportLines(treasuryBefore, treasuryAfter, reportEvents, activeFactionId),
           ...buildProvisionLines(res.state, activeFactionId),
           ...buildVoyageLines(res.state, activeFactionId),
           ...[buildNextHint(res.state, activeFactionId)].filter((hint) => hint !== "")
-        ]);
+        ];
+        setTurnReportLog((log) => recordTurnReport(log, { turn: snapshotState.turn, lines }));
       }
       setMoveFeedback("");
       setSiegeFeedback({ kind: "", message: "" });
@@ -1949,6 +1951,8 @@ export function App() {
     setDilemmaModalOpen(false);
   }, []);
 
+  useEffect(() => setTurnReportLog(EMPTY_TURN_REPORT_LOG), [matchNonce]);
+
   const autoOpenedDilemmaRef = useRef<string>("");
   useEffect(() => {
     const pending = humanFaction?.pendingDilemmas[0];
@@ -1956,7 +1960,7 @@ export function App() {
     if (battleModalOpen && battleModalLocked) return;
     autoOpenedDilemmaRef.current = pending.instanceId;
     if (dilemmaModalOpen) return;
-    setTurnReportLines([]);
+    setTurnReportLog(closeTurnReport);
     openDilemmaModal();
   }, [humanFaction, gameState.victory, battleModalOpen, battleModalLocked, dilemmaModalOpen]);
 
@@ -3031,6 +3035,7 @@ export function App() {
       });
       return false;
     }
+    setTurnReportLog(EMPTY_TURN_REPORT_LOG);
     for (const settlement of loaded.settlements) {
       const tile = map.getTile(settlement.coord);
       if (!tile || tile.terrain !== "SETTLEMENT") {
@@ -3726,13 +3731,11 @@ export function App() {
         }
         victoryRules={gameState.victoryRules}
       />
-      {turnReportLines.length > 0 && (
-        <TurnReport
-          lines={turnReportLines}
-          onDismiss={() => setTurnReportLines([])}
-          onResolveDilemma={humanFaction && humanFaction.pendingDilemmas.length > 0 ? openDilemmaModal : undefined}
-        />
-      )}
+      <TurnReport
+        log={turnReportLog}
+        onChange={setTurnReportLog}
+        onResolveDilemma={humanFaction && humanFaction.pendingDilemmas.length > 0 ? openDilemmaModal : undefined}
+      />
       {bandPanel !== null && (
         <aside className="hud-panel hud-left" data-testid="band-panel">
           <div className="band-panel-head">
