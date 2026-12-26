@@ -55,7 +55,7 @@ test("M4 Pre-Battle Command UI, Forest Ambush, Phase-by-Phase Replay, Naval Comb
   await expect(archers).toHaveAttribute("data-y", "2");
   await page.screenshot({ path: "test-results/m4-prebattle.png" });
 
-  // Fight Land Battle via Rust/WASM and verify Hit-and-Run victory + phase-by-phase Replay UI
+  // Sound the War Horn · Fight Battle and verify Hit-and-Run victory + phase-by-phase Replay UI
   await page.getByTestId("fight-land-battle-btn").click();
   await expect(page.getByTestId("battle-replay-panel")).toBeVisible();
   await expect(page.getByTestId("battle-winner")).toContainText("Winner: ATTACKER");
