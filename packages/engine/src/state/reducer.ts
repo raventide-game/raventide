@@ -11,9 +11,10 @@ import { turnFactionRank } from "./turnOrder.js";
 import {
   appendCovertReport,
   computeCovertSuccessPct,
+  computeEffectiveCovertCooldown,
+  computeEffectiveCovertCost,
   computeInciteUnrestCohesionLoss,
   computeSabotageFoodBurn,
-  COVERT_COOLDOWN_TURNS,
   COVERT_MISSION_SPECS,
   GATE_SABOTAGE_DURATION_TURNS,
   getCovertCooldownReadyTurn,
@@ -62,7 +63,6 @@ import {
   countPendingBuilds,
   createStartingSettlement,
   getMaxHallTier,
-  FEAST_CONSTANTS,
   freeThralls,
   getBuildingTrack,
   hasTrackStartedThisTurn,
@@ -91,8 +91,11 @@ import {
   type ExpeditionView
 } from "../systems/expeditions.js";
 import {
+  computeFactionCovertBonuses,
+  computeFactionDiplomacyBonuses,
+  computeFactionExpeditionBonuses,
+  computeFactionVisionBonus,
   computeFactionWarbandMpBonus,
-  hasTradition,
   SCIENCE_SPECS,
   TRADITION_SPECS,
   unlockScienceNode,
@@ -731,7 +734,19 @@ function autoDeclareWarIfNeeded(
     return;
   }
   const prevProposals = m7.proposals;
-  const warRes = declareWar(m7.relations, m7.proposals, actorId, targetFactionId, turn, events);
+  const actorFaction = factionMap.get(actorId);
+  const treacheryScale = actorFaction
+    ? computeFactionDiplomacyBonuses(actorFaction).treacheryPenaltyScalePct
+    : 100;
+  const warRes = declareWar(
+    m7.relations,
+    m7.proposals,
+    actorId,
+    targetFactionId,
+    turn,
+    events,
+    treacheryScale
+  );
   m7.relations = warRes.relations;
   m7.proposals = warRes.proposals;
   if (warRes.treacheryRenownPenalty > 0) {
@@ -952,12 +967,12 @@ function executeCommandInPlace(
         ? {
             turn: state.turn,
             kind: "THRALLS_SOLD",
-            message: `${settlement.name} sold ${cmd.count} thralls for ${cmd.count * THRALL_CONSTANTS.saleSilver} Silver`
+            message: `${settlement.name} sold ${cmd.count} thralls for ${(result as ReturnType<typeof sellThralls>).silverEarned} Silver`
           }
         : {
             turn: state.turn,
             kind: "THRALLS_EMANCIPATED",
-            message: `${settlement.name} freed ${cmd.count} thralls into freemen for ${cmd.count * THRALL_CONSTANTS.freeRenown} renown`
+            message: `${settlement.name} freed ${cmd.count} thralls into freemen for ${(result as ReturnType<typeof freeThralls>).renownGained} renown`
           }
     );
     return false;
@@ -975,7 +990,7 @@ function executeCommandInPlace(
     events.push({
       turn: state.turn,
       kind: "FEAST_HELD",
-      message: `${settlement.name} held a feast: +${FEAST_CONSTANTS.renown} renown and +${FEAST_CONSTANTS.cohesionGain} cohesion`
+      message: `${settlement.name} held a feast: +${result.renownGained} renown and +${result.cohesionGained} cohesion`
     });
     return false;
   }
@@ -1088,7 +1103,11 @@ function executeCommandInPlace(
     return true;
   }
 
-  if ((cmd.type === "START_EXPEDITION" || cmd.type === "START_VOYAGE") && isSeaIced(state)) {
+  if (
+    (cmd.type === "START_EXPEDITION" || cmd.type === "START_VOYAGE") &&
+    isSeaIced(state) &&
+    !computeFactionExpeditionBonuses(faction).ignoreSeaIce
+  ) {
     throw new Error("Sea ice blocks every departure this month");
   }
 
@@ -1492,17 +1511,35 @@ function executeCommandInPlace(
   if (cmd.type === "UNLOCK_TRADITION") {
     const nextFaction = unlockTraditionNode(faction, cmd.nodeId);
     factionMap.set(cmd.factionId, nextFaction);
+    const prevVision = computeFactionVisionBonus(faction);
+    const nextVision = computeFactionVisionBonus(nextFaction);
     for (let wi = 0; wi < warbandList.length; wi++) {
       const wb = warbandList[wi]!;
       if (wb.factionId !== cmd.factionId) continue;
+      const prevSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: wb.maxMp }, state.season, faction);
       const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, mpBonus);
-      const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, nextFaction);
+      const seasonalDelta = Math.max(0, nextSeasonalCap - prevSeasonalCap);
       warbandList[wi] = {
         ...wb,
         maxMp: nextMaxMp,
-        remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+        remainingMp: wb.fieldDrill
+          ? wb.remainingMp
+          : Math.min(nextSeasonalCap, wb.remainingMp + seasonalDelta)
       };
+    }
+    if (map && nextVision > prevVision) {
+      const obs: ObserverSpec[] = [];
+      for (const wb of warbandList) {
+        if (wb.factionId !== cmd.factionId) continue;
+        const o = computeWarbandObserver(map, wb, nextVision);
+        if (o) obs.push(o);
+      }
+      if (obs.length > 0) {
+        const prevExp = Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [];
+        exploredMap[cmd.factionId] = computeFactionVisibility(map, prevExp, obs).exploredIndices;
+      }
     }
     events.push({
       turn: state.turn,
@@ -1515,6 +1552,8 @@ function executeCommandInPlace(
   if (cmd.type === "UNLOCK_SCIENCE") {
     const nextFaction = unlockScienceNode(faction, cmd.nodeId);
     factionMap.set(cmd.factionId, nextFaction);
+    const prevVision = computeFactionVisionBonus(faction);
+    const nextVision = computeFactionVisionBonus(nextFaction);
     const enableOcean = nextFaction.unlockedShipClass === "DRAKKAR";
     for (let wi = 0; wi < warbandList.length; wi++) {
       const wb = warbandList[wi]!;
@@ -1524,16 +1563,32 @@ function executeCommandInPlace(
           ? { ...r, gearTier: nextFaction.unlockedGearTier }
           : r
       );
+      const prevSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: wb.maxMp }, state.season, faction);
       const mpBonus = computeFactionWarbandMpBonus(nextFaction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(upgradedRegs, wb.commander, mpBonus);
-      const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+      const nextSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season, nextFaction);
+      const seasonalDelta = Math.max(0, nextSeasonalCap - prevSeasonalCap);
       warbandList[wi] = {
         ...wb,
         regiments: upgradedRegs,
         fleetMode: enableOcean ? "naval_ocean" : wb.fleetMode,
         maxMp: nextMaxMp,
-        remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+        remainingMp: wb.fieldDrill
+          ? wb.remainingMp
+          : Math.min(nextSeasonalCap, wb.remainingMp + seasonalDelta)
       };
+    }
+    if (map && nextVision > prevVision) {
+      const obs: ObserverSpec[] = [];
+      for (const wb of warbandList) {
+        if (wb.factionId !== cmd.factionId) continue;
+        const o = computeWarbandObserver(map, wb, nextVision);
+        if (o) obs.push(o);
+      }
+      if (obs.length > 0) {
+        const prevExp = Object.hasOwn(exploredMap, cmd.factionId) ? exploredMap[cmd.factionId]! : [];
+        exploredMap[cmd.factionId] = computeFactionVisibility(map, prevExp, obs).exploredIndices;
+      }
     }
     events.push({
       turn: state.turn,
@@ -2239,7 +2294,7 @@ function executeCommandInPlace(
       remainingMp: Math.min(source.remainingMp, sourceStanceCap)
     };
     warbandList.push(created);
-    const observer = computeWarbandObserver(map, created);
+    const observer = computeWarbandObserver(map, created, computeFactionVisionBonus(faction));
     if (observer) {
       exploredMap[cmd.factionId] = computeFactionVisibility(
         map,
@@ -2476,8 +2531,16 @@ function executeCommandInPlace(
       throw new Error(`Cannot march ${warband.name} while an expedition is set`);
     }
 
-    const landMaxMp = computeWarbandMaxMp(warband.regiments, warband.commander, 0);
-    const baseSeasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+    const landMaxMp = computeWarbandMaxMp(
+      warband.regiments,
+      warband.commander,
+      computeFactionWarbandMpBonus(faction, false)
+    );
+    const baseSeasonalLandMaxMp = computeSeasonalWarbandMaxMp(
+      { maxMp: landMaxMp },
+      state.season,
+      faction
+    );
     const stanceSpec = WARBAND_STANCE_SPECS[getWarbandStance(warband)];
     const seasonalLandMaxMp = Math.floor((baseSeasonalLandMaxMp * Math.max(100, stanceSpec.mpMultPct)) / 100);
 
@@ -2493,6 +2556,7 @@ function executeCommandInPlace(
 
     // Collect all step observers along tiles actually traversed and compute visibility ONCE
     if (resolved.stepsTaken > 0) {
+      const visionBonus = computeFactionVisionBonus(faction);
       const stepObservers: ObserverSpec[] = [];
       for (let step = 1; step <= resolved.stepsTaken; step++) {
         const stepCoord = cmd.path[step]!;
@@ -2503,7 +2567,7 @@ function executeCommandInPlace(
           embarked:
             stepTile !== undefined && !isLandPassable(stepTile) && isWaterTerrain(stepTile.terrain)
         };
-        const stepObserver = computeWarbandObserver(map, stepWarband);
+        const stepObserver = computeWarbandObserver(map, stepWarband, visionBonus);
         if (stepObserver) {
           stepObservers.push(stepObserver);
         }
@@ -2754,7 +2818,8 @@ function executeCommandInPlace(
       cmd.factionId,
       cmd.targetFactionId,
       state.turn,
-      events
+      events,
+      computeFactionDiplomacyBonuses(faction).treacheryPenaltyScalePct
     );
     m7.relations = res.relations;
     m7.proposals = res.proposals;
@@ -2809,7 +2874,8 @@ function executeCommandInPlace(
       cmd.targetFactionId,
       cmd.treaty,
       state.turn,
-      events
+      events,
+      computeFactionDiplomacyBonuses(faction).treacheryPenaltyScalePct
     );
     m7.relations = res.relations;
     if (res.renownPenalty > 0) {
@@ -2864,13 +2930,15 @@ function executeCommandInPlace(
       );
     }
     const spec = COVERT_MISSION_SPECS[cmd.mission];
-    if (faction.treasury.silver < spec.silverCost) {
+    const covertBonuses = computeFactionCovertBonuses(faction);
+    const effectiveCovertCost = computeEffectiveCovertCost(cmd.mission, faction);
+    if (faction.treasury.silver < effectiveCovertCost) {
       const lostSilver = batchTracker?.silverPillagedByVictim.get(cmd.factionId) ?? 0;
-      if (lostSilver > 0 && faction.treasury.silver + lostSilver >= spec.silverCost) {
+      if (lostSilver > 0 && faction.treasury.silver + lostSilver >= effectiveCovertCost) {
         return false;
       }
       throw new Error(
-        `Insufficient silver for ${spec.label}: need ${spec.silverCost}, have ${faction.treasury.silver}`
+        `Insufficient silver for ${spec.label}: need ${effectiveCovertCost}, have ${faction.treasury.silver}`
       );
     }
 
@@ -2915,16 +2983,16 @@ function executeCommandInPlace(
     const successPct = computeCovertSuccessPct(
       cmd.mission,
       faction.religion,
-      hasTradition(faction, "THING_2"),
+      covertBonuses.successBonusPct,
       targetSettlement.cohesion
     );
-    const outcome = rollCovertOutcome(m7.rng, spec, successPct);
+    const outcome = rollCovertOutcome(m7.rng, spec, successPct, covertBonuses.detectionScalePct);
 
     let nextActor: FactionState = {
       ...faction,
       treasury: {
         ...faction.treasury,
-        silver: faction.treasury.silver - spec.silverCost
+        silver: faction.treasury.silver - effectiveCovertCost
       }
     };
 
@@ -3025,7 +3093,7 @@ function executeCommandInPlace(
       m7.covertCooldowns,
       cmd.factionId,
       cmd.targetFactionId,
-      state.turn + COVERT_COOLDOWN_TURNS
+      state.turn + computeEffectiveCovertCooldown(faction)
     );
     const baseReportId = `cov-${state.turn}-${cmd.factionId}-${cmd.targetFactionId}-${cmd.mission}`;
     let reportId = baseReportId;
@@ -3605,8 +3673,13 @@ export function applyTurnBatch(
   renown.mark("DILEMMA");
   // Resolve diplomatic turn updates: proposal expiration, truce expiration, trust drift, vassal tribute
   const silverByFaction = new Map<FactionId, number>();
+  const dipBonusesByFaction = new Map<
+    FactionId,
+    ReturnType<typeof computeFactionDiplomacyBonuses>
+  >();
   for (const [fId, f] of factionMap.entries()) {
     silverByFaction.set(fId, f.treasury.silver);
+    dipBonusesByFaction.set(fId, computeFactionDiplomacyBonuses(f));
   }
   const dipTurn = resolveDiplomacyTurn(
     nextTurn,
@@ -3614,7 +3687,8 @@ export function applyTurnBatch(
     m7.proposals,
     silverByFaction,
     events,
-    resolvingMonthInSeason
+    resolvingMonthInSeason,
+    dipBonusesByFaction
   );
   m7.relations = dipTurn.relations;
   m7.proposals = dipTurn.proposals;

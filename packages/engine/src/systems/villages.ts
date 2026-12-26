@@ -5,7 +5,11 @@ import type { Faith, MapTile } from "../maps/schema.js";
 import { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, GameState } from "../state/types.js";
 import { computeSettlementCapacity, createStartingSettlement, type Settlement } from "./economy.js";
-import { computeFactionRaidLootBonusPct } from "./progression.js";
+import {
+  computeFactionRaidLootBonusPct,
+  computeFactionVillageBonuses,
+  hasHitAndRunRaids
+} from "./progression.js";
 import { computeLordRaidLootBonusPct } from "./lords.js";
 import { applyRegimentLosses } from "./expeditions.js";
 import { computeWarbandPower, getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
@@ -277,11 +281,17 @@ function raidThralls(seed: number, turn: number, villageId: string): number {
     : 0;
 }
 
-function lossPct(warband: Warband, village: Village, action: VillageInteraction): number {
+function lossPct(
+  warband: Warband,
+  village: Village,
+  action: VillageInteraction,
+  militiaLossScalePct = 100
+): number {
   if (action === "TRIBUTE") return 0;
   const c = VILLAGE_CONSTANTS;
   const full = Math.min(c.maxLossPct, Math.floor((village.militia * c.militiaLossPct) / computeWarbandPower(warband)));
-  return action === "RAID" ? Math.floor(full / 2) : full;
+  const base = action === "RAID" ? Math.floor(full / 2) : full;
+  return militiaLossScalePct === 100 ? base : Math.floor((base * militiaLossScalePct) / 100);
 }
 
 function countMen(warband: Warband): number {
@@ -297,7 +307,10 @@ function villageOutcome(
   settlements: readonly Settlement[]
 ): VillageOutcome {
   const c = VILLAGE_CONSTANTS;
-  const menLost = countMen(warband) - countMen(applyRegimentLosses(warband, lossPct(warband, village, action)));
+  const vBonuses = computeFactionVillageBonuses(faction);
+  const menLost =
+    countMen(warband) -
+    countMen(applyRegimentLosses(warband, lossPct(warband, village, action, vBonuses.militiaLossScalePct)));
   const none = { silver: 0, food: 0, thralls: 0, renown: 0, karls: 0, menLost };
   if (action === "TRIBUTE") {
     return computeWarbandPower(warband) > village.militia ? none : { ...none, silver: -c.tributeCostSilver };
@@ -310,22 +323,25 @@ function villageOutcome(
   const loot = raid ? c.raidSilver + Math.floor(village.population / 4) : c.razeSilver + village.population;
   const base = village.faith === "CHRISTIAN" ? Math.floor((loot * (100 + c.christianLootPct)) / 100) : loot;
   const hasHome = homeSettlementIndex(settlements, faction.id) !== -1;
+  const baseFood = !hasHome
+    ? 0
+    : raid
+      ? c.raidFood + Math.floor(village.population / 4)
+      : c.razeFood + Math.floor(village.population / 2);
+  const baseThralls = !hasHome
+    ? 0
+    : raid
+      ? raidThralls(state.seed, state.turn, village.id)
+      : Math.floor(village.population / 8);
+  const goodsMult = 100 + vBonuses.raidGoodsBonusPct;
   return {
     ...none,
     silver: Math.floor(
       (base * (100 + computeFactionRaidLootBonusPct(faction) + computeLordRaidLootBonusPct(warband.commander))) /
         100
     ),
-    food: !hasHome
-      ? 0
-      : raid
-        ? c.raidFood + Math.floor(village.population / 4)
-        : c.razeFood + Math.floor(village.population / 2),
-    thralls: !hasHome
-      ? 0
-      : raid
-        ? raidThralls(state.seed, state.turn, village.id)
-        : Math.floor(village.population / 8),
+    food: Math.floor((baseFood * goodsMult) / 100),
+    thralls: baseThralls > 0 ? Math.floor((baseThralls * goodsMult) / 100) : 0,
     renown: (raid ? c.raidRenown : c.razeRenown) - betrayal
   };
 }
@@ -368,10 +384,15 @@ export function resolveVillageAction(input: {
   if (block !== null) throw new Error(block);
 
   const settlements = [...input.settlements];
+  const vBonuses = computeFactionVillageBonuses(faction);
   const outcome = villageOutcome(state, faction, input.warband, village, action, settlements);
+  const postActionMp =
+    (action === "RAID" || action === "RAZE") && hasHitAndRunRaids(faction)
+      ? Math.floor(input.warband.maxMp / 2)
+      : 0;
   const warband: Warband = {
-    ...applyRegimentLosses(input.warband, lossPct(input.warband, village, action)),
-    remainingMp: 0
+    ...applyRegimentLosses(input.warband, lossPct(input.warband, village, action, vBonuses.militiaLossScalePct)),
+    remainingMp: postActionMp
   };
   const home = homeSettlementIndex(settlements, faction.id);
   if (home !== -1) {
@@ -438,25 +459,41 @@ export function collectTribute(
       const { tributaryOf: _lapsed, ...freed } = v;
       return freed;
     }
+    const vBonuses = computeFactionVillageBonuses(faction);
+    const tributeMult = 100 + vBonuses.tributeBonusPct;
+    const silverGain = Math.floor((VILLAGE_CONSTANTS.tributeSilver * tributeMult) / 100);
+    const foodGain = Math.floor((VILLAGE_CONSTANTS.tributeFood * tributeMult) / 100);
     factionMap.set(faction.id, {
       ...faction,
-      treasury: { ...faction.treasury, silver: faction.treasury.silver + VILLAGE_CONSTANTS.tributeSilver }
+      treasury: { ...faction.treasury, silver: faction.treasury.silver + silverGain }
     });
     const s = settlements[home]!;
     if (sieges.some((g) => g.settlementId === s.id)) return v;
     const cap = computeSettlementCapacity(s, faction).granaryCap;
-    settlements[home] = { ...s, food: Math.max(s.food, Math.min(cap, s.food + VILLAGE_CONSTANTS.tributeFood)) };
+    settlements[home] = { ...s, food: Math.max(s.food, Math.min(cap, s.food + foodGain)) };
     return v;
   });
 }
 
-export function getFoundingCost(faction: Pick<FactionState, "settlementsFounded">): FoundingCost {
+export function computeEffectiveFoundingCooldown(faction?: FactionState): number {
+  const reduction = faction ? computeFactionVillageBonuses(faction).foundingCooldownReduction : 0;
+  return Math.max(4, FOUNDING_CONSTANTS.cooldownTurns - reduction);
+}
+
+export function getFoundingCost(
+  faction: Pick<FactionState, "settlementsFounded"> & Partial<Pick<FactionState, "unlockedTraditions" | "unlockedSciences">>
+): FoundingCost {
   const n = faction.settlementsFounded;
   const c = FOUNDING_CONSTANTS;
+  const discount =
+    Array.isArray(faction.unlockedTraditions) && Array.isArray(faction.unlockedSciences)
+      ? computeFactionVillageBonuses(faction as FactionState).foundingCostDiscountPct
+      : 0;
+  const mult = 100 - discount;
   return {
-    silver: c.silver + c.silverStep * n,
-    timber: c.timber + c.timberStep * n,
-    food: c.food + c.foodStep * n,
+    silver: Math.max(1, Math.floor(((c.silver + c.silverStep * n) * mult) / 100)),
+    timber: Math.max(1, Math.floor(((c.timber + c.timberStep * n) * mult) / 100)),
+    food: Math.max(1, Math.floor(((c.food + c.foodStep * n) * mult) / 100)),
     karls: c.karls
   };
 }
@@ -496,11 +533,12 @@ export function getFoundingBlock(
   if (state.sieges.some((s) => s.besiegerWarbandId === warband.id)) {
     return "Besieging warbands cannot found a settlement";
   }
+  const foundCd = computeEffectiveFoundingCooldown(faction);
   if (
     faction.lastFoundedTurn > 0 &&
-    state.turn - faction.lastFoundedTurn < FOUNDING_CONSTANTS.cooldownTurns
+    state.turn - faction.lastFoundedTurn < foundCd
   ) {
-    return `Founding cooldown until turn ${faction.lastFoundedTurn + FOUNDING_CONSTANTS.cooldownTurns}`;
+    return `Founding cooldown until turn ${faction.lastFoundedTurn + foundCd}`;
   }
   const cost = getFoundingCost(faction);
   if (faction.treasury.silver < cost.silver || faction.treasury.timber < cost.timber) {

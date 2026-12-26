@@ -164,7 +164,15 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       ...hallState,
       factions: hallState.factions.map((f) =>
         f.id === "clan-bjorn"
-          ? { ...f, unlockedTraditions: ["AXE_1", "AXE_2"] }
+          ? {
+              ...f,
+              unlockedTraditions: [
+                "RAID_SHIELD_DRILL",
+                "RAID_MARCH_CADENCE",
+                "RAID_SPEAR_WALL",
+                "RAID_HUSKARL_OATH"
+              ]
+            }
           : f
       )
     };
@@ -291,44 +299,44 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(() =>
       applyCommand(
         richState,
-        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_2" },
+        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_HUSKARL_OATH" },
         twinFjords
       )
     ).toThrow(/prerequisite/i);
 
-    // Unlock Tradition AXE_1 -> AXE_MARCH_CADENCE + AXE_IRON_SPOILS -> AXE_2
+    // Unlock Tradition RAID_SHIELD_DRILL -> RAID_MARCH_CADENCE -> RAID_SPEAR_WALL -> RAID_HUSKARL_OATH
     let state = applyCommand(
       richState,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" },
       twinFjords
     ).state;
     state = applyCommand(
       state,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_MARCH_CADENCE" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_MARCH_CADENCE" },
       twinFjords
     ).state;
     state = applyCommand(
       state,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_IRON_SPOILS" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SPEAR_WALL" },
       twinFjords
     ).state;
     state = applyCommand(
       state,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_2" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_HUSKARL_OATH" },
       twinFjords
     ).state;
     expect(state.factions[0]!.unlockedTraditions).toEqual([
-      "AXE_1",
-      "AXE_2",
-      "AXE_IRON_SPOILS",
-      "AXE_MARCH_CADENCE"
+      "RAID_HUSKARL_OATH",
+      "RAID_MARCH_CADENCE",
+      "RAID_SHIELD_DRILL",
+      "RAID_SPEAR_WALL"
     ]);
     expect(state.factions[0]!.renown).toBe(
       200 -
-        TRADITION_SPECS.AXE_1.renownCost -
-        TRADITION_SPECS.AXE_MARCH_CADENCE.renownCost -
-        TRADITION_SPECS.AXE_IRON_SPOILS.renownCost -
-        TRADITION_SPECS.AXE_2.renownCost
+        TRADITION_SPECS.RAID_SHIELD_DRILL.renownCost -
+        TRADITION_SPECS.RAID_MARCH_CADENCE.renownCost -
+        TRADITION_SPECS.RAID_SPEAR_WALL.renownCost -
+        TRADITION_SPECS.RAID_HUSKARL_OATH.renownCost
     );
 
     const hirdBefore = state.warbands.find((w) => w.id === "clan-bjorn-hird")!;
@@ -336,7 +344,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(hirdBefore.fleetMode).toBe("naval_shallow");
     const ratingBefore = computeRegimentCombatRating(hirdBefore.regiments[0]!);
 
-    // Unlock Metallurgy: Charcoal -> Bog Iron + Ore Washing -> Steel
+    // Unlock Metallurgy: Charcoal -> Bog Iron -> Pattern Welding -> Steel
     state = applyCommand(
       state,
       { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_CHARCOAL" },
@@ -349,7 +357,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     ).state;
     state = applyCommand(
       state,
-      { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_ORE_WASHING" },
+      { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_PATTERN_WELD" },
       twinFjords
     ).state;
     state = applyCommand(
@@ -405,12 +413,9 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     for (const nodeId of [
       "SHIP_CLINKER",
       "SHIP_KARVE",
-      "SHIP_HARBOR_CRANES",
       "SHIP_OAR_DRILL",
-      "SHIP_KNARR",
-      "SHIP_PINE_TAR",
       "SHIP_WOOL_SAILS",
-      "SHIP_CARGO_HOLDS",
+      "SHIP_STEERING_OARS",
       "SHIP_DRAKKAR"
     ] as const) {
       state = applyCommand(
@@ -425,7 +430,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(state.factions[0]!.unlockedShipClass).toBe("DRAKKAR");
     expect(hirdDrakkar.fleetMode).toBe("naval_ocean");
     expect(hirdDrakkar.maxMp).toBe(mpBeforeDrakkar);
-    expect(scoutDrakkar.maxMp).toBe(scoutMpBeforeShips + 19);
+    expect(scoutDrakkar.maxMp).toBe(scoutMpBeforeShips + 10);
     expect(SCIENCE_SPECS.SHIP_DRAKKAR.researchCost).toBeGreaterThan(0);
 
     // Save/load roundtrip preserves all M5 progression & XP fields bit-identically
@@ -550,7 +555,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       ...base,
       factions: base.factions.map((f) => ({
         ...f,
-        renown: TRADITION_SPECS.AXE_1.renownCost - 1,
+        renown: TRADITION_SPECS.RAID_SHIELD_DRILL.renownCost - 1,
         research: SCIENCE_SPECS.METAL_CHARCOAL.researchCost - 1
       }))
     };
@@ -558,7 +563,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(() =>
       applyCommand(
         lowCurrency,
-        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" },
         twinFjords
       )
     ).toThrow(/insufficient renown/i);
@@ -582,13 +587,13 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     let state = applyCommand(
       rich,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" },
       twinFjords
     ).state;
     expect(() =>
       applyCommand(
         state,
-        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+        { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" },
         twinFjords
       )
     ).toThrow(/already unlocked/i);
@@ -901,12 +906,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     let withGuildsState = applyCommand(
       peacefulBase,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_1" },
-      twinFjords
-    ).state;
-    withGuildsState = applyCommand(
-      withGuildsState,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_SALT_CURING" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_WINTER_STORES" },
       twinFjords
     ).state;
     withGuildsState = applyCommand(
@@ -916,15 +916,20 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     ).state;
     withGuildsState = applyCommand(
       withGuildsState,
-      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_2" },
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_TIMBER_SEASONING" },
+      twinFjords
+    ).state;
+    withGuildsState = applyCommand(
+      withGuildsState,
+      { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "HEARTH_MASTER_GUILDS" },
       twinFjords
     ).state;
     const withGuildsAfter = advanceTurns(withGuildsState, 3, twinFjords);
     const xpWith = withGuildsAfter.settlements
       .find((s) => s.id === bjornHold.id)!
       .buildings.find((b) => b.kind === "LUMBER_CAMP")!.masteryXp;
-    // HEARTH_APPRENTICE_BENCH (+20%) + HEARTH_2 (+50%) => 170% mastery XP gain
-    expect(xpWith).toBe(Math.floor((WORKSHOP_BASE_MASTERY_GAIN * 170) / 100));
+    // HEARTH_APPRENTICE_BENCH (+25%) + HEARTH_MASTER_GUILDS (+50%) => 175% mastery XP gain
+    expect(xpWith).toBe(Math.floor((WORKSHOP_BASE_MASTERY_GAIN * 175) / 100));
   });
 
   it("rejects tampered saves with invalid M5 progression, regiment, or workshop mastery fields", async () => {
@@ -951,10 +956,10 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const tamperedCases: Array<{ label: string; mutate: (s: GameState) => GameState }> = [
       {
-        label: "unlockedTraditions missing prerequisite AXE_1",
+        label: "unlockedTraditions missing prerequisite RAID_SHIELD_DRILL",
         mutate: (s) => ({
           ...s,
-          factions: s.factions.map((f) => ({ ...f, unlockedTraditions: ["AXE_2"] }))
+          factions: s.factions.map((f) => ({ ...f, unlockedTraditions: ["RAID_HUSKARL_OATH"] }))
         })
       },
       {
@@ -1122,7 +1127,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
         const commands = [];
         if (t === 0) {
           commands.push(
-            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "AXE_1" as const },
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" as const },
             { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "METAL_CHARCOAL" as const },
             {
               type: "SET_WARBAND_DRILL" as const,
@@ -1133,15 +1138,15 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
           );
         } else if (t === 3) {
           commands.push(
-            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_1" as const },
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_WINTER_STORES" as const },
             { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" as const },
             { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "SHIP_CLINKER" as const }
           );
         } else if (t === 5) {
           commands.push(
-            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_SALT_CURING" as const },
             { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_APPRENTICE_BENCH" as const },
-            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_2" as const },
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_TIMBER_SEASONING" as const },
+            { type: "UNLOCK_TRADITION" as const, factionId: "clan-bjorn", nodeId: "HEARTH_MASTER_GUILDS" as const },
             { type: "UNLOCK_SCIENCE" as const, factionId: "clan-bjorn", nodeId: "SHIP_KARVE" as const }
           );
         } else if (t === 8) {
@@ -1246,17 +1251,9 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     };
 
     expect(setupStorm([]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(118);
-    expect(setupStorm(["SEA_1", "SEA_2", "SEA_3"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(133);
+    expect(setupStorm(["RAID_GREAT_HEATHEN_ARMY"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(134);
     expect(
-      setupStorm([
-        "SEA_1",
-        "SEA_2",
-        "SEA_3",
-        "AXE_1",
-        "AXE_SKALD_BOASTS",
-        "AXE_2",
-        "AXE_3"
-      ]).factions.find((f) => f.id === "clan-bjorn")!.renown
+      setupStorm(["RAID_SKALD_BOASTS", "RAID_GREAT_HEATHEN_ARMY"]).factions.find((f) => f.id === "clan-bjorn")!.renown
     ).toBe(135);
 
     // 2. Starvation surrender in resolveSiegesForTurn awards +10 base vs +25 with SEA_3
@@ -1285,7 +1282,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     };
 
     expect(setupStarve([]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(110);
-    expect(setupStarve(["SEA_1", "SEA_2", "SEA_3"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(125);
+    expect(setupStarve(["RAID_GREAT_HEATHEN_ARMY"]).factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(125);
 
     // 3. Field battle renown: winner +8 (+10 with AXE_3), draw +4 (+5 with AXE_3) to both
     const bjornHird = base.warbands.find((w) => w.id === "clan-bjorn-hird")!;
@@ -1349,19 +1346,19 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(atkWinBase.factions.find((f) => f.id === "clan-astrid")!.renown).toBe(100);
 
     const atkWinAxe3 = runField(
-      fieldSetup(["AXE_1", "AXE_SKALD_BOASTS", "AXE_2", "AXE_3"], []),
+      fieldSetup(["RAID_SKALD_BOASTS", "RAID_GREAT_HEATHEN_ARMY"], []),
       "ATTACKER"
     );
     expect(atkWinAxe3.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(110);
 
     const drawMixed = runField(
-      fieldSetup(["AXE_1", "AXE_SKALD_BOASTS", "AXE_2", "AXE_3"], []),
+      fieldSetup(["RAID_SKALD_BOASTS", "RAID_GREAT_HEATHEN_ARMY"], []),
       "DRAW"
     );
     expect(drawMixed.factions.find((f) => f.id === "clan-bjorn")!.renown).toBe(105);
     expect(drawMixed.factions.find((f) => f.id === "clan-astrid")!.renown).toBe(104);
 
-    // 4. Pillage renown: +5 base, +6 with AXE_3
+    // 4. Pillage renown: +5 base, +6 with RAID_GREAT_HEATHEN_ARMY
     const pillageBase = applyCommand(
       {
         ...base,
@@ -1384,7 +1381,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       {
         ...base,
         factions: base.factions.map((f) =>
-          f.id === "clan-bjorn" ? { ...f, renown: 100, unlockedTraditions: ["AXE_1", "AXE_2", "AXE_3"] } : f
+          f.id === "clan-bjorn" ? { ...f, renown: 100, unlockedTraditions: ["RAID_GREAT_HEATHEN_ARMY"] } : f
         ),
         warbands: base.warbands.map((w) => (w.id === "clan-bjorn-hird" ? { ...w, coord: adjLand } : w))
       },
@@ -1411,8 +1408,8 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const navalFaction: FactionState = {
       ...base.factions[0]!,
-      unlockedTraditions: ["SEA_1", "SEA_2", "SEA_3"],
-      unlockedSciences: ["SHIP_KARVE", "SHIP_KNARR", "SHIP_DRAKKAR", "AGRI_IRON_PLOW", "AGRI_SUNSTONE"],
+      unlockedTraditions: ["RAID_KEEL_AND_OAR", "RAID_OPEN_WATERS", "RAID_STORM_HELMSMEN"],
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_OAR_DRILL", "SHIP_SUNSTONE", "SHIP_DRAKKAR", "SHIP_OCEAN_SOVEREIGNS"],
       unlockedShipClass: "DRAKKAR"
     };
 
@@ -1913,7 +1910,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const hold = base.settlements.find((s) => s.factionId === "clan-bjorn")!;
 
-    // NECESSARY #1: computeSettlementCapacity incorporates ENG_PALISADES and ENG_STONE_KEEPS
+    // NECESSARY #1: computeSettlementCapacity incorporates ENG_PALISADES (+6%) and ENG_STONE_KEEPS (+8%, +60 granary)
     const baseCap = computeSettlementCapacity(hold);
     const engFaction: FactionState = {
       ...base.factions[0]!,
@@ -1921,9 +1918,9 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     };
     const engCap = computeSettlementCapacity(hold, engFaction);
     expect(engCap.granaryCap).toBe(baseCap.granaryCap + 60);
-    expect(engCap.defenseBonusPct).toBe(baseCap.defenseBonusPct + 15);
+    expect(engCap.defenseBonusPct).toBe(baseCap.defenseBonusPct + 14);
 
-    // NECESSARY #4: HEARTH_3 boosts fishBase, thrallCrop, thrallTimber, and renown (+10%)
+    // NECESSARY #4: HEARTH_HEART_OF_NORTH + HEARTH_GOLDEN_AGE boosts fishBase, thrallCrop, thrallTimber (excluding renown)
     const richHold = {
       ...hold,
       hasHarbor: true,
@@ -1936,13 +1933,12 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     const plainFaction = base.factions[0]!;
     const hearth3Faction: FactionState = {
       ...plainFaction,
-      unlockedTraditions: ["HEARTH_1", "HEARTH_2", "HEARTH_3"]
+      unlockedTraditions: ["HEARTH_WINTER_STORES", "HEARTH_HEART_OF_NORTH", "HEARTH_GOLDEN_AGE"]
     };
     const yPlain = computeSettlementYield(richHold, "Spring", null, plainFaction);
     const yHearth3 = computeSettlementYield(richHold, "Spring", null, hearth3Faction);
-    expect(yHearth3.renown).toBe(Math.floor((yPlain.renown * 110) / 100));
-    expect(yHearth3.renown).toBeGreaterThan(yPlain.renown);
-    expect(yHearth3.timber).toBeGreaterThan(Math.floor((yPlain.timber * 105) / 100));
+    expect(yHearth3.renown).toBe(yPlain.renown);
+    expect(yHearth3.timber).toBeGreaterThan(Math.floor((yPlain.timber * 115) / 100));
     expect(yHearth3.foodProduced).toBeGreaterThan(yPlain.foodProduced);
 
     // NECESSARY #5: applyTurnBatch orders SET_WARBAND_DRILL(false) before MOVE_WARBAND and chained unlocks by tier
@@ -1965,34 +1961,25 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       {
         turn: chainedBase.turn,
         commands: [
-          // Intentionally scrambled reverse order across full 9-node DAG trees
+          // Intentionally scrambled reverse order across full lanes
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_DRAKKAR" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_CARGO_HOLDS" },
+          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_STEERING_OARS" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_WOOL_SAILS" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_PINE_TAR" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KNARR" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_OAR_DRILL" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_HARBOR_CRANES" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_KARVE" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "SHIP_CLINKER" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_MAIL_DANE_AXE" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_ANVIL_GUILDS" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_RIVETED_BOSSES" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BELLOWS" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_STEEL" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_PATTERN_WELD" },
-          { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_ORE_WASHING" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_BOG_IRON" },
           { type: "UNLOCK_SCIENCE", factionId: "clan-bjorn", nodeId: "METAL_CHARCOAL" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_3" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_WERGILD_BOOTY" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_VETERAN_MEMORY" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_SKALD_BOASTS" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_2" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_SPEAR_WALL_DRILL" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_IRON_SPOILS" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_MARCH_CADENCE" },
-          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "AXE_1" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_IMMORTAL_HIRD" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_VETERAN_MEMORY" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_HUSKARL_OATH" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SPEAR_WALL" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_MARCH_CADENCE" },
+          { type: "UNLOCK_TRADITION", factionId: "clan-bjorn", nodeId: "RAID_SHIELD_DRILL" },
           {
             type: "MOVE_WARBAND",
             factionId: "clan-bjorn",
@@ -2008,15 +1995,12 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(bjornAfterBatch.unlockedShipClass).toBe("DRAKKAR");
     expect(bjornAfterBatch.unlockedGearTier).toBe(3);
     expect(bjornAfterBatch.unlockedTraditions).toEqual([
-      "AXE_1",
-      "AXE_2",
-      "AXE_3",
-      "AXE_IRON_SPOILS",
-      "AXE_MARCH_CADENCE",
-      "AXE_SKALD_BOASTS",
-      "AXE_SPEAR_WALL_DRILL",
-      "AXE_VETERAN_MEMORY",
-      "AXE_WERGILD_BOOTY"
+      "RAID_HUSKARL_OATH",
+      "RAID_IMMORTAL_HIRD",
+      "RAID_MARCH_CADENCE",
+      "RAID_SHIELD_DRILL",
+      "RAID_SPEAR_WALL",
+      "RAID_VETERAN_MEMORY"
     ]);
     const movedScout = batchRes.warbands.find((w) => w.id === scout.id)!;
     expect(movedScout.coord).toEqual(stepNeighbor);
@@ -2042,20 +2026,20 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], []).source).toBe("MEAD_HALL");
     expect(getWarbandTrainingStatus(hird, plainFaction, [holdWithYard], [activeSiege]).source).toBe("NONE");
 
-    // MINOR #2: computeSiegeFoodDrain applies HEARTH_1 -8% winter food relief
+    // MINOR #2: computeSiegeFoodDrain applies HEARTH_WINTER_STORES -10% winter food relief
     const drainNormal = computeSiegeFoodDrain(hold, "FULL", true, "Winter", plainFaction);
     const drainHearth1 = computeSiegeFoodDrain(hold, "FULL", true, "Winter", {
       ...plainFaction,
-      unlockedTraditions: ["HEARTH_1"]
+      unlockedTraditions: ["HEARTH_WINTER_STORES"]
     });
     expect(drainHearth1).toBeLessThan(drainNormal);
 
-    // MINOR #3: computeSlaveRevoltRiskPct applies THING_3 -8% directly
+    // MINOR #3: computeSlaveRevoltRiskPct applies THING_FREEMAN_CHARTER (-3%) + THING_HIGH_KING_PEACE (-5%) = -8%
     const highThrallHold = { ...hold, karls: 60, thralls: 120, cohesion: 50 };
     const riskPlain = computeSlaveRevoltRiskPct(highThrallHold, plainFaction);
     const riskThing3 = computeSlaveRevoltRiskPct(highThrallHold, {
       ...plainFaction,
-      unlockedTraditions: ["THING_1", "THING_2", "THING_3"]
+      unlockedTraditions: ["THING_FREEMAN_CHARTER", "THING_HIGH_KING_PEACE"]
     });
     expect(riskThing3).toBe(Math.max(0, riskPlain - 8));
 
@@ -2248,8 +2232,8 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const navalFaction: FactionState = {
       ...base.factions[0]!,
-      unlockedTraditions: ["SEA_1", "SEA_2", "SEA_3"],
-      unlockedSciences: ["SHIP_KARVE", "SHIP_KNARR", "SHIP_DRAKKAR", "AGRI_IRON_PLOW", "AGRI_SUNSTONE"],
+      unlockedTraditions: ["RAID_KEEL_AND_OAR", "RAID_OPEN_WATERS", "RAID_STORM_HELMSMEN"],
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_OAR_DRILL", "SHIP_SUNSTONE", "SHIP_DRAKKAR", "SHIP_OCEAN_SOVEREIGNS"],
       unlockedShipClass: "DRAKKAR"
     };
 
@@ -2716,7 +2700,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
     const plowHearth3Faction: FactionState = {
       ...plainFaction,
       unlockedSciences: ["AGRI_IRON_PLOW"],
-      unlockedTraditions: ["HEARTH_1", "HEARTH_2", "HEARTH_3"]
+      unlockedTraditions: ["HEARTH_WINTER_STORES", "HEARTH_HEART_OF_NORTH", "HEARTH_GOLDEN_AGE"]
     };
     // cropBase = 24 + 10 = 34, thrallCrop = floor(200*3*100/1000) = 60 -> combined 94
     expect(computeSettlementYield(testHold, "Spring", null, plainFaction).foodProduced).toBe(94);
@@ -2724,7 +2708,7 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
       Math.floor((94 * 112) / 100)
     );
     expect(computeSettlementYield(testHold, "Spring", null, plowHearth3Faction).foodProduced).toBe(
-      Math.floor((94 * 122) / 100)
+      Math.floor((94 * 132) / 100)
     );
 
     // MINOR #4: SET_WARBAND_DRILL(false) throws when already disabled
@@ -2803,8 +2787,8 @@ describe("M5 Dual Progression Trees, Gear & XP Training/Decay", () => {
 
     const navalFaction: FactionState = {
       ...base.factions[0]!,
-      unlockedTraditions: ["SEA_1", "SEA_2", "SEA_3"],
-      unlockedSciences: ["SHIP_KARVE", "SHIP_KNARR", "SHIP_DRAKKAR", "AGRI_IRON_PLOW", "AGRI_SUNSTONE"],
+      unlockedTraditions: ["RAID_KEEL_AND_OAR", "RAID_OPEN_WATERS", "RAID_STORM_HELMSMEN"],
+      unlockedSciences: ["SHIP_CLINKER", "SHIP_OAR_DRILL", "SHIP_SUNSTONE", "SHIP_DRAKKAR", "SHIP_OCEAN_SOVEREIGNS"],
       unlockedShipClass: "DRAKKAR"
     };
 

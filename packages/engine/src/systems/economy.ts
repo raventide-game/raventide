@@ -8,31 +8,52 @@ import {
   advanceBuildingMastery,
   computeWorkshopMasteryBonusPct,
   degradeBuildingMasteryOnPillage,
+  getRegimentRank,
   isWorkshopBuilding
 } from "./experience.js";
 import {
   computeFactionCombatRenownBonusPct,
+  computeFactionConstructionCostDiscountPct,
+  computeFactionConstructionTimeReduction,
   computeFactionDefenseBonusPct,
+  computeFactionDiplomacyBonuses,
+  computeFactionExpeditionBonuses,
+  computeFactionExtraBuildingSlots,
+  computeFactionFeastBonuses,
   computeFactionFishingBonusPct,
   computeFactionGarrisonRecoveryPerTurn,
   computeFactionGranaryCapBonus,
+  computeFactionHoardFreeSilverBonus,
   computeFactionHoldRenownBonus,
   computeFactionIronBonusPct,
   computeFactionPopCapBonus,
+  computeFactionPopGrowthBonusPct,
   computeFactionRaidLootBonusPct,
+  computeFactionRecruitCostDiscountPct,
+  computeFactionRecruitStartXp,
   computeFactionResearchPerTurn,
   computeFactionStoneBonusPct,
+  computeFactionThrallBonuses,
   computeFactionThrallRevoltRelief,
   computeFactionTimberBonusPct,
   computeFactionTradeSilverBonusPct,
   computeFactionWarbandMpBonus,
+  computeFactionWinterDisasterBonuses,
+  computeFactionWorkshopIdleDecayScalePct,
+  computeFactionWorkshopIdleGraceBonus,
+  computeFactionWorkshopOutputBonusPct,
   getFactionAllYieldBonusPct,
   getFactionCohesionBonus,
   getFactionCropBonusPct,
   getFactionMasteryGainPct,
   getFactionWinterAttritionScalePct,
   getFactionWinterFoodReliefPct,
-  hasTradition
+  hasBesiegedGarrisonRecovery,
+  hasFastAssimilation,
+  hasGranaryOverflowOneToOne,
+  hasHitAndRunRaids,
+  hasRoyalArmories,
+  ignoresWinterMpPenalty
 } from "./progression.js";
 import {
   computeFactionDiplomacyTradeBonusPct,
@@ -1089,12 +1110,15 @@ export function computeSettlementCapacity(
     defenseBonusPct += spec.defenseBonusPct;
   }
 
+  const extraSlots = !village && faction ? computeFactionExtraBuildingSlots(faction) : 0;
+
   return {
-    maxSlots: village
-      ? settlement.hallTier
-      : settlement.isCapital
-        ? hall.capitalSlots
-        : hall.colonySlots,
+    maxSlots:
+      (village
+        ? settlement.hallTier
+        : settlement.isCapital
+          ? hall.capitalSlots
+          : hall.colonySlots) + extraSlots,
     popCap,
     granaryCap,
     garrisonCap: hall.garrisonCap,
@@ -1178,11 +1202,12 @@ export function computeSettlementYield(
   const scalePositive = (val: number, pct: number): number =>
     val > 0 ? Math.floor((val * pct) / 100) : val;
 
+  const workshopExtraPct = faction ? computeFactionWorkshopOutputBonusPct(faction) : 0;
   for (const b of settlement.buildings) {
     const spec = BUILDING_SPECS[b.kind].tiers[b.tier - 1];
     if (!spec) continue;
     const masteryPct = isWorkshopBuilding(b.kind)
-      ? 100 + computeWorkshopMasteryBonusPct(b.masteryXp)
+      ? 100 + computeWorkshopMasteryBonusPct(b.masteryXp) + workshopExtraPct
       : 100;
     cropBase += scalePositive(spec.cropFood, masteryPct);
     fishBase += scalePositive(spec.fishingFood, masteryPct);
@@ -1230,18 +1255,24 @@ export function computeSettlementYield(
       allYieldPct +
       computeFactionTradeSilverBonusPct(faction, settlement.hasHarbor) +
       (diplomaticRelations
-        ? computeFactionDiplomacyTradeBonusPct(diplomaticRelations, faction.id)
+        ? computeFactionDiplomacyTradeBonusPct(
+            diplomaticRelations,
+            faction.id,
+            undefined,
+            computeFactionDiplomacyBonuses(faction)
+          )
         : 0);
     if (silverPct > 0 && silver > 0) {
       silver = Math.floor((silver * (100 + silverPct)) / 100);
     }
-    if (allYieldPct > 0) {
-      renown = Math.floor((renown * (100 + allYieldPct)) / 100);
-    }
   }
 
+  const winterCropFloorBonus =
+    season === "Winter" && faction
+      ? computeFactionWinterDisasterBonuses(faction).winterCropFloorBonusPct
+      : 0;
   let foodProduced =
-    Math.floor((totalCrop * mod.cropYieldPct) / 100) + fishBase;
+    Math.floor((totalCrop * (mod.cropYieldPct + winterCropFloorBonus)) / 100) + fishBase;
   const baseBurn =
     Math.ceil(settlement.karls / 10) +
     Math.ceil(settlement.thralls / 10) +
@@ -1249,10 +1280,10 @@ export function computeSettlementYield(
     4;
   const winterReliefPct =
     season === "Winter" && faction ? getFactionWinterFoodReliefPct(faction) : 0;
-  const effectiveBurnPct = Math.max(
-    50,
-    Math.floor((mod.foodBurnPct * (100 - winterReliefPct)) / 100)
-  );
+  const effectiveBurnPct =
+    season === "Winter"
+      ? Math.max(100, Math.floor((mod.foodBurnPct * (100 - winterReliefPct)) / 100))
+      : mod.foodBurnPct;
   let foodConsumed = Math.ceil((baseBurn * effectiveBurnPct) / 100);
   let netFood = foodProduced - foodConsumed;
 
@@ -1339,9 +1370,33 @@ export function canAfford(treasury: FactionTreasury, cost: ResourceBundle): bool
 
 export function computeSeasonalWarbandMaxMp(
   warband: Pick<Warband, "maxMp">,
-  season: Season
+  season: Season,
+  faction?: FactionState
 ): number {
-  return Math.max(20, warband.maxMp + SEASON_MODIFIERS[season].mpDelta);
+  const rawDelta = SEASON_MODIFIERS[season].mpDelta;
+  const mpDelta = rawDelta < 0 && faction && ignoresWinterMpPenalty(faction) ? 0 : rawDelta;
+  return Math.max(20, warband.maxMp + mpDelta);
+}
+
+export function computeEffectiveBuildingCost(
+  cost: ResourceBundle,
+  faction?: FactionState
+): ResourceBundle {
+  const discount = faction ? computeFactionConstructionCostDiscountPct(faction) : 0;
+  if (discount <= 0) return cost;
+  const mult = 100 - discount;
+  const scale = (v: number): number => (v > 0 ? Math.max(1, Math.floor((v * mult) / 100)) : 0);
+  return {
+    timber: scale(cost.timber),
+    iron: scale(cost.iron),
+    stone: scale(cost.stone),
+    silver: scale(cost.silver)
+  };
+}
+
+export function computeEffectiveBuildTurns(baseTurns: number, faction?: FactionState): number {
+  const reduction = faction ? computeFactionConstructionTimeReduction(faction) : 0;
+  return Math.max(1, baseTurns - reduction);
 }
 
 function assertSafeInt(val: number, label: string): number {
@@ -1434,7 +1489,7 @@ export function startSettlementConstruction(
       if (existing) {
         throw new Error(`${settlement.name} already has ${buildingKind}`);
       }
-      const cap = computeSettlementCapacity(settlement);
+      const cap = computeSettlementCapacity(settlement, faction);
       if (settlement.buildings.length + countPendingBuilds(settlement) >= cap.maxSlots) {
         throw new Error(`${settlement.name} has no free building slots (${cap.maxSlots}/${cap.maxSlots})`);
       }
@@ -1470,20 +1525,23 @@ export function startSettlementConstruction(
     throw new Error(`Unknown construction action: ${String(action)}`);
   }
 
-  if (!canAfford(faction.treasury, cost)) {
+  const effectiveCost = computeEffectiveBuildingCost(cost, faction);
+  const effectiveBuildTurns = computeEffectiveBuildTurns(buildTurns, faction);
+
+  if (!canAfford(faction.treasury, effectiveCost)) {
     throw new Error(`Insufficient resources to build ${label}`);
   }
 
   const nextFaction: FactionState = {
     ...faction,
-    treasury: subtractResources(faction.treasury, cost)
+    treasury: subtractResources(faction.treasury, effectiveCost)
   };
   const construction: ActiveConstruction = {
     action,
     ...(action !== "UPGRADE_HALL" && buildingKind ? { buildingKind } : {}),
     targetTier,
-    turnsRemaining: buildTurns,
-    costPaid: cost,
+    turnsRemaining: effectiveBuildTurns,
+    costPaid: effectiveCost,
     startedTurn: turn
   };
   const nextSettlement: Settlement = {
@@ -1573,16 +1631,28 @@ export function findSupplyingSettlementsForWarband(
 
 export function computeArmyRecruitCost(
   regimentKind: RecruitableRegimentKind,
-  commander?: Commander
+  commander?: Commander,
+  faction?: FactionState
 ): RecruitmentCost {
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
-  const discountPct = computeLordRecruitSilverDiscountPct(commander);
-  const silver = Math.max(1, Math.floor((spec.silver * (100 - discountPct)) / 100));
+  const lordSilverPct = computeLordRecruitSilverDiscountPct(commander);
+  const factionDiscount = faction
+    ? computeFactionRecruitCostDiscountPct(faction)
+    : { silverPct: 0, ironPct: 0 };
+  const combinedSilverPct = Math.min(65, lordSilverPct + factionDiscount.silverPct);
+  const silver =
+    spec.silver > 0 && combinedSilverPct > 0
+      ? Math.max(1, Math.floor((spec.silver * (100 - combinedSilverPct)) / 100))
+      : spec.silver;
+  const iron =
+    spec.iron > 0 && factionDiscount.ironPct > 0
+      ? Math.max(1, Math.floor((spec.iron * (100 - factionDiscount.ironPct)) / 100))
+      : spec.iron;
   return {
     karls: spec.karls,
     food: spec.food,
     silver,
-    iron: spec.iron
+    iron
   };
 }
 
@@ -1668,7 +1738,7 @@ export function startWarbandRecruitment(
     throw new Error(`${warband.name} recruit queue is full (${MAX_RECRUIT_QUEUE})`);
   }
 
-  const unitCost = computeArmyRecruitCost(regimentKind, warband.commander);
+  const unitCost = computeArmyRecruitCost(regimentKind, warband.commander, faction);
   if (settlement.karls < unitCost.karls * count) {
     throw new Error(`Insufficient Karls at ${settlement.name} to recruit ${label}`);
   }
@@ -1884,6 +1954,26 @@ export function cancelInvalidWarbandRecruitments(
   return { faction: nextFaction, warband: nextWarband };
 }
 
+export function computeEffectiveRecruitCost(
+  regimentKind: RecruitableRegimentKind,
+  faction?: FactionState
+): RecruitmentCost {
+  const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  if (!faction) {
+    return { karls: spec.karls, food: spec.food, silver: spec.silver, iron: spec.iron };
+  }
+  const { silverPct, ironPct } = computeFactionRecruitCostDiscountPct(faction);
+  const silver =
+    spec.silver > 0 && silverPct > 0
+      ? Math.max(1, Math.floor((spec.silver * (100 - silverPct)) / 100))
+      : spec.silver;
+  const iron =
+    spec.iron > 0 && ironPct > 0
+      ? Math.max(1, Math.floor((spec.iron * (100 - ironPct)) / 100))
+      : spec.iron;
+  return { karls: spec.karls, food: spec.food, silver, iron };
+}
+
 export function startRecruitment(
   faction: FactionState,
   settlement: Settlement,
@@ -1901,6 +1991,7 @@ export function startRecruitment(
     throw new RangeError(`Recruit count must be 1 to ${MAX_RECRUIT_BATCH}, got ${count}`);
   }
   const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
+  const unitCost = computeEffectiveRecruitCost(regimentKind, faction);
   const label = REGIMENT_SPECS[regimentKind].label;
   const requiredBuilding = getRecruitmentLock(settlement, regimentKind);
   if (requiredBuilding !== null) {
@@ -1909,18 +2000,23 @@ export function startRecruitment(
   if (settlement.recruitments.length + count > MAX_RECRUIT_QUEUE) {
     throw new Error(`${settlement.name} recruit queue is full (${MAX_RECRUIT_QUEUE})`);
   }
-  if (settlement.karls < spec.karls * count) {
+  if (settlement.karls < unitCost.karls * count) {
     throw new Error(`Insufficient Karls to recruit ${label}`);
   }
-  if (settlement.food < spec.food * count) {
+  if (settlement.food < unitCost.food * count) {
     throw new Error(`Insufficient food to recruit ${label}`);
   }
-  const cost: ResourceBundle = { timber: 0, iron: spec.iron * count, stone: 0, silver: spec.silver * count };
+  const cost: ResourceBundle = {
+    timber: 0,
+    iron: unitCost.iron * count,
+    stone: 0,
+    silver: unitCost.silver * count
+  };
   if (!canAfford(faction.treasury, cost)) {
     throw new Error(`Insufficient resources to recruit ${label}`);
   }
 
-  const costPaid: RecruitmentCost = { karls: spec.karls, food: spec.food, silver: spec.silver, iron: spec.iron };
+  const costPaid: RecruitmentCost = unitCost;
   const recruitments = [...settlement.recruitments];
   let serial = 0;
   for (let i = 0; i < count; i++) {
@@ -1998,12 +2094,45 @@ export const FEAST_CONSTANTS = {
   cooldownTurns: 5
 } as const;
 
-export function computeFeastCost(karls: number): { food: number; silver: number } {
+export function computeFeastCost(
+  karls: number,
+  faction?: FactionState
+): { food: number; silver: number } {
   const tens = Math.floor(karls / 10);
+  const baseFood = FEAST_CONSTANTS.foodBase + tens * FEAST_CONSTANTS.foodPer10Karls;
+  const baseSilver = FEAST_CONSTANTS.silverBase + tens * FEAST_CONSTANTS.silverPer10Karls;
+  const discount = faction ? computeFactionFeastBonuses(faction).costDiscountPct : 0;
+  if (discount <= 0) return { food: baseFood, silver: baseSilver };
+  const mult = 100 - discount;
   return {
-    food: FEAST_CONSTANTS.foodBase + tens * FEAST_CONSTANTS.foodPer10Karls,
-    silver: FEAST_CONSTANTS.silverBase + tens * FEAST_CONSTANTS.silverPer10Karls
+    food: Math.max(1, Math.floor((baseFood * mult) / 100)),
+    silver: Math.max(1, Math.floor((baseSilver * mult) / 100))
   };
+}
+
+export function computeEffectiveFeastCooldown(faction?: FactionState): number {
+  const reduction = faction ? computeFactionFeastBonuses(faction).cooldownReduction : 0;
+  return Math.max(1, FEAST_CONSTANTS.cooldownTurns - reduction);
+}
+
+export function computeEffectiveFeastRewards(
+  faction?: FactionState
+): { readonly renown: number; readonly cohesionGain: number } {
+  const bonuses = faction ? computeFactionFeastBonuses(faction) : null;
+  return {
+    renown: FEAST_CONSTANTS.renown + (bonuses?.renownBonus ?? 0),
+    cohesionGain: FEAST_CONSTANTS.cohesionGain + (bonuses?.cohesionBonus ?? 0)
+  };
+}
+
+export function computeEffectiveThrallSaleSilver(faction?: FactionState): number {
+  const bonusPct = faction ? computeFactionThrallBonuses(faction).saleSilverBonusPct : 0;
+  return Math.floor((THRALL_CONSTANTS.saleSilver * (100 + bonusPct)) / 100);
+}
+
+export function computeEffectiveFreeThrallsRenown(count: number, faction?: FactionState): number {
+  const bonusPerFour = faction ? computeFactionThrallBonuses(faction).freeRenownPerFour : 0;
+  return count * THRALL_CONSTANTS.freeRenown + Math.floor(count / 4) * bonusPerFour;
 }
 
 function assertThrallCount(settlement: Settlement, count: number): void {
@@ -2019,18 +2148,19 @@ export function sellThralls(
   faction: FactionState,
   settlement: Settlement,
   count: number
-): { faction: FactionState; settlement: Settlement } {
+): { faction: FactionState; settlement: Settlement; silverEarned: number } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   assertThrallCount(settlement, count);
-  const proceeds = count * THRALL_CONSTANTS.saleSilver;
+  const proceeds = count * computeEffectiveThrallSaleSilver(faction);
   return {
     faction: {
       ...faction,
       treasury: addResources(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: proceeds })
     },
-    settlement: { ...settlement, thralls: settlement.thralls - count }
+    settlement: { ...settlement, thralls: settlement.thralls - count },
+    silverEarned: proceeds
   };
 }
 
@@ -2038,18 +2168,20 @@ export function freeThralls(
   faction: FactionState,
   settlement: Settlement,
   count: number
-): { faction: FactionState; settlement: Settlement } {
+): { faction: FactionState; settlement: Settlement; renownGained: number } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   assertThrallCount(settlement, count);
+  const renownGained = computeEffectiveFreeThrallsRenown(count, faction);
   return {
-    faction: { ...faction, renown: faction.renown + count * THRALL_CONSTANTS.freeRenown },
+    faction: { ...faction, renown: faction.renown + renownGained },
     settlement: {
       ...settlement,
       thralls: settlement.thralls - count,
       karls: settlement.karls + count
-    }
+    },
+    renownGained
   };
 }
 
@@ -2057,36 +2189,40 @@ export function holdFeast(
   faction: FactionState,
   settlement: Settlement,
   turn: number
-): { faction: FactionState; settlement: Settlement } {
+): { faction: FactionState; settlement: Settlement; renownGained: number; cohesionGained: number } {
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
   if (settlement.kind) {
     throw new Error(`${settlement.name} is too small to hold a feast`);
   }
-  if (settlement.lastFeastTurn > 0 && turn - settlement.lastFeastTurn < FEAST_CONSTANTS.cooldownTurns) {
-    const wait = FEAST_CONSTANTS.cooldownTurns - (turn - settlement.lastFeastTurn);
+  const cooldown = computeEffectiveFeastCooldown(faction);
+  if (settlement.lastFeastTurn > 0 && turn - settlement.lastFeastTurn < cooldown) {
+    const wait = cooldown - (turn - settlement.lastFeastTurn);
     throw new Error(`${settlement.name} feasted recently; wait ${wait} more turns`);
   }
-  const cost = computeFeastCost(settlement.karls);
+  const cost = computeFeastCost(settlement.karls, faction);
   if (settlement.food < cost.food) {
     throw new Error(`Insufficient food for a feast at ${settlement.name}`);
   }
   if (!canAfford(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: cost.silver })) {
     throw new Error(`Insufficient silver for a feast at ${settlement.name}`);
   }
+  const rewards = computeEffectiveFeastRewards(faction);
   return {
     faction: {
       ...faction,
-      renown: faction.renown + FEAST_CONSTANTS.renown,
+      renown: faction.renown + rewards.renown,
       treasury: subtractResources(faction.treasury, { timber: 0, iron: 0, stone: 0, silver: cost.silver })
     },
     settlement: {
       ...settlement,
       food: settlement.food - cost.food,
-      cohesion: Math.min(100, settlement.cohesion + FEAST_CONSTANTS.cohesionGain),
+      cohesion: Math.min(100, settlement.cohesion + rewards.cohesionGain),
       lastFeastTurn: turn
-    }
+    },
+    renownGained: rewards.renown,
+    cohesionGained: rewards.cohesionGain
   };
 }
 
@@ -2160,7 +2296,11 @@ export function pillageSettlement(
   if (sieges.some((s) => s.besiegerWarbandId === warband.id)) {
     throw new Error("Besieging warbands cannot pillage while maintaining a siege");
   }
-  if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < 6) {
+  const pillageCooldown = Math.max(
+    1,
+    6 - computeFactionExpeditionBonuses(faction).pillageCooldownReduction
+  );
+  if (settlement.lastPillagedTurn > 0 && turn - settlement.lastPillagedTurn < pillageCooldown) {
     throw new Error("Settlement was recently pillaged");
   }
   if (hexDistance(warband.coord, settlement.coord) !== 1) {
@@ -2239,7 +2379,7 @@ export function applyPillageLoot(
     warband: {
       ...warband,
       ...(nextCommander ? { commander: nextCommander } : {}),
-      remainingMp: 0
+      remainingMp: hasHitAndRunRaids(faction) ? Math.floor(warband.maxMp / 2) : 0
     },
     settlement: {
       ...settlement,
@@ -2318,7 +2458,7 @@ function placeRecruitedRegiment(
       ...host,
       regiments,
       maxMp,
-      remainingMp: Math.min(host.remainingMp, computeSeasonalWarbandMaxMp({ maxMp }, season))
+      remainingMp: Math.min(host.remainingMp, computeSeasonalWarbandMaxMp({ maxMp }, season, faction))
     };
     return warbands.map((w, i) => (i === idx ? joined : w));
   }
@@ -2332,7 +2472,7 @@ function placeRecruitedRegiment(
       coord: settlement.coord,
       regiments: [regiment],
       maxMp,
-      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, season),
+      remainingMp: computeSeasonalWarbandMaxMp({ maxMp }, season, faction),
       embarked: false,
       fleetMode: "naval_shallow",
       fieldDrill: false
@@ -2397,18 +2537,22 @@ export function resolveRecruitmentForTurn(
       const regSpec = REGIMENT_SPECS[order.regimentKind];
       const trainedAt =
         supply?.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
+      const startXp = computeFactionRecruitStartXp(cleaned.faction);
+      const gearTier = hasRoyalArmories(cleaned.faction)
+        ? cleaned.faction.unlockedGearTier
+        : Math.min(
+            cleaned.faction.unlockedGearTier,
+            Math.max(0, (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER)
+          );
       const regiment: Regiment = {
         id: `rec-${wb.id}-${order.id}`,
         kind: order.regimentKind,
         count: regSpec.maxCount,
         maxCount: regSpec.maxCount,
-        xp: 0,
-        gearTier: Math.min(
-          cleaned.faction.unlockedGearTier,
-          Math.max(0, (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER)
-        ),
+        xp: startXp,
+        gearTier,
         turnsSinceCombat: 0,
-        peakRank: 1
+        peakRank: getRegimentRank(startXp)
       };
       regiments.push(regiment);
       events.push({
@@ -2422,7 +2566,7 @@ export function resolveRecruitmentForTurn(
     const mpBonus = computeFactionWarbandMpBonus(cleaned.faction, cleaned.warband.embarked);
     const maxMp = computeWarbandMaxMp(regiments, cleaned.warband.commander, mpBonus);
     const stance = getWarbandStance(cleaned.warband);
-    const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp }, season);
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp }, season, cleaned.faction);
     const stanceCap =
       stance === "FIELD_DRILL"
         ? 0
@@ -2456,18 +2600,22 @@ export function resolveRecruitmentForTurn(
       const regSpec = REGIMENT_SPECS[order.regimentKind];
       const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
       const trainedAt = s.buildings.find((b) => b.kind === spec.buildingKind)?.tier ?? spec.buildingMinTier;
+      const startXp = computeFactionRecruitStartXp(faction);
+      const gearTier = hasRoyalArmories(faction)
+        ? faction.unlockedGearTier
+        : Math.min(
+            faction.unlockedGearTier,
+            (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER
+          );
       const regiment: Regiment = {
         id: `rec-${s.id}-${order.id}`,
         kind: order.regimentKind,
         count: regSpec.maxCount,
         maxCount: regSpec.maxCount,
-        xp: 0,
-        gearTier: Math.min(
-          faction.unlockedGearTier,
-          Math.max(0, (trainedAt - spec.buildingMinTier) * RECRUIT_GEAR_PER_BUILDING_TIER)
-        ),
+        xp: startXp,
+        gearTier,
         turnsSinceCombat: 0,
-        peakRank: 1
+        peakRank: getRegimentRank(startXp)
       };
       nextWarbands = placeRecruitedRegiment(nextWarbands, faction, s, regiment, season);
       events.push({
@@ -2517,9 +2665,18 @@ export function resolveEconomyAndSeasonTurn(
     );
     let hallTier = s.hallTier;
     const masteryGainPct = getFactionMasteryGainPct(currentFaction);
+    const idleGraceBonus = computeFactionWorkshopIdleGraceBonus(currentFaction);
+    const idleDecayScalePct = computeFactionWorkshopIdleDecayScalePct(currentFaction);
     const activeProduction = !isBesieged && s.karls + s.thralls > 0;
     let buildings: SettlementBuilding[] = s.buildings.map((b) =>
-      advanceBuildingMastery(b, activeProduction, masteryGainPct, resolvingMonthInSeason)
+      advanceBuildingMastery(
+        b,
+        activeProduction,
+        masteryGainPct,
+        resolvingMonthInSeason,
+        idleGraceBonus,
+        idleDecayScalePct
+      )
     );
     const constructions: ActiveConstruction[] = [];
     for (const construction of s.constructions) {
@@ -2581,8 +2738,11 @@ export function resolveEconomyAndSeasonTurn(
       const rawFood = s.food + yieldInfo.netFood;
       const famine = rawFood < 0;
       nextFood = Math.max(0, Math.min(effectiveGranaryCap, rawFood));
+      const overflowDivisor = hasGranaryOverflowOneToOne(currentFaction)
+        ? 1
+        : GRANARY_OVERFLOW_FOOD_PER_SILVER;
       granaryOverflowSilver = Math.floor(
-        Math.max(0, rawFood - effectiveGranaryCap) / GRANARY_OVERFLOW_FOOD_PER_SILVER
+        Math.max(0, rawFood - effectiveGranaryCap) / overflowDivisor
       );
 
       if (famine) {
@@ -2616,9 +2776,13 @@ export function resolveEconomyAndSeasonTurn(
         );
       } else if (nextFood > yieldInfo.foodConsumed && nextCohesion >= 45) {
         const freePopSpace = Math.max(0, cap.popCap - (nextKarls + nextThralls + nextRefugees));
+        const popGrowthBonusPct = computeFactionPopGrowthBonusPct(currentFaction);
         const growth = Math.min(
           freePopSpace,
-          seasonalShare(Math.max(1, Math.floor(nextKarls / 30)), resolvingMonthInSeason)
+          seasonalShare(
+            Math.max(1, Math.floor((nextKarls * (100 + popGrowthBonusPct)) / 3000)),
+            resolvingMonthInSeason
+          )
         );
         nextKarls += growth;
         const thrallRoom = Math.max(
@@ -2635,7 +2799,7 @@ export function resolveEconomyAndSeasonTurn(
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {
-        const assimDiv = hasTradition(currentFaction, "THING_2") ? 2 : 4;
+        const assimDiv = hasFastAssimilation(currentFaction) ? 2 : 4;
         const assimilated = Math.min(
           nextRefugees,
           seasonalShare(Math.max(1, Math.floor(nextRefugees / assimDiv)), resolvingMonthInSeason)
@@ -2678,8 +2842,12 @@ export function resolveEconomyAndSeasonTurn(
       computeFactionGarrisonRecoveryPerTurn(currentFaction),
       resolvingMonthInSeason
     );
+    const besiegedRecovery =
+      isBesieged && s.food > 0 && hasBesiegedGarrisonRecovery(currentFaction)
+        ? Math.floor(recoveryPerTurn / 2)
+        : 0;
     const nextGarrisonCasualties = isBesieged
-      ? s.garrisonCasualties
+      ? Math.max(0, s.garrisonCasualties - besiegedRecovery)
       : Math.max(0, s.garrisonCasualties - recoveryPerTurn);
 
     nextSettlements.push({
@@ -2708,7 +2876,8 @@ export function resolveEconomyAndSeasonTurn(
   }
 
   for (const [fId, fState] of factionMap.entries()) {
-    const upkeep = Math.floor(Math.max(0, fState.treasury.silver - HOARD_UPKEEP_FREE_SILVER) / HOARD_UPKEEP_DIVISOR);
+    const freeSilver = HOARD_UPKEEP_FREE_SILVER + computeFactionHoardFreeSilverBonus(fState);
+    const upkeep = Math.floor(Math.max(0, fState.treasury.silver - freeSilver) / HOARD_UPKEEP_DIVISOR);
     if (upkeep > 0) {
       factionMap.set(fId, { ...fState, treasury: { ...fState.treasury, silver: fState.treasury.silver - upkeep } });
     }
@@ -2767,13 +2936,14 @@ export function resolveEconomyAndSeasonTurn(
         !(siegesBySettlement?.has(s.id) ?? false) &&
         hexDistance(s.coord, wb.coord) <= 1
     );
+    const shelterRadius =
+      wbFaction && hasGranaryOverflowOneToOne(wbFaction) ? 3 : 0;
     const sheltered =
       stanceSpec.winterAttritionImmune ||
       nextSettlements.some(
         (s) =>
           s.factionId === wb.factionId &&
-          s.coord.q === wb.coord.q &&
-          s.coord.r === wb.coord.r
+          hexDistance(s.coord, wb.coord) <= shelterRadius
       );
 
     const factionAttritionScale = wbFaction ? getFactionWinterAttritionScalePct(wbFaction) : 100;
@@ -2849,7 +3019,11 @@ export function resolveEconomyAndSeasonTurn(
 
     const factionMpBonus = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
     const recomputedMaxMp = computeWarbandMaxMp(nextRegiments, nextCommander, factionMpBonus);
-    const baseSeasonalMp = computeSeasonalWarbandMaxMp({ maxMp: recomputedMaxMp }, nextSeason);
+    const baseSeasonalMp = computeSeasonalWarbandMaxMp(
+      { maxMp: recomputedMaxMp },
+      nextSeason,
+      wbFaction
+    );
     const stanceSeasonalMp =
       stance === "FIELD_DRILL"
         ? baseSeasonalMp

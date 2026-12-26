@@ -413,13 +413,26 @@ export function isHostileActionBlockedByTreaty(
   return { blocked: false };
 }
 
+export interface DiplomacyProgressionHooks {
+  readonly tradePactBonusPct: number;
+  readonly vassalTributeBonusPct: number;
+  readonly treatyTrustGainBonus: number;
+  readonly treacheryPenaltyScalePct: number;
+  readonly raisedTradeCaps: boolean;
+}
+
 export function computeFactionDiplomacyTradeBonusPct(
   relations: readonly DiplomaticRelation[],
   factionId: FactionId,
-  activeFactionIds?: ReadonlySet<FactionId>
+  activeFactionIds?: ReadonlySet<FactionId>,
+  bonuses?: Pick<DiplomacyProgressionHooks, "tradePactBonusPct" | "raisedTradeCaps">
 ): number {
   let tradePactBonus = 0;
   let allianceBonus = 0;
+  const maxTradeCap = bonuses?.raisedTradeCaps ? 40 : MAX_TRADE_PACT_BONUS_PCT;
+  const maxAllianceCap = bonuses?.raisedTradeCaps ? 20 : MAX_ALLIANCE_TRADE_BONUS_PCT;
+  const perPact = TRADE_PACT_BONUS_PCT + (bonuses?.tradePactBonusPct ?? 0);
+  const perAlliance = ALLIANCE_TRADE_BONUS_PCT + (bonuses?.tradePactBonusPct ?? 0);
 
   for (const rel of relations) {
     if (rel.status === "WAR") continue;
@@ -427,22 +440,13 @@ export function computeFactionDiplomacyTradeBonusPct(
     const partnerId = rel.factionA === factionId ? rel.factionB : rel.factionA;
     if (activeFactionIds && !activeFactionIds.has(partnerId)) continue;
 
-    if (tradePactBonus < MAX_TRADE_PACT_BONUS_PCT && rel.treaties.includes("TRADE_PACT")) {
-      tradePactBonus = Math.min(
-        MAX_TRADE_PACT_BONUS_PCT,
-        tradePactBonus + TRADE_PACT_BONUS_PCT
-      );
+    if (tradePactBonus < maxTradeCap && rel.treaties.includes("TRADE_PACT")) {
+      tradePactBonus = Math.min(maxTradeCap, tradePactBonus + perPact);
     }
-    if (allianceBonus < MAX_ALLIANCE_TRADE_BONUS_PCT && rel.treaties.includes("ALLIANCE")) {
-      allianceBonus = Math.min(
-        MAX_ALLIANCE_TRADE_BONUS_PCT,
-        allianceBonus + ALLIANCE_TRADE_BONUS_PCT
-      );
+    if (allianceBonus < maxAllianceCap && rel.treaties.includes("ALLIANCE")) {
+      allianceBonus = Math.min(maxAllianceCap, allianceBonus + perAlliance);
     }
-    if (
-      tradePactBonus >= MAX_TRADE_PACT_BONUS_PCT &&
-      allianceBonus >= MAX_ALLIANCE_TRADE_BONUS_PCT
-    ) {
+    if (tradePactBonus >= maxTradeCap && allianceBonus >= maxAllianceCap) {
       break;
     }
   }
@@ -765,7 +769,8 @@ export function declareWar(
   aggressorId: FactionId,
   targetId: FactionId,
   currentTurn: number,
-  events: DiplomacyEventSink
+  events: DiplomacyEventSink,
+  treacheryPenaltyScalePct = 100
 ): DeclareWarResult {
   assertValidTurn(currentTurn, "currentTurn");
   if (aggressorId === targetId) {
@@ -795,6 +800,12 @@ export function declareWar(
   } else if (breakingPact) {
     treacheryRenownPenalty = 10;
     trustDelta = -30;
+  }
+  if (treacheryRenownPenalty > 0 && treacheryPenaltyScalePct !== 100) {
+    treacheryRenownPenalty = Math.max(
+      1,
+      Math.floor((treacheryRenownPenalty * treacheryPenaltyScalePct) / 100)
+    );
   }
 
   const relationMap = new Map<string, DiplomaticRelation>();
@@ -898,7 +909,8 @@ export function breakTreaty(
   targetId: FactionId,
   treaty: BreakableTreatyKind,
   currentTurn: number,
-  events: DiplomacyEventSink
+  events: DiplomacyEventSink,
+  treacheryPenaltyScalePct = 100
 ): BreakTreatyResult {
   assertValidTurn(currentTurn, "currentTurn");
   if (actorId === targetId) {
@@ -957,6 +969,10 @@ export function breakTreaty(
     };
   }
 
+  if (renownPenalty > 0 && treacheryPenaltyScalePct !== 100) {
+    renownPenalty = Math.max(1, Math.floor((renownPenalty * treacheryPenaltyScalePct) / 100));
+  }
+
   const nextRelations = replaceRelation(relations, nextRel);
   const penaltyNote = renownPenalty > 0 ? ` (-${renownPenalty} renown)` : "";
 
@@ -1004,7 +1020,8 @@ export function resolveDiplomacyTurn(
   proposals: readonly DiplomaticProposal[],
   factionSilverMap: FactionSilverLookup,
   events: DiplomacyEventSink,
-  monthInSeason: number
+  monthInSeason: number,
+  bonusesByFaction?: ReadonlyMap<FactionId, DiplomacyProgressionHooks>
 ): ResolveDiplomacyTurnResult {
   assertValidTurn(nextTurn, "nextTurn");
 
@@ -1031,6 +1048,9 @@ export function resolveDiplomacyTurn(
         else if (treaty === "DEFENSIVE_PACT") trustDelta += 2;
         else if (treaty === "ALLIANCE") trustDelta += 3;
       }
+      const bonusA = bonusesByFaction?.get(rel.factionA)?.treatyTrustGainBonus ?? 0;
+      const bonusB = bonusesByFaction?.get(rel.factionB)?.treatyTrustGainBonus ?? 0;
+      trustDelta += Math.max(bonusA, bonusB);
     } else if (status === "NEUTRAL") {
       if (rel.trust > 0) trustDelta = -1;
       else if (rel.trust < 0) trustDelta = 1;
@@ -1041,10 +1061,13 @@ export function resolveDiplomacyTurn(
     if (rel.vassalId !== null && rel.overlordId !== null && status !== "WAR") {
       const vassalSilver = getFactionSilver(factionSilverMap, rel.vassalId);
       if (vassalSilver > 0) {
+        const overlordBonusPct =
+          bonusesByFaction?.get(rel.overlordId)?.vassalTributeBonusPct ?? 0;
+        const effectiveTributePct = VASSAL_TRIBUTE_PCT + overlordBonusPct;
         const amount = seasonalShare(
           Math.min(
             vassalSilver,
-            Math.max(5, Math.floor((vassalSilver * VASSAL_TRIBUTE_PCT) / 100))
+            Math.max(5, Math.floor((vassalSilver * effectiveTributePct) / 100))
           ),
           monthInSeason
         );

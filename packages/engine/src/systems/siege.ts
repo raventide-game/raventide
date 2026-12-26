@@ -53,6 +53,8 @@ import {
 import {
   computeFactionCaptureRenownBonus,
   computeFactionCombatRenownBonusPct,
+  computeFactionPostBattleXpBonusPct,
+  computeFactionSiegeBonuses,
   computeFactionSiegeRamBonus,
   computeFactionWarbandMpBonus,
   getFactionWinterFoodReliefPct
@@ -216,17 +218,23 @@ export function computeSiegeFoodDrain(
     10;
   const winterReliefPct =
     season === "Winter" && defenderFaction ? getFactionWinterFoodReliefPct(defenderFaction) : 0;
-  const effectiveBurnPct = Math.max(
-    50,
-    Math.floor((seasonMod.foodBurnPct * (100 - winterReliefPct)) / 100)
-  );
-  const grossDrain = Math.max(
+  const effectiveBurnPct =
+    season === "Winter"
+      ? Math.max(100, Math.floor((seasonMod.foodBurnPct * (100 - winterReliefPct)) / 100))
+      : seasonMod.foodBurnPct;
+  const siegeBonuses = defenderFaction ? computeFactionSiegeBonuses(defenderFaction) : null;
+  const baseGrossDrain = Math.max(
     1,
     Math.ceil((baseBurn * effectiveBurnPct * ration.foodBurnPct) / 10_000)
   );
+  const grossDrain =
+    siegeBonuses && siegeBonuses.siegeFoodDrainScalePct !== 100
+      ? Math.max(1, Math.floor((baseGrossDrain * siegeBonuses.siegeFoodDrainScalePct) / 100))
+      : baseGrossDrain;
   // Unblockaded coastal harbors smuggle partial fish/provisions proportionally each turn
+  const smugglingPct = Math.min(80, 35 + (siegeBonuses?.smugglingReliefBonusPct ?? 0));
   const smugglingRelief =
-    settlement.hasHarbor && !coastalBlockaded ? Math.floor((grossDrain * 35) / 100) : 0;
+    settlement.hasHarbor && !coastalBlockaded ? Math.floor((grossDrain * smugglingPct) / 100) : 0;
   return Math.max(1, grossDrain - smugglingRelief);
 }
 
@@ -404,6 +412,31 @@ export function setSiegeRations(
   return next;
 }
 
+export function computeEffectiveSiegeEquipmentCost(
+  equipment: SiegeEquipmentKind,
+  faction?: FactionState
+): ResourceBundle {
+  const base = SIEGE_EQUIPMENT_SPECS[equipment].cost;
+  const discount = faction ? computeFactionSiegeBonuses(faction).equipmentCostDiscountPct : 0;
+  if (discount <= 0) return base;
+  const mult = 100 - discount;
+  const scale = (v: number): number => (v > 0 ? Math.max(1, Math.floor((v * mult) / 100)) : 0);
+  return {
+    timber: scale(base.timber),
+    iron: scale(base.iron),
+    stone: scale(base.stone),
+    silver: scale(base.silver)
+  };
+}
+
+export function getEffectiveSiegeEquipmentMaxCount(
+  equipment: SiegeEquipmentKind,
+  faction?: FactionState
+): number {
+  const extra = faction ? computeFactionSiegeBonuses(faction).extraEquipmentCap : 0;
+  return SIEGE_EQUIPMENT_SPECS[equipment].maxCount + extra;
+}
+
 export function buildSiegeEquipment(
   faction: FactionState,
   siege: SiegeState,
@@ -416,11 +449,13 @@ export function buildSiegeEquipment(
     throw new Error(`Unknown siege equipment: ${String(equipment)}`);
   }
   const spec = SIEGE_EQUIPMENT_SPECS[equipment];
+  const maxCount = getEffectiveSiegeEquipmentMaxCount(equipment, faction);
   const current = equipment === "RAM" ? siege.rams : siege.towers;
-  if (current >= spec.maxCount) {
-    throw new Error(`Maximum ${spec.label} count (${spec.maxCount}) already built`);
+  if (current >= maxCount) {
+    throw new Error(`Maximum ${spec.label} count (${maxCount}) already built`);
   }
-  if (!canAfford(faction.treasury, spec.cost)) {
+  const cost = computeEffectiveSiegeEquipmentCost(equipment, faction);
+  if (!canAfford(faction.treasury, cost)) {
     throw new Error(`Insufficient resources to build ${spec.label}`);
   }
 
@@ -428,10 +463,10 @@ export function buildSiegeEquipment(
     faction: {
       ...faction,
       treasury: {
-        timber: faction.treasury.timber - spec.cost.timber,
-        iron: faction.treasury.iron - spec.cost.iron,
-        stone: faction.treasury.stone - spec.cost.stone,
-        silver: faction.treasury.silver - spec.cost.silver
+        timber: faction.treasury.timber - cost.timber,
+        iron: faction.treasury.iron - cost.iron,
+        stone: faction.treasury.stone - cost.stone,
+        silver: faction.treasury.silver - cost.silver
       }
     },
     siege: {
@@ -960,7 +995,12 @@ function applyOutcomesToWarband(
     if (out.remainingCount <= 0) continue;
     const nextCount = Math.min(reg.count, reg.maxCount, out.remainingCount);
     if (nextCount <= 0) continue;
-    const scaledXp = Math.floor((out.xpGained * (100 + battleXpBonusPct)) / 100);
+    const factionXpBonusPct = wbFaction ? computeFactionPostBattleXpBonusPct(wbFaction) : 0;
+    const totalXpBonusPct = battleXpBonusPct + factionXpBonusPct;
+    const scaledXp =
+      totalXpBonusPct > 0
+        ? Math.floor((out.xpGained * (100 + totalXpBonusPct)) / 100)
+        : out.xpGained;
     const nextXp = Math.min(MAX_REGIMENT_XP, reg.xp + scaledXp);
     const nextPeakRank = Math.max(reg.peakRank, getRegimentRank(nextXp)) as RegimentRank;
     updatedRegs.push({
@@ -989,7 +1029,7 @@ function applyOutcomesToWarband(
   }
   const factionBonusMp = wbFaction ? computeFactionWarbandMpBonus(wbFaction, wb.embarked) : 0;
   const maxMp = computeWarbandMaxMp(updatedRegs, nextCommander, factionBonusMp);
-  const seasonalMaxMp = computeSeasonalWarbandMaxMp({ maxMp }, season);
+  const seasonalMaxMp = computeSeasonalWarbandMaxMp({ maxMp }, season, wbFaction);
   return {
     ...wb,
     ...(nextCommander ? { commander: nextCommander } : {}),
@@ -1010,7 +1050,10 @@ function transferSettlementOwnership(
     (other) => other.id !== settlement.id && other.factionId === victorFactionId && other.isCapital
   );
   const nextIsCapital = victorHasCapital ? false : settlement.isCapital;
-  const maxSlots = computeSettlementCapacity({ ...settlement, isCapital: nextIsCapital }).maxSlots;
+  const maxSlots = computeSettlementCapacity(
+    { ...settlement, isCapital: nextIsCapital },
+    victorFaction
+  ).maxSlots;
   const faithSanitized = victorFaction
     ? settlement.buildings.flatMap((b) => {
         if (!canBuildFaithBuilding(victorFaction.religion, b.kind, 1).allowed) {

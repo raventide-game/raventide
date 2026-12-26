@@ -4,6 +4,7 @@ import { seasonIndexForMonth, MONTHS_PER_SEASON } from "../state/calendar.js";
 import { SEASONS, type FactionState, type GameState, type TurnEvent } from "../state/types.js";
 import type { Settlement } from "./economy.js";
 import { applyRegimentLosses } from "./expeditions.js";
+import { computeFactionWinterDisasterBonuses } from "./progression.js";
 import type { Warband } from "./warbands.js";
 
 export const WINTER_DISASTERS = ["BLIZZARD", "SEA_ICE", "HARD_FROST"] as const;
@@ -61,11 +62,18 @@ export function applyWinterDisaster(
     const lost = new Map<string, number>();
     for (let i = 0; i < warbands.length; i++) {
       const w = warbands[i]!;
+      const wbFaction = factionMap.get(w.factionId);
+      const wbWinter = wbFaction ? computeFactionWinterDisasterBonuses(wbFaction) : null;
+      const shelterRadius = WINTER_CONSTANTS.shelterRadius + (wbWinter?.shelterRadiusBonus ?? 0);
       const sheltered = settlements.some(
-        (s) => s.factionId === w.factionId && hexDistance(s.coord, w.coord) <= WINTER_CONSTANTS.shelterRadius
+        (s) => s.factionId === w.factionId && hexDistance(s.coord, w.coord) <= shelterRadius
       );
       if (sheltered) continue;
-      const next = applyRegimentLosses(w, WINTER_CONSTANTS.blizzardLossPct);
+      const lossPct = Math.max(
+        1,
+        Math.floor((WINTER_CONSTANTS.blizzardLossPct * (wbWinter?.blizzardLossScalePct ?? 100)) / 100)
+      );
+      const next = applyRegimentLosses(w, lossPct);
       const men = w.regiments.reduce((n, r, j) => n + r.count - next.regiments[j]!.count, 0);
       if (men === 0) continue;
       warbands[i] = next;

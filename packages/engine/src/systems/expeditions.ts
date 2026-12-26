@@ -15,7 +15,11 @@ import { DILEMMA_BY_ID, DISCOVERY_DILEMMA_IDS } from "./dilemmaCatalog.js";
 import { queueDilemma } from "./dilemmas.js";
 import { applyPillageLoot, computePillageBaseLoot, type Settlement } from "./economy.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
-import { computeFactionRaidLootBonusPct } from "./progression.js";
+import {
+  computeFactionExpeditionBonuses,
+  computeFactionRaidLootBonusPct,
+  computeFactionVisionBonus
+} from "./progression.js";
 import { awardLordXp, computeLordRaidLootBonusPct, LORD_XP_AWARDS } from "./lords.js";
 import { computeIntrinsicGarrisonBase, type SiegeState } from "./siege.js";
 import {
@@ -90,9 +94,17 @@ export function nextExpeditionShipClass(current: UnlockedShipClass): UnlockedShi
   return classes[classes.indexOf(current) + 1] ?? null;
 }
 
+export function computeEffectivePillageCooldown(faction?: FactionState): number {
+  const reduction = faction ? computeFactionExpeditionBonuses(faction).pillageCooldownReduction : 0;
+  return Math.max(1, PILLAGE_COOLDOWN_TURNS - reduction);
+}
+
 export function getExpeditionRange(faction: FactionState, season: Season): number {
-  const base = EXPEDITION_RANGE_BY_SHIP[faction.unlockedShipClass];
-  return season === "Winter" ? Math.max(1, base - WINTER_EXPEDITION_RANGE_PENALTY) : base;
+  const bonuses = computeFactionExpeditionBonuses(faction);
+  const base = EXPEDITION_RANGE_BY_SHIP[faction.unlockedShipClass] + bonuses.rangeBonus;
+  const winterPenalty =
+    season === "Winter" && !bonuses.ignoreWinterRangePenalty ? WINTER_EXPEDITION_RANGE_PENALTY : 0;
+  return Math.max(1, base - winterPenalty);
 }
 
 function viewOfState(state: GameState, map: HexMap): ExpeditionView {
@@ -182,7 +194,9 @@ function findRaidOption(
   if (treaty.blocked) {
     return treaty.reason ?? "Cannot raid due to active treaty";
   }
-  if (settlement.lastPillagedTurn > 0 && view.turn - settlement.lastPillagedTurn < PILLAGE_COOLDOWN_TURNS) {
+  const raiderForCd = view.factionMap.get(warband.factionId);
+  const pillageCd = computeEffectivePillageCooldown(raiderForCd);
+  if (settlement.lastPillagedTurn > 0 && view.turn - settlement.lastPillagedTurn < pillageCd) {
     return "Settlement was recently pillaged";
   }
   const landingIndex = reach.findIndex((node) => hexDistance(node.coord, settlement.coord) === 1);
@@ -359,7 +373,9 @@ export function resolveExpeditionsForTurn(input: {
       raids.push({ factionId: warband.factionId, targetFactionId: victimId });
       const landed: Warband = { ...warband, coord: option.landing, embarked: true };
       if (rng.nextInt(100) < option.repelPct) {
-        const bloodied = applyRegimentLosses(landed, RAID_REPEL_LOSS_PCT);
+        const repelScale = computeFactionExpeditionBonuses(faction).repelLossScalePct;
+        const repelLossPct = Math.max(1, Math.floor((RAID_REPEL_LOSS_PCT * repelScale) / 100));
+        const bloodied = applyRegimentLosses(landed, repelLossPct);
         warbands[i] = withoutExpedition(bloodied);
         events.push({
           turn: input.turn,
@@ -406,28 +422,33 @@ export function resolveExpeditionsForTurn(input: {
     const candidates = reach.flatMap((node, index) => (node.depth === maxDepth ? [index] : []));
     const destinationIndex = candidates[rng.nextInt(candidates.length)]!;
     const path = seaPathTo(reach, destinationIndex);
+    const visionBonus = computeFactionVisionBonus(faction);
     const observers: ObserverSpec[] = [];
     for (const coord of path) {
-      const observer = computeWarbandObserver(map, { ...warband, coord, embarked: true });
+      const observer = computeWarbandObserver(map, { ...warband, coord, embarked: true }, visionBonus);
       if (observer) observers.push(observer);
     }
     const prev = input.exploredByFaction[faction.id] ?? [];
     input.exploredByFaction[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
     const destination = reach[destinationIndex]!.coord;
 
+    const expBonuses = computeFactionExpeditionBonuses(faction);
     const outcome = rollOutcome(EXPLORE_OUTCOME_WEIGHTS[input.season], rng.nextInt(100));
     let moved: Warband = { ...warband, coord: destination };
     if (outcome === "TREASURE") {
       const live = factionMap.get(faction.id)!;
+      const silver = Math.floor(
+        (EXPLORE_TREASURE_SILVER * (100 + expBonuses.exploreTreasureBonusPct)) / 100
+      );
       factionMap.set(faction.id, {
         ...live,
         renown: live.renown + EXPLORE_TREASURE_RENOWN,
-        treasury: { ...live.treasury, silver: live.treasury.silver + EXPLORE_TREASURE_SILVER }
+        treasury: { ...live.treasury, silver: live.treasury.silver + silver }
       });
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",
-        message: `${warband.name} returned with treasure: ${EXPLORE_TREASURE_SILVER} Silver and ${EXPLORE_TREASURE_RENOWN} renown`
+        message: `${warband.name} returned with treasure: ${silver} Silver and ${EXPLORE_TREASURE_RENOWN} renown`
       });
     } else if (outcome === "DISCOVERY") {
       const dilemmaId = DISCOVERY_DILEMMA_IDS[rng.nextInt(DISCOVERY_DILEMMA_IDS.length)]!;
@@ -444,7 +465,11 @@ export function resolveExpeditionsForTurn(input: {
           : `${warband.name} sighted an uncharted coast`
       });
     } else if (outcome === "STORM") {
-      moved = applyRegimentLosses(moved, STORM_LOSS_PCT);
+      const stormLossPct = Math.max(
+        1,
+        Math.floor((STORM_LOSS_PCT * expBonuses.stormLossScalePct) / 100)
+      );
+      moved = applyRegimentLosses(moved, stormLossPct);
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",

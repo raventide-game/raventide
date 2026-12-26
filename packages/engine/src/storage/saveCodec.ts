@@ -46,6 +46,7 @@ import {
   MAX_WORKSHOP_MASTERY_XP
 } from "../systems/experience.js";
 import {
+  getRequiredPrereqCount,
   SCIENCE_SPECS,
   SHIP_CLASS_RANK,
   TRADITION_SPECS,
@@ -60,8 +61,8 @@ import {
   type Voyage
 } from "../systems/voyages.js";
 import {
+  getEffectiveSiegeEquipmentMaxCount,
   RATIONING_SPECS,
-  SIEGE_EQUIPMENT_SPECS,
   type SiegeState
 } from "../systems/siege.js";
 import {
@@ -435,8 +436,12 @@ function isValidRecruitments(
       !isPlainObject(paid) ||
       paid.karls !== spec.karls ||
       paid.food !== spec.food ||
-      paid.silver !== spec.silver ||
-      paid.iron !== spec.iron
+      !isSafeInt(paid.silver) ||
+      paid.silver < 0 ||
+      paid.silver > spec.silver ||
+      !isSafeInt(paid.iron) ||
+      paid.iron < 0 ||
+      paid.iron > spec.iron
     ) {
       return false;
     }
@@ -444,7 +449,11 @@ function isValidRecruitments(
   return true;
 }
 
-function isValidSettlement(value: unknown, turn: number): boolean {
+function isValidSettlement(
+  value: unknown,
+  turn: number,
+  factionById?: ReadonlyMap<string, FactionState>
+): boolean {
   if (!isPlainObject(value)) return false;
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.factionId) || !isNonEmptyString(value.name)) {
     return false;
@@ -475,7 +484,11 @@ function isValidSettlement(value: unknown, turn: number): boolean {
     buildingTiers.set(entry.kind, entry.tier);
   }
 
-  const cap = computeSettlementCapacity(value as unknown as Settlement);
+  const ownerFaction =
+    factionById && typeof value.factionId === "string"
+      ? factionById.get(value.factionId)
+      : undefined;
+  const cap = computeSettlementCapacity(value as unknown as Settlement, ownerFaction);
   if (value.buildings.length > cap.maxSlots) return false;
 
   if (!isValidConstructions(value.constructions, value.hallTier, buildingTiers, cap.maxSlots, turn)) return false;
@@ -681,7 +694,10 @@ function isValidExpedition(value: unknown): boolean {
   return false;
 }
 
-function isValidSiege(value: unknown): boolean {
+function isValidSiege(
+  value: unknown,
+  factionById?: ReadonlyMap<string, FactionState>
+): boolean {
   if (!isPlainObject(value)) return false;
   if (
     !isNonEmptyString(value.id) ||
@@ -696,14 +712,16 @@ function isValidSiege(value: unknown): boolean {
     return false;
   }
   if (typeof value.coastalBlockaded !== "boolean") return false;
-  if (!isSafeInt(value.rams) || value.rams < 0 || value.rams > SIEGE_EQUIPMENT_SPECS.RAM.maxCount) {
+  const besiegerFaction =
+    factionById && typeof value.besiegerFactionId === "string"
+      ? factionById.get(value.besiegerFactionId)
+      : undefined;
+  const maxRams = getEffectiveSiegeEquipmentMaxCount("RAM", besiegerFaction);
+  const maxTowers = getEffectiveSiegeEquipmentMaxCount("TOWER", besiegerFaction);
+  if (!isSafeInt(value.rams) || value.rams < 0 || value.rams > maxRams) {
     return false;
   }
-  if (
-    !isSafeInt(value.towers) ||
-    value.towers < 0 ||
-    value.towers > SIEGE_EQUIPMENT_SPECS.TOWER.maxCount
-  ) {
+  if (!isSafeInt(value.towers) || value.towers < 0 || value.towers > maxTowers) {
     return false;
   }
   return true;
@@ -843,9 +861,12 @@ export function isValidGameState(state: unknown): state is GameState {
       tradSet.add(tid);
     }
     for (const tid of tradSet) {
-      for (const prereq of TRADITION_SPECS[tid as TraditionId].prereqs) {
-        if (!tradSet.has(prereq)) return false;
+      const spec = TRADITION_SPECS[tid as TraditionId];
+      let met = 0;
+      for (const prereq of spec.prereqs) {
+        if (tradSet.has(prereq)) met++;
       }
+      if (met < getRequiredPrereqCount(spec)) return false;
     }
     if (!Array.isArray(faction.unlockedSciences)) return false;
     const sciSet = new Set<string>();
@@ -868,9 +889,12 @@ export function isValidGameState(state: unknown): state is GameState {
       }
     }
     for (const sid of sciSet) {
-      for (const prereq of SCIENCE_SPECS[sid as ScienceId].prereqs) {
-        if (!sciSet.has(prereq)) return false;
+      const spec = SCIENCE_SPECS[sid as ScienceId];
+      let met = 0;
+      for (const prereq of spec.prereqs) {
+        if (sciSet.has(prereq)) met++;
       }
+      if (met < getRequiredPrereqCount(spec)) return false;
     }
     if (
       !isSafeInt(faction.unlockedGearTier) ||
@@ -931,7 +955,10 @@ export function isValidGameState(state: unknown): state is GameState {
     factionById.set(faction.id, faction as unknown as FactionState);
   }
 
-  if (!Array.isArray(state.settlements) || !state.settlements.every((s) => isValidSettlement(s, state.turn as number))) {
+  if (
+    !Array.isArray(state.settlements) ||
+    !state.settlements.every((s) => isValidSettlement(s, state.turn as number, factionById))
+  ) {
     return false;
   }
   const settlementById = new Map<string, Settlement>();
@@ -1130,7 +1157,10 @@ export function isValidGameState(state: unknown): state is GameState {
     }
   }
 
-  if (!Array.isArray(state.sieges) || !state.sieges.every(isValidSiege)) {
+  if (
+    !Array.isArray(state.sieges) ||
+    !state.sieges.every((g) => isValidSiege(g, factionById))
+  ) {
     return false;
   }
   const siegeIds = new Set<string>();

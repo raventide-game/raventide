@@ -5,7 +5,8 @@ import {
   computeFactionDecayGraceTurns,
   computeFactionFieldDrillUpkeep,
   computeFactionTrainingCap,
-  computeFactionTrainingSpeedBonus
+  computeFactionTrainingSpeedBonus,
+  computeFactionXpDecayScalePct
 } from "./progression.js";
 import type { SiegeState } from "./siege.js";
 import { computeLordPassiveCampaignXp, computeLordTrainingXpBonus } from "./lords.js";
@@ -311,7 +312,12 @@ export function resolveWarbandExperienceTurn(
       // Not training: apply inactivity decay strictly after decayGraceTurns
       if (nextTurnsSinceCombat > decayGraceTurns) {
         const floorXp = nextPeakRank >= 4 ? VETERAN_MUSCLE_MEMORY_FLOOR_XP : 0;
-        const decay = seasonalShare(RANK_SPECS[currentRank].decayPerTurn, monthInSeason);
+        const decayScalePct = computeFactionXpDecayScalePct(faction);
+        const scaledAnnualDecay = Math.max(
+          1,
+          Math.floor((RANK_SPECS[currentRank].decayPerTurn * decayScalePct) / 100)
+        );
+        const decay = seasonalShare(scaledAnnualDecay, monthInSeason);
         const nextXp = Math.max(floorXp, reg.xp - decay);
         if (nextXp < reg.xp) {
           anyDecayed = true;
@@ -397,7 +403,9 @@ export function advanceBuildingMastery(
   building: SettlementBuilding,
   activeProduction: boolean,
   masteryGainPct: number,
-  monthInSeason: number
+  monthInSeason: number,
+  idleGraceBonus = 0,
+  idleDecayScalePct = 100
 ): SettlementBuilding {
   if (!isWorkshopBuilding(building.kind)) {
     return building;
@@ -414,12 +422,13 @@ export function advanceBuildingMastery(
     };
   }
   const nextIdle = building.idleTurns + 1;
-  if (nextIdle > WORKSHOP_IDLE_GRACE_TURNS) {
+  if (nextIdle > WORKSHOP_IDLE_GRACE_TURNS + idleGraceBonus) {
+    const scaledDecay = Math.max(1, Math.floor((WORKSHOP_IDLE_DECAY * idleDecayScalePct) / 100));
     return {
       ...building,
       masteryXp: Math.max(
         0,
-        building.masteryXp - seasonalShare(WORKSHOP_IDLE_DECAY, monthInSeason)
+        building.masteryXp - seasonalShare(scaledDecay, monthInSeason)
       ),
       idleTurns: nextIdle
     };

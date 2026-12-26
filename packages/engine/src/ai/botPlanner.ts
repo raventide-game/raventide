@@ -26,8 +26,14 @@ import { autoResolveLandBattle, computeBattleStrengths } from "../combat/autoRes
 import { isAggressiveBot } from "../combat/deployment.js";
 import type { LandBattleResult } from "../combat/types.js";
 import { getCoalitionLeader } from "../systems/victory.js";
-import { canExplore, listRaidOptions, computeSeaReach, getExpeditionRange } from "../systems/expeditions.js";
-import { VOYAGE_PROVISIONS, type VoyageDestination } from "../systems/voyages.js";
+import {
+  canExplore,
+  computeEffectivePillageCooldown,
+  listRaidOptions,
+  computeSeaReach,
+  getExpeditionRange
+} from "../systems/expeditions.js";
+import { computeVoyageProvisions, type VoyageDestination } from "../systems/voyages.js";
 import { monthInSeasonFor } from "../state/calendar.js";
 import { applyTurnBatch } from "../state/reducer.js";
 import { turnFactionRank } from "../state/turnOrder.js";
@@ -40,6 +46,7 @@ import type {
   IBotPlanner
 } from "../state/types.js";
 import {
+  computeEffectiveCovertCost,
   COVERT_MISSION_SPECS,
   getCovertCooldownReadyTurn,
   type CovertMissionKind
@@ -67,11 +74,13 @@ import {
   BUILDING_SPECS,
   canAfford,
   computeArmyRecruitCost,
+  computeEffectiveBuildingCost,
+  computeEffectiveFeastCooldown,
+  computeEffectiveRecruitCost,
   computeFeastCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
-  FEAST_CONSTANTS,
   getBuildingTrack,
   getRecruitmentLock,
   HALL_TIER_SPECS,
@@ -88,12 +97,15 @@ import {
   type LordSkillId
 } from "../systems/lords.js";
 import {
+  computeFactionExpeditionBonuses,
   computeFactionTrainingCap,
   computeFactionWarbandMpBonus,
+  getRequiredPrereqCount,
   SCIENCE_SPECS,
-  SCIENCE_TREES,
+  SCIENCE_TREE_BY_ID,
   TRADITION_SPECS,
-  TRADITION_TREES,
+  TRADITION_TREE_BY_ID,
+  type ProgressionCol,
   type ScienceBranch,
   type ScienceId,
   type TraditionBranch,
@@ -111,6 +123,8 @@ import {
 import {
   buildSiegeAssaultInput,
   buildSiegeSallyOutInput,
+  computeEffectiveSiegeEquipmentCost,
+  getEffectiveSiegeEquipmentMaxCount,
   previewSiegeAssaultOutcome,
   previewWarbandBattleOutcome,
   buildWarbandBattleInput,
@@ -199,6 +213,8 @@ const BOT_VOYAGE_DESTINATION: Readonly<Record<BotPersonality, VoyageDestination>
 interface PersonalityProfile {
   readonly traditionPriority: readonly TraditionBranch[];
   readonly sciencePriority: readonly ScienceBranch[];
+  readonly preferredTraditionLane: ProgressionCol;
+  readonly preferredScienceLane: ProgressionCol;
   readonly buildingPriority: readonly BuildingKind[];
   readonly hallUpgradePriority: boolean;
   readonly recruitOrder: readonly RecruitableRegimentKind[];
@@ -212,8 +228,10 @@ interface PersonalityProfile {
 
 const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>> = {
   BERSERKER_RAIDER: {
-    traditionPriority: ["AXE", "SEA", "HEARTH", "THING"],
-    sciencePriority: ["AGRICULTURE", "SHIPBUILDING", "ENGINEERING", "METALLURGY"],
+    traditionPriority: ["RAIDER", "HEARTH", "THING"],
+    sciencePriority: ["WARCRAFT", "SEAFARING", "STEWARDSHIP"],
+    preferredTraditionLane: 1,
+    preferredScienceLane: 0,
     buildingPriority: [
       "TRAINING_YARD",
       "ARCHERY_RANGE",
@@ -261,8 +279,10 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     attackRatio: 1.0
   },
   CUNNING_OPPORTUNIST: {
-    traditionPriority: ["THING", "AXE", "SEA", "HEARTH"],
-    sciencePriority: ["SHIPBUILDING", "AGRICULTURE", "METALLURGY", "ENGINEERING"],
+    traditionPriority: ["THING", "RAIDER", "HEARTH"],
+    sciencePriority: ["SEAFARING", "STEWARDSHIP", "WARCRAFT"],
+    preferredTraditionLane: 2,
+    preferredScienceLane: 2,
     buildingPriority: [
       "TRADING_POST",
       "RUNESTONE",
@@ -306,8 +326,10 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     attackRatio: 1.3
   },
   MERCHANT_JARL: {
-    traditionPriority: ["SEA", "HEARTH", "THING", "AXE"],
-    sciencePriority: ["SHIPBUILDING", "AGRICULTURE", "ENGINEERING", "METALLURGY"],
+    traditionPriority: ["HEARTH", "THING", "RAIDER"],
+    sciencePriority: ["SEAFARING", "STEWARDSHIP", "WARCRAFT"],
+    preferredTraditionLane: 2,
+    preferredScienceLane: 1,
     buildingPriority: [
       "TRADING_POST",
       "FARMSTEAD",
@@ -347,8 +369,10 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     attackRatio: 1.3
   },
   STEADFAST_BUILDER: {
-    traditionPriority: ["THING", "HEARTH", "SEA", "AXE"],
-    sciencePriority: ["ENGINEERING", "AGRICULTURE", "METALLURGY", "SHIPBUILDING"],
+    traditionPriority: ["HEARTH", "THING", "RAIDER"],
+    sciencePriority: ["WARCRAFT", "STEWARDSHIP", "SEAFARING"],
+    preferredTraditionLane: 0,
+    preferredScienceLane: 2,
     buildingPriority: [
       "PALISADE",
       "GRANARY",
@@ -389,8 +413,10 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
     attackRatio: 1.25
   },
   FAITH_ZEALOT: {
-    traditionPriority: ["AXE", "SEA", "HEARTH", "THING"],
-    sciencePriority: ["ENGINEERING", "METALLURGY", "AGRICULTURE", "SHIPBUILDING"],
+    traditionPriority: ["RAIDER", "THING", "HEARTH"],
+    sciencePriority: ["WARCRAFT", "STEWARDSHIP", "SEAFARING"],
+    preferredTraditionLane: 0,
+    preferredScienceLane: 0,
     buildingPriority: [
       "TRAINING_YARD",
       "PALISADE",
@@ -1374,8 +1400,8 @@ export class TsBotPlanner implements IBotPlanner {
       );
 
       if (covertTarget !== null) {
-        const spec = COVERT_MISSION_SPECS[covertTarget.mission];
-        remainingTreasury.silver -= spec.silverCost;
+        const covertCost = computeEffectiveCovertCost(covertTarget.mission, faction);
+        remainingTreasury.silver -= covertCost;
         remainingRenown -= COVERT_DETECTION_RENOWN_RESERVE;
         commands.push({
           type: "EXECUTE_COVERT_OP",
@@ -1608,6 +1634,7 @@ export class TsBotPlanner implements IBotPlanner {
     for (let picks = 0; picks < 3; picks++) {
       const nextSci = this.pickNextScience(
         profile.sciencePriority,
+        profile.preferredScienceLane,
         unlockedSciences,
         remainingResearch
       );
@@ -1627,6 +1654,7 @@ export class TsBotPlanner implements IBotPlanner {
     for (let picks = 0; picks < 3; picks++) {
       const nextTrad = this.pickNextTradition(
         profile.traditionPriority,
+        profile.preferredTraditionLane,
         unlockedTraditions,
         remainingRenown
       );
@@ -1640,9 +1668,20 @@ export class TsBotPlanner implements IBotPlanner {
       });
     }
 
+    const shadowFactionProg: FactionState = {
+      ...faction,
+      religion: shadowReligion,
+      unlockedTraditions: [...unlockedTraditions],
+      unlockedSciences: [...unlockedSciences]
+    };
+
     // -----------------------------------------------------------------------
     // PHASE 2A: BUILD_SIEGE_EQUIPMENT (only on pre-existing active sieges!)
     // -----------------------------------------------------------------------
+    const ramMax = getEffectiveSiegeEquipmentMaxCount("RAM", shadowFactionProg);
+    const towerMax = getEffectiveSiegeEquipmentMaxCount("TOWER", shadowFactionProg);
+    const ramCost = computeEffectiveSiegeEquipmentCost("RAM", shadowFactionProg);
+    const towerCost = computeEffectiveSiegeEquipmentCost("TOWER", shadowFactionProg);
     for (const sg of shadow.sieges) {
       if (sg.besiegerFactionId !== factionId) continue;
       if (!shadow.initialSiegeIds.has(sg.id)) continue;
@@ -1662,22 +1701,16 @@ export class TsBotPlanner implements IBotPlanner {
         continue;
       }
 
-      if (
-        sg.rams < SIEGE_EQUIPMENT_SPECS.RAM.maxCount &&
-        canAfford(remainingTreasury, SIEGE_EQUIPMENT_SPECS.RAM.cost)
-      ) {
-        subtractCost(remainingTreasury, SIEGE_EQUIPMENT_SPECS.RAM.cost);
+      if (sg.rams < ramMax && canAfford(remainingTreasury, ramCost)) {
+        subtractCost(remainingTreasury, ramCost);
         commands.push({
           type: "BUILD_SIEGE_EQUIPMENT",
           factionId,
           siegeId: sg.id,
           equipment: "RAM"
         });
-      } else if (
-        sg.towers < SIEGE_EQUIPMENT_SPECS.TOWER.maxCount &&
-        canAfford(remainingTreasury, SIEGE_EQUIPMENT_SPECS.TOWER.cost)
-      ) {
-        subtractCost(remainingTreasury, SIEGE_EQUIPMENT_SPECS.TOWER.cost);
+      } else if (sg.towers < towerMax && canAfford(remainingTreasury, towerCost)) {
+        subtractCost(remainingTreasury, towerCost);
         commands.push({
           type: "BUILD_SIEGE_EQUIPMENT",
           factionId,
@@ -1769,7 +1802,7 @@ export class TsBotPlanner implements IBotPlanner {
       commands.push(
         ...this.planSettlementHold(
           s,
-          faction.id,
+          shadowFactionForCap,
           personality,
           remainingTreasury,
           state.turn,
@@ -1864,8 +1897,9 @@ export class TsBotPlanner implements IBotPlanner {
           shadow
         );
         if (adjEnemy) {
+          const pillageCooldown = computeEffectivePillageCooldown(shadowFactionForCap);
           const canPillage =
-            (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= 6) &&
+            (adjEnemy.lastPillagedTurn === 0 || state.turn - adjEnemy.lastPillagedTurn >= pillageCooldown) &&
             !shadow.pillagedSettlementIds.has(adjEnemy.id) &&
             !shadow.targetedEnemySettlementIds.has(adjEnemy.id) &&
             !shadow.sieges.some((sg) => sg.settlementId === adjEnemy.id);
@@ -2229,7 +2263,7 @@ export class TsBotPlanner implements IBotPlanner {
           const recCmds = this.planArmyRecruitment(
             effectiveHold,
             targetWb,
-            faction.id,
+            shadowFactionForCap,
             profile,
             remainingTreasury,
             reservedSlotsByWarband,
@@ -2810,6 +2844,7 @@ export class TsBotPlanner implements IBotPlanner {
 
   private pickNextScience(
     priority: readonly ScienceBranch[],
+    preferredLane: ProgressionCol,
     unlocked: ReadonlySet<ScienceId>,
     availableResearch: number
   ): ScienceId | null {
@@ -2817,28 +2852,36 @@ export class TsBotPlanner implements IBotPlanner {
 
     for (let bi = 0; bi < priority.length; bi++) {
       const branch = priority[bi]!;
-      const tree = SCIENCE_TREES.find((t) => t.id === branch);
+      const tree = SCIENCE_TREE_BY_ID[branch];
       if (!tree) continue;
 
       let bestNode: ScienceId | null = null;
-      let bestTier = 99;
-      let bestKeystone = false;
+      let bestScore = -Infinity;
 
       for (const id of tree.nodeIds) {
         if (unlocked.has(id)) continue;
         const spec = SCIENCE_SPECS[id];
-        const prereqsMet = spec.prereqs.every((p) => unlocked.has(p));
-        if (!prereqsMet) continue;
-        if (bi < 2) {
+        let met = 0;
+        for (const p of spec.prereqs) {
+          if (unlocked.has(p)) met++;
+        }
+        if (met < getRequiredPrereqCount(spec)) continue;
+        if (bi < 1) {
           anyPrimaryPending = true;
         }
         if (availableResearch < spec.researchCost) continue;
-        if (
-          spec.tier < bestTier ||
-          (spec.tier === bestTier && spec.isKeystone && !bestKeystone)
-        ) {
-          bestTier = spec.tier;
-          bestKeystone = spec.isKeystone;
+        const laneBonus = spec.col === preferredLane ? 25 : 0;
+        const roleBonus =
+          spec.nodeRole === "apex_capstone"
+            ? 200
+            : spec.nodeRole === "branch_capstone"
+              ? 120
+              : spec.nodeRole === "keystone"
+                ? 40
+                : 0;
+        const score = spec.tier * 18 + laneBonus + roleBonus;
+        if (score > bestScore) {
+          bestScore = score;
           bestNode = id;
         }
       }
@@ -2846,8 +2889,8 @@ export class TsBotPlanner implements IBotPlanner {
       if (bestNode !== null) {
         return bestNode;
       }
-      // Save research for top-2 personality trees before spilling into lower-priority trees
-      if (bi === 1 && anyPrimaryPending && availableResearch < 65) {
+      // Save research for top priority tree before spilling into lower-priority trees
+      if (bi === 0 && anyPrimaryPending && availableResearch < 75) {
         return null;
       }
     }
@@ -2857,6 +2900,7 @@ export class TsBotPlanner implements IBotPlanner {
 
   private pickNextTradition(
     priority: readonly TraditionBranch[],
+    preferredLane: ProgressionCol,
     unlocked: ReadonlySet<TraditionId>,
     availableRenown: number
   ): TraditionId | null {
@@ -2864,28 +2908,36 @@ export class TsBotPlanner implements IBotPlanner {
 
     for (let bi = 0; bi < priority.length; bi++) {
       const branch = priority[bi]!;
-      const tree = TRADITION_TREES.find((t) => t.id === branch);
+      const tree = TRADITION_TREE_BY_ID[branch];
       if (!tree) continue;
 
       let bestNode: TraditionId | null = null;
-      let bestTier = 99;
-      let bestKeystone = false;
+      let bestScore = -Infinity;
 
       for (const id of tree.nodeIds) {
         if (unlocked.has(id)) continue;
         const spec = TRADITION_SPECS[id];
-        const prereqsMet = spec.prereqs.every((p) => unlocked.has(p));
-        if (!prereqsMet) continue;
-        if (bi < 2) {
+        let met = 0;
+        for (const p of spec.prereqs) {
+          if (unlocked.has(p)) met++;
+        }
+        if (met < getRequiredPrereqCount(spec)) continue;
+        if (bi < 1) {
           anyPrimaryPending = true;
         }
         if (availableRenown < spec.renownCost) continue;
-        if (
-          spec.tier < bestTier ||
-          (spec.tier === bestTier && spec.isKeystone && !bestKeystone)
-        ) {
-          bestTier = spec.tier;
-          bestKeystone = spec.isKeystone;
+        const laneBonus = spec.col === preferredLane ? 25 : 0;
+        const roleBonus =
+          spec.nodeRole === "apex_capstone"
+            ? 200
+            : spec.nodeRole === "branch_capstone"
+              ? 120
+              : spec.nodeRole === "keystone"
+                ? 40
+                : 0;
+        const score = spec.tier * 18 + laneBonus + roleBonus;
+        if (score > bestScore) {
+          bestScore = score;
           bestNode = id;
         }
       }
@@ -2893,7 +2945,7 @@ export class TsBotPlanner implements IBotPlanner {
       if (bestNode !== null) {
         return bestNode;
       }
-      if (bi === 1 && anyPrimaryPending && availableRenown < 55) {
+      if (bi === 0 && anyPrimaryPending && availableRenown < 55) {
         return null;
       }
     }
@@ -2904,13 +2956,14 @@ export class TsBotPlanner implements IBotPlanner {
   private planArmyRecruitment(
     settlement: Settlement,
     warband: Warband,
-    factionId: FactionId,
+    faction: FactionState,
     profile: PersonalityProfile,
     treasury: MutableTreasury,
     reservedSlotsByWarband: Map<string, number>,
     wantsScout: boolean,
     stateTurn: number
   ): GameCommand[] {
+    const factionId = faction.id;
     const commands: GameCommand[] = [];
     let karls = settlement.karls;
     let food = settlement.food;
@@ -2918,7 +2971,7 @@ export class TsBotPlanner implements IBotPlanner {
     let queued = existingOrders.length + (reservedSlotsByWarband.get(warband.id) ?? 0);
     const totalUsed = (): number => warband.regiments.length + queued;
     const enqueue = (regimentKind: RecruitableRegimentKind): void => {
-      const cost = computeArmyRecruitCost(regimentKind, warband.commander);
+      const cost = computeArmyRecruitCost(regimentKind, warband.commander, faction);
       subtractCost(treasury, { timber: 0, iron: cost.iron, stone: 0, silver: cost.silver });
       karls -= cost.karls;
       food -= cost.food;
@@ -2932,18 +2985,18 @@ export class TsBotPlanner implements IBotPlanner {
         regimentType: regimentKind
       });
     };
-    const cap = computeSettlementCapacity(settlement);
+    const cap = computeSettlementCapacity(settlement, faction);
     const hallUpgradeReserve =
       warband.regiments.length >= 5 &&
       settlement.hallTier === 1 &&
       settlement.buildings.length + countPendingBuilds(settlement) >= cap.maxSlots &&
       !settlement.constructions.some((c) => c.action === "UPGRADE_HALL")
-        ? HALL_TIER_SPECS[2].upgradeCost.silver
+        ? computeEffectiveBuildingCost(HALL_TIER_SPECS[2].upgradeCost, faction).silver
         : 0;
     const effectiveSilverReserve = Math.max(profile.recruitSilverReserve, hallUpgradeReserve);
     const affordable = (regimentKind: RecruitableRegimentKind): boolean => {
       if (getRecruitmentLock(settlement, regimentKind) !== null) return false;
-      const cost = computeArmyRecruitCost(regimentKind, warband.commander);
+      const cost = computeArmyRecruitCost(regimentKind, warband.commander, faction);
       return (
         queued < MAX_RECRUIT_QUEUE &&
         queued < BOT_QUEUE_DEPTH &&
@@ -2986,7 +3039,7 @@ export class TsBotPlanner implements IBotPlanner {
       for (const emergencyKind of ["FARMSTEAD", "GRANARY"] as const) {
         if (settlement.buildings.some((b) => b.kind === emergencyKind)) continue;
         if (settlement.constructions.some((c) => c.buildingKind === emergencyKind)) continue;
-        const cost = BUILDING_SPECS[emergencyKind].tiers[0]!.cost;
+        const cost = computeEffectiveBuildingCost(BUILDING_SPECS[emergencyKind].tiers[0]!.cost, faction);
         if (canAfford(treasury, cost)) {
           subtractCost(treasury, cost);
           return {
@@ -3012,7 +3065,7 @@ export class TsBotPlanner implements IBotPlanner {
 
     if (wantsHallUpgrade) {
       const nextTier = (settlement.hallTier + 1) as HallTier;
-      const upgradeCost = HALL_TIER_SPECS[nextTier].upgradeCost;
+      const upgradeCost = computeEffectiveBuildingCost(HALL_TIER_SPECS[nextTier].upgradeCost, faction);
       if (canAfford(treasury, upgradeCost)) {
         subtractCost(treasury, upgradeCost);
         return {
@@ -3039,9 +3092,9 @@ export class TsBotPlanner implements IBotPlanner {
         const chain = BUILDING_SPECS[kind];
         if (chain.requiresHarbor && !settlement.hasHarbor) continue;
         if (!canBuildFaithBuilding(faction.religion, kind, 1).allowed) continue;
-        const tier1 = chain.tiers[0]!;
-        if (!canAfford(treasury, tier1.cost)) continue;
-        subtractCost(treasury, tier1.cost);
+        const tier1Cost = computeEffectiveBuildingCost(chain.tiers[0]!.cost, faction);
+        if (!canAfford(treasury, tier1Cost)) continue;
+        subtractCost(treasury, tier1Cost);
         return {
           type: "START_CONSTRUCTION",
           factionId: faction.id,
@@ -3062,8 +3115,9 @@ export class TsBotPlanner implements IBotPlanner {
       const nextTierSpec = chain.tiers[existing.tier];
       if (!nextTierSpec) continue;
       if (!canBuildFaithBuilding(faction.religion, kind, nextTierSpec.tier).allowed) continue;
-      if (!canAfford(treasury, nextTierSpec.cost)) continue;
-      subtractCost(treasury, nextTierSpec.cost);
+      const upgradeCost = computeEffectiveBuildingCost(nextTierSpec.cost, faction);
+      if (!canAfford(treasury, upgradeCost)) continue;
+      subtractCost(treasury, upgradeCost);
       return {
         type: "START_CONSTRUCTION",
         factionId: faction.id,
@@ -3076,7 +3130,7 @@ export class TsBotPlanner implements IBotPlanner {
     // 5. Fallback: upgrade Hall if affordable
     if (isCivil && !hallUpgradePending && settlement.hallTier < getMaxHallTier(settlement)) {
       const nextTier = (settlement.hallTier + 1) as HallTier;
-      const upgradeCost = HALL_TIER_SPECS[nextTier].upgradeCost;
+      const upgradeCost = computeEffectiveBuildingCost(HALL_TIER_SPECS[nextTier].upgradeCost, faction);
       if (canAfford(treasury, upgradeCost)) {
         subtractCost(treasury, upgradeCost);
         return {
@@ -3099,7 +3153,10 @@ export class TsBotPlanner implements IBotPlanner {
     rng: Xoshiro128StarStar,
     shadow: BatchShadow
   ): GameCommand | undefined {
-    if (isSeaIced(state)) return undefined;
+    const wbFaction = state.factions.find((f) => f.id === wb.factionId);
+    if (isSeaIced(state) && (!wbFaction || !computeFactionExpeditionBonuses(wbFaction).ignoreSeaIce)) {
+      return undefined;
+    }
     const base = { type: "START_EXPEDITION" as const, factionId: wb.factionId, warbandId: wb.id };
     const voyage = (): GameCommand | undefined => this.planBotVoyage(state, wb, personality, rng, shadow);
     if (personality !== "BERSERKER_RAIDER") {
@@ -3180,12 +3237,14 @@ export class TsBotPlanner implements IBotPlanner {
         !shadow.voyagedHoldIds.has(s.id)
     );
     if (!hold) return undefined;
+    const wbFaction = state.factions.find((f) => f.id === wb.factionId);
+    const provisions = computeVoyageProvisions(wbFaction);
     const silver = shadow.silverByFaction.get(wb.factionId) ?? 0;
-    if (silver < VOYAGE_PROVISIONS.silver + BOT_VOYAGE_SILVER_RESERVE) return undefined;
-    if (hold.food < VOYAGE_PROVISIONS.food + BOT_VOYAGE_FOOD_RESERVE) return undefined;
+    if (silver < provisions.silver + BOT_VOYAGE_SILVER_RESERVE) return undefined;
+    if (hold.food < provisions.food + BOT_VOYAGE_FOOD_RESERVE) return undefined;
     if (rng.nextInt(100) >= BOT_VOYAGE_PCT) return undefined;
     shadow.voyagedHoldIds.add(hold.id);
-    shadow.silverByFaction.set(wb.factionId, silver - VOYAGE_PROVISIONS.silver);
+    shadow.silverByFaction.set(wb.factionId, silver - provisions.silver);
     return {
       type: "START_VOYAGE",
       factionId: wb.factionId,
@@ -3196,12 +3255,13 @@ export class TsBotPlanner implements IBotPlanner {
 
   private planSettlementHold(
     settlement: Settlement,
-    factionId: FactionId,
+    faction: FactionState,
     personality: BotPersonality,
     treasury: MutableTreasury,
     turn: number,
     availableThralls: number
   ): GameCommand[] {
+    const factionId = faction.id;
     const commands: GameCommand[] = [];
     if (personality === "MERCHANT_JARL" && availableThralls > BOT_THRALL_SELL_KEEP) {
       commands.push({
@@ -3211,9 +3271,10 @@ export class TsBotPlanner implements IBotPlanner {
         count: Math.min(BOT_THRALL_SELL_MAX, availableThralls - BOT_THRALL_SELL_KEEP)
       });
     }
+    const feastCooldown = computeEffectiveFeastCooldown(faction);
     const cooldownOver =
-      settlement.lastFeastTurn === 0 || settlement.lastFeastTurn + FEAST_CONSTANTS.cooldownTurns <= turn;
-    const feast = computeFeastCost(settlement.karls);
+      settlement.lastFeastTurn === 0 || settlement.lastFeastTurn + feastCooldown <= turn;
+    const feast = computeFeastCost(settlement.karls, faction);
     if (
       !settlement.kind &&
       cooldownOver &&
@@ -3423,8 +3484,13 @@ export class TsBotPlanner implements IBotPlanner {
       return null;
     }
     const mode = getWarbandMovementMode(wb);
-    const landMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, 0);
-    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+    const wbFaction = state.factions.find((f) => f.id === wb.factionId);
+    const landMaxMp = computeWarbandMaxMp(
+      wb.regiments,
+      wb.commander,
+      wbFaction ? computeFactionWarbandMpBonus(wbFaction, false) : 0
+    );
+    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season, wbFaction);
 
     let currentTile = map.getTile(rawPath[0]!);
     if (!currentTile) return null;
@@ -3573,8 +3639,13 @@ export class TsBotPlanner implements IBotPlanner {
     if (!startTile) return null;
 
     const mode = getWarbandMovementMode(wb);
-    const landMaxMp = computeWarbandMaxMp(wb.regiments, wb.commander, 0);
-    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season);
+    const wbFaction = state.factions.find((f) => f.id === wb.factionId);
+    const landMaxMp = computeWarbandMaxMp(
+      wb.regiments,
+      wb.commander,
+      wbFaction ? computeFactionWarbandMpBonus(wbFaction, false) : 0
+    );
+    const seasonalLandMaxMp = computeSeasonalWarbandMaxMp({ maxMp: landMaxMp }, state.season, wbFaction);
     const explored = new Set(state.exploredByFaction[wb.factionId] ?? []);
 
     const path: AxialCoord[] = [{ q: wb.coord.q, r: wb.coord.r }];

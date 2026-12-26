@@ -23,6 +23,7 @@ import {
   computeLordUpkeepDiscountPct,
   type Commander
 } from "./lords.js";
+import { computeFactionVisionBonus } from "./progression.js";
 
 export type { Commander } from "./lords.js";
 
@@ -712,7 +713,11 @@ export function isWarbandStealthed(map: HexMap, warband: Warband): boolean {
   return false;
 }
 
-export function computeWarbandObserver(map: HexMap, warband: Warband): ObserverSpec | null {
+export function computeWarbandObserver(
+  map: HexMap,
+  warband: Warband,
+  factionVisionBonus = 0
+): ObserverSpec | null {
   const tile = map.getTile(warband.coord);
   if (!tile) {
     return null;
@@ -731,7 +736,8 @@ export function computeWarbandObserver(map: HexMap, warband: Warband): ObserverS
   const terrainSpec = TERRAIN_SPECS[tile.terrain];
   const commanderBonus = warband.commander ? warband.commander.bonusVision : 0;
   // Standard warband: 1 clear + 1 fog; Hills/Watchtower: +1; Scout: +2 + stealth detection
-  const clearRange = 1 + regimentVisionBonus + terrainSpec.visionBonus + commanderBonus;
+  const clearRange =
+    1 + regimentVisionBonus + terrainSpec.visionBonus + commanderBonus + factionVisionBonus;
   const fogRange = clearRange + 1;
   return {
     coord: warband.coord,
@@ -748,10 +754,12 @@ export function getFactionObservers(
   factionId: FactionId
 ): ObserverSpec[] {
   const observers: ObserverSpec[] = [];
+  const faction = state.factions.find((f) => f.id === factionId);
+  const factionVisionBonus = faction ? computeFactionVisionBonus(faction) : 0;
 
   for (const wb of state.warbands) {
     if (wb.factionId !== factionId) continue;
-    const obs = computeWarbandObserver(map, wb);
+    const obs = computeWarbandObserver(map, wb, factionVisionBonus);
     if (obs) observers.push(obs);
   }
 

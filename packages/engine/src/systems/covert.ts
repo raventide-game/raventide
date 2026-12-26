@@ -1,6 +1,7 @@
 import { compareCodeUnits } from "../hash.js";
 import type { Xoshiro128StarStar } from "../prng.js";
-import type { FactionId } from "../state/types.js";
+import type { FactionId, FactionState } from "../state/types.js";
+import { computeFactionCovertBonuses } from "./progression.js";
 import { computeReligionSpyBonusPct, type FactionReligionState } from "./religion.js";
 
 export const COVERT_MISSIONS = [
@@ -154,18 +155,38 @@ const REPORT_KEYS = new Set([
   "intel"
 ]);
 
+export function computeEffectiveCovertCost(
+  mission: CovertMissionKind,
+  faction?: FactionState
+): number {
+  const base = COVERT_MISSION_SPECS[mission].silverCost;
+  const discount = faction ? computeFactionCovertBonuses(faction).costDiscountPct : 0;
+  return discount > 0 ? Math.max(1, Math.floor((base * (100 - discount)) / 100)) : base;
+}
+
+export function computeEffectiveCovertCooldown(faction?: FactionState): number {
+  const reduction = faction ? computeFactionCovertBonuses(faction).cooldownReduction : 0;
+  return Math.max(1, COVERT_COOLDOWN_TURNS - reduction);
+}
+
 export function computeCovertSuccessPct(
   mission: CovertMissionKind,
   actorReligion: FactionReligionState,
-  hasLawSpeaker: boolean,
+  lawSpeakerOrBonusPct: boolean | number,
   targetCohesion: number
 ): number {
   const spec = COVERT_MISSION_SPECS[mission];
   const clampedCohesion = Math.max(0, Math.min(100, targetCohesion));
+  const traditionBonus =
+    typeof lawSpeakerOrBonusPct === "number"
+      ? lawSpeakerOrBonusPct
+      : lawSpeakerOrBonusPct
+        ? 5
+        : 0;
   const raw =
     spec.baseSuccessPct +
     computeReligionSpyBonusPct(actorReligion) +
-    (hasLawSpeaker ? 5 : 0) -
+    traditionBonus -
     Math.floor(clampedCohesion / 10);
   return Math.max(15, Math.min(95, raw));
 }
@@ -205,10 +226,13 @@ export function computeInciteUnrestCohesionLoss(
 export function rollCovertOutcome(
   rng: Xoshiro128StarStar,
   spec: CovertMissionSpec,
-  successPct: number
+  successPct: number,
+  detectionScalePct = 100
 ): CovertOutcome {
   const succeeded = rng.nextInt(100) < successPct;
-  const detectChance = succeeded ? spec.detectionOnSuccessPct : spec.detectionOnFailPct;
+  const baseDetect = succeeded ? spec.detectionOnSuccessPct : spec.detectionOnFailPct;
+  const detectChance =
+    detectionScalePct === 100 ? baseDetect : Math.max(1, Math.floor((baseDetect * detectionScalePct) / 100));
   const detected = rng.nextInt(100) < detectChance;
   return { succeeded, detected };
 }

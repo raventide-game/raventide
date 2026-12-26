@@ -4,6 +4,7 @@ import type { FactionId, FactionState, Season, TurnEvent, UnlockedShipClass } fr
 import { canAfford, computeSeasonalWarbandMaxMp, type ResourceBundle, type Settlement } from "./economy.js";
 import { applyRegimentLosses, assertWarbandCanSail } from "./expeditions.js";
 import { awardLordXp, computeLordRaidLootBonusPct, LORD_XP_AWARDS } from "./lords.js";
+import { computeFactionVoyageBonuses } from "./progression.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
 
 export const VOYAGE_DESTINATIONS = [
@@ -106,17 +107,41 @@ export interface Voyage {
   readonly warband: Warband;
 }
 
-export function computeVoyageDuration(destination: VoyageDestination, ship: UnlockedShipClass): number {
-  const base = VOYAGE_DESTINATION_SPECS[destination].turns + VOYAGE_SHIP_SPECS[ship].turnDelta;
-  return Math.min(VOYAGE_MAX_TURNS, Math.max(VOYAGE_MIN_TURNS, base));
+export function computeVoyageProvisions(
+  faction?: FactionState
+): ResourceBundle & { readonly food: number } {
+  const discount = faction ? computeFactionVoyageBonuses(faction).provisionDiscountPct : 0;
+  if (discount <= 0) return VOYAGE_PROVISIONS;
+  const mult = 100 - discount;
+  return {
+    timber: 0,
+    iron: 0,
+    stone: 0,
+    silver: Math.max(1, Math.floor((VOYAGE_PROVISIONS.silver * mult) / 100)),
+    food: Math.max(1, Math.floor((VOYAGE_PROVISIONS.food * mult) / 100))
+  };
+}
+
+export function computeVoyageDuration(
+  destination: VoyageDestination,
+  ship: UnlockedShipClass,
+  faction?: FactionState
+): number {
+  const reduction = faction ? computeFactionVoyageBonuses(faction).durationReduction : 0;
+  const minTurns = reduction > 0 ? 1 : VOYAGE_MIN_TURNS;
+  const base = VOYAGE_DESTINATION_SPECS[destination].turns + VOYAGE_SHIP_SPECS[ship].turnDelta - reduction;
+  return Math.min(VOYAGE_MAX_TURNS, Math.max(minTurns, base));
 }
 
 export function computeVoyageLostPct(
   warband: Warband,
   destination: VoyageDestination,
   ship: UnlockedShipClass,
-  season: Season
+  season: Season,
+  faction?: FactionState
 ): number {
+  const bonuses = faction ? computeFactionVoyageBonuses(faction) : null;
+  if (bonuses?.noLosses) return 0;
   const crewBonus = Math.min(
     VOYAGE_CREW_SAFETY_CAP_PCT,
     Math.floor(computeWarbandPower(warband) / VOYAGE_CREW_POWER_PER_SAFETY_PCT)
@@ -129,7 +154,9 @@ export function computeVoyageLostPct(
   const storm = season === "Winter" ? VOYAGE_WINTER_LOST_PCT : 0;
   const raw =
     VOYAGE_DESTINATION_SPECS[destination].lostPct + storm - VOYAGE_SHIP_SPECS[ship].safetyPct - shipCrew - crewBonus;
-  return Math.min(VOYAGE_LOST_CAP_PCT, Math.max(0, raw));
+  const clamped = Math.min(VOYAGE_LOST_CAP_PCT, Math.max(0, raw));
+  const scale = bonuses?.lostRiskScalePct ?? 100;
+  return scale === 100 ? clamped : Math.floor((clamped * scale) / 100);
 }
 
 export function beginVoyage(input: {
@@ -150,19 +177,20 @@ export function beginVoyage(input: {
   if (!home) {
     throw new Error(`${warband.name} must sail from a friendly coastal hold`);
   }
-  if (home.food < VOYAGE_PROVISIONS.food) {
+  const provisions = computeVoyageProvisions(faction);
+  if (home.food < provisions.food) {
     throw new Error(`Insufficient food for voyage provisions at ${home.name}`);
   }
-  if (!canAfford(faction.treasury, VOYAGE_PROVISIONS)) {
+  if (!canAfford(faction.treasury, provisions)) {
     throw new Error(`Insufficient silver for voyage provisions`);
   }
-  const duration = computeVoyageDuration(destination, faction.unlockedShipClass);
+  const duration = computeVoyageDuration(destination, faction.unlockedShipClass, faction);
   return {
     faction: {
       ...faction,
-      treasury: { ...faction.treasury, silver: faction.treasury.silver - VOYAGE_PROVISIONS.silver }
+      treasury: { ...faction.treasury, silver: faction.treasury.silver - provisions.silver }
     },
-    settlement: { ...home, food: home.food - VOYAGE_PROVISIONS.food },
+    settlement: { ...home, food: home.food - provisions.food },
     voyage: {
       id: `voyage-${warband.id}`,
       factionId: faction.id,
@@ -213,7 +241,8 @@ export function resolveVoyagesForTurn(input: {
     );
     const spec = VOYAGE_DESTINATION_SPECS[voyage.destination];
     const ship = faction?.unlockedShipClass ?? "COASTAL";
-    const lostPct = computeVoyageLostPct(voyage.warband, voyage.destination, ship, season);
+    const voyBonuses = faction ? computeFactionVoyageBonuses(faction) : null;
+    const lostPct = computeVoyageLostPct(voyage.warband, voyage.destination, ship, season, faction);
     const lostAtSea = rng.nextInt(100) < lostPct;
     const lostName = voyage.warband.name;
 
@@ -227,9 +256,13 @@ export function resolveVoyagesForTurn(input: {
     }
 
     const lootPct =
-      VOYAGE_SHIP_SPECS[ship].lootPct + computeLordRaidLootBonusPct(voyage.warband.commander);
-    const outcome = rollOutcome(spec.outcomeWeights, rng.nextInt(100));
-    const returnMp = computeSeasonalWarbandMaxMp(voyage.warband, input.nextSeason);
+      VOYAGE_SHIP_SPECS[ship].lootPct +
+      (voyBonuses?.lootBonusPct ?? 0) +
+      computeLordRaidLootBonusPct(voyage.warband.commander);
+    const rolledOutcome = rollOutcome(spec.outcomeWeights, rng.nextInt(100));
+    const outcome: VoyageOutcome =
+      rolledOutcome === "LOSSES" && voyBonuses?.noLosses ? "GOODS" : rolledOutcome;
+    const returnMp = computeSeasonalWarbandMaxMp(voyage.warband, input.nextSeason, faction);
     let returned: Warband = { ...voyage.warband, remainingMp: returnMp };
     let message: string;
 

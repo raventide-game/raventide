@@ -70,20 +70,25 @@ function buildM5PerfState(map: HexMap): GameState {
     )
   };
 
-  // Unlock multi-tree branches across all 8 Tradition & Science trees including convergence keystones
+  // Unlock deep multi-tree branches across all 6 Tradition & Science trees including Tier 6/7 Capstones
   const bjornTraditions = [
-    "AXE_1",
-    "AXE_MARCH_CADENCE",
-    "AXE_IRON_SPOILS",
-    "AXE_2",
-    "HEARTH_1",
+    "RAID_SHIELD_DRILL",
+    "RAID_MARCH_CADENCE",
+    "RAID_IRON_SPOILS",
+    "RAID_SPEAR_WALL",
+    "RAID_SKALD_BOASTS",
+    "RAID_HUSKARL_OATH",
+    "RAID_DRAGON_PROWS",
+    "RAID_VETERAN_MEMORY",
+    "RAID_PLUNDER_PACT",
+    "RAID_IMMORTAL_HIRD",
+    "RAID_COASTAL_TERROR",
+    "RAID_GREAT_HEATHEN_ARMY",
+    "HEARTH_WINTER_STORES",
     "HEARTH_SALT_CURING",
     "HEARTH_APPRENTICE_BENCH",
-    "HEARTH_2",
-    "SEA_1",
-    "SEA_TIDAL_LORE",
-    "SEA_FJORD_TOLLS",
-    "SEA_2"
+    "HEARTH_TIMBER_SEASONING",
+    "HEARTH_MASTER_GUILDS"
   ] as const;
   for (const nodeId of bjornTraditions) {
     state = applyCommand(
@@ -96,15 +101,15 @@ function buildM5PerfState(map: HexMap): GameState {
   const bjornSciences = [
     "METAL_CHARCOAL",
     "METAL_BOG_IRON",
-    "METAL_ORE_WASHING",
+    "METAL_PATTERN_WELD",
     "METAL_STEEL",
     "SHIP_CLINKER",
     "SHIP_KARVE",
     "SHIP_HARBOR_CRANES",
+    "SHIP_PINE_TAR",
     "SHIP_KNARR",
     "ENG_EARTHWORKS",
     "ENG_PALISADES",
-    "ENG_QUARRY_WEDGES",
     "ENG_SIEGE_CRAFT"
   ] as const;
   for (const nodeId of bjornSciences) {
@@ -116,10 +121,10 @@ function buildM5PerfState(map: HexMap): GameState {
   }
 
   const astridTraditions = [
-    "THING_1",
+    "THING_ALLTHING_CUSTOM",
     "THING_OATH_RINGS",
-    "THING_FREEMAN_CHARTER",
-    "THING_2"
+    "THING_LAW_COURTS",
+    "THING_LAW_SPEAKER"
   ] as const;
   for (const nodeId of astridTraditions) {
     state = applyCommand(
@@ -134,8 +139,9 @@ function buildM5PerfState(map: HexMap): GameState {
     "METAL_BOG_IRON",
     "AGRI_CROP_ROTATION",
     "AGRI_IRON_PLOW",
-    "AGRI_RUNIC_TALLIES",
-    "AGRI_SUNSTONE"
+    "AGRI_WATERMILLS",
+    "AGRI_BARN_CELLARS",
+    "AGRI_GREAT_ROADS"
   ] as const;
   for (const nodeId of astridSciences) {
     state = applyCommand(
