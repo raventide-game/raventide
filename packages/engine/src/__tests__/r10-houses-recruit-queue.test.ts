@@ -212,7 +212,7 @@ describe("recruit queue", () => {
   it("validates batch and cancel commands on the wire", () => {
     const wire = (command: Record<string, unknown>) =>
       validateWireMessage({
-        protocolVersion: 6,
+        protocolVersion: 5,
         roomId: "ROOM01",
         type: "TURN_REVEAL",
         turn: 1,

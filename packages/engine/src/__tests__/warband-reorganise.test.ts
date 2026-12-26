@@ -212,7 +212,7 @@ describe("warband reorganisation", () => {
   it("accepts reorganisation commands on the wire and rejects malformed ones", () => {
     const base = newState();
     const reveal = (command: unknown): unknown => ({
-      protocolVersion: 6,
+      protocolVersion: 5,
       roomId: "ROOM01",
       type: "TURN_REVEAL",
       turn: 1,
