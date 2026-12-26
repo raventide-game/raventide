@@ -83,7 +83,7 @@ body,
 
 .hud-right {
   right: 16px;
-  width: 320px;
+  width: 272px;
   padding-bottom: 24px;
 }
 
@@ -267,7 +267,7 @@ body,
 
 @media (min-width: 1024px) {
   .app-shell:has(.hud-right) .first-turn-guide {
-    right: 352px;
+    right: 304px;
   }
 
   .app-shell:has(.hud-right) .first-turn-guide > :is(.hud-title, .first-turn-goal) {
@@ -4286,3 +4286,55 @@ body,
 .legend-swatch.zone { background: rgba(120, 170, 220, 0.5); }
 .legend-swatch.move { background: rgba(120, 230, 140, 0.6); }
 .legend-swatch.bow { background: rgba(240, 200, 90, 0.5); }
+
+.hud-right {
+  gap: 6px;
+  font-size: 0.76rem;
+}
+
+.panel-section > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.panel-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.panel-section:not(:has(> .panel-section-body > *)) {
+  display: none;
+}
+
+.panel-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-right .hud-regiment-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-right .hud-regiment-item > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-regiment {
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-rank-bar {
+  width: 64px;
+  height: 6px;
+}
+
+.panel-regiment .hud-regiment-meta {
+  gap: 6px;
+}

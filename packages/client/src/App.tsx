@@ -16,7 +16,6 @@ import {
   computeFactionSiegeRamBonus,
   computeFactionTrainingCap,
   computeFactionVisibility,
-  computeRegimentCombatRating,
   computeSeasonalWarbandMaxMp,
   computeStateHash,
   computeWarbandObserver,
@@ -36,7 +35,6 @@ import {
   getExpeditionRange,
   nextExpeditionShipClass,
   getFactionObservers,
-  getRegimentRank,
   getWarbandMovementMode,
   getWarbandTrainingStatus,
   hasSiegeDefenders,
@@ -57,7 +55,6 @@ import {
   loadSimWasm,
   parseMapJson,
   MAX_COMMANDS_PER_REVEAL,
-  MAX_REGIMENT_XP,
   MAX_REGIMENTS_PER_WARBAND,
   MOVE_COST_SCALE,
   orderTurnCommands,
@@ -179,7 +176,10 @@ import { buildVictoryProgressRows } from "./ui/victoryProgress";
 import { HoverCard } from "./ui/HoverCard";
 import { FactionBadge } from "./ui/FactionBadge";
 import { Tooltip } from "./ui/Tooltip";
-import { RegimentSummary, WarbandSummary } from "./ui/UnitSummary";
+import { WarbandSummary } from "./ui/UnitSummary";
+import { PanelSection, SessionSection, useSessionFlag } from "./ui/WarbandPanelSection";
+import { RegimentRow } from "./ui/WarbandPanelRegiment";
+import { describeTargetPosition, TargetHighlight } from "./ui/WarbandPanelTarget";
 import {
   buildSettlementSummary,
   buildWarbandSummary,
@@ -301,6 +301,7 @@ declare global {
       getWarbandRenderState: (id: string) => { coord: AxialCoord; animating: boolean } | null;
       getRoadSegmentCount: () => number;
       getKeyboardCursor: () => AxialCoord | null;
+      getTargetHighlight: () => AxialCoord | null;
       getVillages: () => readonly { id: string; name: string; coord: AxialCoord }[];
       grantFoundingResources?: (factionId: string) => void;
     };
@@ -1141,6 +1142,7 @@ export function App() {
         getWarbandRenderState: (id: string) => handle.getWarbandRenderState(id),
         getRoadSegmentCount: () => handle.getRoadSegmentCount(),
         getKeyboardCursor: () => handle.getKeyboardCursor(),
+        getTargetHighlight: () => handle.getTargetHighlight(),
         getVillages: () => villagesRef.current,
         ...(import.meta.env.VITE_E2E === "1" && {
           grantFoundingResources: (factionId: string) =>
@@ -1601,6 +1603,46 @@ export function App() {
         (!fogEnabled || isWarbandVisibleToFaction(hexMap, w, activeFactionId, playerVisibility))
     );
   }, [activeWarband, activeFactionId, gameState.warbands, gameState.sieges, gameState.settlements, fogEnabled, hexMap, playerVisibility]);
+
+  const [exchangeOpen, setExchangeOpen] = useSessionFlag("exchange", false);
+  const highlightTarget = (coord: AxialCoord | null) => sceneRef.current?.setTargetHighlight(coord);
+  useEffect(() => {
+    sceneRef.current?.setTargetHighlight(null);
+  }, [activeWarband, gameState]);
+
+  const unitePartners = useMemo(() => {
+    if (!activeWarband || activeWarband.factionId !== activeFactionId) return [];
+    return gameState.warbands
+      .filter(
+        (w) =>
+          w.id !== activeWarband.id &&
+          w.factionId === activeFactionId &&
+          hexDistance(w.coord, activeWarband.coord) <= 1
+      )
+      .map((partner) => {
+        const command: GameCommand = {
+          type: "MERGE_WARBANDS",
+          factionId: activeFactionId,
+          fromWarbandId: activeWarband.id,
+          toWarbandId: partner.id
+        };
+        try {
+          applyCommand(gameState, command, hexMap);
+          return { partner, command, block: undefined };
+        } catch (err) {
+          return { partner, command, block: err instanceof Error ? err.message : String(err) };
+        }
+      });
+  }, [activeWarband, activeFactionId, gameState, hexMap]);
+
+  const handleUniteWarbands = (command: GameCommand, partner: Warband) => {
+    handleReorganiseCommand(command, (res) => {
+      setMoveFeedback(res.events[0]?.message ?? "Warbands united");
+      setSelectedWarbandId(partner.id);
+      setSelectedTile(hexMap.getTile(partner.coord) ?? null);
+      setTargetTile(null);
+    });
+  };
 
   const persistAutoSave = useCallback(
     (stateToSave: GameState, preSealed?: Uint8Array): void => {
@@ -3184,16 +3226,6 @@ export function App() {
     sceneRef.current?.focusHex(wb.coord);
   };
 
-  const handlePreviewRouteToRival = () => {
-    const origin =
-      selectedTile ?? (hexMap.starts[0] ? (hexMap.getTile(hexMap.starts[0]) ?? null) : null);
-    const rival = hexMap.starts[1] ? (hexMap.getTile(hexMap.starts[1]) ?? null) : null;
-    if (!origin || !rival) return;
-    setSelectedWarbandId(null);
-    setSelectedTile(origin);
-    setTargetTile(rival);
-  };
-
   const handleMarchSelected = () => {
     if (advancingTurnRef.current) return;
     if (!activeWarband || !targetTile) return;
@@ -4150,7 +4182,7 @@ export function App() {
       {(showHexInspector || activeWarband) && (
       <aside className="hud-panel hud-right" data-testid="hex-inspector">
         <div className="band-panel-head">
-          <span className="hud-section-title">{showHexInspector ? "Hex Inspector" : "Selected Warband"}</span>
+          <span className="hud-section-title">{activeWarband ? "Warband" : "Hex"}</span>
           <button
             type="button"
             className="band-panel-close"
@@ -4161,6 +4193,660 @@ export function App() {
             ×
           </button>
         </div>
+        {activeWarband && (
+          <div className="hud-warband-card" data-testid="warband-panel">
+            <div className="hud-row">
+              <span>Unit</span>
+              <Tooltip
+                content={activeWarbandStats ? <WarbandSummary summary={activeWarbandStats} /> : null}
+              >
+                <span
+                  className="hud-value"
+                  data-testid="warband-name"
+                  tabIndex={0}
+                  aria-label={`Warband ${activeWarband.name}`}
+                >
+                  {activeWarband.name}
+                </span>
+              </Tooltip>
+            </div>
+            <div className="hud-row">
+              <span>Movement</span>
+              <span className="hud-value ok" data-testid="warband-mp">
+                {(activeWarband.remainingMp / MOVE_COST_SCALE).toFixed(1)} /{" "}
+                {(
+                  computeSeasonalWarbandMaxMp(activeWarband, gameState.season) / MOVE_COST_SCALE
+                ).toFixed(1)}{" "}
+                MP
+              </span>
+            </div>
+            <div className="hud-row">
+              <span>Status</span>
+              <span className="hud-value" data-testid="warband-status">
+                {describeWarbandStatus(activeWarband, isWarbandStealthed(hexMap, activeWarband))}
+              </span>
+            </div>
+            <SessionSection id="units" title={`Units (${activeWarband.regiments.length})`} defaultOpen>
+              <div className="hud-regiment-list">
+                {activeWarband.regiments.map((reg) => (
+                  <RegimentRow
+                    key={reg.id}
+                    regiment={reg}
+                    selector={
+                      exchangeOpen &&
+                      reorganiseOpen && (
+                        <input
+                          type="checkbox"
+                          data-testid={`regiment-select-${reg.id}`}
+                          aria-label={`Select ${REGIMENT_SPECS[reg.kind].label} to reorganise`}
+                          checked={reorganiseIds.includes(reg.id)}
+                          disabled={advancingTurn}
+                          onChange={() => toggleReorganiseRegiment(activeWarband.id, reg.id)}
+                        />
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </SessionSection>
+            <SessionSection id="actions" title="Actions" defaultOpen>
+            {unitePartners.map(({ partner, command, block }) => (
+              <TargetHighlight key={partner.id} coord={partner.coord} onHighlight={highlightTarget}>
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid={`unite-with-${partner.id}`}
+                  disabled={advancingTurn || block !== undefined}
+                  title={block ?? `All regiments join ${partner.name}`}
+                  onClick={() => handleUniteWarbands(command, partner)}
+                >
+                  Unite with {partner.name} ({describeTargetPosition(activeWarband.coord, partner.coord)})
+                </button>
+                {block !== undefined && (
+                  <div className="hud-muted" data-testid={`unite-block-${partner.id}`}>
+                    {block}
+                  </div>
+                )}
+              </TargetHighlight>
+            ))}
+            {adjacentEnemyWarbands.map((enemy) => {
+              const enemyName =
+                gameState.factions.find((f) => f.id === enemy.factionId)?.name ?? enemy.factionId;
+              const treaty = isHostileActionBlockedByTreaty(
+                gameState.diplomaticRelations,
+                activeFactionId,
+                enemy.factionId,
+                gameState.turn
+              );
+              const reasons: string[] = [];
+              if (treaty.blocked) reasons.push(treaty.reason ?? "Blocked by active treaty");
+              if (activeWarband.fieldDrill) reasons.push("Disable Field Drill before attacking");
+              if (activeWarband.remainingMp <= 0) reasons.push("Requires remaining movement points to attack");
+              return (
+                <TargetHighlight key={enemy.id} coord={enemy.coord} onHighlight={highlightTarget}>
+                <button
+                  type="button"
+                  className="hud-btn"
+                  data-testid="attack-warband-btn"
+                  disabled={advancingTurn || reasons.length > 0}
+                  title={
+                    reasons.length > 0
+                      ? reasons.join(" · ")
+                      : isMpMatch
+                        ? "Auto-resolves when the turn ends. Attacking declares war."
+                        : "Opens the battle board. Attacking declares war."
+                  }
+                  onClick={() => handleOpenFieldAttack(activeWarband, enemy)}
+                >
+                  Attack {enemyName} warband ({describeTargetPosition(activeWarband.coord, enemy.coord)})
+                </button>
+                </TargetHighlight>
+              );
+            })}
+            {adjacentBesiegeableSettlement && (() => {
+              const siegeDisabledReasons: string[] = [];
+              if (hostileTreatyBlock.blocked) {
+                siegeDisabledReasons.push(
+                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
+                );
+              }
+              if (activeWarband.fieldDrill) {
+                siegeDisabledReasons.push("Disable Field Drill before laying siege");
+              }
+              if (activeWarband.remainingMp <= 0) {
+                siegeDisabledReasons.push("Requires remaining movement points to lay siege");
+              }
+              if (adjacentBesiegeableSettlement.lastPillagedTurn === gameState.turn) {
+                siegeDisabledReasons.push(
+                  `Cannot lay siege to ${adjacentBesiegeableSettlement.name} on the same turn it was pillaged`
+                );
+              }
+              const siegeDisabledTitle =
+                siegeDisabledReasons.length > 0 ? siegeDisabledReasons.join(" · ") : undefined;
+              return (
+                <TargetHighlight coord={adjacentBesiegeableSettlement.coord} onHighlight={highlightTarget}>
+                <button
+                  type="button"
+                  className="hud-btn"
+                  data-testid="start-siege-btn"
+                  disabled={advancingTurn || siegeDisabledReasons.length > 0}
+                  title={siegeDisabledTitle}
+                  onClick={() =>
+                    handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)
+                  }
+                >
+                  Lay Siege to {adjacentBesiegeableSettlement.name} ({describeTargetPosition(activeWarband.coord, adjacentBesiegeableSettlement.coord)})
+                </button>
+                </TargetHighlight>
+              );
+            })()}
+            {adjacentBesiegeableSettlement && (() => {
+              const pillageOnCooldown =
+                adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
+                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 6;
+              const pillageDisabledReasons: string[] = [];
+              if (hostileTreatyBlock.blocked) {
+                pillageDisabledReasons.push(
+                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
+                );
+              }
+              if (activeWarband.fieldDrill) {
+                pillageDisabledReasons.push("Disable Field Drill before pillaging");
+              }
+              if (activeWarband.remainingMp <= 0) {
+                pillageDisabledReasons.push("Requires remaining movement points to pillage");
+              }
+              if (pillageOnCooldown) {
+                pillageDisabledReasons.push("Settlement was recently pillaged (6-turn cooldown)");
+              }
+              const pillageDisabledTitle =
+                pillageDisabledReasons.length > 0
+                  ? pillageDisabledReasons.join(" · ")
+                  : undefined;
+              return (
+                <TargetHighlight coord={adjacentBesiegeableSettlement.coord} onHighlight={highlightTarget}>
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="pillage-settlement-btn"
+                  disabled={advancingTurn || pillageDisabledReasons.length > 0}
+                  title={pillageDisabledTitle}
+                  onClick={() =>
+                    handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
+                  }
+                >
+                  Pillage {adjacentBesiegeableSettlement.name} ({describeTargetPosition(activeWarband.coord, adjacentBesiegeableSettlement.coord)})
+                </button>
+                </TargetHighlight>
+              );
+            })()}
+            {villageNearWarband && (
+              <TargetHighlight coord={villageNearWarband.coord} onHighlight={highlightTarget}>
+                <div className="hud-muted" data-testid="village-target">
+                  Target: {villageNearWarband.name} ({describeTargetPosition(activeWarband.coord, villageNearWarband.coord)})
+                </div>
+                <VillageActions
+                  state={gameState}
+                  warband={activeWarband}
+                  village={villageNearWarband}
+                  busy={advancingTurn}
+                  onAction={(action) => handleVillageAction(action, activeWarband.id, villageNearWarband.id)}
+                />
+              </TargetHighlight>
+            )}
+            {activeWarband &&
+              activeFactionState &&
+              !gameState.villages.some((v) => axialEquals(v.coord, activeWarband.coord)) &&
+              !gameState.settlements.some((s) => axialEquals(s.coord, activeWarband.coord)) && (
+                <FoundSettlementControl
+                  state={gameState}
+                  map={hexMap}
+                  faction={activeFactionState}
+                  warband={activeWarband}
+                  sources={gameState.settlements.filter((s) => s.factionId === activeFactionId)}
+                  sourceId={foundSourceId}
+                  busy={advancingTurn}
+                  onSourceChange={setFoundSourceId}
+                  onFound={(sourceId) => handleFoundSettlement(activeWarband.id, sourceId)}
+                />
+              )}
+            </SessionSection>
+            <SessionSection id="orders" title="Orders" defaultOpen>
+            {activeWarband.factionId === activeFactionId && (() => {
+              const isBesieging = gameState.sieges.some(
+                (sg) => sg.besiegerWarbandId === activeWarband.id
+              );
+              const seasonalMaxMp = computeSeasonalWarbandMaxMp(activeWarband, gameState.season);
+              const trainingAtFacility =
+                activeWarbandTraining?.status.source === "TRAINING_YARD" ||
+                activeWarbandTraining?.status.source === "MEAD_HALL";
+              const drillDisableReason = !activeWarband.fieldDrill
+                ? activeWarband.embarked
+                  ? "Embarked warbands cannot perform Field Drill"
+                  : isBesieging
+                    ? "Besieging warbands cannot perform Field Drill"
+                    : activeWarband.remainingMp < seasonalMaxMp
+                      ? "Requires full MP to begin Field Drill"
+                      : trainingAtFacility
+                        ? "Already training at settlement facility (free)"
+                        : undefined
+                : undefined;
+              const drillUpkeep = humanFaction ? computeFactionFieldDrillUpkeep(humanFaction) : 5;
+              const drillCap = humanFaction
+                ? computeFactionTrainingCap(humanFaction, "FIELD_DRILL")
+                : 120;
+              const drillTooltip =
+                drillDisableReason ??
+                `${drillUpkeep} Silver/season upkeep · locks movement while active · caps at ${drillCap} XP & halts veteran decay`;
+              return (
+                <button
+                  type="button"
+                  className="hud-btn-secondary"
+                  data-testid="toggle-drill-btn"
+                  disabled={advancingTurn || drillDisableReason !== undefined}
+                  title={drillTooltip}
+                  onClick={() => handleToggleWarbandDrill(activeWarband)}
+                >
+                  Field Drill: {activeWarband.fieldDrill ? "On" : "Off"}
+                </button>
+              );
+            })()}
+            {marchDestinations.length > 0 && !activeWarband.fieldDrill && (
+              <select
+                className="hud-select"
+                data-testid="march-destination-select"
+                aria-label="March to"
+                value=""
+                disabled={advancingTurn}
+                onChange={(e) => handleMarchToDestination(e.target.value)}
+              >
+                <option value="">March to…</option>
+                {marchDestinations.map((d) => (
+                  <option key={d.key} value={d.key}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="hud-muted">
+              Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
+              <br />
+              Keys: with a warband selected, arrows move the cursor, Enter plans the route, Enter again or Confirm march moves the warband, Esc cancels. Otherwise arrows pan.
+            </div>
+            {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
+              const expedition = activeWarband.expedition;
+              const selectedRaid = raidOptions.find((o) => o.settlementId === expeditionTargetId);
+              const raidTargetName = (id: string | undefined) =>
+                gameState.settlements.find((s) => s.id === id)?.name ?? "unknown";
+              const seaRange = humanFaction ? getExpeditionRange(humanFaction, gameState.season) : 0;
+              const nextRaidShip = humanFaction
+                ? nextExpeditionShipClass(humanFaction.unlockedShipClass)
+                : null;
+              const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
+              const seaIcedNow = isSeaIced(gameState);
+              const raidHold = gameState.settlements.find((s) => s.id === selectedRaid?.settlementId);
+              const raidCoord =
+                raidHold &&
+                (!fogEnabled ||
+                  playerVisibility.tiers[hexMap.getTileIndex(raidHold.coord.q, raidHold.coord.r)] !== 0)
+                  ? raidHold.coord
+                  : null;
+              return (
+                <div className="hud-expedition" data-testid="expedition-section">
+                  <div className="hud-section-label">Expedition</div>
+                  {expedition ? (
+                    <>
+                      <div className="hud-row" data-testid="expedition-status">
+                        <span>
+                          {expedition.kind === "RAID"
+                            ? `Raid on ${raidTargetName(expedition.targetSettlementId)}`
+                            : "Explore the coast"}{" "}
+                          (resolves at end of turn)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="hud-btn-secondary"
+                        data-testid="cancel-expedition-btn"
+                        disabled={advancingTurn}
+                        onClick={() => handleCancelExpedition(activeWarband.id)}
+                      >
+                        Cancel expedition
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="hud-muted">Sea range {seaRange} hexes (less in winter).</div>
+                      {raidOptions.length === 0 && humanFaction && (
+                        <div className="hud-muted" data-testid="raid-reach-hint">
+                          {nextRaidShip
+                            ? `No harbor hold in range. Research ${SCIENCE_SPECS[`SHIP_${nextRaidShip}` as ScienceId].label} to reach ${EXPEDITION_RANGE_BY_SHIP[nextRaidShip]} hexes.`
+                            : "No harbor hold in range. Your fleet has the longest reach."}
+                        </div>
+                      )}
+                      <select
+                        className="hud-select"
+                        data-testid="expedition-target-select"
+                        value={expeditionTargetId}
+                        disabled={advancingTurn || raidOptions.length === 0}
+                        onChange={(e) => setExpeditionTargetId(e.target.value)}
+                      >
+                        <option value="">
+                          {raidOptions.length > 0 ? "Choose a raid target" : "No raid target in range"}
+                        </option>
+                        {raidOptions.map((o) => (
+                          <option key={o.settlementId} value={o.settlementId}>
+                            {`${raidTargetName(o.settlementId)} · ${o.seaDistance} sea hex(es)`}
+                          </option>
+                        ))}
+                      </select>
+                      {selectedRaid && (
+                        <div className="hud-muted" data-testid="raid-hint">
+                          {`Expected loot ~${selectedRaid.lootEstimate} Silver · repel risk ${selectedRaid.repelPct}%`}
+                        </div>
+                      )}
+                      <div className="hud-chip-row">
+                        <TargetHighlight coord={raidCoord} onHighlight={highlightTarget}>
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-raid-btn"
+                          disabled={advancingTurn || seaIcedNow || !selectedRaid || orderedExpedition !== undefined}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
+                          onClick={() =>
+                            handleStartExpedition(activeWarband.id, "RAID", selectedRaid?.settlementId)
+                          }
+                        >
+                          Raid{raidHold ? ` ${raidHold.name}` : ""}
+                          {raidCoord ? ` (${describeTargetPosition(activeWarband.coord, raidCoord)})` : ""}
+                        </button>
+                        </TargetHighlight>
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-explore-btn"
+                          disabled={advancingTurn || seaIcedNow || orderedExpedition !== undefined}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
+                          onClick={() => handleStartExpedition(activeWarband.id, "EXPLORE")}
+                        >
+                          Explore
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  {seaIcedNow && (
+                    <div className="hud-muted" data-testid="sea-ice-notice">{SEA_ICE_REASON}</div>
+                  )}
+                  {!expedition && humanFaction && (() => {
+                    const preview =
+                      voyageDestination === ""
+                        ? null
+                        : {
+                            turns: computeVoyageDuration(voyageDestination, humanFaction.unlockedShipClass),
+                            lost: computeVoyageLostPct(
+                              activeWarband,
+                              voyageDestination,
+                              humanFaction.unlockedShipClass,
+                              gameState.season
+                            )
+                          };
+                    return (
+                      <>
+                        <div className="hud-section-label">Voyage</div>
+                        <select
+                          className="hud-select"
+                          data-testid="voyage-destination-select"
+                          value={voyageDestination}
+                          disabled={advancingTurn}
+                          onChange={(e) => setVoyageDestination(e.target.value as VoyageDestination | "")}
+                        >
+                          <option value="">Choose a destination</option>
+                          {VOYAGE_DESTINATIONS.map((d) => (
+                            <option key={d} value={d}>
+                              {VOYAGE_DESTINATION_SPECS[d].label}
+                            </option>
+                          ))}
+                        </select>
+                        {preview && (
+                          <div className="hud-muted" data-testid="voyage-hint">
+                            {`Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="hud-btn-secondary"
+                          data-testid="start-voyage-btn"
+                          disabled={advancingTurn || seaIcedNow || voyageDestination === ""}
+                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
+                          onClick={() => {
+                            if (voyageDestination !== "") handleStartVoyage(activeWarband.id, voyageDestination);
+                          }}
+                        >
+                          Sail
+                        </button>
+                      </>
+                    );
+                  })()}
+                  {expeditionFeedback.message && (
+                    <div
+                      className={`hud-save-status ${expeditionFeedback.kind}`}
+                      data-testid="expedition-feedback"
+                    >
+                      {expeditionFeedback.message}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            </SessionSection>
+            {activeWarband.factionId === activeFactionId && (
+            <PanelSection id="exchange" title="Split / Exchange" open={exchangeOpen} onOpenChange={setExchangeOpen}>
+              <div className="hud-reorganise" data-testid="warband-reorganise">
+                {activeReorganiseBlock === undefined && <div className="hud-muted">Tick regiments under Units, then split or send them.</div>}
+                {activeReorganiseBlock !== undefined ? (
+                  <div className="hud-muted" data-testid="reorganise-blocked">
+                    {activeReorganiseBlock}
+                  </div>
+                ) : (
+                  <div className="hud-reorganise-actions">
+                    <div className="hud-split-dirs" role="group" aria-label="Split off selected regiments">
+                      <Icon name="split" />
+                      {hexNeighbors(activeWarband.coord).map((to, dir) => {
+                        const fromTile = hexMap.getTile(activeWarband.coord);
+                        const toTile = hexMap.getTile(to);
+                        const cost =
+                          fromTile && toTile && isLandPassable(toTile)
+                            ? computeStepCost(fromTile, toTile, dir as HexDirection, "land")
+                            : null;
+                        const block =
+                          reorganiseIds.length === 0
+                            ? "Select regiments to split off"
+                            : reorganiseIds.length >= activeWarband.regiments.length
+                              ? "At least one regiment must stay"
+                              : cost === null
+                                ? "No passable land"
+                                : cost > activeWarband.remainingMp
+                                  ? "Not enough movement points"
+                                  : visibleWarbands.some((w) => axialEquals(w.coord, to))
+                                    ? "A warband holds this tile"
+                                    : gameState.settlements.some(
+                                          (st) => st.factionId !== activeFactionId && axialEquals(st.coord, to)
+                                        )
+                                      ? "Foreign settlement"
+                                      : undefined;
+                        const label = `Split off selected regiments to the ${SPLIT_DIRECTIONS[dir]!.name}`;
+                        return (
+                          <button
+                            key={dir}
+                            type="button"
+                            className="band-btn band-btn-icon"
+                            data-testid={`split-dir-${dir}`}
+                            aria-label={label}
+                            title={block ?? label}
+                            disabled={advancingTurn || block !== undefined}
+                            onClick={() => handleSplitWarband(activeWarband, reorganiseIds, to)}
+                          >
+                            <span
+                              className="hud-split-arrow"
+                              style={{ transform: `rotate(${cameraState.yaw}rad)` }}
+                            >
+                              {SPLIT_DIRECTIONS[dir]!.arrow}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {gameState.warbands
+                      .filter(
+                        (w) =>
+                          w.id !== activeWarband.id &&
+                          w.factionId === activeFactionId &&
+                          hexDistance(w.coord, activeWarband.coord) <= 1
+                      )
+                      .map((w) => {
+                        const targetBlock = warbandReorganiseBlock(gameState, w);
+                        const targetFull =
+                          w.regiments.length + reorganiseIds.length > MAX_REGIMENTS_PER_WARBAND;
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            className="band-btn band-btn-icon"
+                            data-testid={`transfer-to-${w.id}`}
+                            aria-label={`Send to ${w.name}`}
+                            title={
+                              targetBlock ??
+                              (targetFull
+                                ? `${w.name} is full (${MAX_REGIMENTS_PER_WARBAND} regiments)`
+                                : reorganiseIds.length === 0
+                                  ? "Select regiments to send"
+                                  : `Send selected regiments to ${w.name}`)
+                            }
+                            disabled={
+                              advancingTurn ||
+                              reorganiseIds.length === 0 ||
+                              targetFull ||
+                              targetBlock !== undefined
+                            }
+                            onClick={() => handleTransferRegiments(activeWarband, w, reorganiseIds)}
+                          >
+                            <Icon name="transfer" />
+                            <span>{w.name}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            </PanelSection>
+            )}
+            <SessionSection id="details" title="Details" defaultOpen={false}>
+            <div className="hud-row">
+              <span>Clan</span>
+              <span className="hud-value">
+                <FactionBadge factionId={activeWarband.factionId} name={ownerNameOf(activeWarband.factionId)} />
+              </span>
+            </div>
+            {activeWarbandObserver && (
+              <div className="hud-row">
+                <span>Vision</span>
+                <span className="hud-value" data-testid="warband-vision">
+                  {activeWarbandObserver.clearRange} Clear · {activeWarbandObserver.fogRange} Fog
+                </span>
+              </div>
+            )}
+            {activeWarbandTraining && (
+              <div className="hud-row">
+                <span>Training</span>
+                <span
+                  className={`drill-pill ${activeWarbandTraining.tone}`}
+                  data-testid="warband-training-status"
+                >
+                  {activeWarbandTraining.label}
+                </span>
+              </div>
+            )}
+            </SessionSection>
+          </div>
+        )}
+
+        {marchPlan && (
+          <div className="hud-march-plan" data-testid="march-plan">
+            <div className="hud-value" data-testid="march-plan-summary">
+              {activeWarband?.name} to ({targetTile?.q}, {targetTile?.r}) · {marchPlan.steps} steps ·{" "}
+              {(marchPlan.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ·{" "}
+              {marchPlan.turns === 1 ? "arrives this turn" : `${marchPlan.turns} turns`}
+            </div>
+            <div className="hud-chip-row">
+              <button
+                type="button"
+                className="hud-btn"
+                data-testid="march-warband-btn"
+                disabled={advancingTurn}
+                onClick={handleMarchSelected}
+              >
+                Confirm march
+              </button>
+              <button
+                type="button"
+                className="hud-chip"
+                data-testid="cancel-march-btn"
+                onClick={() => setTargetTile(null)}
+              >
+                Cancel (Esc)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {marchOrder && orderWarband && orderPlan && (
+          <div className="hud-march-plan" data-testid="march-order">
+            <div className="hud-value">
+              March order: {orderWarband.name} to ({marchOrder.destination.q},{" "}
+              {marchOrder.destination.r}) ·{" "}
+              {orderPlan.turns === 1 ? "arrives this turn" : `arrives in ${orderPlan.turns} turns`}
+            </div>
+            <button
+              type="button"
+              className="hud-chip"
+              data-testid="cancel-march-order-btn"
+              onClick={() => setMarchOrder(null)}
+            >
+              Cancel order
+            </button>
+          </div>
+        )}
+
+        {moveFeedback && (
+          <div
+            className="hud-feedback-line"
+            data-testid="move-feedback"
+            role="status"
+            aria-live="polite"
+          >
+            {moveFeedback}
+          </div>
+        )}
+
+        <div className="hud-path-box" data-testid="path-summary">
+          {pathResult ? (
+            pathResult.found ? (
+              <>
+                Route: {pathResult.path.length - 1} steps ·{" "}
+                {(pathResult.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ({pathResult.nodesExplored}{" "}
+                nodes)
+              </>
+            ) : (
+              <>
+                No valid {effectivePathModeLabel} route to ({targetTile?.q}, {targetTile?.r})
+              </>
+            )
+          ) : (
+            <>Select a warband, or Shift+Click a destination to preview the route</>
+          )}
+        </div>
+
+        <SessionSection id="inspector" title="Hex Inspector" defaultOpen={false}>
         {showHexInspector && (
         <>
         {inspectedTile && isSelectedUnexplored ? (
@@ -4267,564 +4953,7 @@ export function App() {
         ) : (
           <div className="hud-muted">Click any hex on the map to inspect terrain.</div>
         )}
-
         </>
-        )}
-
-        {activeWarband && (
-          <div className="hud-warband-card" data-testid="warband-panel">
-            <div className="hud-section-label">Selected Warband</div>
-            <div className="hud-row">
-              <span>Unit</span>
-              <Tooltip
-                content={activeWarbandStats ? <WarbandSummary summary={activeWarbandStats} /> : null}
-              >
-                <span
-                  className="hud-value"
-                  data-testid="warband-name"
-                  tabIndex={0}
-                  aria-label={`Warband ${activeWarband.name}`}
-                >
-                  {activeWarband.name}
-                </span>
-              </Tooltip>
-            </div>
-            <div className="hud-row">
-              <span>Clan</span>
-              <span className="hud-value">
-                <FactionBadge factionId={activeWarband.factionId} name={ownerNameOf(activeWarband.factionId)} />
-              </span>
-            </div>
-            <div className="hud-row">
-              <span>Movement</span>
-              <span className="hud-value ok" data-testid="warband-mp">
-                {(activeWarband.remainingMp / MOVE_COST_SCALE).toFixed(1)} /{" "}
-                {(
-                  computeSeasonalWarbandMaxMp(activeWarband, gameState.season) / MOVE_COST_SCALE
-                ).toFixed(1)}{" "}
-                MP
-              </span>
-            </div>
-            <div className="hud-row">
-              <span>Status</span>
-              <span className="hud-value" data-testid="warband-status">
-                {describeWarbandStatus(activeWarband, isWarbandStealthed(hexMap, activeWarband))}
-              </span>
-            </div>
-            {activeWarbandObserver && (
-              <div className="hud-row">
-                <span>Vision</span>
-                <span className="hud-value" data-testid="warband-vision">
-                  {activeWarbandObserver.clearRange} Clear · {activeWarbandObserver.fogRange} Fog
-                </span>
-              </div>
-            )}
-            {activeWarbandTraining && (
-              <div className="hud-row">
-                <span>Training</span>
-                <span
-                  className={`drill-pill ${activeWarbandTraining.tone}`}
-                  data-testid="warband-training-status"
-                >
-                  {activeWarbandTraining.label}
-                </span>
-              </div>
-            )}
-            <div className="hud-regiment-list">
-              {activeWarband.regiments.map((reg) => {
-                const rank = getRegimentRank(reg.xp);
-                const combatRating = computeRegimentCombatRating(reg);
-                const regStats = activeWarbandStats?.regiments.find((r) => r.id === reg.id) ?? null;
-                return (
-                  <div
-                    key={reg.id}
-                    className="hud-regiment-item"
-                    data-testid={`warband-regiment-${reg.id}`}
-                  >
-                    <div className="hud-regiment-top">
-                      {reorganiseOpen && (
-                        <input
-                          type="checkbox"
-                          data-testid={`regiment-select-${reg.id}`}
-                          aria-label={`Select ${REGIMENT_SPECS[reg.kind].label} to reorganise`}
-                          checked={reorganiseIds.includes(reg.id)}
-                          disabled={advancingTurn}
-                          onChange={() => toggleReorganiseRegiment(activeWarband.id, reg.id)}
-                        />
-                      )}
-                      <Tooltip content={regStats ? <RegimentSummary summary={regStats} /> : null}>
-                        <span tabIndex={0} aria-label={`${REGIMENT_SPECS[reg.kind].label} ${reg.count}/${reg.maxCount}`}>
-                          {REGIMENT_SPECS[reg.kind].label}
-                        </span>
-                      </Tooltip>
-                      <span>
-                        {reg.count}/{reg.maxCount}
-                      </span>
-                    </div>
-                    <div className="hud-regiment-meta">
-                      <span>
-                        Rank {rank} · {reg.xp}/{MAX_REGIMENT_XP} XP · Gear tier {reg.gearTier}
-                      </span>
-                      <span>Combat rating {combatRating}</span>
-                      {regStats?.trait && (
-                        <Tooltip content={<span className="band-tip-meaning">{regStats.trait.effect}</span>}>
-                          <span tabIndex={0} aria-label={`Trait ${regStats.trait.name}`}>
-                            {regStats.trait.name}
-                          </span>
-                        </Tooltip>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {activeWarband.factionId === activeFactionId && (
-              <div className="hud-reorganise" data-testid="warband-reorganise">
-                <div className="hud-section-label">Reorganise</div>
-                {activeReorganiseBlock !== undefined ? (
-                  <div className="hud-muted" data-testid="reorganise-blocked">
-                    {activeReorganiseBlock}
-                  </div>
-                ) : (
-                  <div className="hud-reorganise-actions">
-                    <div className="hud-split-dirs" role="group" aria-label="Split off selected regiments">
-                      <Icon name="split" />
-                      {hexNeighbors(activeWarband.coord).map((to, dir) => {
-                        const fromTile = hexMap.getTile(activeWarband.coord);
-                        const toTile = hexMap.getTile(to);
-                        const cost =
-                          fromTile && toTile && isLandPassable(toTile)
-                            ? computeStepCost(fromTile, toTile, dir as HexDirection, "land")
-                            : null;
-                        const block =
-                          reorganiseIds.length === 0
-                            ? "Select regiments to split off"
-                            : reorganiseIds.length >= activeWarband.regiments.length
-                              ? "At least one regiment must stay"
-                              : cost === null
-                                ? "No passable land"
-                                : cost > activeWarband.remainingMp
-                                  ? "Not enough movement points"
-                                  : visibleWarbands.some((w) => axialEquals(w.coord, to))
-                                    ? "A warband holds this tile"
-                                    : gameState.settlements.some(
-                                          (st) => st.factionId !== activeFactionId && axialEquals(st.coord, to)
-                                        )
-                                      ? "Foreign settlement"
-                                      : undefined;
-                        const label = `Split off selected regiments to the ${SPLIT_DIRECTIONS[dir]!.name}`;
-                        return (
-                          <button
-                            key={dir}
-                            type="button"
-                            className="band-btn band-btn-icon"
-                            data-testid={`split-dir-${dir}`}
-                            aria-label={label}
-                            title={block ?? label}
-                            disabled={advancingTurn || block !== undefined}
-                            onClick={() => handleSplitWarband(activeWarband, reorganiseIds, to)}
-                          >
-                            <span
-                              className="hud-split-arrow"
-                              style={{ transform: `rotate(${cameraState.yaw}rad)` }}
-                            >
-                              {SPLIT_DIRECTIONS[dir]!.arrow}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {gameState.warbands
-                      .filter(
-                        (w) =>
-                          w.id !== activeWarband.id &&
-                          w.factionId === activeFactionId &&
-                          hexDistance(w.coord, activeWarband.coord) <= 1
-                      )
-                      .map((w) => {
-                        const targetBlock = warbandReorganiseBlock(gameState, w);
-                        const targetFull =
-                          w.regiments.length + reorganiseIds.length > MAX_REGIMENTS_PER_WARBAND;
-                        return (
-                          <button
-                            key={w.id}
-                            type="button"
-                            className="band-btn band-btn-icon"
-                            data-testid={`transfer-to-${w.id}`}
-                            aria-label={`Send to ${w.name}`}
-                            title={
-                              targetBlock ??
-                              (targetFull
-                                ? `${w.name} is full (${MAX_REGIMENTS_PER_WARBAND} regiments)`
-                                : reorganiseIds.length === 0
-                                  ? "Select regiments to send"
-                                  : `Send selected regiments to ${w.name}`)
-                            }
-                            disabled={
-                              advancingTurn ||
-                              reorganiseIds.length === 0 ||
-                              targetFull ||
-                              targetBlock !== undefined
-                            }
-                            onClick={() => handleTransferRegiments(activeWarband, w, reorganiseIds)}
-                          >
-                            <Icon name="transfer" />
-                            <span>{w.name}</span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-            )}
-            {activeWarband.factionId === activeFactionId && (() => {
-              const isBesieging = gameState.sieges.some(
-                (sg) => sg.besiegerWarbandId === activeWarband.id
-              );
-              const seasonalMaxMp = computeSeasonalWarbandMaxMp(activeWarband, gameState.season);
-              const trainingAtFacility =
-                activeWarbandTraining?.status.source === "TRAINING_YARD" ||
-                activeWarbandTraining?.status.source === "MEAD_HALL";
-              const drillDisableReason = !activeWarband.fieldDrill
-                ? activeWarband.embarked
-                  ? "Embarked warbands cannot perform Field Drill"
-                  : isBesieging
-                    ? "Besieging warbands cannot perform Field Drill"
-                    : activeWarband.remainingMp < seasonalMaxMp
-                      ? "Requires full MP to begin Field Drill"
-                      : trainingAtFacility
-                        ? "Already training at settlement facility (free)"
-                        : undefined
-                : undefined;
-              const drillUpkeep = humanFaction ? computeFactionFieldDrillUpkeep(humanFaction) : 5;
-              const drillCap = humanFaction
-                ? computeFactionTrainingCap(humanFaction, "FIELD_DRILL")
-                : 120;
-              const drillTooltip =
-                drillDisableReason ??
-                `${drillUpkeep} Silver/season upkeep · locks movement while active · caps at ${drillCap} XP & halts veteran decay`;
-              return (
-                <button
-                  type="button"
-                  className="hud-btn-secondary"
-                  data-testid="toggle-drill-btn"
-                  disabled={advancingTurn || drillDisableReason !== undefined}
-                  title={drillTooltip}
-                  onClick={() => handleToggleWarbandDrill(activeWarband)}
-                >
-                  Field Drill: {activeWarband.fieldDrill ? "On" : "Off"}
-                </button>
-              );
-            })()}
-            {marchDestinations.length > 0 && !activeWarband.fieldDrill && (
-              <select
-                className="hud-select"
-                data-testid="march-destination-select"
-                aria-label="March to"
-                value=""
-                disabled={advancingTurn}
-                onChange={(e) => handleMarchToDestination(e.target.value)}
-              >
-                <option value="">March to…</option>
-                {marchDestinations.map((d) => (
-                  <option key={d.key} value={d.key}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="hud-muted">
-              Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
-              <br />
-              Keys: with a warband selected, arrows move the cursor, Enter plans the route, Enter again or Confirm march moves the warband, Esc cancels. Otherwise arrows pan.
-            </div>
-            {activeWarband && villageNearWarband && (
-              <VillageActions
-                state={gameState}
-                warband={activeWarband}
-                village={villageNearWarband}
-                busy={advancingTurn}
-                onAction={(action) => handleVillageAction(action, activeWarband.id, villageNearWarband.id)}
-              />
-            )}
-            {activeWarband &&
-              activeFactionState &&
-              !gameState.villages.some((v) => axialEquals(v.coord, activeWarband.coord)) &&
-              !gameState.settlements.some((s) => axialEquals(s.coord, activeWarband.coord)) && (
-                <FoundSettlementControl
-                  state={gameState}
-                  map={hexMap}
-                  faction={activeFactionState}
-                  warband={activeWarband}
-                  sources={gameState.settlements.filter((s) => s.factionId === activeFactionId)}
-                  sourceId={foundSourceId}
-                  busy={advancingTurn}
-                  onSourceChange={setFoundSourceId}
-                  onFound={(sourceId) => handleFoundSettlement(activeWarband.id, sourceId)}
-                />
-              )}
-            {adjacentEnemyWarbands.map((enemy) => {
-              const enemyName =
-                gameState.factions.find((f) => f.id === enemy.factionId)?.name ?? enemy.factionId;
-              const treaty = isHostileActionBlockedByTreaty(
-                gameState.diplomaticRelations,
-                activeFactionId,
-                enemy.factionId,
-                gameState.turn
-              );
-              const reasons: string[] = [];
-              if (treaty.blocked) reasons.push(treaty.reason ?? "Blocked by active treaty");
-              if (activeWarband.fieldDrill) reasons.push("Disable Field Drill before attacking");
-              if (activeWarband.remainingMp <= 0) reasons.push("Requires remaining movement points to attack");
-              return (
-                <button
-                  key={enemy.id}
-                  type="button"
-                  className="hud-btn"
-                  data-testid="attack-warband-btn"
-                  disabled={advancingTurn || reasons.length > 0}
-                  title={
-                    reasons.length > 0
-                      ? reasons.join(" · ")
-                      : isMpMatch
-                        ? "Auto-resolves when the turn ends. Attacking declares war."
-                        : "Opens the battle board. Attacking declares war."
-                  }
-                  onClick={() => handleOpenFieldAttack(activeWarband, enemy)}
-                >
-                  Attack {enemyName} warband
-                </button>
-              );
-            })}
-            {adjacentBesiegeableSettlement && (() => {
-              const siegeDisabledReasons: string[] = [];
-              if (hostileTreatyBlock.blocked) {
-                siegeDisabledReasons.push(
-                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
-                );
-              }
-              if (activeWarband.fieldDrill) {
-                siegeDisabledReasons.push("Disable Field Drill before laying siege");
-              }
-              if (activeWarband.remainingMp <= 0) {
-                siegeDisabledReasons.push("Requires remaining movement points to lay siege");
-              }
-              if (adjacentBesiegeableSettlement.lastPillagedTurn === gameState.turn) {
-                siegeDisabledReasons.push(
-                  `Cannot lay siege to ${adjacentBesiegeableSettlement.name} on the same turn it was pillaged`
-                );
-              }
-              const siegeDisabledTitle =
-                siegeDisabledReasons.length > 0 ? siegeDisabledReasons.join(" · ") : undefined;
-              return (
-                <button
-                  type="button"
-                  className="hud-btn"
-                  data-testid="start-siege-btn"
-                  disabled={advancingTurn || siegeDisabledReasons.length > 0}
-                  title={siegeDisabledTitle}
-                  onClick={() =>
-                    handleStartSiege(activeWarband.id, adjacentBesiegeableSettlement.id)
-                  }
-                >
-                  Lay Siege to {adjacentBesiegeableSettlement.name}
-                </button>
-              );
-            })()}
-            {adjacentBesiegeableSettlement && (() => {
-              const pillageOnCooldown =
-                adjacentBesiegeableSettlement.lastPillagedTurn > 0 &&
-                gameState.turn - adjacentBesiegeableSettlement.lastPillagedTurn < 6;
-              const pillageDisabledReasons: string[] = [];
-              if (hostileTreatyBlock.blocked) {
-                pillageDisabledReasons.push(
-                  hostileTreatyBlock.reason ?? "Blocked by active treaty"
-                );
-              }
-              if (activeWarband.fieldDrill) {
-                pillageDisabledReasons.push("Disable Field Drill before pillaging");
-              }
-              if (activeWarband.remainingMp <= 0) {
-                pillageDisabledReasons.push("Requires remaining movement points to pillage");
-              }
-              if (pillageOnCooldown) {
-                pillageDisabledReasons.push("Settlement was recently pillaged (6-turn cooldown)");
-              }
-              const pillageDisabledTitle =
-                pillageDisabledReasons.length > 0
-                  ? pillageDisabledReasons.join(" · ")
-                  : undefined;
-              return (
-                <button
-                  type="button"
-                  className="hud-btn-secondary"
-                  data-testid="pillage-settlement-btn"
-                  disabled={advancingTurn || pillageDisabledReasons.length > 0}
-                  title={pillageDisabledTitle}
-                  onClick={() =>
-                    handlePillageSettlement(activeWarband.id, adjacentBesiegeableSettlement.id)
-                  }
-                >
-                  Pillage {adjacentBesiegeableSettlement.name}
-                </button>
-              );
-            })()}
-            {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
-              const expedition = activeWarband.expedition;
-              const selectedRaid = raidOptions.find((o) => o.settlementId === expeditionTargetId);
-              const raidTargetName = (id: string | undefined) =>
-                gameState.settlements.find((s) => s.id === id)?.name ?? "unknown";
-              const seaRange = humanFaction ? getExpeditionRange(humanFaction, gameState.season) : 0;
-              const nextRaidShip = humanFaction
-                ? nextExpeditionShipClass(humanFaction.unlockedShipClass)
-                : null;
-              const orderedExpedition = orderState.warbands.find((w) => w.id === activeWarband.id)?.expedition;
-              const seaIcedNow = isSeaIced(gameState);
-              return (
-                <div className="hud-expedition" data-testid="expedition-section">
-                  <div className="hud-section-label">Expedition</div>
-                  {expedition ? (
-                    <>
-                      <div className="hud-row" data-testid="expedition-status">
-                        <span>
-                          {expedition.kind === "RAID"
-                            ? `Raid on ${raidTargetName(expedition.targetSettlementId)}`
-                            : "Explore the coast"}{" "}
-                          (resolves at end of turn)
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="hud-btn-secondary"
-                        data-testid="cancel-expedition-btn"
-                        disabled={advancingTurn}
-                        onClick={() => handleCancelExpedition(activeWarband.id)}
-                      >
-                        Cancel expedition
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <div className="hud-muted">Sea range {seaRange} hexes (less in winter).</div>
-                      {raidOptions.length === 0 && humanFaction && (
-                        <div className="hud-muted" data-testid="raid-reach-hint">
-                          {nextRaidShip
-                            ? `No harbor hold in range. Research ${SCIENCE_SPECS[`SHIP_${nextRaidShip}` as ScienceId].label} to reach ${EXPEDITION_RANGE_BY_SHIP[nextRaidShip]} hexes.`
-                            : "No harbor hold in range. Your fleet has the longest reach."}
-                        </div>
-                      )}
-                      <select
-                        className="hud-select"
-                        data-testid="expedition-target-select"
-                        value={expeditionTargetId}
-                        disabled={advancingTurn || raidOptions.length === 0}
-                        onChange={(e) => setExpeditionTargetId(e.target.value)}
-                      >
-                        <option value="">
-                          {raidOptions.length > 0 ? "Choose a raid target" : "No raid target in range"}
-                        </option>
-                        {raidOptions.map((o) => (
-                          <option key={o.settlementId} value={o.settlementId}>
-                            {`${raidTargetName(o.settlementId)} · ${o.seaDistance} sea hex(es)`}
-                          </option>
-                        ))}
-                      </select>
-                      {selectedRaid && (
-                        <div className="hud-muted" data-testid="raid-hint">
-                          {`Expected loot ~${selectedRaid.lootEstimate} Silver · repel risk ${selectedRaid.repelPct}%`}
-                        </div>
-                      )}
-                      <div className="hud-chip-row">
-                        <button
-                          type="button"
-                          className="hud-btn-secondary"
-                          data-testid="start-raid-btn"
-                          disabled={advancingTurn || seaIcedNow || !selectedRaid || orderedExpedition !== undefined}
-                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
-                          onClick={() =>
-                            handleStartExpedition(activeWarband.id, "RAID", selectedRaid?.settlementId)
-                          }
-                        >
-                          Raid
-                        </button>
-                        <button
-                          type="button"
-                          className="hud-btn-secondary"
-                          data-testid="start-explore-btn"
-                          disabled={advancingTurn || seaIcedNow || orderedExpedition !== undefined}
-                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
-                          onClick={() => handleStartExpedition(activeWarband.id, "EXPLORE")}
-                        >
-                          Explore
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {seaIcedNow && (
-                    <div className="hud-muted" data-testid="sea-ice-notice">{SEA_ICE_REASON}</div>
-                  )}
-                  {!expedition && humanFaction && (() => {
-                    const preview =
-                      voyageDestination === ""
-                        ? null
-                        : {
-                            turns: computeVoyageDuration(voyageDestination, humanFaction.unlockedShipClass),
-                            lost: computeVoyageLostPct(
-                              activeWarband,
-                              voyageDestination,
-                              humanFaction.unlockedShipClass,
-                              gameState.season
-                            )
-                          };
-                    return (
-                      <>
-                        <div className="hud-section-label">Voyage</div>
-                        <select
-                          className="hud-select"
-                          data-testid="voyage-destination-select"
-                          value={voyageDestination}
-                          disabled={advancingTurn}
-                          onChange={(e) => setVoyageDestination(e.target.value as VoyageDestination | "")}
-                        >
-                          <option value="">Choose a destination</option>
-                          {VOYAGE_DESTINATIONS.map((d) => (
-                            <option key={d} value={d}>
-                              {VOYAGE_DESTINATION_SPECS[d].label}
-                            </option>
-                          ))}
-                        </select>
-                        {preview && (
-                          <div className="hud-muted" data-testid="voyage-hint">
-                            {`Back in ~${preview.turns} turns · loss risk ~${preview.lost}%`}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          className="hud-btn-secondary"
-                          data-testid="start-voyage-btn"
-                          disabled={advancingTurn || seaIcedNow || voyageDestination === ""}
-                          title={seaIcedNow ? SEA_ICE_REASON : undefined}
-                          onClick={() => {
-                            if (voyageDestination !== "") handleStartVoyage(activeWarband.id, voyageDestination);
-                          }}
-                        >
-                          Sail
-                        </button>
-                      </>
-                    );
-                  })()}
-                  {expeditionFeedback.message && (
-                    <div
-                      className={`hud-save-status ${expeditionFeedback.kind}`}
-                      data-testid="expedition-feedback"
-                    >
-                      {expeditionFeedback.message}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
         )}
 
         <div className="hud-section-label">Route Preview (Shift+Click)</div>
@@ -4842,91 +4971,6 @@ export function App() {
           ))}
         </div>
 
-        <button
-          type="button"
-          className="hud-btn-secondary"
-          data-testid="preview-rival-route-btn"
-          onClick={handlePreviewRouteToRival}
-        >
-          Plot Route to {hexMap.starts[1]?.name ?? "Rival Hold"}
-        </button>
-
-        {marchPlan && (
-          <div className="hud-march-plan" data-testid="march-plan">
-            <div className="hud-value" data-testid="march-plan-summary">
-              {activeWarband?.name} to ({targetTile?.q}, {targetTile?.r}) · {marchPlan.steps} steps ·{" "}
-              {(marchPlan.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ·{" "}
-              {marchPlan.turns === 1 ? "arrives this turn" : `${marchPlan.turns} turns`}
-            </div>
-            <div className="hud-chip-row">
-              <button
-                type="button"
-                className="hud-btn"
-                data-testid="march-warband-btn"
-                disabled={advancingTurn}
-                onClick={handleMarchSelected}
-              >
-                Confirm march
-              </button>
-              <button
-                type="button"
-                className="hud-chip"
-                data-testid="cancel-march-btn"
-                onClick={() => setTargetTile(null)}
-              >
-                Cancel (Esc)
-              </button>
-            </div>
-          </div>
-        )}
-
-        {marchOrder && orderWarband && orderPlan && (
-          <div className="hud-march-plan" data-testid="march-order">
-            <div className="hud-value">
-              March order: {orderWarband.name} to ({marchOrder.destination.q},{" "}
-              {marchOrder.destination.r}) ·{" "}
-              {orderPlan.turns === 1 ? "arrives this turn" : `arrives in ${orderPlan.turns} turns`}
-            </div>
-            <button
-              type="button"
-              className="hud-chip"
-              data-testid="cancel-march-order-btn"
-              onClick={() => setMarchOrder(null)}
-            >
-              Cancel order
-            </button>
-          </div>
-        )}
-
-        {moveFeedback && (
-          <div
-            className="hud-feedback-line"
-            data-testid="move-feedback"
-            role="status"
-            aria-live="polite"
-          >
-            {moveFeedback}
-          </div>
-        )}
-
-        <div className="hud-path-box" data-testid="path-summary">
-          {pathResult ? (
-            pathResult.found ? (
-              <>
-                Route: {pathResult.path.length - 1} steps ·{" "}
-                {(pathResult.totalCost / MOVE_COST_SCALE).toFixed(1)} MP ({pathResult.nodesExplored}{" "}
-                nodes)
-              </>
-            ) : (
-              <>
-                No valid {effectivePathModeLabel} route to ({targetTile?.q}, {targetTile?.r})
-              </>
-            )
-          ) : (
-            <>Select a warband, or Shift+Click a destination to preview the route</>
-          )}
-        </div>
-
         {hoveredTile && (
           <div className="hud-hover-line" data-testid="hover-hex">
             Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
@@ -4935,6 +4979,7 @@ export function App() {
               : `${hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}${hoveredTile.hasRoad ? " · Road" : ""}`}
           </div>
         )}
+        </SessionSection>
       </aside>
       )}
 

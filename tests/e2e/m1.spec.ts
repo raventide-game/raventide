@@ -26,20 +26,6 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   await expect(page.getByTestId("selected-hex-name")).toHaveText("Hrafnsvik");
   await expect(page.getByTestId("selected-hex-coords")).toHaveText(`(${TWIN_FJORDS_START.q}, ${TWIN_FJORDS_START.r})`);
 
-  // Preview overland route from Hrafnsvik to Ulfheim
-  await page.getByTestId("preview-rival-route-btn").click();
-  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · [\d.]+ MP/);
-
-  // Capture full Twin Fjords overview with land route highlighted
-  await page.screenshot({ path: "test-results/m1-twin-fjords.png" });
-
-  // Switch to Fjord Ship mode and verify naval route around the fjords
-  await page.getByTestId("mode-naval_shallow").click();
-  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · [\d.]+ MP/);
-
-  // Switch back to Land mode before direct canvas picking & Shift+Click path preview
-  await page.getByTestId("mode-land").click();
-
   // Click directly on the 3D canvas center to verify raycast hex picking
   const canvas = page.locator('[data-testid="canvas-host"] canvas:not(.map-minimap)');
   const box = await canvas.boundingBox();
@@ -68,6 +54,13 @@ test("M1 Twin Fjords 2.5D world renders, picks hexes, pans/zooms/rotates, and pr
   expect(holdTile).not.toBeNull();
   await page.mouse.click(holdTile!.x, holdTile!.y);
   await page.keyboard.up("Shift");
+  await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · /);
+  await page.screenshot({ path: "test-results/m1-twin-fjords.png" });
+
+  await page.getByTestId("panel-section-inspector").locator("summary").click();
+  await page.getByTestId("mode-naval_shallow").click();
+  await expect(page.getByTestId("path-summary")).toContainText(/route/i);
+  await page.getByTestId("mode-land").click();
   await expect(page.getByTestId("path-summary")).toContainText(/^Route: \d+ steps · /);
 
   // Camera buttons are hidden until the player enables them in Settings

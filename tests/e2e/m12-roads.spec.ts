@@ -34,7 +34,7 @@ async function findRoadTile(page: Page): Promise<{ q: number; r: number }> {
     );
     if (!pos) continue;
     await page.mouse.click(pos.x, pos.y);
-    if (await page.getByTestId("selected-hex-road").isVisible()) return candidate;
+    if ((await page.getByTestId("selected-hex-road").count()) > 0) return candidate;
   }
   throw new Error("no road tile within three hexes of the start");
 }

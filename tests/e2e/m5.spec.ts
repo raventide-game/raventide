@@ -36,10 +36,12 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
   const hirdReg1 = page.getByTestId("warband-regiment-clan-bjorn-hird-r1");
-  await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 0");
-  const initialCrMatch = ((await hirdReg1.textContent()) ?? "").match(/Combat rating (\d+)/);
+  await expect(hirdReg1).toContainText("Rank 1 · 0/100 XP");
+  await hirdReg1.locator("[tabindex]").focus();
+  const initialCrMatch = ((await page.getByRole("tooltip").textContent()) ?? "").match(/Combat rating (\d+)/);
   expect(initialCrMatch).not.toBeNull();
   const initialHirdCr = Number(initialCrMatch![1]);
+  await hirdReg1.locator("[tabindex]").blur();
 
   // Select Clan Bjorn Scouts and enable Field Drill
   await page.getByTestId("warband-btn-clan-bjorn-scout").click();
@@ -80,7 +82,7 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   await expect(page.getByTestId("treasury-research")).toContainText("36 +4/t");
 
   // Drilling Scouts gained 60 XP (3 seasons x 20 XP) and remain locked at 0.0 MP
-  await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("60/850 XP");
+  await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("Rank 1 · 60/100 XP");
   await expect(page.getByTestId("warband-mp")).toContainText("0.0 /");
 
   // Verify Workshop Mastery badge (M1, 30/400 XP) in Settlement Drawer & queue Runestone
@@ -243,8 +245,9 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
   // Verify Hird regiment gear tier updated to T1 and Combat Rating increased
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
-  await expect(hirdReg1).toContainText("Rank 1 · 0/850 XP · Gear tier 1");
-  const upgradedCrMatch = ((await hirdReg1.textContent()) ?? "").match(/Combat rating (\d+)/);
+  await hirdReg1.locator("[tabindex]").focus();
+  await expect(page.getByRole("tooltip")).toContainText("Gear tier 1");
+  const upgradedCrMatch = ((await page.getByRole("tooltip").textContent()) ?? "").match(/Combat rating (\d+)/);
   expect(upgradedCrMatch).not.toBeNull();
   expect(Number(upgradedCrMatch![1])).toBeGreaterThan(initialHirdCr);
 
@@ -295,9 +298,10 @@ test("M5 Dual Progression Trees (Tradition & Craft/Science), Gear Tiers, Field D
     await page.getByTestId("warband-btn-clan-bjorn-scout").click();
     await expect(page.getByTestId("toggle-drill-btn")).toContainText("Field Drill: On");
     await expect(page.getByTestId("warband-status")).toHaveText("Field Drilling (Locked)");
-    await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText("Gear tier 1");
+    await page.getByTestId("warband-regiment-clan-bjorn-scout-r1").locator("[tabindex]").focus();
+    await expect(page.getByRole("tooltip")).toContainText("Gear tier 1");
     await expect(page.getByTestId("warband-regiment-clan-bjorn-scout-r1")).toContainText(
-      "110/850 XP"
+      "Rank 2 · 10/150 XP"
     );
 
     await openBandPanel(page, "holds");

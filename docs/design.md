@@ -27,11 +27,17 @@ This document describes the game rules and the architecture. Keep it in line wit
   - **Autumn**: Harvest stockpiled into settlement Granaries.
   - **Winter**: Attrition outside friendly settlements, higher food burn, reduced march speed, acute siege starvation pressure. The event log shows one attrition event per faction and turn, with the total men lost and the warband count.
 - **Controls and March Orders**:
-  - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan and moves the cursor back to the warband. Escape without a plan removes the cursor. Without a cursor, arrow keys pan the camera.
+  - **Keyboard cursor**: with a warband selected, arrow keys move a cursor hex. The Hex Inspector follows the cursor. Open the Hex Inspector section to read it. Enter plans a route to the cursor hex. Enter again or the Confirm button commits the march. Escape cancels the plan and moves the cursor back to the warband. Escape without a plan removes the cursor. Without a cursor, arrow keys pan the camera.
     - The key handler is on the browser window (`renderer/worldScene.ts`). The map does not need focus. The handler ignores keys while a text field has focus.
     - Enter or Space on a focused button activates the button, not the cursor. An arrow step removes the focus from a button, so Enter after the step plans the route.
   - **March planning**: a tap or click on a highlighted hex, a right-click, or Enter plans a route first. On touch, tap Confirm to send the march. The plan shows the steps, total MP and number of turns. A route that needs more MP than one turn becomes a march order. The order continues at the start of each later turn until the warband arrives, its path is blocked, or the player cancels it or plans a new march. Single-player saves and auto-saves keep the active order. A loaded order stays only if its warband still exists and belongs to the player. A new game clears the order.
   - **Route Preview**: Shift+Click on a hex plans a route without selecting a march.
+- **Right Panel**: the panel shows the selected warband or hex.
+  - The warband name, movement and status always show.
+  - The sections *Units*, *Actions* and *Orders* are open at first. The sections *Split / Exchange*, *Details* and *Hex Inspector* are closed at first.
+  - Click a section title to open or close it. The browser remembers the choice for the session.
+  - Each regiment row shows its men and its XP inside the current rank, for example `Rank 2 · 12/150 XP`. A regiment at the top rank shows `Max rank`. Hover or focus the row to read all values.
+  - Each attack, siege, pillage, raid and unite button names its target. Hover or focus the button to mark the target on the map.
 - **Top Band**: the band stays at the top of the screen during a match.
   - *Resource chips* show Timber, Iron, Stone, Silver, thralls, Renown, victory progress and research. If the screen is 1320 px wide or less, one chip replaces the victory and research chips. With a mouse, hover or focus opens the chip tooltip. On touch, a tap toggles it. Click, Enter or Space toggles the tooltip. Escape closes an open tooltip and does not reach the map. Each chip has a description for screen readers. The victory chip shows the renown and the renown target. If Saga of Renown is off, it shows only the renown. If no victory path is on, the victory tooltip and description say so.
   - *Buttons* open Save / Load, Army, Holds, Progression, Faith, Diplomacy and Settings. Undo and End turn are also in the band. If the screen is 1280 px wide or more, each button shows a text label. On smaller screens, the buttons show icons only. If the screen is 780 px to 1279 px wide, the band has two rows: chips and buttons, then turn and End turn. The tooltip and the accessible name always give the full name, for example the chosen faith.
@@ -235,13 +241,15 @@ This document describes the game rules and the architecture. Keep it in line wit
   - *Split* moves the selected regiments into a new warband on an adjacent land tile. Pick the tile with one of the six direction buttons. At least one regiment stays. The commander stays with the old warband.
   - The split tile must be free. An own warband on the tile blocks the split: use *Transfer* instead. A foreign settlement also blocks the split.
   - The engine never picks a tile, so units hidden by fog cannot change the result. If another warband reaches the chosen tile earlier in the same turn batch, it blocks the split, like a move.
+  - Open *Split / Exchange* to show the regiment checkboxes.
+  - *Unite* moves all regiments of the selected warband into an own warband on the same or an adjacent tile. It follows the rules for *Transfer*. The button shows the reason if the two warbands cannot unite.
   - *Transfer* moves the selected regiments to an own warband on the same or an adjacent tile. The target holds at most `8` regiments. If no regiment stays, the old warband merges into the target.
   - A merge is not possible if both warbands have a commander.
   - A split or a transfer to an adjacent tile costs the MP of that step. Without enough MP, the regiments cannot move.
   - The receiving warband keeps the lower of its own MP and the MP that the moving regiments have left after the step.
   - Warbands that are embarked, on a voyage, in *Field Drill*, or besieging cannot reorganise.
-  - A split cannot be undone, like a move. A transfer is undoable until End Turn.
-  - In a multiplayer turn, splits and transfers resolve before moves.
+  - A split cannot be undone, like a move. A transfer and a unite are undoable until End Turn.
+  - In a multiplayer turn, splits, transfers and unites resolve before moves.
 - **Land Pillage**: A landed warband adjacent to an enemy settlement can pillage it. A settlement cannot be pillaged again for `6` turns.
 - **Voyages**: An embarked warband beside a friendly hold with a harbour can sail off the map.
   - Start a voyage from the warband panel. Provisions cost `20` food from the hold and `30` Silver.

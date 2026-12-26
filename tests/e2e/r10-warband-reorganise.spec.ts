@@ -5,6 +5,7 @@ test("regiments split off a warband and merge back into it", async ({ page }) =>
   await startDefaultGame(page);
   await openBandPanel(page, "army");
   await page.getByTestId("warband-btn-clan-bjorn-hird").click();
+  await page.getByTestId("panel-section-exchange").locator("summary").click();
   await expect(page.getByTestId("warband-reorganise")).toBeVisible();
 
   await expect(page.locator("[data-testid^='split-dir-']:enabled")).toHaveCount(0);

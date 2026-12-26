@@ -47,7 +47,7 @@ test("M8 Full Map Suite, Procedural Generator, Map Editor JSON Round-Trip & Live
   await expect(page.getByTestId("webgl-status")).toHaveText("ready");
   await openBandPanel(page, "army");
   await page.locator('[data-testid^="warband-btn-"]').first().click();
-  await expect(page.getByTestId("preview-rival-route-btn")).toContainText("Plot Route to Gotland");
+  await expect(page.getByTestId("warband-panel")).toBeVisible();
 
   // 2. Open New Game -> Procedural Realm tab, generate & launch a seeded realm
   await openNewGameFromBand(page);

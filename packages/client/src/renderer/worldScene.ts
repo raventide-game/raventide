@@ -75,6 +75,8 @@ export interface WorldSceneOptions extends WorldSceneCallbacks {
 
 export interface WorldSceneHandle {
   selectHex(coord: AxialCoord | null): void;
+  setTargetHighlight(coord: AxialCoord | null): void;
+  getTargetHighlight(): AxialCoord | null;
   setPathPreview(path: readonly AxialCoord[]): void;
   setKeyboardCursor(coord: AxialCoord | null): void;
   getKeyboardCursor(): AxialCoord | null;
@@ -443,6 +445,11 @@ export function mountWorldScene(
     track(cursorRing.material);
     scene.add(cursorRing.mesh);
     let keyboardCursor: AxialCoord | null = null;
+    const targetRing = createConformingHexRing(0xff5a36, 0.95, 6, 1.1);
+    track(targetRing.geometry);
+    track(targetRing.material);
+    scene.add(targetRing.mesh);
+    let targetHighlight: AxialCoord | null = null;
     const setKeyboardCursorState = (coord: AxialCoord | null): void => {
       keyboardCursor = coord ? { q: coord.q, r: coord.r } : null;
       cursorOutline.updateForCoord(keyboardCursor, field, isCoordUnexplored(keyboardCursor));
@@ -1151,6 +1158,14 @@ export function mountWorldScene(
       },
       getKeyboardCursor(): AxialCoord | null {
         return keyboardCursor ? { q: keyboardCursor.q, r: keyboardCursor.r } : null;
+      },
+      setTargetHighlight(coord: AxialCoord | null): void {
+        targetHighlight = coord ? { q: coord.q, r: coord.r } : null;
+        targetRing.updateForCoord(targetHighlight, field, isCoordUnexplored(targetHighlight));
+        wakeRenderLoop();
+      },
+      getTargetHighlight(): AxialCoord | null {
+        return targetHighlight;
       },
       setPathPreview(path: readonly AxialCoord[]): void {
         if (disposed) return;

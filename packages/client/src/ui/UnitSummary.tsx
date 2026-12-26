@@ -1,3 +1,4 @@
+import { describeRankProgress } from "@raventide/engine";
 import { FactionBadge } from "./FactionBadge";
 import type { RegimentStats, SettlementStats, WarbandStats } from "./summaries";
 
@@ -7,7 +8,7 @@ export function RegimentSummary({ summary }: { summary: RegimentStats }) {
       {summary.label} {summary.count}/{summary.maxCount}
       {summary.rank !== null && summary.xp !== null && summary.gearTier !== null && summary.combatRating !== null && (
         <>
-          {" "}· Rank {summary.rank} · {summary.xp} XP · Gear tier {summary.gearTier} · Combat rating {summary.combatRating}
+          {" "}· {describeRankProgress(summary.xp).label} · Gear tier {summary.gearTier} · Combat rating {summary.combatRating}
         </>
       )}
     </span>
