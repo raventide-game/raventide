@@ -71,7 +71,6 @@ import {
 import {
   computeLordDerivedStats,
   getLordLevelForXp,
-  getLordLinePoints,
   getLordTotalSpentPoints,
   LORD_ARCHETYPE_SPECS,
   LORD_SKILL_SPECS,
@@ -542,7 +541,7 @@ function isValidCommander(value: unknown): boolean {
   }
   if (!isSafeInt(value.level) || value.level < 1 || value.level > MAX_LORD_LEVEL) return false;
   if (!isSafeInt(value.xp) || value.xp < 0 || value.xp > MAX_LORD_XP) return false;
-  if (value.level < getLordLevelForXp(value.xp)) return false;
+  if (value.level !== getLordLevelForXp(value.xp)) return false;
   if (!isSafeInt(value.skillPoints) || value.skillPoints < 0 || value.skillPoints > MAX_LORD_LEVEL) {
     return false;
   }
@@ -555,13 +554,22 @@ function isValidCommander(value: unknown): boolean {
   }
   const typedSkills = skills as Readonly<Partial<Record<LordSkillId, number>>>;
   const spent = getLordTotalSpentPoints({ skills: typedSkills });
-  if (spent + value.skillPoints > value.level) return false;
+  if (spent + value.skillPoints !== value.level) return false;
   for (const [k, v] of Object.entries(typedSkills)) {
     if (!v) continue;
     const spec = LORD_SKILL_SPECS[k as LordSkillId];
-    const otherLinePoints = getLordLinePoints({ skills: typedSkills }, spec.line) - v;
-    if (spec.requiredLinePoints > 0 && otherLinePoints < spec.requiredLinePoints) {
-      return false;
+    if (spec.requiredLinePoints > 0) {
+      let lowerTierPoints = 0;
+      for (const [ok, ov] of Object.entries(typedSkills)) {
+        if (!ov) continue;
+        const otherSpec = LORD_SKILL_SPECS[ok as LordSkillId];
+        if (otherSpec.line === spec.line && otherSpec.tier < spec.tier) {
+          lowerTierPoints += ov;
+        }
+      }
+      if (lowerTierPoints < spec.requiredLinePoints) {
+        return false;
+      }
     }
   }
   const expected = computeLordDerivedStats(value.archetype as LordArchetype, typedSkills);
@@ -635,7 +643,10 @@ function isValidWarband(value: unknown, turn?: number): boolean {
   if (value.stance !== undefined && (typeof value.stance !== "string" || !Object.hasOwn(WARBAND_STANCE_SPECS, value.stance))) {
     return false;
   }
-  if (value.fieldDrill && value.remainingMp !== 0) return false;
+  const effectiveStance = (value.stance as Warband["stance"] | undefined) ?? (value.fieldDrill ? "FIELD_DRILL" : "MARCH");
+  if (value.fieldDrill !== (effectiveStance === "FIELD_DRILL")) return false;
+  if (effectiveStance === "FIELD_DRILL" && value.remainingMp !== 0) return false;
+  if (value.embarked && effectiveStance !== "MARCH") return false;
   if (!isValidWarbandRecruitments(value.recruitments, (value.regiments as Regiment[]).length, turn ?? Number.MAX_SAFE_INTEGER)) {
     return false;
   }
@@ -654,7 +665,13 @@ function isValidVoyage(value: unknown): boolean {
   if (duration < 1 || duration > VOYAGE_MAX_TURNS) return false;
   if (!isValidWarband(value.warband)) return false;
   const warband = value.warband as Warband;
-  return warband.embarked && warband.expedition === undefined && !warband.fieldDrill;
+  return (
+    warband.embarked &&
+    warband.expedition === undefined &&
+    !warband.fieldDrill &&
+    (warband.stance === undefined || warband.stance === "MARCH") &&
+    (warband.recruitments === undefined || warband.recruitments.length === 0)
+  );
 }
 
 function isValidExpedition(value: unknown): boolean {
@@ -1076,7 +1093,10 @@ export function isValidGameState(state: unknown): state is GameState {
       if (target !== undefined && !settlementById.has(target)) return false;
     }
     if (w.recruitments && w.recruitments.length > 0) {
-      if (!w.commander || w.embarked) return false;
+      const wStance = w.stance ?? (w.fieldDrill ? "FIELD_DRILL" : "MARCH");
+      if (!w.commander || w.embarked || w.expedition !== undefined || !WARBAND_STANCE_SPECS[wStance].canRecruit) {
+        return false;
+      }
       for (const order of w.recruitments) {
         const supply = settlementById.get(order.settlementId);
         if (!supply || supply.factionId !== w.factionId) return false;
@@ -1145,7 +1165,17 @@ export function isValidGameState(state: unknown): state is GameState {
     if (besiegerWarband.factionId !== siege.besiegerFactionId) return false;
     if (besiegerWarband.embarked) return false;
     if (besiegerWarband.fieldDrill) return false;
+    const besiegerStance = besiegerWarband.stance ?? "MARCH";
+    if (!WARBAND_STANCE_SPECS[besiegerStance].canAttack) return false;
+    if (besiegerWarband.recruitments && besiegerWarband.recruitments.length > 0) return false;
     if (hexDistance(besiegerWarband.coord, targetSettlement.coord) !== 1) return false;
+  }
+  for (const w of state.warbands as Warband[]) {
+    if (!w.recruitments || w.recruitments.length === 0) continue;
+    if (besiegingWarbandIds.has(w.id)) return false;
+    for (const order of w.recruitments) {
+      if (besiegedSettlementIds.has(order.settlementId)) return false;
+    }
   }
 
   if (!isPlainObject(state.ownedSettlements)) return false;

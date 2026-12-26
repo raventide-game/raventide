@@ -16,6 +16,7 @@ import { queueDilemma } from "./dilemmas.js";
 import { applyPillageLoot, computePillageBaseLoot, type Settlement } from "./economy.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
 import { computeFactionRaidLootBonusPct } from "./progression.js";
+import { awardLordXp, computeLordRaidLootBonusPct, LORD_XP_AWARDS } from "./lords.js";
 import { computeIntrinsicGarrisonBase, type SiegeState } from "./siege.js";
 import {
   computeWarbandObserver,
@@ -203,7 +204,9 @@ function findRaidOption(
       : Math.min(10, settlement.food),
     lootCap: Math.floor(
       ((victim ? computePillageBaseLoot(settlement) + 10 : 10) *
-        (100 + (raider ? computeFactionRaidLootBonusPct(raider) : 0))) /
+        (100 +
+          (raider ? computeFactionRaidLootBonusPct(raider) : 0) +
+          computeLordRaidLootBonusPct(warband.commander))) /
         100
     )
   };
@@ -366,6 +369,7 @@ export function resolveExpeditionsForTurn(input: {
         continue;
       }
       const victim = factionMap.get(victimId);
+      const prevLevel = landed.commander?.level ?? 0;
       const result = applyPillageLoot(input.turn, factionMap.get(faction.id)!, landed, settlement, victim);
       factionMap.set(faction.id, result.faction);
       if (result.victimFaction) {
@@ -373,6 +377,15 @@ export function resolveExpeditionsForTurn(input: {
       }
       settlements[target] = result.settlement;
       warbands[i] = withoutExpedition({ ...result.warband, coord: option.landing, embarked: true });
+      if (result.warband.commander && result.warband.commander.level > prevLevel) {
+        const gained = result.warband.commander.level - prevLevel;
+        events.push({
+          turn: input.turn,
+          kind: "LORD_LEVELED_UP",
+          factionId: faction.id,
+          message: `${result.warband.commander.name} reached Level ${result.warband.commander.level} (+${gained} skill ${gained === 1 ? "point" : "points"})`
+        });
+      }
       const rolledThralls = RAID_THRALLS_RANGE.min + rng.nextInt(RAID_THRALLS_RANGE.max - RAID_THRALLS_RANGE.min + 1);
       const capitalIndex = settlements.findIndex((s) => s.factionId === faction.id && s.isCapital);
       const thralls = capitalIndex === -1 ? 0 : rolledThralls;
@@ -443,6 +456,18 @@ export function resolveExpeditionsForTurn(input: {
         kind: "EXPEDITION_RESOLVED",
         message: `${warband.name} sailed the coast and found nothing of note`
       });
+    }
+    if (moved.commander) {
+      const awarded = awardLordXp(moved.commander, LORD_XP_AWARDS.EXPEDITION_OR_VOYAGE);
+      moved = { ...moved, commander: awarded.lord };
+      if (awarded.levelsGained > 0) {
+        events.push({
+          turn: input.turn,
+          kind: "LORD_LEVELED_UP",
+          factionId: faction.id,
+          message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+        });
+      }
     }
     warbands[i] = withoutExpedition(moved);
   }

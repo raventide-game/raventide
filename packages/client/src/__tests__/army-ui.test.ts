@@ -6,6 +6,7 @@ import { ArmyBar } from "../ui/ArmyBar.js";
 import { ArmyRecruitPanel } from "../ui/ArmyRecruitPanel.js";
 import { LordSkillTreeModal } from "../ui/LordSkillTreeModal.js";
 import { RecruitLordPanel } from "../ui/RecruitLordPanel.js";
+import { buildTurnReportLines } from "../ui/turnReportLines.js";
 
 const HOLD = {
   id: "hold-1",
@@ -128,5 +129,62 @@ describe("Total War Army View & Lord Skill Tree UI", () => {
     expect(html).toContain('data-testid="recruit-lord-SHIELDMAIDEN_CAPTAIN"');
     expect(html).toContain('data-testid="recruit-lord-SEIDR_SKALD"');
     expect(html).toContain('data-testid="recruit-lord-RAIDER_CAPTAIN"');
+  });
+
+  it("shows replenishment status, Vanguard badge, family filters, active Lord bonuses, and LORD_LEVELED_UP in turn report", () => {
+    const barHtml = renderToStaticMarkup(
+      createElement(ArmyBar, {
+        warband: WARBAND,
+        supplyingSettlements: [HOLD],
+        treasury: TREASURY,
+        season: "Summer",
+        currentTurn: 4,
+        isBesieging: false,
+        recruitOpen: true,
+        statusMessage: { kind: "ok", message: "Stance updated" },
+        onToggleRecruit: () => {},
+        onOpenLordSkills: () => {},
+        onRecruit: () => {},
+        onCancelRecruitment: () => {},
+        onSetStance: () => {},
+        onDisbandRegiment: () => {},
+        onAppointLord: () => {}
+      })
+    );
+    expect(barHtml).toContain("Replenish +12%/t");
+    expect(barHtml).toContain("army-card-vanguard");
+    expect(barHtml).toContain('data-testid="army-status-toast"');
+    expect(barHtml).toContain('data-testid="recruit-filter-MOUNTED"');
+    expect(barHtml).toContain('data-testid="recruit-available-only"');
+
+    // Tier-gate lock message must stay visible even when Lord has 0 unspent skill points
+    const zeroSpLord = {
+      ...createLord("lord-2", "Ragnar", "RAIDER_CAPTAIN"),
+      skillPoints: 0
+    };
+    const treeHtml = renderToStaticMarkup(
+      createElement(LordSkillTreeModal, {
+        lord: zeroSpLord,
+        warbandName: WARBAND.name,
+        onUnlockSkill: () => {},
+        onClose: () => {}
+      })
+    );
+    expect(treeHtml).toContain('data-testid="lord-active-bonuses"');
+    expect(treeHtml).toContain("Requires 2 pts in Campaign &amp; Logistics (0/2)");
+
+    const lines = buildTurnReportLines(
+      { timber: 10, iron: 10, stone: 10, silver: 10 },
+      { timber: 10, iron: 10, stone: 10, silver: 10 },
+      [
+        {
+          kind: "LORD_LEVELED_UP",
+          factionId: "clan-bjorn",
+          message: "Jarl Sigurd reached Level 2 (+1 skill point)"
+        }
+      ],
+      "clan-bjorn"
+    );
+    expect(lines.some((l) => l.includes("Jarl Sigurd reached Level 2"))).toBe(true);
   });
 });

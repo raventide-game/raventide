@@ -1770,6 +1770,47 @@ export function cancelWarbandRecruitment(
   };
 }
 
+export function refundAllWarbandRecruitments(
+  faction: FactionState,
+  warband: Warband,
+  settlements: Settlement[],
+  turn: number,
+  events: TurnEvent[]
+): FactionState {
+  const orders = warband.recruitments ?? [];
+  if (orders.length === 0) return faction;
+  let nextFaction = faction;
+  for (const order of orders) {
+    const fullRefund = order.startedTurn === turn;
+    const share = (amount: number): number => (fullRefund ? amount : Math.floor(amount / 2));
+    nextFaction = {
+      ...nextFaction,
+      treasury: addResources(nextFaction.treasury, {
+        timber: 0,
+        iron: share(order.costPaid.iron),
+        stone: 0,
+        silver: share(order.costPaid.silver)
+      })
+    };
+    const sIdx = settlements.findIndex((s) => s.id === order.settlementId);
+    const supply = sIdx >= 0 ? settlements[sIdx] : undefined;
+    if (supply && supply.factionId === warband.factionId) {
+      settlements[sIdx] = {
+        ...supply,
+        karls: supply.karls + share(order.costPaid.karls),
+        food: supply.food + share(order.costPaid.food)
+      };
+    }
+    events.push({
+      turn,
+      kind: "RECRUITMENT_CANCELLED",
+      factionId: warband.factionId,
+      message: `${warband.name} cancelled recruiting ${REGIMENT_SPECS[order.regimentKind].label} (${fullRefund ? "full refund" : "50% refunded"})`
+    });
+  }
+  return nextFaction;
+}
+
 export function cancelInvalidWarbandRecruitments(
   faction: FactionState,
   warband: Warband,
@@ -2334,23 +2375,24 @@ export function resolveRecruitmentForTurn(
       continue;
     }
 
-    const firstSupply = nextSettlements.find((s) => s.id === activeOrders[0]!.settlementId);
-    let budget = getWarbandRecruitQuarterTurnsPerTurn(cleaned.warband, firstSupply);
+    let usedQuarterTurns = 0;
     const remainingOrders: WarbandRecruitmentOrder[] = [];
     const regiments = [...cleaned.warband.regiments];
 
     for (const order of activeOrders) {
+      const supply = nextSettlements.find((s) => s.id === order.settlementId);
+      const orderCap = getWarbandRecruitQuarterTurnsPerTurn(cleaned.warband, supply);
+      const budget = Math.max(0, orderCap - usedQuarterTurns);
       if (budget <= 0 || regiments.length >= MAX_REGIMENTS_PER_WARBAND) {
         remainingOrders.push(order);
         continue;
       }
       const spent = Math.min(budget, order.quarterTurnsLeft);
-      budget -= spent;
+      usedQuarterTurns += spent;
       if (order.quarterTurnsLeft > spent) {
         remainingOrders.push({ ...order, quarterTurnsLeft: order.quarterTurnsLeft - spent });
         continue;
       }
-      const supply = nextSettlements.find((s) => s.id === order.settlementId);
       const spec = REGIMENT_RECRUIT_SPECS[order.regimentKind];
       const regSpec = REGIMENT_SPECS[order.regimentKind];
       const trainedAt =
@@ -2673,17 +2715,32 @@ export function resolveEconomyAndSeasonTurn(
   }
 
   // Deduct army upkeep for evolved/elite regiments (Tier I levies have 0 upkeep)
+  const bankruptFactions = new Set<FactionId>();
   for (const wb of warbands) {
     const wbFaction = factionMap.get(wb.factionId);
     if (!wbFaction) continue;
     const upkeep = computeWarbandUpkeepSilver(wb);
     if (upkeep > 0) {
+      if (wbFaction.treasury.silver < upkeep) {
+        bankruptFactions.add(wbFaction.id);
+      }
       factionMap.set(wbFaction.id, {
         ...wbFaction,
         treasury: {
           ...wbFaction.treasury,
           silver: Math.max(0, wbFaction.treasury.silver - upkeep)
         }
+      });
+    }
+  }
+  for (const fId of bankruptFactions) {
+    const f = factionMap.get(fId);
+    if (f) {
+      events.push({
+        turn,
+        kind: "TRAINING_HALTED",
+        factionId: fId,
+        message: `${f.name} ran out of silver for elite army upkeep — replenishment halted and unpaid elites suffer desertion`
       });
     }
   }
@@ -2695,8 +2752,15 @@ export function resolveEconomyAndSeasonTurn(
 
   for (const wb of warbands) {
     const wbFaction = factionMap.get(wb.factionId);
+    const isBankrupt = bankruptFactions.has(wb.factionId);
     const stance = getWarbandStance(wb);
     const stanceSpec = WARBAND_STANCE_SPECS[stance];
+    const standingOnBesiegedHold = nextSettlements.some(
+      (s) =>
+        (siegesBySettlement?.has(s.id) ?? false) &&
+        s.coord.q === wb.coord.q &&
+        s.coord.r === wb.coord.r
+    );
     const nearbyFriendlyHold = nextSettlements.find(
       (s) =>
         s.factionId === wb.factionId &&
@@ -2736,9 +2800,19 @@ export function resolveEconomyAndSeasonTurn(
       }
     }
 
-    // Casualty replenishment when near a friendly unbesieged hold (not exposed in winter!) or in ENCAMP stance
+    if (isBankrupt) {
+      nextRegiments = nextRegiments.map((reg) => {
+        if (REGIMENT_SPECS[reg.kind].upkeepSilver <= 0 || reg.count <= 10) return reg;
+        const desertion = Math.max(1, Math.floor((reg.count * 5) / 100));
+        return { ...reg, count: Math.max(10, reg.count - desertion) };
+      });
+    }
+
+    // Casualty replenishment when near a friendly unbesieged hold (not exposed in winter!) or in ENCAMP stance (never when besieged or bankrupt)
     const canReplenish =
+      !isBankrupt &&
       !wb.embarked &&
+      !standingOnBesiegedHold &&
       stance !== "FORCED_MARCH" &&
       (stance === "ENCAMP" ||
         (nearbyFriendlyHold !== undefined &&

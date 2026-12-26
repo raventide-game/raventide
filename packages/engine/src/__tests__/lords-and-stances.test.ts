@@ -9,6 +9,8 @@ import {
   createInitialState,
   HexMap,
   hexDistance,
+  hexNeighbors,
+  isLandPassable,
   isValidGameState,
   LORD_ARCHETYPE_SPECS,
   LORD_RECRUIT_COST,
@@ -308,5 +310,154 @@ describe("Lords, skill trees, stances, replenishment, and upkeep", () => {
     expect(
       reveal({ type: "DISBAND_REGIMENT", factionId: BJORN, warbandId: HIRD, regimentId: "r1" })
     ).not.toBeNull();
+  });
+
+  it("blocks stance-dancing MP exploits, enforces Encamp 50% MP from any stance, and prevents split stance bypass", () => {
+    const base = newState();
+    const hird0 = wb(base, HIRD);
+    const startMp = hird0.remainingMp;
+
+    // MARCH -> FORCED_MARCH -> MARCH -> FORCED_MARCH must conserve exact MP (zero infinite MP)
+    const fm1 = apply(base, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "FORCED_MARCH" });
+    const fmMp1 = wb(fm1, HIRD).remainingMp;
+    expect(fmMp1).toBeGreaterThan(startMp);
+    const backMarch = apply(fm1, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "MARCH" });
+    expect(wb(backMarch, HIRD).remainingMp).toBe(startMp);
+    const fm2 = apply(backMarch, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "FORCED_MARCH" });
+    expect(wb(fm2, HIRD).remainingMp).toBe(fmMp1);
+
+    // Exhausted warband (0 MP) cannot enter FORCED_MARCH, AMBUSH, or ENCAMP
+    const zeroMp: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) => (w.id === HIRD ? { ...w, remainingMp: 0 } : w))
+    };
+    expect(() =>
+      apply(zeroMp, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "FORCED_MARCH" })
+    ).toThrow();
+    expect(() =>
+      apply(zeroMp, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "AMBUSH" })
+    ).toThrow();
+    expect(() =>
+      apply(zeroMp, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "ENCAMP" })
+    ).toThrow();
+
+    // AMBUSH with <50% MP cannot switch into ENCAMP
+    const lowAmbush: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === HIRD ? { ...w, stance: "AMBUSH", remainingMp: 5 } : w
+      )
+    };
+    expect(() =>
+      apply(lowAmbush, { type: "SET_WARBAND_STANCE", factionId: BJORN, warbandId: HIRD, stance: "ENCAMP" })
+    ).toThrow(/50%/);
+
+    // Splitting from FORCED_MARCH preserves FORCED_MARCH stance on the new warband
+    const adjLand = hexNeighbors(hird0.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile) && !fm1.warbands.some((w) => hexDistance(w.coord, c) === 0);
+    })!;
+    const split = apply(fm1, {
+      type: "SPLIT_WARBAND",
+      factionId: BJORN,
+      warbandId: HIRD,
+      regimentIds: [hird0.regiments[1]!.id],
+      to: adjLand
+    });
+    const newBand = split.warbands.find((w) => w.factionId === BJORN && w.id !== HIRD)!;
+    expect(newBand.stance).toBe("FORCED_MARCH");
+  });
+
+  it("orders multi-tier UNLOCK_LORD_SKILL commands by tier in applyTurnBatch and enforces strict save validation", () => {
+    const base = newState();
+    // Give Lord enough XP to reach Level 4 (360 XP -> 4 SP total)
+    const leveled: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === HIRD && w.commander
+          ? { ...w, commander: { ...w.commander, xp: 360, level: 4, skillPoints: 4 } }
+          : w
+      )
+    };
+
+    // Submit Tier 2 BLUE_FIELD_MEDIC alongside Tier 1 BLUE_ROUTE_MARCHER x2 in same turn batch
+    // Alphabetically BLUE_FIELD_MEDIC < BLUE_ROUTE_MARCHER, so tier sorting must put Tier 1 first!
+    const batched = applyTurnBatch(
+      leveled,
+      {
+        turn: leveled.turn,
+        commands: [
+          { type: "UNLOCK_LORD_SKILL", factionId: BJORN, warbandId: HIRD, skillId: "BLUE_FIELD_MEDIC" },
+          { type: "UNLOCK_LORD_SKILL", factionId: BJORN, warbandId: HIRD, skillId: "BLUE_ROUTE_MARCHER" },
+          { type: "UNLOCK_LORD_SKILL", factionId: BJORN, warbandId: HIRD, skillId: "BLUE_MUSTER_MASTER" }
+        ]
+      },
+      twinFjords
+    );
+    const cmd = wb(batched.state, HIRD).commander!;
+    expect(cmd.skills.BLUE_ROUTE_MARCHER).toBe(1);
+    expect(cmd.skills.BLUE_MUSTER_MASTER).toBe(1);
+    expect(cmd.skills.BLUE_FIELD_MEDIC).toBe(1);
+
+    // Save validation rejects forged level/xp mismatch and forged Tier 2 without Tier 1
+    const forgedLevel: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === HIRD && w.commander
+          ? { ...w, commander: { ...w.commander, xp: 0, level: 10, skillPoints: 10 } }
+          : w
+      )
+    };
+    expect(isValidGameState(forgedLevel)).toBe(false);
+
+    const forgedTier2: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) =>
+        w.id === HIRD && w.commander
+          ? {
+              ...w,
+              commander: {
+                ...w.commander,
+                xp: 520,
+                level: 5,
+                skillPoints: 2,
+                skills: { BLUE_QUARTERMASTER: 3 }
+              }
+            }
+          : w
+      )
+    };
+    expect(isValidGameState(forgedTier2)).toBe(false);
+  });
+
+  it("wires FORCED_MARCH exhaustion, ENCAMP fortifications, and AMBUSH stance into field battles", () => {
+    const base = newState();
+    const hird = wb(base, HIRD);
+    const enemy = base.warbands.find((w) => w.factionId !== BJORN)!;
+    const adjLand = hexNeighbors(hird.coord).find((c) => {
+      const tile = twinFjords.getTile(c);
+      return tile !== undefined && isLandPassable(tile);
+    })!;
+    const setup: GameState = {
+      ...base,
+      warbands: base.warbands.map((w) => {
+        if (w.id === HIRD) return { ...w, stance: "AMBUSH" };
+        if (w.id === enemy.id) return { ...w, coord: adjLand, embarked: false, stance: "FORCED_MARCH" };
+        return w;
+      })
+    };
+    const input = buildWarbandBattleInput(setup, HIRD, enemy.id, twinFjords);
+    expect(input.defenderExhausted).toBe(true);
+    expect(input.attackerAmbushStance).toBe(true);
+    expect(input.attackerDoctrine).toBe("FOREST_AMBUSH");
+
+    const encampedSetup: GameState = {
+      ...setup,
+      warbands: setup.warbands.map((w) => (w.id === enemy.id ? { ...w, stance: "ENCAMP" } : w))
+    };
+    const encInput = buildWarbandBattleInput(encampedSetup, HIRD, enemy.id, twinFjords);
+    expect(encInput.fortificationPct).toBe(15);
+    expect(encInput.attackerAmbushStance).toBe(false);
+    expect(encInput.defenderExhausted).toBe(false);
   });
 });

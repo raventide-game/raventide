@@ -56,6 +56,7 @@ import {
   cancelInvalidWarbandRecruitments,
   cancelSettlementConstruction,
   cancelWarbandRecruitment,
+  computeArmyRecruitCost,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   countPendingBuilds,
@@ -69,6 +70,7 @@ import {
   holdFeast,
   INITIAL_FACTION_TREASURY,
   pillageSettlement,
+  refundAllWarbandRecruitments,
   resolveEconomyAndSeasonTurn,
   resolveRecruitmentForTurn,
   sellThralls,
@@ -147,6 +149,7 @@ import {
   getFactionObservers,
   getWarbandStance,
   MAX_REGIMENTS_PER_WARBAND,
+  REGIMENT_RECRUIT_SPECS,
   REGIMENT_SPECS,
   resolveWarbandMove,
   WARBAND_STANCE_SPECS,
@@ -445,6 +448,11 @@ export function commandPhase(cmd: GameCommand): number {
   if (cmd.type === "SET_WARBAND_DRILL") {
     return cmd.enabled ? 4 : 0;
   }
+  if (cmd.type === "SET_WARBAND_STANCE") {
+    if (cmd.stance === "MARCH") return 0;
+    if (cmd.stance === "FIELD_DRILL" || cmd.stance === "ENCAMP") return 4;
+    return 1;
+  }
   if (
     cmd.type === "RAID_VILLAGE" ||
     cmd.type === "CAPTURE_VILLAGE" ||
@@ -458,8 +466,8 @@ export function commandPhase(cmd: GameCommand): number {
   if (
     cmd.type === "UNLOCK_TRADITION" ||
     cmd.type === "UNLOCK_SCIENCE" ||
+    cmd.type === "APPOINT_LORD" ||
     cmd.type === "UNLOCK_LORD_SKILL" ||
-    cmd.type === "SET_WARBAND_STANCE" ||
     cmd.type === "SET_CULT_FOCUS" ||
     cmd.type === "CHOOSE_FAITH_PATH" ||
     cmd.type === "RESOLVE_DILEMMA" ||
@@ -480,6 +488,9 @@ function commandUnlockTier(cmd: GameCommand): number {
   }
   if (cmd.type === "UNLOCK_SCIENCE") {
     return Object.hasOwn(SCIENCE_SPECS, cmd.nodeId) ? SCIENCE_SPECS[cmd.nodeId].tier : 99;
+  }
+  if (cmd.type === "UNLOCK_LORD_SKILL") {
+    return Object.hasOwn(LORD_SKILL_SPECS, cmd.skillId) ? LORD_SKILL_SPECS[cmd.skillId].tier : 99;
   }
   return 0;
 }
@@ -792,6 +803,24 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in START_CONSTRUCTION: ${cmd.settlementId}`);
     }
     const settlement = settlementList[sIdx]!;
+    if (batchTracker) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
+        return false;
+      }
+      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (
+        lostSilver > 0 &&
+        faction.treasury.silver < LORD_RECRUIT_COST.silver &&
+        faction.treasury.silver + lostSilver >= LORD_RECRUIT_COST.silver
+      ) {
+        return false;
+      }
+    }
     if (settlement.factionId !== cmd.factionId) {
       const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
       if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
@@ -835,6 +864,24 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in CANCEL_CONSTRUCTION: ${cmd.settlementId}`);
     }
     const settlement = settlementList[sIdx]!;
+    if (batchTracker) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
+        return false;
+      }
+      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (
+        lostSilver > 0 &&
+        faction.treasury.silver < LORD_RECRUIT_COST.silver &&
+        faction.treasury.silver + lostSilver >= LORD_RECRUIT_COST.silver
+      ) {
+        return false;
+      }
+    }
     if (settlement.factionId !== cmd.factionId) {
       const capturedBy = batchTracker?.capturedSettlements.get(cmd.settlementId);
       if (capturedBy !== undefined && capturedBy !== cmd.factionId) {
@@ -858,10 +905,29 @@ function executeCommandInPlace(
     if (sIdx === -1) {
       throw new Error(`Unknown settlementId in RECRUIT_REGIMENT: ${cmd.settlementId}`);
     }
+    const settlement = settlementList[sIdx]!;
+    if (batchTracker) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
+        return false;
+      }
+      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (lostSilver > 0 && Object.hasOwn(REGIMENT_RECRUIT_SPECS, cmd.regimentType)) {
+        const unitCost = computeArmyRecruitCost(cmd.regimentType, warbandList[wbIdx]!.commander);
+        const totalSilver = unitCost.silver * (cmd.count ?? 1);
+        if (faction.treasury.silver < totalSilver && faction.treasury.silver + lostSilver >= totalSilver) {
+          return false;
+        }
+      }
+    }
     const result = startWarbandRecruitment(
       faction,
       warbandList[wbIdx]!,
-      settlementList[sIdx]!,
+      settlement,
       cmd.regimentType,
       state.turn,
       cmd.count,
@@ -1215,6 +1281,26 @@ function executeCommandInPlace(
       );
     }
     siegeList.push(siege);
+    // Cancel any recruitment orders on the besieger or from the newly besieged settlement
+    for (let i = 0; i < warbandList.length; i++) {
+      const w = warbandList[i]!;
+      if (!w.recruitments || w.recruitments.length === 0) continue;
+      if (w.id === cmd.warbandId || w.recruitments.some((o) => o.settlementId === cmd.settlementId)) {
+        const owner = factionMap.get(w.factionId);
+        if (owner) {
+          const cleaned = cancelInvalidWarbandRecruitments(
+            owner,
+            w,
+            settlementList,
+            state.turn,
+            siegeList,
+            events
+          );
+          factionMap.set(w.factionId, cleaned.faction);
+          warbandList[i] = cleaned.warband;
+        }
+      }
+    }
     if (batchTracker && !batchTracker.siegedSettlements.has(cmd.settlementId)) {
       batchTracker.siegedSettlements.set(cmd.settlementId, cmd.factionId);
     }
@@ -1697,30 +1783,46 @@ function executeCommandInPlace(
     }
     const baseSeasonalMp = computeSeasonalWarbandMaxMp(wb, state.season);
     const nextSpec = WARBAND_STANCE_SPECS[cmd.stance];
-    let nextRemainingMp = wb.remainingMp;
+    const forcedBonus = Math.floor((baseSeasonalMp * 35) / 100);
+    const forcedCap = Math.floor((baseSeasonalMp * 135) / 100);
+    const encampCap = Math.floor((baseSeasonalMp * 50) / 100);
+    const ambushCap = Math.floor((baseSeasonalMp * 75) / 100);
+    const ambushMin = Math.floor((baseSeasonalMp * 25) / 100);
 
+    if (currentStance === "FORCED_MARCH" && wb.remainingMp < forcedBonus) {
+      throw new Error(
+        `${wb.name} already spent its Forced March bonus movement and cannot leave Forced March this turn`
+      );
+    }
+    const effectiveBaseMp =
+      currentStance === "FORCED_MARCH" ? wb.remainingMp - forcedBonus : wb.remainingMp;
+
+    let nextRemainingMp = effectiveBaseMp;
     if (cmd.stance === "FIELD_DRILL") {
-      if (wb.remainingMp < baseSeasonalMp) {
+      if (effectiveBaseMp < baseSeasonalMp) {
         throw new Error("Warband must have full movement points to begin Field Drill");
       }
       nextRemainingMp = 0;
     } else if (currentStance === "FIELD_DRILL") {
       nextRemainingMp = Math.floor((baseSeasonalMp * nextSpec.mpMultPct) / 100);
     } else if (cmd.stance === "FORCED_MARCH") {
-      const bonus = Math.floor((baseSeasonalMp * 35) / 100);
-      nextRemainingMp = Math.min(Math.floor((baseSeasonalMp * 135) / 100), wb.remainingMp + bonus);
+      if (effectiveBaseMp <= 0) {
+        throw new Error(`${wb.name} needs remaining movement points to enter Forced March`);
+      }
+      nextRemainingMp = Math.min(forcedCap, effectiveBaseMp + forcedBonus);
     } else if (cmd.stance === "ENCAMP") {
-      const cap = Math.floor((baseSeasonalMp * 50) / 100);
-      if (wb.remainingMp < cap && currentStance === "MARCH") {
+      if (effectiveBaseMp < encampCap) {
         throw new Error(`${wb.name} needs at least 50% movement points to Encamp`);
       }
-      nextRemainingMp = Math.min(wb.remainingMp, cap);
+      nextRemainingMp = Math.min(effectiveBaseMp, encampCap);
     } else if (cmd.stance === "AMBUSH") {
-      const cap = Math.floor((baseSeasonalMp * 75) / 100);
-      nextRemainingMp = Math.min(wb.remainingMp, cap);
+      if (effectiveBaseMp < ambushMin) {
+        throw new Error(`${wb.name} needs at least 25% movement points to enter Ambush stance`);
+      }
+      nextRemainingMp = Math.min(effectiveBaseMp, ambushCap);
     } else {
       // Returning to MARCH
-      nextRemainingMp = Math.min(wb.remainingMp, baseSeasonalMp);
+      nextRemainingMp = Math.min(Math.max(0, effectiveBaseMp), baseSeasonalMp);
     }
 
     const stanceUpdatedWb: Warband = {
@@ -1754,6 +1856,24 @@ function executeCommandInPlace(
       throw new Error(`Unknown settlementId in RECRUIT_LORD: ${cmd.settlementId}`);
     }
     const settlement = settlementList[sIdx]!;
+    if (batchTracker) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
+        return false;
+      }
+      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (
+        lostSilver > 0 &&
+        faction.treasury.silver < LORD_RECRUIT_COST.silver &&
+        faction.treasury.silver + lostSilver >= LORD_RECRUIT_COST.silver
+      ) {
+        return false;
+      }
+    }
     if (settlement.factionId !== cmd.factionId) {
       throw new Error(`Faction ${cmd.factionId} does not own settlement ${settlement.id}`);
     }
@@ -1797,14 +1917,29 @@ function executeCommandInPlace(
       rawName && rawName.length > 0 && rawName.length <= 48
         ? rawName
         : pickLordDefaultName(cmd.archetype, existingNames);
+    const usedWbIds = new Set<string>();
+    const usedRegIds = new Set<string>();
+    const usedCmdIds = new Set<string>();
+    for (const w of warbandList) {
+      usedWbIds.add(w.id);
+      if (w.commander) usedCmdIds.add(w.commander.id);
+      for (const r of w.regiments) usedRegIds.add(r.id);
+    }
+    for (const v of voyageList) {
+      usedWbIds.add(v.warband.id);
+      if (v.warband.commander) usedCmdIds.add(v.warband.commander.id);
+      for (const r of v.warband.regiments) usedRegIds.add(r.id);
+    }
     let serial = 1;
+    let wbId = `${cmd.factionId}-host-t${state.turn}-${serial}`;
     while (
-      warbandList.some((w) => w.id === `${cmd.factionId}-host-t${state.turn}-${serial}`) ||
-      voyageList.some((v) => v.warband.id === `${cmd.factionId}-host-t${state.turn}-${serial}`)
+      usedWbIds.has(wbId) ||
+      usedRegIds.has(`${wbId}-r1`) ||
+      usedCmdIds.has(`${wbId}-lord`)
     ) {
       serial += 1;
+      wbId = `${cmd.factionId}-host-t${state.turn}-${serial}`;
     }
-    const wbId = `${cmd.factionId}-host-t${state.turn}-${serial}`;
     const lord = createLord(`${wbId}-lord`, lordName, cmd.archetype);
     const retinueKind = LORD_ARCHETYPE_SPECS[cmd.archetype].retinueKind;
     const retinueSpec = REGIMENT_SPECS[retinueKind];
@@ -1814,7 +1949,7 @@ function executeCommandInPlace(
       count: retinueSpec.maxCount,
       maxCount: retinueSpec.maxCount,
       xp: 0,
-      gearTier: 0,
+      gearTier: faction.unlockedGearTier,
       turnsSinceCombat: 0,
       peakRank: 1
     };
@@ -1879,6 +2014,24 @@ function executeCommandInPlace(
       throw new Error("Cannot appoint a Lord while embarked at sea");
     }
     const settlement = settlementList.find((s) => s.id === cmd.settlementId);
+    if (batchTracker && settlement) {
+      const capturedBy = batchTracker.capturedSettlements.get(cmd.settlementId);
+      if (settlement.factionId !== cmd.factionId && capturedBy !== undefined && capturedBy !== cmd.factionId) {
+        return false;
+      }
+      const siegedBy = batchTracker.siegedSettlements.get(cmd.settlementId);
+      if (siegedBy !== undefined && siegedBy !== cmd.factionId && siegeList.some((sg) => sg.settlementId === cmd.settlementId)) {
+        return false;
+      }
+      const lostSilver = batchTracker.silverPillagedByVictim.get(cmd.factionId) ?? 0;
+      if (
+        lostSilver > 0 &&
+        faction.treasury.silver < LORD_APPOINT_COST_SILVER &&
+        faction.treasury.silver + lostSilver >= LORD_APPOINT_COST_SILVER
+      ) {
+        return false;
+      }
+    }
     if (!settlement || settlement.factionId !== cmd.factionId) {
       throw new Error(`Faction ${cmd.factionId} does not own settlement ${cmd.settlementId}`);
     }
@@ -1906,6 +2059,15 @@ function executeCommandInPlace(
     const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
     const nextMaxMp = computeWarbandMaxMp(wb.regiments, lord, mpBonus);
     const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+    const wbStance = getWarbandStance(wb);
+    const stanceMpCap =
+      wbStance === "FIELD_DRILL"
+        ? 0
+        : Math.floor(
+            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+              WARBAND_STANCE_SPECS[wbStance].mpMultPct) /
+              100
+          );
     factionMap.set(cmd.factionId, {
       ...faction,
       treasury: { ...faction.treasury, silver: faction.treasury.silver - LORD_APPOINT_COST_SILVER }
@@ -1914,7 +2076,7 @@ function executeCommandInPlace(
       ...wb,
       commander: lord,
       maxMp: nextMaxMp,
-      remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+      remainingMp: wbStance === "FIELD_DRILL" ? 0 : Math.min(stanceMpCap, wb.remainingMp + mpDelta)
     };
     warbandList[wbIdx] = updatedWb;
     if (map) {
@@ -1946,11 +2108,20 @@ function executeCommandInPlace(
     const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
     const nextMaxMp = computeWarbandMaxMp(wb.regiments, nextLord, mpBonus);
     const mpDelta = Math.max(0, nextMaxMp - wb.maxMp);
+    const wbStance = getWarbandStance(wb);
+    const stanceMpCap =
+      wbStance === "FIELD_DRILL"
+        ? 0
+        : Math.floor(
+            (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+              WARBAND_STANCE_SPECS[wbStance].mpMultPct) /
+              100
+          );
     const updatedWb: Warband = {
       ...wb,
       commander: nextLord,
       maxMp: nextMaxMp,
-      remainingMp: wb.fieldDrill ? wb.remainingMp : wb.remainingMp + mpDelta
+      remainingMp: wbStance === "FIELD_DRILL" ? 0 : Math.min(stanceMpCap, wb.remainingMp + mpDelta)
     };
     warbandList[wbIdx] = updatedWb;
     if (map && nextLord.bonusVision > wb.commander.bonusVision) {
@@ -1988,15 +2159,32 @@ function executeCommandInPlace(
     const remaining = wb.regiments.filter((r) => r.id !== cmd.regimentId);
     const label = REGIMENT_SPECS[target.kind].label;
     if (remaining.length === 0) {
+      const refundedFaction = refundAllWarbandRecruitments(
+        faction,
+        wb,
+        settlementList,
+        state.turn,
+        events
+      );
+      factionMap.set(cmd.factionId, refundedFaction);
       warbandList.splice(wbIdx, 1);
     } else {
       const mpBonus = computeFactionWarbandMpBonus(faction, wb.embarked);
       const nextMaxMp = computeWarbandMaxMp(remaining, wb.commander, mpBonus);
+      const st = getWarbandStance(wb);
+      const stCap =
+        st === "FIELD_DRILL"
+          ? 0
+          : Math.floor(
+              (computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season) *
+                WARBAND_STANCE_SPECS[st].mpMultPct) /
+                100
+            );
       warbandList[wbIdx] = {
         ...wb,
         regiments: remaining,
         maxMp: nextMaxMp,
-        remainingMp: Math.min(wb.remainingMp, computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season))
+        remainingMp: Math.min(wb.remainingMp, stCap)
       };
     }
     events.push({
@@ -2051,6 +2239,14 @@ function executeCommandInPlace(
     const mpBonus = computeFactionWarbandMpBonus(faction, false);
     const sourceMaxMp = computeWarbandMaxMp(kept, source.commander, mpBonus);
     const newMaxMp = computeWarbandMaxMp(moved, undefined, mpBonus);
+    const sourceStance = getWarbandStance(source);
+    const stanceMult = WARBAND_STANCE_SPECS[sourceStance].mpMultPct;
+    const newStanceCap = Math.floor(
+      (computeSeasonalWarbandMaxMp({ maxMp: newMaxMp }, state.season) * stanceMult) / 100
+    );
+    const sourceStanceCap = Math.floor(
+      (computeSeasonalWarbandMaxMp({ maxMp: sourceMaxMp }, state.season) * stanceMult) / 100
+    );
     const created: Warband = {
       id: `${cmd.factionId}-band-t${state.turn}-${n}`,
       factionId: cmd.factionId,
@@ -2058,22 +2254,17 @@ function executeCommandInPlace(
       coord: { q: spawn.q, r: spawn.r },
       regiments: moved,
       maxMp: newMaxMp,
-      remainingMp: Math.min(
-        source.remainingMp - spawnCost,
-        computeSeasonalWarbandMaxMp({ maxMp: newMaxMp }, state.season)
-      ),
+      remainingMp: Math.min(source.remainingMp - spawnCost, newStanceCap),
       embarked: false,
       fleetMode: source.fleetMode,
-      fieldDrill: false
+      fieldDrill: false,
+      ...(source.stance !== undefined ? { stance: source.stance } : {})
     };
     warbandList[wbIdx] = {
       ...source,
       regiments: kept,
       maxMp: sourceMaxMp,
-      remainingMp: Math.min(
-        source.remainingMp,
-        computeSeasonalWarbandMaxMp({ maxMp: sourceMaxMp }, state.season)
-      )
+      remainingMp: Math.min(source.remainingMp, sourceStanceCap)
     };
     warbandList.push(created);
     const observer = computeWarbandObserver(map, created);
@@ -2114,8 +2305,8 @@ function executeCommandInPlace(
         ? { moved: from.regiments, kept: [] }
         : partitionRegiments(from, cmd.regimentIds);
     const regiments = [...to.regiments, ...moved];
-    if (regiments.length > MAX_REGIMENTS_PER_WARBAND) {
-      throw new Error(`${to.name} can hold at most ${MAX_REGIMENTS_PER_WARBAND} regiments`);
+    if (regiments.length + (to.recruitments?.length ?? 0) > MAX_REGIMENTS_PER_WARBAND) {
+      throw new Error(`${to.name} can hold at most ${MAX_REGIMENTS_PER_WARBAND} regiments (including queued recruitment)`);
     }
     const merged = kept.length === 0;
     if (merged && from.commander && to.commander) {
@@ -2141,6 +2332,14 @@ function executeCommandInPlace(
     };
     warbandList[toIdx] = nextTo;
     if (merged) {
+      const refundedFaction = refundAllWarbandRecruitments(
+        faction,
+        from,
+        settlementList,
+        state.turn,
+        events
+      );
+      factionMap.set(cmd.factionId, refundedFaction);
       warbandList.splice(fromIdx, 1);
     } else {
       const fromMaxMp = computeWarbandMaxMp(kept, from.commander, mpBonus);
@@ -2226,6 +2425,7 @@ function executeCommandInPlace(
     if (treatyBlock.blocked) {
       throw new Error(treatyBlock.reason ?? "Cannot pillage due to active treaty");
     }
+    const prevPillageLordLevel = attackerWb.commander?.level ?? 0;
     const victimFaction = factionMap.get(targetSettlement.factionId);
     const res = pillageSettlement(
       state.turn,
@@ -2236,6 +2436,15 @@ function executeCommandInPlace(
       victimFaction,
       siegeList
     );
+    if (res.warband.commander && res.warband.commander.level > prevPillageLordLevel) {
+      const gained = res.warband.commander.level - prevPillageLordLevel;
+      events.push({
+        turn: state.turn,
+        kind: "LORD_LEVELED_UP",
+        factionId: cmd.factionId,
+        message: `${res.warband.commander.name} reached Level ${res.warband.commander.level} (+${gained} skill ${gained === 1 ? "point" : "points"})`
+      });
+    }
     factionMap.set(cmd.factionId, res.faction);
     if (res.victimFaction) {
       factionMap.set(res.victimFaction.id, res.victimFaction);
@@ -2342,17 +2551,22 @@ function executeCommandInPlace(
       computeFactionWarbandMpBonus(faction, resolved.embarked)
     );
     const rawRemainingMp = Math.max(0, warband.remainingMp - resolved.totalCost);
-    const nextRemainingMp =
+    const navalSeasonalCap = computeSeasonalWarbandMaxMp({ maxMp: nextMaxMp }, state.season);
+    const landCappedMp =
       warband.embarked && resolved.landStepsCost > 0
         ? Math.min(rawRemainingMp, Math.max(0, seasonalLandMaxMp - resolved.landStepsCost))
         : rawRemainingMp;
+    const nextRemainingMp = resolved.embarked
+      ? Math.min(landCappedMp, navalSeasonalCap)
+      : landCappedMp;
 
     const movedWarband: Warband = {
       ...warband,
       coord: { q: resolved.destination.q, r: resolved.destination.r },
       maxMp: nextMaxMp,
       remainingMp: nextRemainingMp,
-      embarked: resolved.embarked
+      embarked: resolved.embarked,
+      ...(resolved.embarked ? { stance: "MARCH" as const, fieldDrill: false } : {})
     };
     const cleanedAfterMove = cancelInvalidWarbandRecruitments(
       faction,

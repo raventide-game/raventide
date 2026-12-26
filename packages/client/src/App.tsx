@@ -60,6 +60,8 @@ import {
   commandPhase,
   orderTurnCommands,
   REGIMENT_SPECS,
+  getWarbandStance,
+  WARBAND_STANCE_SPECS,
   SCIENCE_TREES,
   SEASON_MODIFIERS,
   serializeMapJson,
@@ -485,6 +487,10 @@ export function App() {
   const [selectedWarbandId, setSelectedWarbandId] = useState<string | null>(null);
   const [armyRecruitOpen, setArmyRecruitOpen] = useState<boolean>(false);
   const [lordSkillModalWarbandId, setLordSkillModalWarbandId] = useState<string | null>(null);
+  const [armyMessage, setArmyMessage] = useState<{ kind: "ok" | "err"; message: string }>({
+    kind: "ok",
+    message: ""
+  });
   const [foundSourceId, setFoundSourceId] = useState<string | null>(null);
   const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
@@ -2154,15 +2160,13 @@ export function App() {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Recruitment started"
-      });
+      const msg = res.events[0]?.message ?? "Recruitment started";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
@@ -2174,22 +2178,25 @@ export function App() {
       warbandId,
       orderId
     };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setConstructionMessage({ kind, message });
+        setArmyMessage({ kind, message });
+      })
+    ) {
       return;
     }
     try {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Recruitment cancelled"
-      });
+      const msg = res.events[0]?.message ?? "Recruitment cancelled";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
@@ -2239,22 +2246,25 @@ export function App() {
       settlementId,
       archetype
     };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setConstructionMessage({ kind, message });
+        setArmyMessage({ kind, message });
+      })
+    ) {
       return;
     }
     try {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Lord appointed"
-      });
+      const msg = res.events[0]?.message ?? "Lord appointed";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
@@ -2266,22 +2276,25 @@ export function App() {
       warbandId,
       skillId
     };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setConstructionMessage({ kind, message });
+        setArmyMessage({ kind, message });
+      })
+    ) {
       return;
     }
     try {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Lord skill unlocked"
-      });
+      const msg = res.events[0]?.message ?? "Lord skill unlocked";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
@@ -2293,22 +2306,25 @@ export function App() {
       warbandId,
       stance
     };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setConstructionMessage({ kind, message });
+        setArmyMessage({ kind, message });
+      })
+    ) {
       return;
     }
     try {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Stance updated"
-      });
+      const msg = res.events[0]?.message ?? "Stance updated";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
@@ -2320,7 +2336,12 @@ export function App() {
       warbandId,
       regimentId
     };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+    if (
+      queueMpCommand(cmd, (kind, message) => {
+        setConstructionMessage({ kind, message });
+        setArmyMessage({ kind, message });
+      })
+    ) {
       return;
     }
     try {
@@ -2332,20 +2353,20 @@ export function App() {
         setArmyRecruitOpen(false);
         setLordSkillModalWarbandId(null);
       }
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Regiment disbanded"
-      });
+      const msg = res.events[0]?.message ?? "Regiment disbanded";
+      setConstructionMessage({ kind: "ok", message: msg });
+      setArmyMessage({ kind: "ok", message: msg });
     } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
+      const msg = err instanceof Error ? err.message : String(err);
+      setConstructionMessage({ kind: "err", message: msg });
+      setArmyMessage({ kind: "err", message: msg });
     }
   };
 
   const handleJumpToArmyRecruit = (warbandId: string) => {
-    const wb = gameState.warbands.find((w) => w.id === warbandId);
+    const wb =
+      orderState.warbands.find((w) => w.id === warbandId) ??
+      gameState.warbands.find((w) => w.id === warbandId);
     if (!wb) return;
     closeSettlementDrawer();
     setSelectedWarbandId(wb.id);
@@ -3692,7 +3713,23 @@ export function App() {
                 onClick: () => void handleAdvanceSeason()
               }
         }
-        army={{ label: "Army", disabled: navDisabled, onClick: () => toggleBandPanel("army") }}
+        army={(() => {
+          const totalLordSp = orderState.warbands
+            .filter((w) => w.factionId === activeFactionId)
+            .reduce((sum, w) => sum + (w.commander?.skillPoints ?? 0), 0);
+          return {
+            label: "Army",
+            status: totalLordSp > 0 ? `${totalLordSp} Lord skill ${totalLordSp === 1 ? "point" : "points"}` : undefined,
+            disabled: navDisabled,
+            badge:
+              totalLordSp > 0 ? (
+                <span className="hud-ready-badge" data-testid="army-lord-sp-total">
+                  {totalLordSp}
+                </span>
+              ) : null,
+            onClick: () => toggleBandPanel("army")
+          };
+        })()}
         holds={{ label: "Holds", disabled: navDisabled, onClick: () => toggleBandPanel("holds") }}
         progression={{
           label: "Progression",
@@ -4497,8 +4534,15 @@ export function App() {
                 gameState.turn
               );
               const reasons: string[] = [];
+              const wbStance = getWarbandStance(activeWarband);
               if (treaty.blocked) reasons.push(treaty.reason ?? "Blocked by active treaty");
-              if (activeWarband.fieldDrill) reasons.push("Disable Field Drill before attacking");
+              if (!WARBAND_STANCE_SPECS[wbStance].canAttack) {
+                reasons.push(
+                  wbStance === "FIELD_DRILL"
+                    ? "Disable Field Drill before attacking"
+                    : `Cannot attack in ${WARBAND_STANCE_SPECS[wbStance].label} stance`
+                );
+              }
               if (activeWarband.remainingMp <= 0) reasons.push("Requires remaining movement points to attack");
               return (
                 <TargetHighlight key={enemy.id} coord={enemy.coord} onHighlight={highlightTarget}>
@@ -4528,8 +4572,13 @@ export function App() {
                   hostileTreatyBlock.reason ?? "Blocked by active treaty"
                 );
               }
-              if (activeWarband.fieldDrill) {
-                siegeDisabledReasons.push("Disable Field Drill before laying siege");
+              const wbStance = getWarbandStance(activeWarband);
+              if (!WARBAND_STANCE_SPECS[wbStance].canAttack) {
+                siegeDisabledReasons.push(
+                  wbStance === "FIELD_DRILL"
+                    ? "Disable Field Drill before laying siege"
+                    : `Cannot lay siege in ${WARBAND_STANCE_SPECS[wbStance].label} stance`
+                );
               }
               if (activeWarband.remainingMp <= 0) {
                 siegeDisabledReasons.push("Requires remaining movement points to lay siege");
@@ -4568,8 +4617,13 @@ export function App() {
                   hostileTreatyBlock.reason ?? "Blocked by active treaty"
                 );
               }
-              if (activeWarband.fieldDrill) {
-                pillageDisabledReasons.push("Disable Field Drill before pillaging");
+              const wbStance = getWarbandStance(activeWarband);
+              if (!WARBAND_STANCE_SPECS[wbStance].canAttack) {
+                pillageDisabledReasons.push(
+                  wbStance === "FIELD_DRILL"
+                    ? "Disable Field Drill before pillaging"
+                    : `Cannot pillage in ${WARBAND_STANCE_SPECS[wbStance].label} stance`
+                );
               }
               if (activeWarband.remainingMp <= 0) {
                 pillageDisabledReasons.push("Requires remaining movement points to pillage");
@@ -5331,41 +5385,62 @@ export function App() {
         </div>
       </div>
 
-      {activeWarband &&
+      {screen === "game" &&
+        activeWarband &&
         activeWarband.factionId === activeFactionId &&
         humanFaction &&
         openSettlement === null &&
+        lordSkillModalWarbandId === null &&
         !battleModalOpen &&
         !progressionModalOpen &&
         !religionModalOpen &&
-        !diplomacyModalOpen && (
-          <ArmyBar
-            warband={orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband}
-            supplyingSettlements={findSupplyingSettlementsForWarband(
-              orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband,
-              orderState.settlements,
-              orderState.sieges
-            )}
-            treasury={orderTreasury ?? humanFaction.treasury}
-            faction={humanFaction}
-            season={gameState.season}
-            currentTurn={gameState.turn}
-            isBesieging={orderState.sieges.some((sg) => sg.besiegerWarbandId === activeWarband.id)}
-            recruitOpen={armyRecruitOpen}
-            busy={advancingTurn}
-            onToggleRecruit={() => setArmyRecruitOpen((v) => !v)}
-            onOpenLordSkills={() => setLordSkillModalWarbandId(activeWarband.id)}
-            onRecruit={(settlementId, regimentType, count) =>
-              handleRecruit(settlementId, regimentType, count, activeWarband.id)
-            }
-            onCancelRecruitment={(orderId) => handleCancelRecruitment(activeWarband.id, orderId)}
-            onSetStance={(stance) => handleSetWarbandStance(activeWarband.id, stance)}
-            onDisbandRegiment={(regimentId) => handleDisbandRegiment(activeWarband.id, regimentId)}
-            onAppointLord={(settlementId, archetype) =>
-              handleAppointLord(activeWarband.id, settlementId, archetype)
-            }
-          />
-        )}
+        !diplomacyModalOpen &&
+        !dilemmaModalOpen &&
+        !multiplayerModalOpen &&
+        !mapEditorModalOpen && (() => {
+          const liveWb = orderState.warbands.find((w) => w.id === activeWarband.id) ?? activeWarband;
+          const localHold = orderState.settlements.find(
+            (s) =>
+              s.factionId === activeFactionId &&
+              s.coord.q === liveWb.coord.q &&
+              s.coord.r === liveWb.coord.r &&
+              !orderState.sieges.some((sg) => sg.settlementId === s.id)
+          );
+          const hasTrainingFacilityAtCoord =
+            localHold !== undefined &&
+            localHold.buildings.some((b) => b.kind === "TRAINING_YARD");
+          return (
+            <ArmyBar
+              warband={liveWb}
+              supplyingSettlements={findSupplyingSettlementsForWarband(
+                liveWb,
+                orderState.settlements,
+                orderState.sieges
+              )}
+              treasury={orderTreasury ?? humanFaction.treasury}
+              faction={humanFaction}
+              season={gameState.season}
+              currentTurn={gameState.turn}
+              isBesieging={orderState.sieges.some((sg) => sg.besiegerWarbandId === liveWb.id)}
+              hasTrainingFacilityAtCoord={hasTrainingFacilityAtCoord}
+              recruitOpen={armyRecruitOpen}
+              statusMessage={armyMessage}
+              busy={advancingTurn}
+              onClearStatus={() => setArmyMessage({ kind: "ok", message: "" })}
+              onToggleRecruit={() => setArmyRecruitOpen((v) => !v)}
+              onOpenLordSkills={() => setLordSkillModalWarbandId(liveWb.id)}
+              onRecruit={(settlementId, regimentType, count) =>
+                handleRecruit(settlementId, regimentType, count, liveWb.id)
+              }
+              onCancelRecruitment={(orderId) => handleCancelRecruitment(liveWb.id, orderId)}
+              onSetStance={(stance) => handleSetWarbandStance(liveWb.id, stance)}
+              onDisbandRegiment={(regimentId) => handleDisbandRegiment(liveWb.id, regimentId)}
+              onAppointLord={(settlementId, archetype) =>
+                handleAppointLord(liveWb.id, settlementId, archetype)
+              }
+            />
+          );
+        })()}
 
       {lordSkillModalWarbandId && (() => {
         const modalWb =
@@ -5376,6 +5451,7 @@ export function App() {
           <LordSkillTreeModal
             lord={modalWb.commander}
             warbandName={modalWb.name}
+            statusMessage={armyMessage}
             busy={advancingTurn}
             onUnlockSkill={(skillId) => handleUnlockLordSkill(modalWb.id, skillId)}
             onClose={() => setLordSkillModalWarbandId(null)}

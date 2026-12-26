@@ -52,6 +52,8 @@ export interface LandBattleInput {
   readonly defenderDoctrine: BattleDoctrine;
   readonly attackers: readonly CombatRegimentInput[];
   readonly defenders: readonly CombatRegimentInput[];
+  readonly defenderExhausted?: boolean;
+  readonly attackerAmbushStance?: boolean;
 }
 
 export interface ReplayFrame {

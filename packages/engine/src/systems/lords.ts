@@ -113,8 +113,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 2,
     requiredLinePoints: 4,
     label: "Raven's Sight",
-    summary: "Capstone: far-seeing outriders and rich plunder",
-    perRankDescription: "+1 campaign vision & +15% raid/pillage loot per rank"
+    summary: "Capstone: campaign dominance, lean logistics, and rich plunder",
+    perRankDescription: "+1 vision, +20% raid/voyage loot, -10% upkeep & +5% replenishment per rank"
   },
 
   // === RED LINE ===
@@ -125,8 +125,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 3,
     requiredLinePoints: 0,
     label: "Shield-Wall Masters",
-    summary: "Disciplined infantry formations",
-    perRankDescription: "+6% melee defense & +4% attack for Shield Line & Heavy Infantry per rank"
+    summary: "Disciplined infantry & seafarer formations",
+    perRankDescription: "+6% melee defense & +4% attack for Shield Line, Heavy Infantry & Seafarers per rank"
   },
   RED_FLETCHERS: {
     id: "RED_FLETCHERS",
@@ -135,8 +135,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 3,
     requiredLinePoints: 0,
     label: "Eagle-Eyed Archers",
-    summary: "Deadlier volleys from bows and outriders",
-    perRankDescription: "+8% ranged attack for Archers, Longbowmen & Outriders per rank"
+    summary: "Deadlier volleys from bows, scouts, and outriders",
+    perRankDescription: "+8% ranged attack for Archers, Longbowmen, Scouts & Outriders per rank"
   },
   RED_HORSE_LORDS: {
     id: "RED_HORSE_LORDS",
@@ -165,8 +165,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 2,
     requiredLinePoints: 4,
     label: "Master of the Hird",
-    summary: "Capstone: relentless training and seasoned veterans",
-    perRankDescription: "+15 training XP/season & +10% battle XP for all regiments per rank"
+    summary: "Capstone: passive campaign drills & veteran combat mastery",
+    perRankDescription: "+10 passive XP/turn, +10% battle XP & +8% MA/MD/Ranged for Rank 3+ Veterans per rank"
   },
 
   // === YELLOW LINE ===
@@ -177,8 +177,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 3,
     requiredLinePoints: 0,
     label: "Iron Sinew",
-    summary: "The Lord fights at the vanguard",
-    perRankDescription: "+8% attack & +8% defense for the Lord's vanguard regiment per rank"
+    summary: "The Lord fights at the vanguard and grows swiftly in renown",
+    perRankDescription: "+8% attack & +8% defense for the Lord's vanguard regiment & +10% Lord XP per rank"
   },
   YELLOW_WAR_CRY: {
     id: "YELLOW_WAR_CRY",
@@ -208,7 +208,7 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     requiredLinePoints: 2,
     label: "Undying Will",
     summary: "Steadfast host that refuses to break",
-    perRankDescription: "+600 morale & -5% casualties taken for all regiments per rank"
+    perRankDescription: "+500 morale & -3% casualties taken for all regiments per rank"
   },
   YELLOW_CHAMPION: {
     id: "YELLOW_CHAMPION",
@@ -217,8 +217,8 @@ export const LORD_SKILL_SPECS: Readonly<Record<LordSkillId, LordSkillSpec>> = {
     maxRank: 1,
     requiredLinePoints: 4,
     label: "Chosen of Tyr",
-    summary: "Capstone: legendary battle leadership across the entire army",
-    perRankDescription: "+12% attack, +12% defense, +1000 morale for all regiments & +15% Lord XP"
+    summary: "Capstone: mythic personal prowess and inspiring command aura",
+    perRankDescription: "+6% attack, +6% defense & +600 morale army-wide, plus +15% attack/defense for Vanguard"
   }
 };
 
@@ -273,10 +273,10 @@ export const LORD_ARCHETYPE_SPECS: Readonly<Record<LordArchetype, LordArchetypeS
     title: "Sea-King Outrider",
     role: "Raiding & Mobility Master",
     traitName: "Swift Longships",
-    traitSummary: "+0.5 campaign MP, +1 vision & +15% raid/pillage loot",
+    traitSummary: "+0.5 campaign MP, +1 vision & +15% raid/voyage loot",
     baseMpBonus: 5,
     baseVisionBonus: 1,
-    retinueKind: "HIRD_WARRIORS",
+    retinueKind: "SHIP_CREW",
     defaultNames: ["Ragnar Swift-Oar", "Ivar Storm-Crow", "Leif Far-Farer", "Torstein Red", "Sven"]
   }
 };
@@ -421,7 +421,7 @@ export function awardLordXp(
   if (rawXp <= 0) return { lord, levelsGained: 0 };
   const xpBonusPct =
     (lord.archetype === "SEIDR_SKALD" ? 20 : 0) +
-    (getLordSkillRank(lord, "YELLOW_CHAMPION") > 0 ? 15 : 0);
+    getLordSkillRank(lord, "YELLOW_IRON_SINEW") * 10;
   const scaled = Math.max(1, Math.floor((rawXp * (100 + xpBonusPct)) / 100));
   const nextXp = Math.min(MAX_LORD_XP, lord.xp + scaled);
   const nextLevel = Math.max(lord.level, getLordLevelForXp(nextXp));
@@ -480,7 +480,10 @@ export function computeLordRecruitQuarterTurnBonus(lord: Commander | undefined):
 }
 
 export function computeLordUpkeepDiscountPct(lord: Commander | undefined): number {
-  return Math.min(40, getLordSkillRank(lord, "BLUE_QUARTERMASTER") * 10);
+  return Math.min(
+    50,
+    getLordSkillRank(lord, "BLUE_QUARTERMASTER") * 10 + getLordSkillRank(lord, "BLUE_EAGLE_EYES") * 10
+  );
 }
 
 export function computeLordRecruitSilverDiscountPct(lord: Commander | undefined): number {
@@ -491,7 +494,8 @@ export function computeLordReplenishmentBonusPct(lord: Commander | undefined): n
   if (!lord) return 0;
   return (
     (lord.archetype === "SHIELDMAIDEN_CAPTAIN" ? 6 : 0) +
-    getLordSkillRank(lord, "BLUE_FIELD_MEDIC") * 6
+    getLordSkillRank(lord, "BLUE_FIELD_MEDIC") * 6 +
+    getLordSkillRank(lord, "BLUE_EAGLE_EYES") * 5
   );
 }
 
@@ -503,7 +507,7 @@ export function computeLordRaidLootBonusPct(lord: Commander | undefined): number
   if (!lord) return 0;
   return (
     (lord.archetype === "RAIDER_CAPTAIN" ? 15 : 0) +
-    getLordSkillRank(lord, "BLUE_EAGLE_EYES") * 15 +
+    getLordSkillRank(lord, "BLUE_EAGLE_EYES") * 20 +
     getLordSkillRank(lord, "YELLOW_SIEGE_BREAKER") * 15
   );
 }
@@ -517,6 +521,15 @@ export function computeLordTrainingXpBonus(lord: Commander | undefined): number 
   return (
     (lord.archetype === "SEIDR_SKALD" ? 10 : 0) +
     getLordSkillRank(lord, "RED_VETERAN_DRILL") * 15
+  );
+}
+
+/** Passive XP granted each turn to every regiment on campaign (even outside Training Yard / Field Drill). */
+export function computeLordPassiveCampaignXp(lord: Commander | undefined): number {
+  if (!lord) return 0;
+  return (
+    (lord.archetype === "SEIDR_SKALD" ? 10 : 0) +
+    getLordSkillRank(lord, "RED_VETERAN_DRILL") * 10
   );
 }
 
@@ -537,7 +550,8 @@ export interface LordCombatBonusBundle {
 export function computeLordCombatBonuses(
   lord: Commander | undefined,
   kind: RegimentKind,
-  isVanguard: boolean
+  isVanguard: boolean,
+  regimentXp = 0
 ): LordCombatBonusBundle {
   if (!lord) {
     return {
@@ -563,13 +577,16 @@ export function computeLordCombatBonuses(
 
   // Red line
   const shieldwallRank = getLordSkillRank(lord, "RED_SHIELDWALL");
-  if (shieldwallRank > 0 && (spec.family === "SHIELD_LINE" || spec.family === "HEAVY_INFANTRY")) {
+  if (
+    shieldwallRank > 0 &&
+    (spec.family === "SHIELD_LINE" || spec.family === "HEAVY_INFANTRY" || spec.family === "SEAFARERS")
+  ) {
     defenseBonusPct += shieldwallRank * 6;
     attackBonusPct += shieldwallRank * 4;
   }
 
   const fletchersRank = getLordSkillRank(lord, "RED_FLETCHERS");
-  if (fletchersRank > 0 && (spec.family === "RANGED" || kind === "OUTRIDERS")) {
+  if (fletchersRank > 0 && (spec.family === "RANGED" || spec.family === "RECON" || kind === "OUTRIDERS")) {
     rangedBonusPct += fletchersRank * 8;
   }
 
@@ -584,6 +601,14 @@ export function computeLordCombatBonuses(
   if (drumsRank > 0) {
     attackBonusPct += drumsRank * 5;
     moraleBonusBp += drumsRank * 400;
+  }
+
+  // Red capstone: Rank 3+ Veterans (xp >= 250) get +8% MA/MD/Ranged per rank
+  const vetDrillRank = getLordSkillRank(lord, "RED_VETERAN_DRILL");
+  if (vetDrillRank > 0 && regimentXp >= 250) {
+    attackBonusPct += vetDrillRank * 8;
+    defenseBonusPct += vetDrillRank * 8;
+    rangedBonusPct += vetDrillRank * 8;
   }
 
   // Yellow line
@@ -601,14 +626,18 @@ export function computeLordCombatBonuses(
 
   const willRank = getLordSkillRank(lord, "YELLOW_UNDYING_WILL");
   if (willRank > 0) {
-    moraleBonusBp += willRank * 600;
-    casualtyReductionPct += willRank * 5;
+    moraleBonusBp += willRank * 500;
+    casualtyReductionPct += willRank * 3;
   }
 
   if (getLordSkillRank(lord, "YELLOW_CHAMPION") > 0) {
-    attackBonusPct += 12;
-    defenseBonusPct += 12;
-    moraleBonusBp += 1_000;
+    attackBonusPct += 6;
+    defenseBonusPct += 6;
+    moraleBonusBp += 600;
+    if (isVanguard) {
+      attackBonusPct += 15;
+      defenseBonusPct += 15;
+    }
   }
 
   return {

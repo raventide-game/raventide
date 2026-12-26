@@ -3,6 +3,7 @@ import type { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, Season, TurnEvent, UnlockedShipClass } from "../state/types.js";
 import { canAfford, computeSeasonalWarbandMaxMp, type ResourceBundle, type Settlement } from "./economy.js";
 import { applyRegimentLosses, assertWarbandCanSail } from "./expeditions.js";
+import { awardLordXp, computeLordRaidLootBonusPct, LORD_XP_AWARDS } from "./lords.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
 
 export const VOYAGE_DESTINATIONS = [
@@ -225,7 +226,8 @@ export function resolveVoyagesForTurn(input: {
       continue;
     }
 
-    const lootPct = VOYAGE_SHIP_SPECS[ship].lootPct;
+    const lootPct =
+      VOYAGE_SHIP_SPECS[ship].lootPct + computeLordRaidLootBonusPct(voyage.warband.commander);
     const outcome = rollOutcome(spec.outcomeWeights, rng.nextInt(100));
     const returnMp = computeSeasonalWarbandMaxMp(voyage.warband, input.nextSeason);
     let returned: Warband = { ...voyage.warband, remainingMp: returnMp };
@@ -257,6 +259,19 @@ export function resolveVoyagesForTurn(input: {
     } else {
       returned = { ...applyRegimentLosses(returned, VOYAGE_LOSS_PCT), remainingMp: returnMp };
       message = `${lostName} returned with losses: ${VOYAGE_LOSS_PCT}% of its strength lost`;
+    }
+
+    if (returned.commander) {
+      const awarded = awardLordXp(returned.commander, LORD_XP_AWARDS.EXPEDITION_OR_VOYAGE);
+      returned = { ...returned, commander: awarded.lord };
+      if (awarded.levelsGained > 0) {
+        events.push({
+          turn,
+          kind: "LORD_LEVELED_UP",
+          factionId: faction.id,
+          message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+        });
+      }
     }
 
     warbands.push({ ...returned, coord: voyage.warband.coord, embarked: true });

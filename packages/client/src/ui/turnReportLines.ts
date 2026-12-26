@@ -58,10 +58,16 @@ const REPORTED_EVENT_KINDS: ReadonlySet<string> = new Set([
   "HARD_FROST",
   "COALITION_FORMED",
   "COALITION_DISSOLVED",
+  "LORD_LEVELED_UP",
   "RENOWN_GAINED"
 ]);
 
-const LOCAL_ONLY_KINDS: ReadonlySet<string> = new Set(["RENOWN_GAINED", "BLIZZARD", "HARD_FROST"]);
+const LOCAL_ONLY_KINDS: ReadonlySet<string> = new Set([
+  "RENOWN_GAINED",
+  "BLIZZARD",
+  "HARD_FROST",
+  "LORD_LEVELED_UP"
+]);
 
 const RENOWN_SOURCE_LABEL: Record<string, string> = {
   HOLDINGS: "holdings",

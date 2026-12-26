@@ -313,4 +313,60 @@ describe("Army-based fractional-turn recruitment", () => {
       })
     ).not.toBeNull();
   });
+
+  it("guards recruitment capacity on merge/transfer and refunds orders on disband-last or merge", () => {
+    const base = newState();
+    const cap = capitalOf(base);
+    const rich: GameState = {
+      ...base,
+      factions: base.factions.map((f) =>
+        f.id === BJORN ? { ...f, treasury: { ...f.treasury, silver: 2000, iron: 500 } } : f
+      ),
+      settlements: base.settlements.map((s) => (s.id === cap.id ? { ...s, karls: 500, food: 500 } : s))
+    };
+    // Queue 2 scouts on HIRD, then disband all 3 existing regiments -> last disband must refund queued recruitment
+    const queued = recruit(rich, "SCOUTS", 2);
+    const silverAfterQueue = queued.factions.find((f) => f.id === BJORN)!.treasury.silver;
+    let cur = queued;
+    for (const r of wb(queued, HIRD).regiments) {
+      cur = apply(cur, {
+        type: "DISBAND_REGIMENT",
+        factionId: BJORN,
+        warbandId: HIRD,
+        regimentId: r.id
+      });
+    }
+    expect(cur.warbands.some((w) => w.id === HIRD)).toBe(false);
+    expect(cur.factions.find((f) => f.id === BJORN)!.treasury.silver).toBeGreaterThan(silverAfterQueue);
+
+    // Recruiting two Lords after merging one must never produce duplicate regiment/commander IDs
+    const afterLord1 = apply(rich, {
+      type: "RECRUIT_LORD",
+      factionId: BJORN,
+      settlementId: cap.id,
+      archetype: "WARLORD"
+    });
+    const lord1Wb = afterLord1.warbands.find((w) => w.factionId === BJORN && w.id !== HIRD)!;
+    // Strip HIRD commander so lord1Wb can merge into HIRD
+    const leaderlessHird: GameState = {
+      ...afterLord1,
+      warbands: afterLord1.warbands.map((w) =>
+        w.id === HIRD ? (() => { const { commander: _c, ...rest } = w; return rest; })() : w
+      )
+    };
+    const merged = apply(leaderlessHird, {
+      type: "MERGE_WARBANDS",
+      factionId: BJORN,
+      fromWarbandId: lord1Wb.id,
+      toWarbandId: HIRD
+    });
+    const afterLord2 = apply(merged, {
+      type: "RECRUIT_LORD",
+      factionId: BJORN,
+      settlementId: cap.id,
+      archetype: "RAIDER_CAPTAIN"
+    });
+    const allRegIds = afterLord2.warbands.flatMap((w) => w.regiments.map((r) => r.id));
+    expect(new Set(allRegIds).size).toBe(allRegIds.length);
+  });
 });

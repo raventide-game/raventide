@@ -1,5 +1,12 @@
 import { useEffect, useRef } from "react";
 import {
+  computeLordFortReductionPct,
+  computeLordPassiveCampaignXp,
+  computeLordRaidLootBonusPct,
+  computeLordRecruitQuarterTurnBonus,
+  computeLordRecruitSilverDiscountPct,
+  computeLordReplenishmentBonusPct,
+  computeLordUpkeepDiscountPct,
   describeLordXpProgress,
   getLordLinePoints,
   getLordSkillRank,
@@ -9,6 +16,7 @@ import {
   LORD_SKILL_LINE_META,
   LORD_SKILL_LINES,
   LORD_SKILL_SPECS,
+  MOVE_COST_SCALE,
   type Commander,
   type LordSkillId,
   type LordSkillLine
@@ -18,6 +26,7 @@ import { trapTabFocus } from "./modalShared";
 export interface LordSkillTreeModalProps {
   readonly lord: Commander;
   readonly warbandName: string;
+  readonly statusMessage?: { readonly kind: "ok" | "err"; readonly message: string } | undefined;
   readonly busy?: boolean | undefined;
   readonly onUnlockSkill: (skillId: LordSkillId) => void;
   readonly onClose: () => void;
@@ -42,6 +51,7 @@ export function LordPortraitGlyph({ archetype }: { readonly archetype: Commander
 export function LordSkillTreeModal({
   lord,
   warbandName,
+  statusMessage,
   busy = false,
   onUnlockSkill,
   onClose
@@ -65,6 +75,24 @@ export function LordSkillTreeModal({
 
   const arch = LORD_ARCHETYPE_SPECS[lord.archetype];
   const xp = describeLordXpProgress(lord);
+
+  const bonusChips: string[] = [];
+  if (lord.bonusMp > 0) bonusChips.push(`+${(lord.bonusMp / MOVE_COST_SCALE).toFixed(1)} MP`);
+  if (lord.bonusVision > 0) bonusChips.push(`+${lord.bonusVision} Vision`);
+  const musterBonus = computeLordRecruitQuarterTurnBonus(lord);
+  if (musterBonus > 0) bonusChips.push(`+${(musterBonus / 4).toFixed(2)}t Muster`);
+  const upkeepDisc = computeLordUpkeepDiscountPct(lord);
+  if (upkeepDisc > 0) bonusChips.push(`-${upkeepDisc}% Upkeep`);
+  const silverDisc = computeLordRecruitSilverDiscountPct(lord);
+  if (silverDisc > 0) bonusChips.push(`-${silverDisc}% Recruit Silver`);
+  const replBonus = computeLordReplenishmentBonusPct(lord);
+  if (replBonus > 0) bonusChips.push(`+${replBonus}% Replenish`);
+  const lootBonus = computeLordRaidLootBonusPct(lord);
+  if (lootBonus > 0) bonusChips.push(`+${lootBonus}% Raid Loot`);
+  const fortRed = computeLordFortReductionPct(lord);
+  if (fortRed > 0) bonusChips.push(`-${fortRed}% Enemy Forts`);
+  const passiveXp = computeLordPassiveCampaignXp(lord);
+  if (passiveXp > 0) bonusChips.push(`+${passiveXp} Unit XP/t`);
 
   const skillsIn = (line: LordSkillLine, tier: 1 | 2 | 3): readonly LordSkillId[] =>
     LORD_SKILL_IDS.filter(
@@ -122,6 +150,26 @@ export function LordSkillTreeModal({
           </div>
         </div>
 
+        {bonusChips.length > 0 && (
+          <div className="lord-active-bonuses" data-testid="lord-active-bonuses">
+            <span className="lord-bonus-label">Active Campaign Bonuses:</span>
+            {bonusChips.map((chip) => (
+              <span key={chip} className="lord-bonus-chip">
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {statusMessage?.message && (
+          <div
+            className={`hud-save-status ${statusMessage.kind}`}
+            data-testid="lord-tree-status"
+          >
+            {statusMessage.message}
+          </div>
+        )}
+
         {/* Top-to-bottom 3-column vertical skill tree aligned with Warhammer 3 style */}
         <div className="lord-tree-columns">
           {LORD_SKILL_LINES.map((line) => {
@@ -156,7 +204,11 @@ export function LordSkillTreeModal({
                             const spec = LORD_SKILL_SPECS[skillId];
                             const rank = getLordSkillRank(lord, skillId);
                             const maxed = rank >= spec.maxRank;
+                            const tierLocked = invested < spec.requiredLinePoints;
                             const block = getLordSkillUnlockBlock(lord, skillId);
+                            const displayBlock = tierLocked
+                              ? `Requires ${spec.requiredLinePoints} pts in ${lineMeta.label} (${invested}/${spec.requiredLinePoints})`
+                              : block;
                             const canLearn = block === null;
                             return (
                               <button
@@ -165,11 +217,14 @@ export function LordSkillTreeModal({
                                 className={`lord-tree-node${rank > 0 ? " is-learned" : ""}${maxed ? " is-maxed" : ""}${canLearn ? " is-available" : ""}${tier === 3 ? " is-capstone" : ""}`}
                                 data-testid={`lord-skill-${skillId}`}
                                 disabled={busy || !canLearn}
-                                title={block ?? `Click to learn ${spec.label}`}
+                                title={displayBlock ?? `Click to learn ${spec.label} (Rank ${rank + 1}/${spec.maxRank})`}
                                 onClick={() => onUnlockSkill(skillId)}
                               >
                                 <div className="lord-tree-node-top">
-                                  <span className="lord-tree-node-name">{spec.label}</span>
+                                  <span className="lord-tree-node-name">
+                                    {tier === 3 && <span className="lord-capstone-tag">Capstone</span>}
+                                    {spec.label}
+                                  </span>
                                   <span className="lord-tree-pips" aria-label={`Rank ${rank} of ${spec.maxRank}`}>
                                     {Array.from({ length: spec.maxRank }, (_, i) => (
                                       <span
@@ -179,9 +234,16 @@ export function LordSkillTreeModal({
                                     ))}
                                   </span>
                                 </div>
+                                <div className="lord-tree-node-summary">{spec.summary}</div>
                                 <div className="lord-tree-node-desc">{spec.perRankDescription}</div>
-                                {block && !maxed && (
-                                  <div className="lord-tree-node-lock">{block}</div>
+                                {maxed ? (
+                                  <div className="lord-tree-node-maxed">Mastered ({rank}/{spec.maxRank})</div>
+                                ) : displayBlock ? (
+                                  <div className="lord-tree-node-lock">{displayBlock}</div>
+                                ) : (
+                                  <div className="lord-tree-node-next">
+                                    Click to learn Rank {rank + 1}/{spec.maxRank}
+                                  </div>
                                 )}
                               </button>
                             );

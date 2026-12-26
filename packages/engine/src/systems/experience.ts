@@ -8,7 +8,7 @@ import {
   computeFactionTrainingSpeedBonus
 } from "./progression.js";
 import type { SiegeState } from "./siege.js";
-import { computeLordTrainingXpBonus } from "./lords.js";
+import { computeLordPassiveCampaignXp, computeLordTrainingXpBonus } from "./lords.js";
 import { MAX_REGIMENT_XP, type Regiment, type Warband } from "./warbands.js";
 
 export type RegimentRank = 1 | 2 | 3 | 4 | 5;
@@ -271,6 +271,7 @@ export function resolveWarbandExperienceTurn(
     }
 
     const decayGraceTurns = computeFactionDecayGraceTurns(faction);
+    const passiveCampaignXp = computeLordPassiveCampaignXp(wb.commander);
     let anyDecayed = false;
     const nextRegiments: Regiment[] = wb.regiments.map((reg) => {
       const nextTurnsSinceCombat = reg.turnsSinceCombat + 1;
@@ -279,10 +280,25 @@ export function resolveWarbandExperienceTurn(
 
       if (canTrain) {
         // Training raises XP strictly up to capXp, and halts decay completely (delta == 0) above cap
-        const gainedXp =
+        const trainedXp =
           reg.xp < training.capXp
             ? Math.min(training.capXp, Math.min(MAX_REGIMENT_XP, reg.xp + monthlyGain))
             : reg.xp;
+        const gainedXp =
+          passiveCampaignXp > 0
+            ? Math.min(MAX_REGIMENT_XP, Math.max(trainedXp, reg.xp + passiveCampaignXp))
+            : trainedXp;
+        const postRank = getRegimentRank(gainedXp);
+        return {
+          ...reg,
+          xp: gainedXp,
+          turnsSinceCombat: nextTurnsSinceCombat,
+          peakRank: Math.max(nextPeakRank, postRank) as RegimentRank
+        };
+      }
+
+      if (passiveCampaignXp > 0) {
+        const gainedXp = Math.min(MAX_REGIMENT_XP, reg.xp + passiveCampaignXp);
         const postRank = getRegimentRank(gainedXp);
         return {
           ...reg,

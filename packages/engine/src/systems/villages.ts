@@ -6,8 +6,9 @@ import { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, GameState } from "../state/types.js";
 import { computeSettlementCapacity, createStartingSettlement, type Settlement } from "./economy.js";
 import { computeFactionRaidLootBonusPct } from "./progression.js";
+import { computeLordRaidLootBonusPct } from "./lords.js";
 import { applyRegimentLosses } from "./expeditions.js";
-import { computeWarbandPower, type Warband } from "./warbands.js";
+import { computeWarbandPower, getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
 
 export const VILLAGE_CONSTANTS = {
   landHexesPerVillage: 60,
@@ -197,6 +198,10 @@ export function getVillageActionBlock(
   action: VillageInteraction
 ): string | null {
   if (warband.fieldDrill) return `Disable Field Drill before ${warband.name} attacks`;
+  const stance = getWarbandStance(warband);
+  if (!WARBAND_STANCE_SPECS[stance].canAttack) {
+    return `${warband.name} cannot act on ${village.name} in ${WARBAND_STANCE_SPECS[stance].label} stance`;
+  }
   if (warband.embarked || warband.expedition) return `${warband.name} must be on land`;
   if (warband.remainingMp <= 0) return `Warband ${warband.name} has no remaining MP`;
   if (state.sieges.some((s) => s.besiegerWarbandId === warband.id)) {
@@ -307,7 +312,10 @@ function villageOutcome(
   const hasHome = homeSettlementIndex(settlements, faction.id) !== -1;
   return {
     ...none,
-    silver: Math.floor((base * (100 + computeFactionRaidLootBonusPct(faction))) / 100),
+    silver: Math.floor(
+      (base * (100 + computeFactionRaidLootBonusPct(faction) + computeLordRaidLootBonusPct(warband.commander))) /
+        100
+    ),
     food: !hasHome
       ? 0
       : raid

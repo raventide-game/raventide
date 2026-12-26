@@ -37,6 +37,7 @@ import { GATE_SABOTAGE_FORT_PENALTY_PCT } from "./covert.js";
 import { isHostileActionBlockedByTreaty, type DiplomaticRelation } from "./diplomacy.js";
 import {
   canAfford,
+  cancelInvalidWarbandRecruitments,
   computeSeasonalWarbandMaxMp,
   computeSettlementCapacity,
   SEASON_MODIFIERS,
@@ -68,6 +69,7 @@ import {
   computeWarbandMaxMp,
   getWarbandStance,
   MAX_REGIMENT_XP,
+  WARBAND_STANCE_SPECS,
   type Regiment,
   type Warband
 } from "./warbands.js";
@@ -497,7 +499,7 @@ function collectSiegeGarrisonPlan(
     for (const r of wb.regiments) {
       if (r.count <= 0) continue;
       if (stationed.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
-      const bonuses = computeLordCombatBonuses(wb.commander, r.kind, idx === 0);
+      const bonuses = computeLordCombatBonuses(wb.commander, r.kind, idx === 0, r.xp);
       idx += 1;
       stationed.push({
         id: assertUniqueRegimentId(r.id, usedIds),
@@ -638,7 +640,7 @@ export function buildSiegeAssaultInput(
   for (const r of besieger.regiments) {
     if (r.count <= 0) continue;
     if (attackers.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
-    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, atkIdx === 0);
+    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, atkIdx === 0, r.xp);
     atkIdx += 1;
     attackers.push({
       id: assertUniqueRegimentId(r.id, usedIds),
@@ -700,16 +702,21 @@ export function buildSiegeSallyOutInput(
   if (settlement.lastSalliedTurn === state.turn) {
     throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
   }
-  const drillingGarrison = state.warbands.find(
+  const blockedGarrison = state.warbands.find(
     (w) =>
       w.factionId === settlement.factionId &&
       !w.embarked &&
       w.coord.q === settlement.coord.q &&
       w.coord.r === settlement.coord.r &&
-      w.fieldDrill
+      !WARBAND_STANCE_SPECS[getWarbandStance(w)].canAttack
   );
-  if (drillingGarrison) {
-    throw new Error(`Cannot sally out with ${drillingGarrison.name} while Field Drill is active`);
+  if (blockedGarrison) {
+    const st = getWarbandStance(blockedGarrison);
+    throw new Error(
+      st === "FIELD_DRILL"
+        ? `Cannot sally out with ${blockedGarrison.name} while Field Drill is active`
+        : `Cannot sally out with ${blockedGarrison.name} in ${WARBAND_STANCE_SPECS[st].label} stance`
+    );
   }
 
   const usedIds = new Set<string>();
@@ -723,7 +730,7 @@ export function buildSiegeSallyOutInput(
   for (const r of besieger.regiments) {
     if (r.count <= 0) continue;
     if (defenders.length >= MAX_COMBAT_REGIMENTS_PER_SIDE) break;
-    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, defIdx === 0);
+    const bonuses = computeLordCombatBonuses(besieger.commander, r.kind, defIdx === 0, r.xp);
     defIdx += 1;
     defenders.push({
       id: assertUniqueRegimentId(r.id, usedIds),
@@ -777,6 +784,15 @@ export function buildWarbandBattleInput(
   if (!attacker || !defender) {
     throw new Error(`Invalid warband IDs in battle: ${attackerWarbandId} vs ${defenderWarbandId}`);
   }
+  const atkStance = getWarbandStance(attacker);
+  if (!WARBAND_STANCE_SPECS[atkStance].canAttack) {
+    throw new Error(
+      atkStance === "FIELD_DRILL"
+        ? `Cannot attack with ${attacker.name} while Field Drill is active`
+        : `${attacker.name} cannot attack in ${WARBAND_STANCE_SPECS[atkStance].label} stance`
+    );
+  }
+  const defStance = getWarbandStance(defender);
   const usedIds = new Set<string>();
   const toCombat = (warband: Warband, order: GroupOrder): CombatRegimentInput[] =>
     warband.regiments
@@ -790,10 +806,11 @@ export function buildWarbandBattleInput(
         xp: r.xp,
         gearTier: r.gearTier,
         order,
-        ...computeLordCombatBonuses(warband.commander, r.kind, idx === 0)
+        ...computeLordCombatBonuses(warband.commander, r.kind, idx === 0, r.xp)
       }));
   const attackerTile = map.getTile(attacker.coord);
   const defenderTile = map.getTile(defender.coord);
+  const ambushFromStance = atkStance === "AMBUSH" && defStance !== "ENCAMP";
   return {
     seed:
       ((state.seed >>> 0) ^
@@ -806,12 +823,14 @@ export function buildWarbandBattleInput(
     attackerElevation: attackerTile?.elevation ?? 1,
     defenderElevation: defenderTile?.elevation ?? 1,
     riverCrossing: hasRiverBetween(map, attacker.coord, defender.coord),
-    fortificationPct: 0,
+    fortificationPct: defStance === "ENCAMP" ? 15 : 0,
     defenderRationPenaltyPct: 0,
-    attackerDoctrine: "SHIELD_WALL",
+    attackerDoctrine: ambushFromStance ? "FOREST_AMBUSH" : "SHIELD_WALL",
     defenderDoctrine: "SHIELD_WALL",
     attackers: withDefaultOrders(toCombat(attacker, "HOLD")),
-    defenders: toCombat(defender, "HOLD")
+    defenders: toCombat(defender, "HOLD"),
+    defenderExhausted: defStance === "FORCED_MARCH",
+    attackerAmbushStance: ambushFromStance
   };
 }
 
@@ -1155,16 +1174,21 @@ export function applySiegeAssaultOutcome(
     if (settlement.lastSalliedTurn === turn) {
       throw new Error(`Garrison of ${settlement.name} has already sallied out this turn`);
     }
-    const drillingGarrison = warbands.find(
+    const blockedGarrison = warbands.find(
       (w) =>
         w.factionId === settlement.factionId &&
         !w.embarked &&
         w.coord.q === settlement.coord.q &&
         w.coord.r === settlement.coord.r &&
-        w.fieldDrill
+        !WARBAND_STANCE_SPECS[getWarbandStance(w)].canAttack
     );
-    if (drillingGarrison) {
-      throw new Error(`Cannot sally out with ${drillingGarrison.name} while Field Drill is active`);
+    if (blockedGarrison) {
+      const st = getWarbandStance(blockedGarrison);
+      throw new Error(
+        st === "FIELD_DRILL"
+          ? `Cannot sally out with ${blockedGarrison.name} while Field Drill is active`
+          : `Cannot sally out with ${blockedGarrison.name} in ${WARBAND_STANCE_SPECS[st].label} stance`
+      );
     }
   } else {
     if (siege.besiegerFactionId !== factionId) {
@@ -1329,6 +1353,29 @@ export function applySiegeAssaultOutcome(
     }
 
     sieges.splice(siegeIdx, 1);
+
+    // Cancel any recruitment orders invalidated by the settlement ownership change or defender retreat
+    for (let i = 0; i < warbands.length; i++) {
+      const wb = warbands[i]!;
+      if (!wb.recruitments || wb.recruitments.length === 0) continue;
+      const wbFaction = factions?.get(wb.factionId);
+      if (wbFaction) {
+        const cleaned = cancelInvalidWarbandRecruitments(
+          wbFaction,
+          wb,
+          settlements,
+          turn,
+          sieges,
+          events
+        );
+        factions!.set(wb.factionId, cleaned.faction);
+        warbands[i] = cleaned.warband;
+      } else {
+        const { recruitments: _dropped, ...rest } = wb;
+        warbands[i] = rest;
+      }
+    }
+
     events.push({
       turn,
       kind: "SETTLEMENT_CAPTURED",
@@ -1340,6 +1387,29 @@ export function applySiegeAssaultOutcome(
   } else if (isSallyOut && result.winner === "ATTACKER" && garrisonAliveAfter) {
     settlements[sIdx] = updatedSettlementAfterCombat;
     sieges.splice(siegeIdx, 1);
+
+    // Cancel any recruitment orders invalidated by the settlement ownership change or defender retreat
+    for (let i = 0; i < warbands.length; i++) {
+      const wb = warbands[i]!;
+      if (!wb.recruitments || wb.recruitments.length === 0) continue;
+      const wbFaction = factions?.get(wb.factionId);
+      if (wbFaction) {
+        const cleaned = cancelInvalidWarbandRecruitments(
+          wbFaction,
+          wb,
+          settlements,
+          turn,
+          sieges,
+          events
+        );
+        factions!.set(wb.factionId, cleaned.faction);
+        warbands[i] = cleaned.warband;
+      } else {
+        const { recruitments: _dropped, ...rest } = wb;
+        warbands[i] = rest;
+      }
+    }
+
     events.push({
       turn,
       kind: "SIEGE_LIFTED",
@@ -1348,6 +1418,29 @@ export function applySiegeAssaultOutcome(
   } else if (!besiegerAlive) {
     settlements[sIdx] = updatedSettlementAfterCombat;
     sieges.splice(siegeIdx, 1);
+
+    // Cancel any recruitment orders invalidated by the settlement ownership change or defender retreat
+    for (let i = 0; i < warbands.length; i++) {
+      const wb = warbands[i]!;
+      if (!wb.recruitments || wb.recruitments.length === 0) continue;
+      const wbFaction = factions?.get(wb.factionId);
+      if (wbFaction) {
+        const cleaned = cancelInvalidWarbandRecruitments(
+          wbFaction,
+          wb,
+          settlements,
+          turn,
+          sieges,
+          events
+        );
+        factions!.set(wb.factionId, cleaned.faction);
+        warbands[i] = cleaned.warband;
+      } else {
+        const { recruitments: _dropped, ...rest } = wb;
+        warbands[i] = rest;
+      }
+    }
+
     events.push({
       turn,
       kind: "SIEGE_LIFTED",
@@ -1629,6 +1722,19 @@ export function resolveSiegesForTurn(
         factions?.get(siege.besiegerFactionId)
       );
       awardCaptureRenown(factions, siege.besiegerFactionId);
+      const bIdx = nextWarbands.findIndex((w) => w.id === siege.besiegerWarbandId);
+      if (bIdx >= 0 && nextWarbands[bIdx]!.commander) {
+        const awarded = awardLordXp(nextWarbands[bIdx]!.commander!, LORD_XP_AWARDS.SETTLEMENT_CAPTURE);
+        nextWarbands[bIdx] = { ...nextWarbands[bIdx]!, commander: awarded.lord };
+        if (awarded.levelsGained > 0) {
+          events.push({
+            turn,
+            kind: "LORD_LEVELED_UP",
+            factionId: siege.besiegerFactionId,
+            message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+          });
+        }
+      }
       ownershipChanged = true;
       events.push({
         turn,
@@ -1674,6 +1780,19 @@ export function resolveSiegesForTurn(
         factions?.get(siege.besiegerFactionId)
       );
       awardCaptureRenown(factions, siege.besiegerFactionId);
+      const bIdx = nextWarbands.findIndex((w) => w.id === siege.besiegerWarbandId);
+      if (bIdx >= 0 && nextWarbands[bIdx]!.commander) {
+        const awarded = awardLordXp(nextWarbands[bIdx]!.commander!, LORD_XP_AWARDS.SETTLEMENT_CAPTURE);
+        nextWarbands[bIdx] = { ...nextWarbands[bIdx]!, commander: awarded.lord };
+        if (awarded.levelsGained > 0) {
+          events.push({
+            turn,
+            kind: "LORD_LEVELED_UP",
+            factionId: siege.besiegerFactionId,
+            message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+          });
+        }
+      }
       nextWarbands = nextWarbands.filter(
         (wb) =>
           !(

@@ -115,6 +115,10 @@ pub struct CombatRegimentInput {
     pub casualty_reduction_pct: u16,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LandBattleInput {
@@ -130,6 +134,10 @@ pub struct LandBattleInput {
     pub defender_doctrine: BattleDoctrine,
     pub attackers: Vec<CombatRegimentInput>,
     pub defenders: Vec<CombatRegimentInput>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub defender_exhausted: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub attacker_ambush_stance: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

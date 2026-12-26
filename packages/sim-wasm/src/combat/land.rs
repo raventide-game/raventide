@@ -96,7 +96,7 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             anti_mounted_pct: 35,
         },
         RegimentArchetype::ValkyrieGuard => ArchetypeStats {
-            melee_attack: 72,
+            melee_attack: 66,
             melee_defense: 80,
             armor: 58,
             pierce: 42,
@@ -126,15 +126,15 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             anti_mounted_pct: 0,
         },
         RegimentArchetype::Huskarls => ArchetypeStats {
-            melee_attack: 74,
-            melee_defense: 72,
-            armor: 66,
-            pierce: 44,
-            speed: 24,
+            melee_attack: 80,
+            melee_defense: 68,
+            armor: 72,
+            pierce: 52,
+            speed: 28,
             ranged_attack: 0,
             max_arrows: 0,
             base_morale_bp: 9_200,
-            stamina_drain_bp: 340,
+            stamina_drain_bp: 270,
             range: 0,
             charge_bonus_pct: 10,
             is_mounted: false,
@@ -142,8 +142,8 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
         },
         RegimentArchetype::Berserkers => ArchetypeStats {
             melee_attack: 88,
-            melee_defense: 36,
-            armor: 24,
+            melee_defense: 44,
+            armor: 28,
             pierce: 58,
             speed: 44,
             ranged_attack: 0,
@@ -151,7 +151,7 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             base_morale_bp: 9_600,
             stamina_drain_bp: 310,
             range: 0,
-            charge_bonus_pct: 28,
+            charge_bonus_pct: 30,
             is_mounted: false,
             anti_mounted_pct: 0,
         },
@@ -174,7 +174,7 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             melee_attack: 28,
             melee_defense: 26,
             armor: 22,
-            pierce: 60,
+            pierce: 44,
             speed: 54,
             ranged_attack: 68,
             max_arrows: 20,
@@ -191,8 +191,8 @@ fn archetype_stats(kind: RegimentArchetype) -> ArchetypeStats {
             armor: 26,
             pierce: 28,
             speed: 68,
-            ranged_attack: 34,
-            max_arrows: 10,
+            ranged_attack: 42,
+            max_arrows: 12,
             base_morale_bp: 7_600,
             stamina_drain_bp: 210,
             range: 4,
@@ -336,6 +336,10 @@ fn band_from_distance(distance_bp: u32) -> DistanceBand {
     }
 }
 
+fn is_seafarer(kind: RegimentArchetype) -> bool {
+    matches!(kind, RegimentArchetype::ShipCrew | RegimentArchetype::DrakkarMarines)
+}
+
 #[derive(Debug, Clone)]
 struct SimRegiment {
     id: String,
@@ -357,6 +361,7 @@ struct SimRegiment {
     facing: (i8, i8),
     budget: u32,
     melee_ticks: u16,
+    out_of_melee_ticks: u8,
     hidden: bool,
     fled: bool,
     spread_done: bool,
@@ -379,6 +384,7 @@ impl SimRegiment {
         inp: &CombatRegimentInput,
         doctrine: BattleDoctrine,
         ration_penalty_pct: u16,
+        exhausted: bool,
     ) -> Result<Self, String> {
         if inp.id.is_empty() || inp.id.len() > 64 {
             return Err("Invalid regiment id length".to_string());
@@ -398,14 +404,24 @@ impl SimRegiment {
             0
         };
         let penalty_mult = 100u64.saturating_sub(ration_penalty_pct.min(75) as u64);
-        let base_morale = ((stats
+        let raw_morale = ((stats
             .base_morale_bp
             .saturating_add(morale_bonus)
             .saturating_add(lord_morale)
             .saturating_add(doctrine_morale_bonus)) as u64
             * penalty_mult
-            / 100)
-            .clamp(2_200, 10_000) as u32;
+            / 100) as u32;
+        let base_morale = if exhausted {
+            raw_morale.saturating_sub(1_500).clamp(2_200, 10_000)
+        } else {
+            raw_morale.clamp(2_200, 10_000)
+        };
+        let raw_stamina = (BP as u32 * penalty_mult as u32 / 100).clamp(3_500, BP as u32);
+        let stamina_bp = if exhausted {
+            (raw_stamina / 2).clamp(2_500, 5_000)
+        } else {
+            raw_stamina
+        };
         Ok(Self {
             id: inp.id.clone(),
             stats,
@@ -415,7 +431,7 @@ impl SimRegiment {
             gear_tier: inp.gear_tier.min(MAX_GEAR_TIER),
             order: inp.order,
             arrows: stats.max_arrows,
-            stamina_bp: (BP as u32 * penalty_mult as u32 / 100).clamp(3_500, BP as u32),
+            stamina_bp,
             morale_bp: base_morale,
             routed: false,
             kills: 0,
@@ -426,6 +442,7 @@ impl SimRegiment {
             facing: (1, 0),
             budget: 0,
             melee_ticks: 0,
+            out_of_melee_ticks: 0,
             hidden: false,
             fled: false,
             spread_done: false,
@@ -619,9 +636,22 @@ fn compute_melee_kills(
 
     let mut atk = (attacker.stats.melee_attack as u64) * atk_rank / BP * atk_gear / BP;
     atk = atk * (100 + attacker.attack_bonus_pct as u64) / 100;
+    if defender.stats.is_mounted && attacker.stats.anti_mounted_pct > 0 {
+        atk = atk * (100 + attacker.stats.anti_mounted_pct as u64) / 100;
+    }
+    if attacker.kind == RegimentArchetype::Berserkers && attacker.morale_bp >= 5_000 {
+        atk = atk * 115 / 100;
+    }
+    if terrain == TerrainKind::Coast && is_seafarer(attacker.kind) {
+        atk = atk * 115 / 100;
+    }
     atk = atk * atk_stam / BP * atk_ration / 100;
 
-    if charge_bonus {
+    let braced_anti_large = attacker.stats.is_mounted
+        && defender.stats.anti_mounted_pct >= 20
+        && !defender.routed
+        && (def_doctrine == BattleDoctrine::ShieldWall || defender.order == GroupOrder::Hold);
+    if charge_bonus && !braced_anti_large {
         let total_charge = attacker.stats.charge_bonus_pct as u64 + attacker.charge_bonus_pct as u64;
         if total_charge > 0 {
             atk = atk * (100 + total_charge) / 100;
@@ -642,7 +672,7 @@ fn compute_melee_kills(
     } else if elev_advantage < 0 {
         atk = atk * 90 / 100;
     }
-    if is_attacker_side && river_crossing {
+    if is_attacker_side && river_crossing && !is_seafarer(attacker.kind) {
         atk = atk * 80 / 100;
     }
     if season == SeasonKind::Winter {
@@ -656,9 +686,15 @@ fn compute_melee_kills(
     }
     def = def * def_stam / BP * def_ration / 100;
     if is_attacker_side {
-        let t_def = terrain_defense_pct(terrain);
+        let t_def = if terrain == TerrainKind::Coast && is_seafarer(defender.kind) {
+            15
+        } else {
+            terrain_defense_pct(terrain)
+        };
         let def_mod_pct = (100i64 + t_def + fortification_pct.min(60) as i64).max(20) as u64;
         def = def * def_mod_pct / 100;
+    } else if terrain == TerrainKind::Coast && is_seafarer(defender.kind) {
+        def = def * 115 / 100;
     }
     if def_doctrine == BattleDoctrine::ShieldWall || defender.order == GroupOrder::Hold {
         def = def * 124 / 100;
@@ -676,7 +712,12 @@ fn compute_melee_kills(
     let variance_bp = 9_400 + (rng.next_u32() % 1_201) as u64;
     let effective_men = (attacker.count as u64).min(defender.count as u64 * 2 + 12);
     let raw = effective_men * ratio_bp / BP * armor_mult_bp / BP * variance_bp / BP;
-    let reduced = raw * (100 - defender.casualty_reduction_pct as u64) / 100;
+    let frenzy_ward = if defender.kind == RegimentArchetype::Berserkers && defender.morale_bp >= 5_000 {
+        80
+    } else {
+        100
+    };
+    let reduced = raw * (100 - defender.casualty_reduction_pct as u64) / 100 * frenzy_ward / 100;
     let kills = (reduced / 14) as u32;
     let min_kill = if reduced >= 7 && kills == 0 { 1 } else { 0 };
     kills.max(min_kill).min(defender.count)
@@ -758,7 +799,12 @@ fn allocate_capped_kills(
     }
 }
 
-fn pursue(regs: &mut [SimRegiment], victors: std::ops::Range<usize>, losers: std::ops::Range<usize>) -> u32 {
+fn pursue(
+    regs: &mut [SimRegiment],
+    victors: std::ops::Range<usize>,
+    losers: std::ops::Range<usize>,
+    exhausted_losers: bool,
+) -> u32 {
     let mut total = 0u32;
     for l in losers {
         if !regs[l].on_board() {
@@ -772,7 +818,11 @@ fn pursue(regs: &mut [SimRegiment], victors: std::ops::Range<usize>, losers: std
         if power == 0 {
             continue;
         }
-        let loss = (regs[l].count / 4).min((power / 3 + 4).min(u32::MAX as u64) as u32);
+        let loss = if exhausted_losers {
+            (regs[l].count / 2).min(((power * 2) / 3 + 8).min(u32::MAX as u64) as u32)
+        } else {
+            (regs[l].count / 4).min((power / 3 + 4).min(u32::MAX as u64) as u32)
+        };
         regs[l].count -= loss;
         total = total.saturating_add(loss);
         let mut credited = 0u32;
@@ -1128,20 +1178,30 @@ fn make_frame(
 }
 
 fn ambush_flags(input: &LandBattleInput) -> [bool; 2] {
-    let forest = input.terrain == TerrainKind::DenseForest;
+    let dense_forest = input.terrain == TerrainKind::DenseForest;
+    let stance_ambush_terrain = matches!(
+        input.terrain,
+        TerrainKind::DenseForest | TerrainKind::LightForest | TerrainKind::Hills
+    );
     [
-        forest && input.attacker_doctrine == BattleDoctrine::ForestAmbush,
-        forest && input.defender_doctrine == BattleDoctrine::ForestAmbush,
+        input.attacker_doctrine == BattleDoctrine::ForestAmbush
+            && (dense_forest || (input.attacker_ambush_stance && stance_ambush_terrain)),
+        dense_forest && input.defender_doctrine == BattleDoctrine::ForestAmbush,
     ]
 }
 
 fn setup_board(input: &LandBattleInput) -> Result<(Vec<SimRegiment>, Vec<u8>), String> {
     let mut regs = Vec::with_capacity(input.attackers.len() + input.defenders.len());
     for r in &input.attackers {
-        regs.push(SimRegiment::from_input(r, input.attacker_doctrine, 0)?);
+        regs.push(SimRegiment::from_input(r, input.attacker_doctrine, 0, false)?);
     }
     for r in &input.defenders {
-        let mut reg = SimRegiment::from_input(r, input.defender_doctrine, input.defender_ration_penalty_pct)?;
+        let mut reg = SimRegiment::from_input(
+            r,
+            input.defender_doctrine,
+            input.defender_ration_penalty_pct,
+            input.defender_exhausted,
+        )?;
         reg.side = 1;
         regs.push(reg);
     }
@@ -1292,6 +1352,7 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
             }
             let side = regs[i].side;
             if let Some(j) = pick_strike_target(&regs, i, 1, 1) {
+                regs[i].out_of_melee_ticks = 0;
                 regs[i].melee_ticks = regs[i].melee_ticks.saturating_add(1);
                 let charge = regs[i].melee_ticks == 1;
                 let ambush_shock = ambush[side] && regs[i].melee_ticks <= 2;
@@ -1326,6 +1387,10 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                 any_charge |= charge;
                 any_ambush_strike |= ambush_shock;
                 continue;
+            }
+            regs[i].out_of_melee_ticks = regs[i].out_of_melee_ticks.saturating_add(1);
+            if regs[i].out_of_melee_ticks >= 2 {
+                regs[i].melee_ticks = 0;
             }
             let surprised = tick == 1 && skipped_opening_volley && !ambush[side];
             if regs[i].stats.ranged_attack == 0 || regs[i].arrows == 0 || surprised {
@@ -1422,7 +1487,8 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
 
     if atk_active != def_active {
         let (victors, losers) = if atk_active { (0..na, na..n) } else { (na..n, 0..na) };
-        let pursuit_losses = pursue(&mut regs, victors, losers);
+        let exhausted_losers = atk_active && input.defender_exhausted;
+        let pursuit_losses = pursue(&mut regs, victors, losers, exhausted_losers);
         if pursuit_losses > 0 {
             ticks_elapsed = ticks_elapsed.saturating_add(1);
             let (atk_l, def_l) = if atk_active { (0, pursuit_losses) } else { (pursuit_losses, 0) };
@@ -1535,6 +1601,8 @@ mod tests {
             defenders: vec![
                 reg("d1", RegimentArchetype::Huskarls, 60, GroupOrder::Hold),
             ],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
 
         let kite_res = simulate_land_battle(&make_input(BattleDoctrine::HitAndRun, GroupOrder::Skirmish))
@@ -1571,6 +1639,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::ShieldWall,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
             defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
 
         let res = simulate_land_battle(&input).expect("ambush must succeed");
@@ -1602,6 +1672,8 @@ mod tests {
                 reg("d1", RegimentArchetype::Spearmen, 80, GroupOrder::Hold),
                 reg("d2", RegimentArchetype::HirdWarriors, 60, GroupOrder::Hold),
             ],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
 
         let full_rations = simulate_land_battle(&make_assault(0)).unwrap();
@@ -1666,6 +1738,8 @@ mod tests {
                     reg("d1", kinds[(rng.next_u32() as usize) % kinds.len()], 60, GroupOrder::Hold),
                     reg("d2", kinds[(rng.next_u32() as usize) % kinds.len()], 50, GroupOrder::FocusRanged),
                 ],
+                defender_exhausted: false,
+                attacker_ambush_stance: false,
             };
 
             let r1 = serde_json::to_string(&simulate_land_battle(&input).unwrap()).unwrap();
@@ -1689,6 +1763,8 @@ mod tests {
             defender_doctrine: def_doc,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
 
         // Must NOT trigger on Hills or LightForest
@@ -1720,6 +1796,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::HitAndRun,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
             defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Skirmish)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let atk_kite = LandBattleInput {
             seed: 101,
@@ -1734,6 +1812,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::ShieldWall,
             attackers: vec![reg("a1", RegimentArchetype::Archers, 60, GroupOrder::Skirmish)],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let r_def = simulate_land_battle(&def_kite).unwrap();
         let r_atk = simulate_land_battle(&atk_kite).unwrap();
@@ -1759,6 +1839,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::WedgeCharge,
             attackers: vec![reg("a1", RegimentArchetype::Archers, 50, GroupOrder::Skirmish)],
             defenders: vec![reg("d1", RegimentArchetype::Huskarls, 60, GroupOrder::Flank)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let with_scouts = LandBattleInput {
             defenders: vec![
@@ -1797,6 +1879,8 @@ mod tests {
                 reg("a4", RegimentArchetype::HirdWarriors, 100, GroupOrder::Flank),
             ],
             defenders: vec![reg("d1", RegimentArchetype::Archers, 30, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let res = simulate_land_battle(&input).unwrap();
         let sum_atk_kills: u32 = res.attackers.iter().map(|r| r.kills).sum();
@@ -1836,6 +1920,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::WedgeCharge,
             attackers: vec![reg("a1", RegimentArchetype::Huskarls, 80, GroupOrder::Flank)],
             defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let res = simulate_land_battle(&input).unwrap();
         let d1 = &res.defenders[0];
@@ -1869,13 +1955,15 @@ mod tests {
             defender_doctrine: BattleDoctrine::ShieldWall,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let sw_skirmish = LandBattleInput {
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Skirmish)],
             ..sw_hold.clone()
         };
-        let hold = SimRegiment::from_input(&sw_hold.attackers[0], BattleDoctrine::ShieldWall, 0).unwrap();
-        let skirm = SimRegiment::from_input(&sw_skirmish.attackers[0], BattleDoctrine::ShieldWall, 0).unwrap();
+        let hold = SimRegiment::from_input(&sw_hold.attackers[0], BattleDoctrine::ShieldWall, 0, false).unwrap();
+        let skirm = SimRegiment::from_input(&sw_skirmish.attackers[0], BattleDoctrine::ShieldWall, 0, false).unwrap();
         assert!(
             skirm.effective_speed(BattleDoctrine::ShieldWall, false) <= hold.effective_speed(BattleDoctrine::ShieldWall, false),
             "Skirmish order must not speed up a ShieldWall regiment"
@@ -1921,6 +2009,8 @@ mod tests {
                 defender_doctrine: BattleDoctrine::ShieldWall,
                 attackers: vec![reg("a1", a, 60, GroupOrder::Flank)],
                 defenders: vec![reg("d1", b, 60, GroupOrder::Hold)],
+                defender_exhausted: false,
+                attacker_ambush_stance: false,
             };
             simulate_land_battle(&input).unwrap()
         };
@@ -1963,6 +2053,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::ShieldWall,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Flank)],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let buffed_input = LandBattleInput {
             attackers: vec![buffed],
@@ -1993,6 +2085,8 @@ mod tests {
                 reg("same", RegimentArchetype::Archers, 50, GroupOrder::Hold),
             ],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 50, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         assert!(simulate_land_battle(&dup_within).is_err());
 
@@ -2023,6 +2117,8 @@ mod tests {
                 reg("a3", RegimentArchetype::Archers, 120, GroupOrder::Skirmish),
             ],
             defenders: vec![reg("d1", RegimentArchetype::Scouts, 10, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
 
         let res = simulate_land_battle(&input).expect("ranged rout battle must succeed");
@@ -2053,6 +2149,8 @@ mod tests {
                 reg("a2", RegimentArchetype::Huskarls, 60, GroupOrder::Flank),
             ],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         };
         let (regs, _) = setup_board(&input).unwrap();
         let res = simulate_land_battle(&input).unwrap();
@@ -2077,6 +2175,8 @@ mod tests {
             defender_doctrine: BattleDoctrine::ShieldWall,
             attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 60, GroupOrder::Flank)],
             defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 60, GroupOrder::Hold)],
+            defender_exhausted: false,
+            attacker_ambush_stance: false,
         }
     }
 
@@ -2220,7 +2320,7 @@ mod tests {
     }
 
     fn sim_reg(id: &str, side: usize, x: u8, y: u8, facing: (i8, i8)) -> SimRegiment {
-        let mut r = SimRegiment::from_input(&hird(id), BattleDoctrine::HitAndRun, 0).unwrap();
+        let mut r = SimRegiment::from_input(&hird(id), BattleDoctrine::HitAndRun, 0, false).unwrap();
         r.side = side;
         r.x = x;
         r.y = y;
@@ -2266,9 +2366,80 @@ mod tests {
         regs[1].count = 300;
         regs[2].count = 100;
         regs[2].routed = true;
-        assert_eq!(pursue(&mut regs, 0..2, 2..3), 7);
+        assert_eq!(pursue(&mut regs, 0..2, 2..3, false), 7);
         assert_eq!(regs[2].count, 93);
         assert_eq!((regs[0].kills, regs[1].kills), (7, 0));
+    }
+
+    #[test]
+    fn forced_march_exhausted_defenders_start_tired_and_suffer_heavier_pursuit() {
+        let fresh = LandBattleInput {
+            attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            ..base(1111)
+        };
+        let exhausted = LandBattleInput {
+            defender_exhausted: true,
+            ..fresh.clone()
+        };
+        let r_fresh = simulate_land_battle(&fresh).unwrap();
+        let r_exh = simulate_land_battle(&exhausted).unwrap();
+        assert!(
+            r_exh.frames[0].defender_morale_bp < r_fresh.frames[0].defender_morale_bp,
+            "Exhausted Forced March defenders must start with lower morale"
+        );
+        assert!(
+            r_exh.defender_casualties > r_fresh.defender_casualties,
+            "Exhausted Forced March defenders must take heavier losses ({} vs {})",
+            r_exh.defender_casualties,
+            r_fresh.defender_casualties
+        );
+    }
+
+    #[test]
+    fn ambush_stance_triggers_in_light_forest_and_hills() {
+        for terrain in [TerrainKind::LightForest, TerrainKind::Hills] {
+            let input = LandBattleInput {
+                terrain,
+                attacker_doctrine: BattleDoctrine::ForestAmbush,
+                attacker_ambush_stance: true,
+                attackers: vec![reg("a1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Flank)],
+                defenders: vec![reg("d1", RegimentArchetype::Archers, 60, GroupOrder::Hold)],
+                ..base(2222)
+            };
+            let res = simulate_land_battle(&input).unwrap();
+            assert!(res.skipped_opening_volley, "Ambush stance must trigger on {terrain:?}");
+            assert_eq!(res.frames[0].phase, "ForestAmbush");
+        }
+    }
+
+    #[test]
+    fn berserkers_beat_hird_levies_and_seafarers_ignore_river_penalty() {
+        let berserk_vs_hird = LandBattleInput {
+            attackers: vec![reg("a1", RegimentArchetype::Berserkers, 60, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 80, GroupOrder::Hold)],
+            ..base(3333)
+        };
+        let r_b = simulate_land_battle(&berserk_vs_hird).unwrap();
+        assert_eq!(
+            r_b.winner,
+            BattleWinner::Attacker,
+            "60 Frenzied Berserkers must defeat 80 T1 Hird Warriors"
+        );
+
+        let marines_river = LandBattleInput {
+            river_crossing: true,
+            terrain: TerrainKind::Coast,
+            attackers: vec![reg("a1", RegimentArchetype::DrakkarMarines, 55, GroupOrder::Flank)],
+            defenders: vec![reg("d1", RegimentArchetype::HirdWarriors, 70, GroupOrder::Hold)],
+            ..base(4444)
+        };
+        let r_m = simulate_land_battle(&marines_river).unwrap();
+        assert_eq!(
+            r_m.winner,
+            BattleWinner::Attacker,
+            "Drakkar Marines must dominate on coastal river landings"
+        );
     }
 
     #[test]
