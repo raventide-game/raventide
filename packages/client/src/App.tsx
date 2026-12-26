@@ -141,6 +141,7 @@ import {
 import { BattleModal } from "./ui/BattleModal";
 import { recallDeployment } from "./ui/deployMemory";
 import { DilemmaModal } from "./ui/DilemmaModal";
+import { MINIMAP_WARBANDS_EVENT, minimapWarbandMarkers } from "./renderer/minimap";
 import { FirstTurnGuide, factionHasMarched, firstTurnStep } from "./ui/FirstTurnGuide";
 import { DebugDetails } from "./ui/DebugDetails";
 import { TurnReport } from "./ui/TurnReport";
@@ -1214,6 +1215,18 @@ export function App() {
       selectedWarbandId
     );
   }, [gameState.warbands, activeFactionId, playerVisibility, fogEnabled, selectedWarbandId]);
+
+  useEffect(() => {
+    const markers = minimapWarbandMarkers(
+      gameState.warbands,
+      hexMap,
+      fogEnabled ? playerVisibility.tiers : null,
+      activeFactionId
+    );
+    canvasHostRef.current
+      ?.querySelector(".map-minimap")
+      ?.dispatchEvent(new CustomEvent(MINIMAP_WARBANDS_EVENT, { detail: markers }));
+  }, [gameState.warbands, activeFactionId, playerVisibility, fogEnabled, hexMap, webglStatus]);
 
   useEffect(() => {
     sceneRef.current?.syncSettlements(gameState.settlements, activeFactionId);

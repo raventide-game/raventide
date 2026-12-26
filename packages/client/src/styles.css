@@ -3257,17 +3257,60 @@ body,
   color: #e3c48a;
 }
 
-.map-minimap {
+.map-minimap-frame {
   position: absolute;
   left: 12px;
   bottom: 12px;
-  max-width: 224px;
-  max-height: 224px;
-  border: 1px solid rgba(196, 158, 94, 0.6);
+}
+
+.map-minimap {
+  display: block;
+  max-width: 180px;
+  max-height: 180px;
+  border: 2px solid #8a6b3c;
   border-radius: 8px;
-  background: #05090e;
+  background: #c4ad7f;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   touch-action: none;
+}
+
+.map-minimap-toggle {
+  display: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(196, 158, 94, 0.6);
+  background: rgba(15, 24, 34, 0.92);
+  color: #e9d3a8;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+@media (max-width: 779.98px) {
+  .map-minimap-frame {
+    bottom: 76px;
+  }
+
+  .map-minimap {
+    max-width: 120px;
+    max-height: 120px;
+  }
+
+  .map-minimap-toggle {
+    display: block;
+    margin-top: 4px;
+  }
+
+  .map-minimap-frame.collapsed .map-minimap {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .map-minimap-toggle {
+    min-height: 44px;
+  }
 }
 
 .settlement-nameplates {

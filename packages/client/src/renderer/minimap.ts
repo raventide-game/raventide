@@ -1,5 +1,5 @@
-import type { Settlement, TerrainType, Village } from "@raventide/engine";
-import { isWaterTerrain } from "@raventide/engine";
+import type { HexMap, Settlement, TerrainType, Village, Warband } from "@raventide/engine";
+import { isWaterTerrain, VISIBILITY_VISIBLE } from "@raventide/engine";
 import { computeTerritoryOwners } from "./territory";
 import type { TerrainField } from "./terrainMath";
 import { factionPalette } from "./warbandRenderer";
@@ -37,7 +37,33 @@ const TERRAIN_COLOURS: Readonly<Record<TerrainType, number>> = {
   TUNDRA: 0xa9b4b8,
   SETTLEMENT: 0xe0b865
 };
-const UNEXPLORED_COLOUR = 0x1f2d3a;
+const PARCHMENT_SHADES = [0xcbb587, 0xc4ad7f, 0xd2bd90, 0xbfa77a, 0xc8b184] as const;
+export const MINIMAP_WARBANDS_EVENT = "minimap-warbands";
+
+export interface MinimapMarker {
+  readonly factionId: string;
+  readonly coord: { readonly q: number; readonly r: number };
+}
+
+export function minimapUnexploredColor(tileIndex: number): number {
+  return PARCHMENT_SHADES[(Math.imul(tileIndex + 1, 2654435761) >>> 16) % PARCHMENT_SHADES.length]!;
+}
+
+export function minimapWarbandMarkers(
+  warbands: readonly Warband[],
+  hexMap: HexMap,
+  tiers: Uint8Array | null,
+  viewerFactionId: string
+): MinimapMarker[] {
+  return warbands
+    .filter(
+      (w) =>
+        w.factionId === viewerFactionId ||
+        tiers === null ||
+        tiers[hexMap.getTileIndex(w.coord.q, w.coord.r)] === VISIBILITY_VISIBLE
+    )
+    .map((w) => ({ factionId: w.factionId, coord: w.coord }));
+}
 
 export function minimapTerrainColor(terrain: TerrainType): number {
   return isWaterTerrain(terrain) ? TERRAIN_COLOURS.DEEP_SEA : TERRAIN_COLOURS[terrain];
@@ -116,6 +142,7 @@ export function createMinimap(
   const baseCtx = base.getContext("2d");
 
   let viewport: readonly { x: number; z: number }[] = [];
+  let warbandMarkers: readonly MinimapMarker[] = [];
   const tileSize = (): number => {
     const scale = layout(extent, MINIMAP_PIXELS).scale;
     return Math.max(2, Math.ceil(scale * field.hexRadius * 1.8));
@@ -125,6 +152,23 @@ export function createMinimap(
     if (!ctx) return;
     ctx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
     ctx.drawImage(base, 0, 0);
+    const radius = tileSize() * 0.75;
+    for (const marker of warbandMarkers) {
+      const idx = field.hexMap.getTileIndex(marker.coord.q, marker.coord.r);
+      if (idx === -1) continue;
+      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - radius);
+      ctx.lineTo(p.x + radius, p.y);
+      ctx.lineTo(p.x, p.y + radius);
+      ctx.lineTo(p.x - radius, p.y);
+      ctx.closePath();
+      ctx.fillStyle = cssColour(factionPalette(marker.factionId).primary);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#14100b";
+      ctx.stroke();
+    }
     if (viewport.length < 3) return;
     ctx.beginPath();
     viewport.forEach((corner, i) => {
@@ -155,11 +199,10 @@ export function createMinimap(
       const tile = field.hexMap.tiles[i]!;
       const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[i * 3]!, field.tileCenters[i * 3 + 2]!);
       const owner = owners[i];
-      let colour = tiers !== null && (tiers[i] ?? 0) === 0
-        ? UNEXPLORED_COLOUR
-        : minimapTerrainColor(tile.terrain);
-      if (owner && colour !== UNEXPLORED_COLOUR) {
-        colour = mixColour(colour, factionPalette(owner).primary, 0.5);
+      const unexplored = tiers !== null && (tiers[i] ?? 0) === 0;
+      let colour = unexplored ? minimapUnexploredColor(i) : minimapTerrainColor(tile.terrain);
+      if (owner && !unexplored) {
+        colour = mixColour(colour, factionPalette(owner).primary, 0.6);
       }
       baseCtx.fillStyle = cssColour(colour);
       baseCtx.fillRect(p.x - half, p.y - half, size, size);
@@ -192,7 +235,27 @@ export function createMinimap(
     onJump(target.x, target.z);
   };
   canvas.addEventListener("pointerdown", onPointerDown);
-  container.appendChild(canvas);
+  const frame = document.createElement("div");
+  frame.className = "map-minimap-frame";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "map-minimap-toggle";
+  toggle.dataset["testid"] = "minimap-toggle";
+  const setCollapsed = (collapsed: boolean): void => {
+    frame.classList.toggle("collapsed", collapsed);
+    toggle.textContent = collapsed ? "Show map" : "Hide map";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+  };
+  setCollapsed(false);
+  toggle.addEventListener("click", () => setCollapsed(!frame.classList.contains("collapsed")));
+  frame.append(canvas, toggle);
+  container.appendChild(frame);
+
+  const onWarbands = (ev: Event): void => {
+    warbandMarkers = (ev as CustomEvent<readonly MinimapMarker[]>).detail;
+    draw();
+  };
+  canvas.addEventListener(MINIMAP_WARBANDS_EVENT, onWarbands);
 
   return {
     canvas,
@@ -203,7 +266,8 @@ export function createMinimap(
     },
     dispose(): void {
       canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.remove();
+      canvas.removeEventListener(MINIMAP_WARBANDS_EVENT, onWarbands);
+      frame.remove();
     }
   };
 }
