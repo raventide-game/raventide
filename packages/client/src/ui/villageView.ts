@@ -3,6 +3,8 @@ import {
   type AxialCoord,
   type FactionId,
   type HexMap,
+  type SavedSightMemory,
+  type Settlement,
   type Village,
   type VillageActionPreview
 } from "@raventide/engine";
@@ -17,6 +19,34 @@ export interface KnownSite {
 }
 
 export type LandMemory = Map<number, KnownSite>;
+
+export interface FogMemory {
+  readonly byFaction: Map<FactionId, LandMemory>;
+  readonly holdsByFaction: Map<FactionId, Map<number, Settlement>>;
+}
+
+export function saveFogMemory(fog: FogMemory): SavedSightMemory[] {
+  const viewers = new Set([...fog.byFaction.keys(), ...fog.holdsByFaction.keys()]);
+  return [...viewers].map((factionId) => ({
+    factionId,
+    holds: [...(fog.holdsByFaction.get(factionId)?.values() ?? [])],
+    sites: [...(fog.byFaction.get(factionId)?.values() ?? [])]
+  }));
+}
+
+export function restoreFogMemory(fog: FogMemory, hexMap: HexMap, saved: readonly SavedSightMemory[]): void {
+  const byTile = <T extends { readonly coord: AxialCoord }>(items: readonly T[]) =>
+    new Map(
+      items.flatMap((item): [number, T][] => {
+        const tile = hexMap.getTileIndex(item.coord.q, item.coord.r);
+        return tile === -1 ? [] : [[tile, item]];
+      })
+    );
+  for (const { factionId, holds, sites } of saved) {
+    fog.holdsByFaction.set(factionId, byTile(holds));
+    fog.byFaction.set(factionId, byTile(sites));
+  }
+}
 
 export function observeLand(
   memory: LandMemory,

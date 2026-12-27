@@ -90,7 +90,6 @@ import {
   type BuildingKind,
   type ChosenFaithPath,
   type CovertMissionKind,
-  type Settlement,
   type DecodedSaveFile,
   type EncodeSaveOptions,
   type FactionId,
@@ -103,6 +102,7 @@ import {
   type ISimEngine,
   type RecruitableRegimentKind,
   type SavedMarchOrder,
+  type SavedSightMemory,
   type LandBattleInput,
   type LandBattleResult,
   type MapDefinition,
@@ -186,7 +186,13 @@ import { ArmyBar } from "./ui/ArmyBar";
 import { LordSkillTreeModal } from "./ui/LordSkillTreeModal";
 import { FoundSettlementControl, VillageActions } from "./ui/VillageActions";
 import { CoalitionBanner } from "./ui/CoalitionBanner";
-import { buildVillageSummary, observeLand, type LandMemory } from "./ui/villageView";
+import {
+  buildVillageSummary,
+  observeLand,
+  restoreFogMemory,
+  saveFogMemory,
+  type FogMemory
+} from "./ui/villageView";
 import { isSettlementNameplateVisible, rememberSeats } from "./renderer/territory";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
@@ -504,11 +510,21 @@ export function App() {
   const [marchOrder, setMarchOrder] = useState<SavedMarchOrder | null>(null);
   const marchOrderRef = useRef<SavedMarchOrder | null>(null);
   marchOrderRef.current = marchOrder;
-  const saveOptionsFor = (state: GameState): EncodeSaveOptions => {
+  const landMemoryRef = useRef<(FogMemory & { matchNonce: number; hexMap: HexMap }) | null>(null);
+  const loadedFogRef = useRef<{ villages: readonly Village[]; memory: readonly SavedSightMemory[] } | null>(null);
+  const encodeSpSave = (sim: ISimEngine, state: GameState): Uint8Array => {
     const order = marchOrderRef.current;
-    return order && state.warbands.some((w) => w.id === order.warbandId)
-      ? { mode: "sp", marchOrder: order }
-      : { mode: "sp" };
+    const options: EncodeSaveOptions = {
+      mode: "sp",
+      ...(order && state.warbands.some((w) => w.id === order.warbandId) ? { marchOrder: order } : {})
+    };
+    const fog = landMemoryRef.current;
+    try {
+      return encodeSaveFile(sim, state, fog ? { ...options, sightMemory: saveFogMemory(fog) } : options);
+    } catch (err) {
+      console.warn("Saving without fog memory:", err);
+      return encodeSaveFile(sim, state, options);
+    }
   };
   const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
@@ -595,16 +611,15 @@ export function App() {
     [gameState.settlements, activeFactionId]
   );
 
-  const landMemoryRef = useRef<{
-    matchNonce: number;
-    hexMap: HexMap;
-    byFaction: Map<FactionId, LandMemory>;
-    holdsByFaction: Map<FactionId, Map<number, Settlement>>;
-  } | null>(null);
   const knownSites = useMemo(() => {
     let store = landMemoryRef.current;
     if (store?.matchNonce !== matchNonce || store.hexMap !== hexMap) {
       store = { matchNonce, hexMap, byFaction: new Map(), holdsByFaction: new Map() };
+      const loaded = loadedFogRef.current;
+      if (loaded?.villages === gameState.villages) {
+        restoreFogMemory(store, hexMap, loaded.memory);
+        loadedFogRef.current = null;
+      }
       landMemoryRef.current = store;
     }
     let memory = store.byFaction.get(activeFactionId);
@@ -1703,7 +1718,7 @@ export function App() {
       const sim = simRef.current;
       if (!sim) return;
       try {
-        const sealed = preSealed ?? encodeSaveFile(sim, stateToSave, saveOptionsFor(stateToSave));
+        const sealed = preSealed ?? encodeSpSave(sim, stateToSave);
         const meta: AutoSaveMeta = {
           turn: stateToSave.turn,
           year: stateToSave.year,
@@ -3311,6 +3326,7 @@ export function App() {
       }
     }
     stateGenRef.current += 1;
+    loadedFogRef.current = decoded.sightMemory ? { villages: loaded.villages, memory: decoded.sightMemory } : null;
     setMatchNonce((n) => n + 1);
     closeAllOverlays();
     setSiegeFeedback({ kind: "", message: "" });
@@ -3352,7 +3368,7 @@ export function App() {
               mode: "mp",
               turnHashChain: mpSnapshot.session.turnHashChain
             })
-          : encodeSaveFile(sim, gameState, saveOptionsFor(gameState));
+          : encodeSpSave(sim, gameState);
       downloadSaveBytes(
         sealed,
         `raventide-turn-${gameState.turn}-${gameState.season.toLowerCase()}.raventide`

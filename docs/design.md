@@ -309,6 +309,7 @@ This document describes the game rules and the architecture. Keep it in line wit
   1. `UNEXPLORED` (black/dark shroud)
   2. `FOG` (terrain & static settlements dimmed; armies hidden)
   3. `VISIBLE` (live terrain, armies, structures)
+- **Fog memory**: a rival hold, a village or a ruin that you saw stays on the map in its last seen state when it goes out of sight. It disappears when you see its hex again and it is gone. Single-player saves and auto-saves keep this memory. Multiplayer saves do not keep it.
 - **Vision & Stealth**: Standard warband (`1` clear + `1` fog); Hills and Watchtower tiles (`+1` vision); Scouts (`+2` vision + **detect hidden units in Dense Forest**). Dense Forests block LoS beyond them and conceal stationed warbands for ambushes.
 
 ### 3.8 Elaborate Combat, Naval & Siege Simulator (Rust/WASM)

@@ -8,7 +8,15 @@ import { unitTokenScale } from "../renderer/warbandLayout";
 import type { TerrainPatternSet } from "../renderer/terrainPatterns";
 import { FOG_OF_WAR_GLSL, FOG_WOBBLE } from "../renderer/terrainMesh";
 import { createVillageMarkers } from "../renderer/villageMarkers";
-import { buildVillageSummary, observeLand, type KnownSite, type LandMemory } from "../ui/villageView";
+import {
+  buildVillageSummary,
+  observeLand,
+  restoreFogMemory,
+  saveFogMemory,
+  type FogMemory,
+  type KnownSite,
+  type LandMemory
+} from "../ui/villageView";
 import { createMinimap } from "../renderer/minimap";
 import { rememberSeats, seatsVisibleTo } from "../renderer/territory";
 import { MENU_PAN_REACH, menuPanOffset } from "../renderer/cameraLimits";
@@ -286,5 +294,20 @@ describe("remembered rival holds", () => {
     const memory = new Map<number, Settlement>();
     rememberSeats(memory, hexMap, [hall("foe", "clan-astrid", 5)], "clan-bjorn", null);
     expect(rememberSeats(memory, hexMap, [], "clan-bjorn", null)).toEqual([]);
+  });
+
+  it("keeps remembered holds and sites through a save and load", () => {
+    const tiers = new Uint8Array(hexMap.tiles.length).fill(VISIBILITY_VISIBLE);
+    const fog: FogMemory = { byFaction: new Map([["clan-bjorn", new Map()]]), holdsByFaction: new Map([["clan-bjorn", new Map()]]) };
+    rememberSeats(fog.holdsByFaction.get("clan-bjorn")!, hexMap, [hall("foe", "clan-astrid", 5)], "clan-bjorn", tiers);
+    observeLand(fog.byFaction.get("clan-bjorn")!, hexMap, [village(7)], [coordOf(8)], "clan-bjorn", tiers);
+    const saved = JSON.parse(JSON.stringify(saveFogMemory(fog)));
+    tiers.fill(1);
+    const loaded: FogMemory = { byFaction: new Map(), holdsByFaction: new Map() };
+    restoreFogMemory(loaded, hexMap, saved);
+    const holds = rememberSeats(loaded.holdsByFaction.get("clan-bjorn")!, hexMap, [], "clan-bjorn", tiers);
+    expect(holds.map((s) => s.id)).toEqual(["foe"]);
+    const sites = observeLand(loaded.byFaction.get("clan-bjorn")!, hexMap, [], [], "clan-bjorn", tiers);
+    expect(sites.map((s) => s.village?.id ?? null).sort()).toEqual([null, "v7"].sort());
   });
 });
