@@ -54,29 +54,15 @@ export const PLAYLIST: readonly MusicTrack[] = [
   }
 ];
 
-export interface MusicSettings {
-  readonly volume: number;
-  readonly muted: boolean;
-}
+import { parseAudioSettings, type AudioSettings } from "./audioSettings";
+
+export type MusicSettings = AudioSettings;
 
 export const MUSIC_STORAGE_KEY = "raventide.music";
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = { volume: 50, muted: false };
 
 export function parseMusicSettings(raw: string | null): MusicSettings {
-  let value: unknown = null;
-  try {
-    value = JSON.parse(raw ?? "null");
-  } catch {
-    return DEFAULT_MUSIC_SETTINGS;
-  }
-  const { volume, muted } = (value ?? {}) as Record<string, unknown>;
-  return {
-    volume:
-      typeof volume === "number" && Number.isFinite(volume)
-        ? Math.round(Math.min(100, Math.max(0, volume)))
-        : DEFAULT_MUSIC_SETTINGS.volume,
-    muted: typeof muted === "boolean" ? muted : DEFAULT_MUSIC_SETTINGS.muted
-  };
+  return parseAudioSettings(raw, DEFAULT_MUSIC_SETTINGS);
 }
 
 export function nextTrackIndex(index: number, length: number): number {

@@ -4303,6 +4303,10 @@ body,
   }
 }
 
+.coalition-banner-wrap {
+  display: contents;
+}
+
 .coalition-banner {
   position: absolute;
   top: calc(var(--band-height) + 8px);

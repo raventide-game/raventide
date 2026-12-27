@@ -13,16 +13,17 @@ export function CoalitionBanner({ leaderName, isActivePlayer = false, onClick }:
     : `Rival clans have banded together against ${leaderName}'s dominance. Open Diplomacy to inspect relations.`;
   if (onClick) {
     return (
-      <button
-        type="button"
-        className="coalition-banner coalition-banner-btn"
-        data-testid="coalition-banner"
-        role="status"
-        title={hint}
-        onClick={onClick}
-      >
-        {label}
-      </button>
+      <div className="coalition-banner-wrap" role="status">
+        <button
+          type="button"
+          className="coalition-banner coalition-banner-btn"
+          data-testid="coalition-banner"
+          title={hint}
+          onClick={onClick}
+        >
+          {label}
+        </button>
+      </div>
     );
   }
   return (

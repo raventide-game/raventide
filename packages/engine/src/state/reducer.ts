@@ -1048,20 +1048,25 @@ function executeCommandInPlace(
       settlements: settlementList
     });
     let updatedVillageWb = result.warband;
-    if (updatedVillageWb.commander) {
-      const awarded = awardLordXp(updatedVillageWb.commander, LORD_XP_AWARDS.VILLAGE_OR_PILLAGE);
-      updatedVillageWb = { ...updatedVillageWb, commander: awarded.lord };
-      if (awarded.levelsGained > 0) {
-        events.push({
-          turn: state.turn,
-          kind: "LORD_LEVELED_UP",
-          factionId: cmd.factionId,
-          message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
-        });
+    if (updatedVillageWb.regiments.length === 0) {
+      factionMap.set(cmd.factionId, result.faction);
+      warbandList.splice(wbIdx, 1);
+    } else {
+      if (updatedVillageWb.commander) {
+        const awarded = awardLordXp(updatedVillageWb.commander, LORD_XP_AWARDS.VILLAGE_OR_PILLAGE);
+        updatedVillageWb = { ...updatedVillageWb, commander: awarded.lord };
+        if (awarded.levelsGained > 0) {
+          events.push({
+            turn: state.turn,
+            kind: "LORD_LEVELED_UP",
+            factionId: cmd.factionId,
+            message: `${awarded.lord.name} reached Level ${awarded.lord.level} (+${awarded.levelsGained} skill ${awarded.levelsGained === 1 ? "point" : "points"})`
+          });
+        }
       }
+      factionMap.set(cmd.factionId, result.faction);
+      warbandList[wbIdx] = updatedVillageWb;
     }
-    factionMap.set(cmd.factionId, result.faction);
-    warbandList[wbIdx] = updatedVillageWb;
     settlementList.splice(0, settlementList.length, ...result.settlements);
     if (result.village) {
       land.villages[vIdx] = result.village;

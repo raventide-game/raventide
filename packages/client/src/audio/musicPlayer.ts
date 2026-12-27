@@ -1,7 +1,8 @@
+import { browserAudioStorage, createAudioSettingsStore, type AudioStorage } from "./audioSettings";
 import {
+  DEFAULT_MUSIC_SETTINGS,
   MUSIC_STORAGE_KEY,
   nextTrackIndex,
-  parseMusicSettings,
   PLAYLIST,
   type MusicMood,
   type MusicSettings,
@@ -12,34 +13,22 @@ type AudioLike = Pick<HTMLAudioElement, "src" | "volume" | "muted" | "play" | "a
 
 interface MusicPlayerDeps {
   createAudio: () => AudioLike;
-  storage: Pick<Storage, "getItem" | "setItem">;
+  storage: AudioStorage;
 }
 
 const START_EVENTS = ["pointerdown", "keydown"] as const;
 
 export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
-  let settings = parseMusicSettings(readStored());
+  const store = createAudioSettingsStore(storage, MUSIC_STORAGE_KEY, DEFAULT_MUSIC_SETTINGS);
   let audio: AudioLike | null = null;
   let trackIndex = 0;
   let mode: "all" | MusicMood = "all";
-  const subscribers = new Set<() => void>();
-
-  function notifyAll(): void {
-    subscribers.forEach((notify) => notify());
-  }
-
-  function readStored(): string | null {
-    try {
-      return storage.getItem(MUSIC_STORAGE_KEY);
-    } catch {
-      return null;
-    }
-  }
 
   function applySettings(): void {
     if (!audio) return;
-    audio.volume = settings.volume / 100;
-    audio.muted = settings.muted;
+    const { volume, muted } = store.get();
+    audio.volume = volume / 100;
+    audio.muted = muted;
   }
 
   function loadTrack(element: AudioLike): void {
@@ -55,24 +44,19 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
     return nextTrackIndex(current, PLAYLIST.length);
   }
 
-  function switchToTrack(index: number): void {
+  function switchToTrack(index: number, element: AudioLike | null = audio): void {
     trackIndex = index;
-    if (audio) {
-      loadTrack(audio);
-      audio.play().catch(() => undefined);
+    if (element) {
+      loadTrack(element);
+      element.play().catch(() => undefined);
     }
-    notifyAll();
+    store.notifyAll();
   }
 
   function createElement(): AudioLike {
     const element = createAudio();
     let failures = 0;
-    const advance = (): void => {
-      trackIndex = pickNextIndex(trackIndex);
-      loadTrack(element);
-      element.play().catch(() => undefined);
-      notifyAll();
-    };
+    const advance = (): void => switchToTrack(pickNextIndex(trackIndex), element);
     element.addEventListener("ended", advance);
     element.addEventListener("playing", () => {
       failures = 0;
@@ -102,7 +86,7 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
       };
       START_EVENTS.forEach((type) => target.addEventListener(type, start, true));
     },
-    getSettings: (): MusicSettings => settings,
+    getSettings: (): MusicSettings => store.get(),
     getCurrentTrack: (): MusicTrack => PLAYLIST[trackIndex]!,
     setMode(nextMode: "all" | MusicMood): void {
       if (mode === nextMode) return;
@@ -115,26 +99,14 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
       switchToTrack(pickNextIndex(trackIndex));
     },
     update(patch: Partial<MusicSettings>): void {
-      settings = { ...settings, ...patch };
+      store.update(patch);
       applySettings();
-      try {
-        storage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(settings));
-      } catch {
-        // ponytail: settings last for this page load only when storage is blocked
-      }
-      notifyAll();
     },
-    subscribe(notify: () => void): () => void {
-      subscribers.add(notify);
-      return () => void subscribers.delete(notify);
-    }
+    subscribe: store.subscribe
   };
 }
 
 export const musicPlayer = createMusicPlayer({
   createAudio: () => new Audio(),
-  storage: {
-    getItem: (key) => window.localStorage.getItem(key),
-    setItem: (key, value) => window.localStorage.setItem(key, value)
-  }
+  storage: browserAudioStorage
 });

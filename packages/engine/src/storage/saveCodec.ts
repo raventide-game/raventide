@@ -203,10 +203,6 @@ function getRandomBytes(length: number): Uint8Array {
   throw new Error("CSPRNG (crypto.getRandomValues) is required to generate save salt/nonce");
 }
 
-function hasForbiddenKeys(value: unknown, maxDepth = MAX_SAVE_JSON_DEPTH): boolean {
-  return hasForbiddenJsonKeys(value, maxDepth);
-}
-
 function isValidCoord(value: unknown): boolean {
   return isPlainObject(value) && isSafeInt(value.q) && isSafeInt(value.r);
 }
@@ -1371,7 +1367,10 @@ export function decodeSaveFile(
     throw new Error("Save file corrupted or tampered: invalid UTF-8 or JSON structure");
   }
 
-  if (hasForbiddenKeys(parsedHeader) || hasForbiddenKeys(parsedPayload)) {
+  if (
+    hasForbiddenJsonKeys(parsedHeader, MAX_SAVE_JSON_DEPTH) ||
+    hasForbiddenJsonKeys(parsedPayload, MAX_SAVE_JSON_DEPTH)
+  ) {
     throw new Error("Save file corrupted or tampered: forbidden prototype key detected");
   }
 

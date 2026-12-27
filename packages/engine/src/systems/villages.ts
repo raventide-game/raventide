@@ -11,7 +11,7 @@ import {
   hasHitAndRunRaids
 } from "./progression.js";
 import { computeLordRaidLootBonusPct } from "./lords.js";
-import { applyRegimentLosses } from "./expeditions.js";
+import { applyRegimentLosses, pruneDeadRegiments } from "./expeditions.js";
 import { computeWarbandPower, getFactionObservers, getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
 import { computeFactionVisibility, VISIBILITY_VISIBLE } from "../hex/visibility.js";
 
@@ -397,8 +397,11 @@ export function resolveVillageAction(input: {
     hasHitAndRunRaids(faction) &&
     input.warband.lastHitAndRunTurn !== state.turn;
   const postActionMp = triggerHitAndRun ? Math.floor(input.warband.maxMp / 2) : 0;
+  const bloodied = pruneDeadRegiments(
+    applyRegimentLosses(input.warband, lossPct(input.warband, village, action, vBonuses.militiaLossScalePct))
+  );
   const warband: Warband = {
-    ...applyRegimentLosses(input.warband, lossPct(input.warband, village, action, vBonuses.militiaLossScalePct)),
+    ...(bloodied ?? { ...input.warband, regiments: [] }),
     remainingMp: postActionMp,
     ...(triggerHitAndRun ? { lastHitAndRunTurn: state.turn } : {})
   };

@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type Socket } from "node:http";
 import {
-  checkSignalFrame,
   createRateLimiter,
   isAllowedOrigin,
   MAX_PEERS_PER_ROOM,
   MAX_SIGNAL_FRAME_BYTES,
-  parseRoomPath
+  parseRoomPath,
+  validateSignalFrame
 } from "./protocol.js";
 import {
   encodeServerFrame,
@@ -86,38 +86,27 @@ function handleFrame(peer: Peer, opcode: number, fin: boolean, payload: Uint8Arr
       closePeer(peer, 1007, "Frame is not valid UTF-8");
       return;
     }
-    let rejection = checkSignalFrame(text, peer.room);
-    let fromPeerId: string | undefined;
-    let toPeerId: string | undefined;
-    if (rejection === null) {
-      const parsed = JSON.parse(text) as { from?: string; to?: string };
-      fromPeerId = parsed.from;
-      toPeerId = typeof parsed.to === "string" ? parsed.to : undefined;
-      if (peer.peerId !== undefined && peer.peerId !== fromPeerId) {
-        rejection = { closeCode: 1008, reason: "Peer identity mismatch" };
-      } else if (peer.peerId === undefined && fromPeerId !== undefined) {
-        for (const other of rooms.get(peer.room) ?? []) {
-          if (other !== peer && other.peerId === fromPeerId) {
-            rejection = { closeCode: 1008, reason: "Peer ID already connected" };
-            break;
-          }
-        }
-      }
+    const members = rooms.get(peer.room) ?? [];
+    const otherPeerIds: Array<string | undefined> = [];
+    for (const other of members) {
+      if (other !== peer) otherPeerIds.push(other.peerId);
     }
-    if (rejection === null && !peer.allow()) {
-      rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
-    }
-    if (rejection !== null) {
-      closePeer(peer, rejection.closeCode, rejection.reason);
+    const validated = validateSignalFrame(text, peer.room, peer.peerId, otherPeerIds);
+    if (!validated.ok) {
+      closePeer(peer, validated.rejection.closeCode, validated.rejection.reason);
       return;
     }
-    if (peer.peerId === undefined && fromPeerId !== undefined) {
-      peer.peerId = fromPeerId;
+    if (!peer.allow()) {
+      closePeer(peer, 1008, "Rate limit exceeded");
+      return;
+    }
+    if (peer.peerId === undefined) {
+      peer.peerId = validated.from;
     }
     const frame = encodeServerFrame(WS_OPCODE_TEXT, payload);
-    for (const other of rooms.get(peer.room) ?? []) {
+    for (const other of members) {
       if (other === peer || !other.open || other.socket.writable === false) continue;
-      if (toPeerId !== undefined && other.peerId !== toPeerId) continue;
+      if (validated.to !== undefined && other.peerId !== validated.to) continue;
       try {
         other.socket.write(frame);
       } catch {

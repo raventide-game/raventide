@@ -273,7 +273,8 @@ export function resolveWarbandExperienceTurn(
     }
 
     const decayGraceTurns = computeFactionDecayGraceTurns(faction);
-    const passiveMonthlyXp = seasonalShare(computeLordPassiveCampaignXp(wb.commander), monthInSeason);
+    const passiveAnnualXp = computeLordPassiveCampaignXp(wb.commander);
+    const passiveMonthlyXp = seasonalShare(passiveAnnualXp, monthInSeason);
     const passiveCapXp = TRAINING_CAP_YARD;
     let anyDecayed = false;
     const nextRegiments: Regiment[] = wb.regiments.map((reg) => {
@@ -281,10 +282,11 @@ export function resolveWarbandExperienceTurn(
       const currentRank = getRegimentRank(reg.xp);
       const nextPeakRank = (Math.max(reg.peakRank, currentRank) as RegimentRank);
 
-      if (canTrain) {
-        // Training raises XP strictly up to capXp, and halts decay completely (delta == 0) above cap
+      if (canTrain || passiveAnnualXp > 0) {
+        // Training raises XP strictly up to capXp; Lord passive drill raises up to passiveCapXp;
+        // both halt peacetime decay completely above their cap.
         const trainedXp =
-          reg.xp < training.capXp
+          canTrain && reg.xp < training.capXp
             ? Math.min(training.capXp, Math.min(MAX_REGIMENT_XP, reg.xp + monthlyGain))
             : reg.xp;
         const passiveXp =
@@ -292,21 +294,6 @@ export function resolveWarbandExperienceTurn(
             ? Math.min(passiveCapXp, Math.min(MAX_REGIMENT_XP, reg.xp + passiveMonthlyXp))
             : reg.xp;
         const gainedXp = Math.max(trainedXp, passiveXp);
-        const postRank = getRegimentRank(gainedXp);
-        return {
-          ...reg,
-          xp: gainedXp,
-          turnsSinceCombat: nextTurnsSinceCombat,
-          peakRank: Math.max(nextPeakRank, postRank) as RegimentRank
-        };
-      }
-
-      if (computeLordPassiveCampaignXp(wb.commander) > 0) {
-        // Lord passive drill raises XP up to passiveCapXp and halts peacetime decay above it
-        const gainedXp =
-          reg.xp < passiveCapXp
-            ? Math.min(passiveCapXp, Math.min(MAX_REGIMENT_XP, reg.xp + passiveMonthlyXp))
-            : reg.xp;
         const postRank = getRegimentRank(gainedXp);
         return {
           ...reg,

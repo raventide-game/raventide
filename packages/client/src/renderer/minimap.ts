@@ -62,14 +62,23 @@ export function minimapWarbandMarkers(
     .map((w) => ({ factionId: w.factionId, coord: w.coord }));
 }
 
+function ownersForSeats(
+  hexMap: HexMap,
+  seats: readonly Settlement[],
+  tiers: Uint8Array | null
+): Array<string | null> {
+  return computeTerritoryOwners(hexMap, seats).map((owner, idx) =>
+    tiers === null || (tiers[idx] ?? 0) > 0 ? owner : null
+  );
+}
+
 export function minimapTileOwners(
   hexMap: HexMap,
   settlements: readonly Settlement[],
   tiers: Uint8Array | null,
   viewerFactionId: string
 ): Array<string | null> {
-  const seats = seatsVisibleTo(hexMap, settlements, viewerFactionId, tiers);
-  return computeTerritoryOwners(hexMap, seats).map((owner, idx) => (tiers === null || (tiers[idx] ?? 0) > 0 ? owner : null));
+  return ownersForSeats(hexMap, seatsVisibleTo(hexMap, settlements, viewerFactionId, tiers), tiers);
 }
 
 export function minimapTerrainColor(terrain: TerrainType): number {
@@ -134,7 +143,8 @@ export function createMinimap(
   const canvas = document.createElement("canvas");
   canvas.className = "map-minimap";
   canvas.id = "map-minimap";
-  const { offsetX, offsetY } = layout(extent, MINIMAP_PIXELS);
+  const baseLayout = layout(extent, MINIMAP_PIXELS);
+  const { offsetX, offsetY } = baseLayout;
   const cropX = Math.floor(offsetX);
   const cropY = Math.floor(offsetY);
   canvas.width = MINIMAP_PIXELS - 2 * cropX;
@@ -151,25 +161,25 @@ export function createMinimap(
 
   let viewport: readonly { x: number; z: number }[] = [];
   let warbandMarkers: readonly MinimapMarker[] = [];
-  const tileSize = (): number => {
-    const scale = layout(extent, MINIMAP_PIXELS).scale;
-    return Math.max(2, Math.ceil(scale * field.hexRadius * 1.8));
-  };
+  const tilePx = Math.max(2, Math.ceil(baseLayout.scale * field.hexRadius * 1.8));
+  const projectX = (x: number): number => (x - extent.minX) * baseLayout.scale + baseLayout.offsetX;
+  const projectY = (z: number): number => (z - extent.minZ) * baseLayout.scale + baseLayout.offsetY;
 
   const draw = (): void => {
     if (!ctx) return;
     ctx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
     ctx.drawImage(base, 0, 0);
-    const radius = tileSize() * 0.75;
+    const radius = tilePx * 0.75;
     for (const marker of warbandMarkers) {
       const idx = field.hexMap.getTileIndex(marker.coord.q, marker.coord.r);
       if (idx === -1) continue;
-      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      const px = projectX(field.tileCenters[idx * 3]!);
+      const py = projectY(field.tileCenters[idx * 3 + 2]!);
       ctx.beginPath();
-      ctx.moveTo(p.x, p.y - radius);
-      ctx.lineTo(p.x + radius, p.y);
-      ctx.lineTo(p.x, p.y + radius);
-      ctx.lineTo(p.x - radius, p.y);
+      ctx.moveTo(px, py - radius);
+      ctx.lineTo(px + radius, py);
+      ctx.lineTo(px, py + radius);
+      ctx.lineTo(px - radius, py);
       ctx.closePath();
       ctx.fillStyle = cssColour(factionPalette(marker.factionId).primary);
       ctx.fill();
@@ -180,9 +190,10 @@ export function createMinimap(
     if (viewport.length < 3) return;
     ctx.beginPath();
     viewport.forEach((corner, i) => {
-      const p = worldToMinimap(extent, MINIMAP_PIXELS, corner.x, corner.z);
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
+      const px = projectX(corner.x);
+      const py = projectY(corner.z);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     });
     ctx.closePath();
     ctx.lineWidth = 2;
@@ -198,20 +209,14 @@ export function createMinimap(
   ): void => {
     if (!baseCtx) return;
     const seats = viewerFactionId === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewerFactionId, tiers);
-    const owners =
-      viewerFactionId === null
-        ? []
-        : computeTerritoryOwners(field.hexMap, seats).map((owner, idx) =>
-            tiers === null || (tiers[idx] ?? 0) > 0 ? owner : null
-          );
+    const owners = viewerFactionId === null ? [] : ownersForSeats(field.hexMap, seats, tiers);
     baseCtx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
-    const size = tileSize();
+    const size = tilePx;
     const half = size / 2;
-    const l = layout(extent, MINIMAP_PIXELS);
     for (let i = 0; i < field.hexMap.tiles.length; i++) {
       const tile = field.hexMap.tiles[i]!;
-      const px = (field.tileCenters[i * 3]! - extent.minX) * l.scale + l.offsetX;
-      const py = (field.tileCenters[i * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
+      const px = projectX(field.tileCenters[i * 3]!);
+      const py = projectY(field.tileCenters[i * 3 + 2]!);
       const owner = owners[i];
       const unexplored = tiers !== null && (tiers[i] ?? 0) === 0;
       let colour = unexplored ? minimapUnexploredColor(i) : minimapTerrainColor(tile.terrain);
@@ -224,8 +229,8 @@ export function createMinimap(
     for (const s of seats) {
       const idx = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
-      const px = (field.tileCenters[idx * 3]! - extent.minX) * l.scale + l.offsetX;
-      const py = (field.tileCenters[idx * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
+      const px = projectX(field.tileCenters[idx * 3]!);
+      const py = projectY(field.tileCenters[idx * 3 + 2]!);
       baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
       baseCtx.fillRect(px - half * 1.4, py - half * 1.4, size * 1.4, size * 1.4);
     }
@@ -233,8 +238,8 @@ export function createMinimap(
       if (!site.village) continue;
       const idx = field.hexMap.getTileIndex(site.coord.q, site.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
-      const px = (field.tileCenters[idx * 3]! - extent.minX) * l.scale + l.offsetX;
-      const py = (field.tileCenters[idx * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
+      const px = projectX(field.tileCenters[idx * 3]!);
+      const py = projectY(field.tileCenters[idx * 3 + 2]!);
       baseCtx.fillStyle = cssColour(VILLAGE_MINIMAP_COLOUR);
       baseCtx.fillRect(px - half * 0.8, py - half * 0.8, size * 0.8, size * 0.8);
     }

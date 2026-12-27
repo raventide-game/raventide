@@ -22,7 +22,7 @@ import {
   type ProposalTreatyKind,
   type Settlement
 } from "@raventide/engine";
-import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements } from "./modalShared";
+import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements, onBackdropClose } from "./modalShared";
 
 export interface DiplomacyModalProps {
   readonly state: GameState;
@@ -147,6 +147,24 @@ function getDeclareWarTooltip(
     return `Warning: Breaking ${brokenTerms.join(" & ")} incurs treachery penalty (-${scaleTreacheryRenown(10, treacheryScalePct)} Renown, -30 Trust)`;
   }
   return `Declare War on ${rivalName} (-20 Trust; defensive allies may answer the call to arms)`;
+}
+
+function getDeclareWarInlineNote(
+  rel: DiplomaticRelation | undefined,
+  currentTurn: number,
+  treacheryScalePct = 100
+): string {
+  const truceEnds = truceUntil(rel, currentTurn);
+  if (truceEnds !== null) {
+    return `Truce until turn ${truceEnds}`;
+  }
+  if (rel?.treaties.includes("ALLIANCE")) {
+    return `Treachery: -${scaleTreacheryRenown(15, treacheryScalePct)} Renown, -35 Trust.`;
+  }
+  if (rel && (rel.treaties.includes("NAP") || rel.vassalId !== null)) {
+    return `Treachery: -${scaleTreacheryRenown(10, treacheryScalePct)} Renown, -30 Trust.`;
+  }
+  return "-20 Trust. Allies may join.";
 }
 
 export function DiplomacyModal({
@@ -400,9 +418,7 @@ export function DiplomacyModal({
     <div
       className="settlement-overlay"
       data-testid="diplomacy-modal"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
+      onClick={onBackdropClose(onClose)}
     >
       <div
         ref={dialogRef}
@@ -757,9 +773,7 @@ export function DiplomacyModal({
                                 Declare War
                               </button>
                               <span className="hud-muted" data-testid={`declare-war-note-${rival.id}`}>
-                                {truceUntil(rel, state.turn) !== null
-                                  ? `Truce until turn ${truceUntil(rel, state.turn)}`
-                                  : "-20 Trust. Allies may join."}
+                                {getDeclareWarInlineNote(rel, state.turn, dipBonuses.treacheryPenaltyScalePct)}
                               </span>
                             </>
                           )}

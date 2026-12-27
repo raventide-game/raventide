@@ -1,4 +1,5 @@
 import { canonicalStringify, sha256Hex } from "../hash.js";
+import { FORBIDDEN_JSON_KEYS } from "./jsonGuards.js";
 import type { HexMap } from "../maps/grid.js";
 import type { MapDefinition } from "../maps/schema.js";
 import type {
@@ -24,7 +25,6 @@ export const MAX_VIOLATION_HISTORY = 128;
 export const GENESIS_HASH = "0".repeat(64);
 
 const HEX_64_RE = /^[0-9a-f]{64}$/;
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const CHAIN_ENTRY_ALLOWED_KEYS = new Set<string>([
   "turn",
   "prevHash",
@@ -263,7 +263,7 @@ export function verifyTurnHashChain(
     if (proto !== Object.prototype && proto !== null) {
       return { valid: false, error: `Chain entry[${i}] must be a plain object` };
     }
-    for (const key of FORBIDDEN_KEYS) {
+    for (const key of FORBIDDEN_JSON_KEYS) {
       if (Object.prototype.hasOwnProperty.call(raw, key)) {
         return { valid: false, error: `Chain entry[${i}] contains forbidden key "${key}"` };
       }

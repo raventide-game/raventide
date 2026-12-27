@@ -1,9 +1,9 @@
 import {
-  checkSignalFrame,
   consumeRateBudget,
   isAllowedOrigin,
   MAX_PEERS_PER_ROOM,
   parseRoomPath,
+  validateSignalFrame,
   type RateState
 } from "./protocol.js";
 
@@ -59,47 +59,31 @@ export class RoomRelay {
       socket.close(1011, "Socket has no room");
       return;
     }
-    let rejection = checkSignalFrame(message, attachment.room);
-    let fromPeerId: string | undefined;
-    let toPeerId: string | undefined;
-    if (rejection === null && typeof message === "string") {
-      const parsed = JSON.parse(message) as { from?: string; to?: string };
-      fromPeerId = parsed.from;
-      toPeerId = typeof parsed.to === "string" ? parsed.to : undefined;
-      if (attachment.peerId !== undefined && attachment.peerId !== fromPeerId) {
-        rejection = { closeCode: 1008, reason: "Peer identity mismatch" };
-      } else if (attachment.peerId === undefined && fromPeerId !== undefined) {
-        for (const other of this.state.getWebSockets()) {
-          if (other === socket) continue;
-          const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
-          if (otherAtt?.peerId === fromPeerId) {
-            rejection = { closeCode: 1008, reason: "Peer ID already connected" };
-            break;
-          }
-        }
-      }
-    }
-    if (rejection === null) {
-      const budget = consumeRateBudget(attachment.rate, Date.now());
-      const boundPeerId = attachment.peerId ?? fromPeerId;
-      socket.serializeAttachment({
-        ...attachment,
-        ...(boundPeerId !== undefined ? { peerId: boundPeerId } : {}),
-        rate: budget.state
-      } satisfies SocketAttachment);
-      if (!budget.allowed) {
-        rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
-      }
-    }
-    if (rejection !== null) {
-      socket.close(rejection.closeCode, rejection.reason);
+    const sockets = this.state.getWebSockets();
+    const otherPeerIds = sockets
+      .filter((other) => other !== socket)
+      .map((other) => (other.deserializeAttachment() as SocketAttachment | null)?.peerId);
+    const validated = validateSignalFrame(message, attachment.room, attachment.peerId, otherPeerIds);
+    if (!validated.ok) {
+      socket.close(validated.rejection.closeCode, validated.rejection.reason);
       return;
     }
-    for (const peer of this.state.getWebSockets()) {
+    const budget = consumeRateBudget(attachment.rate, Date.now());
+    const boundPeerId = attachment.peerId ?? validated.from;
+    socket.serializeAttachment({
+      ...attachment,
+      peerId: boundPeerId,
+      rate: budget.state
+    } satisfies SocketAttachment);
+    if (!budget.allowed) {
+      socket.close(1008, "Rate limit exceeded");
+      return;
+    }
+    for (const peer of sockets) {
       if (peer === socket) continue;
-      if (toPeerId !== undefined) {
+      if (validated.to !== undefined) {
         const peerAtt = peer.deserializeAttachment() as SocketAttachment | null;
-        if (peerAtt?.peerId !== toPeerId) continue;
+        if (peerAtt?.peerId !== validated.to) continue;
       }
       try {
         peer.send(message);

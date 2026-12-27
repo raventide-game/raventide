@@ -139,12 +139,11 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ChangeEvent
 } from "react";
 import { musicPlayer } from "./audio/musicPlayer";
 import { sfxPlayer } from "./audio/sfxPlayer";
-import { createViewportStore, type ViewportStore } from "./ui/viewportStore";
+import { createViewportStore, useViewportStore, type ViewportStore } from "./ui/viewportStore";
 import {
   mountWorldScene,
   type CameraViewState,
@@ -263,7 +262,7 @@ function SplitArrow({
   readonly cameraStore: ViewportStore<CameraViewState>;
   readonly arrow: string;
 }) {
-  const cam = useSyncExternalStore(cameraStore.subscribe, cameraStore.get, cameraStore.get);
+  const cam = useViewportStore(cameraStore);
   return (
     <span className="hud-split-arrow" style={{ transform: `rotate(${cam.yaw}rad)` }}>
       {arrow}
@@ -272,7 +271,7 @@ function SplitArrow({
 }
 
 function CameraReadout({ cameraStore }: { readonly cameraStore: ViewportStore<CameraViewState> }) {
-  const cam = useSyncExternalStore(cameraStore.subscribe, cameraStore.get, cameraStore.get);
+  const cam = useViewportStore(cameraStore);
   return (
     <div className="camera-readout" data-testid="camera-state">
       Cam ({cam.targetX.toFixed(1)}, {cam.targetZ.toFixed(1)}) · Zoom {cam.distance.toFixed(1)} · Yaw{" "}
@@ -292,7 +291,7 @@ function HoverHexLine({
   readonly hexMap: HexMap;
   readonly visibilityTiers: Uint8Array;
 }) {
-  const hoveredTile = useSyncExternalStore(hoverStore.subscribe, hoverStore.get, hoverStore.get);
+  const hoveredTile = useViewportStore(hoverStore);
   if (!hoveredTile) return null;
   const idx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
   const unexplored = fogEnabled && (idx === -1 || (visibilityTiers[idx] ?? 0) === 0);
@@ -323,22 +322,20 @@ function ConnectedHoverCard({
   readonly activeFactionId: FactionId;
   readonly knownSites: readonly KnownSite[];
 }) {
-  const hoveredTile = useSyncExternalStore(hoverStore.subscribe, hoverStore.get, hoverStore.get);
+  const hoveredTile = useViewportStore(hoverStore);
   const data = useMemo(() => {
     if (!hoveredTile) return null;
     const tileIdx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
     const tileVisible =
       !fogEnabled || (tileIdx !== -1 && playerVisibility.tiers[tileIdx] === VISIBILITY_VISIBLE);
     const sameHex = (c: AxialCoord): boolean => c.q === hoveredTile.q && c.r === hoveredTile.r;
-    const ownerName = (factionId: FactionId): string =>
-      gameState.factions.find((f) => f.id === factionId)?.name ?? factionId;
     const settlement = gameState.settlements.find((s) => sameHex(s.coord));
     const settlementOwner = settlement
       ? gameState.factions.find((f) => f.id === settlement.factionId)
       : undefined;
     const settlementStats = settlement
       ? buildSettlementSummary(settlement, {
-          owner: ownerName(settlement.factionId),
+          owner: settlementOwner?.name ?? settlement.factionId,
           viewerFactionId: activeFactionId,
           visible: tileVisible,
           faction: settlementOwner,
@@ -349,7 +346,7 @@ function ConnectedHoverCard({
       if (!sameHex(wb.coord)) return [];
       const wbOwner = gameState.factions.find((f) => f.id === wb.factionId);
       const stats = buildWarbandSummary(wb, {
-        owner: ownerName(wb.factionId),
+        owner: wbOwner?.name ?? wb.factionId,
         viewerFactionId: activeFactionId,
         visible:
           !fogEnabled || isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility),
@@ -368,13 +365,13 @@ function ConnectedHoverCard({
     };
   }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId, knownSites]);
 
-  if (!data) return null;
+  // Keep HoverCard mounted so its pointer tracker persists across hex transitions (prevents (0,0) flash)
   return (
     <HoverCard
-      settlement={data.settlement}
-      warbands={data.warbands}
-      village={data.village}
-      ruin={data.ruin}
+      settlement={data?.settlement ?? null}
+      warbands={data?.warbands ?? []}
+      village={data?.village ?? null}
+      ruin={data?.ruin ?? false}
     />
   );
 }
@@ -1207,7 +1204,8 @@ export function App() {
       isMpMatch,
       mpSnapshot.session,
       validateAndQueueMpCommand,
-      findMarchRoute
+      findMarchRoute,
+      setWarbandMarchOrder
     ]
   );
 
@@ -2225,25 +2223,20 @@ export function App() {
     setBattleModalLocked(false);
   }, []);
 
-  const handleBuildStructure = (settlementId: string, buildingKind: BuildingKind) => {
+  const dispatchConstruction = (cmd: GameCommand, fallbackMessage: string) => {
     if (advancingTurnRef.current) return;
-    const cmd: GameCommand = {
-      type: "START_CONSTRUCTION",
-      factionId: activeFactionId,
-      settlementId,
-      action: "BUILD",
-      buildingKind
-    };
     if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
+      sfxPlayer.play("build");
       return;
     }
     try {
       const res = applyLocalCommand(cmd);
       stateGenRef.current += 1;
       setGameState(res.state);
+      sfxPlayer.play("build");
       setConstructionMessage({
         kind: "ok",
-        message: res.events[0]?.message ?? "Construction queued"
+        message: res.events[0]?.message ?? fallbackMessage
       });
     } catch (err) {
       setConstructionMessage({
@@ -2251,61 +2244,44 @@ export function App() {
         message: err instanceof Error ? err.message : String(err)
       });
     }
+  };
+
+  const handleBuildStructure = (settlementId: string, buildingKind: BuildingKind) => {
+    dispatchConstruction(
+      {
+        type: "START_CONSTRUCTION",
+        factionId: activeFactionId,
+        settlementId,
+        action: "BUILD",
+        buildingKind
+      },
+      "Construction queued"
+    );
   };
 
   const handleUpgradeStructure = (settlementId: string, buildingKind: BuildingKind) => {
-    if (advancingTurnRef.current) return;
-    const cmd: GameCommand = {
-      type: "START_CONSTRUCTION",
-      factionId: activeFactionId,
-      settlementId,
-      action: "UPGRADE_BUILDING",
-      buildingKind
-    };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
-      return;
-    }
-    try {
-      const res = applyLocalCommand(cmd);
-      stateGenRef.current += 1;
-      setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Upgrade queued"
-      });
-    } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
-    }
+    dispatchConstruction(
+      {
+        type: "START_CONSTRUCTION",
+        factionId: activeFactionId,
+        settlementId,
+        action: "UPGRADE_BUILDING",
+        buildingKind
+      },
+      "Upgrade queued"
+    );
   };
 
   const handleUpgradeHall = (settlementId: string) => {
-    if (advancingTurnRef.current) return;
-    const cmd: GameCommand = {
-      type: "START_CONSTRUCTION",
-      factionId: activeFactionId,
-      settlementId,
-      action: "UPGRADE_HALL"
-    };
-    if (queueMpCommand(cmd, (kind, message) => setConstructionMessage({ kind, message }))) {
-      return;
-    }
-    try {
-      const res = applyLocalCommand(cmd);
-      stateGenRef.current += 1;
-      setGameState(res.state);
-      setConstructionMessage({
-        kind: "ok",
-        message: res.events[0]?.message ?? "Hold upgrade queued"
-      });
-    } catch (err) {
-      setConstructionMessage({
-        kind: "err",
-        message: err instanceof Error ? err.message : String(err)
-      });
-    }
+    dispatchConstruction(
+      {
+        type: "START_CONSTRUCTION",
+        factionId: activeFactionId,
+        settlementId,
+        action: "UPGRADE_HALL"
+      },
+      "Hold upgrade queued"
+    );
   };
 
   const handleCancelConstruction = (settlementId: string, buildingKind: BuildingKind | undefined) => {
@@ -3716,7 +3692,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasTargetTile]);
 
-  // Global gameplay shortcuts: Tab cycles idle warbands, Ctrl+Enter / Cmd+Enter ends turn
+  // Global gameplay shortcuts: N cycles idle warbands, Ctrl+Enter / Cmd+Enter ends turn
   const shortcutRef = useRef<(ev: KeyboardEvent) => void>(() => {});
   shortcutRef.current = (ev: KeyboardEvent) => {
     if (screen !== "game" || isModalDialogOpen() || advancingTurnRef.current) return;
@@ -3730,7 +3706,7 @@ export function App() {
       }
       return;
     }
-    if (ev.key === "Tab" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.target === document.body) {
+    if ((ev.key === "n" || ev.key === "N") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       const idle = orderState.warbands.filter(
         (w) =>
           w.factionId === activeFactionId &&
@@ -5059,7 +5035,7 @@ export function App() {
             <div className="hud-muted">
               Right-click, Shift+click, or tap a highlighted hex to preview a march or embark. Confirm sends the warband.
               <br />
-              Keys: Tab cycles idle warbands, arrows move the cursor, Enter plans/confirms march, Esc cancels, Ctrl+Enter ends turn.
+              Keys: N cycles idle warbands, arrows move the cursor, Enter plans/confirms march, Esc cancels, Ctrl+Enter ends turn.
             </div>
             {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
               const expedition = activeWarband.expedition;

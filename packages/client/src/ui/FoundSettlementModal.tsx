@@ -13,7 +13,7 @@ import {
   type Warband
 } from "@raventide/engine";
 import { CostList } from "./CostList";
-import { trapTabFocus } from "./modalShared";
+import { onBackdropClose, trapTabFocus } from "./modalShared";
 
 export interface FoundSettlementProps {
   readonly state: GameState;
@@ -70,12 +70,7 @@ export function FoundSettlementModal({
   const hall = HALL_TIER_SPECS[1];
 
   return (
-    <div
-      className="found-modal-overlay"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
-    >
+    <div className="found-modal-overlay" onClick={onBackdropClose(onClose)}>
       <div
         className="settlement-modal"
         ref={dialogRef}

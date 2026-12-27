@@ -1,6 +1,7 @@
 import { TsBotPlanner } from "../ai/botPlanner.js";
 import { canonicalStringify, computeStateHash, sha256Hex, compareCodeUnits } from "../hash.js";
 import {
+  FORBIDDEN_JSON_KEYS,
   hasForbiddenKeys as hasForbiddenJsonKeys,
   hasOnlyAllowedKeys,
   isPlainObject,
@@ -72,7 +73,6 @@ export { verifyTurnHashChain } from "./types.js";
 const SAFE_ASCII_ID_RE = /^[\x21-\x7e]{1,64}$/;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const HEX_64_RE = /^[0-9a-f]{64}$/;
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const VALID_BOT_PERSONALITY_SET = new Set<string>(BOT_PERSONALITIES);
 const MAX_WIRE_JSON_DEPTH = 32;
 const MP_ALLOWED_RECORD_DEED_DELTA = 5;
@@ -271,7 +271,7 @@ function isSafeString(value: unknown, maxLen: number): value is string {
     value.length > 0 &&
     value.length <= maxLen &&
     !CONTROL_CHAR_RE.test(value) &&
-    !FORBIDDEN_KEYS.has(value)
+    !FORBIDDEN_JSON_KEYS.has(value)
   );
 }
 
@@ -281,7 +281,7 @@ export function isValidPeerId(value: unknown): value is PeerId {
     value.length > 0 &&
     value.length <= MAX_PEER_ID_LENGTH &&
     SAFE_ASCII_ID_RE.test(value) &&
-    !FORBIDDEN_KEYS.has(value)
+    !FORBIDDEN_JSON_KEYS.has(value)
   );
 }
 
@@ -291,7 +291,7 @@ export function isValidRoomId(value: unknown): value is string {
     value.length > 0 &&
     value.length <= MAX_ROOM_ID_LENGTH &&
     SAFE_ASCII_ID_RE.test(value) &&
-    !FORBIDDEN_KEYS.has(value)
+    !FORBIDDEN_JSON_KEYS.has(value)
   );
 }
 

@@ -16,7 +16,7 @@ import {
   type GameState,
   type TurnEvent
 } from "../index.js";
-import { applyRegimentLosses } from "../systems/expeditions.js";
+import { applyRegimentLosses, pruneDeadRegiments } from "../systems/expeditions.js";
 import { applyWinterDisaster } from "../systems/winter.js";
 
 const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
@@ -194,5 +194,66 @@ describe("R11 Gameplay & Systems Balance", () => {
     expect(veteran).toBeGreaterThan(rookie);
     expect(TREATY_SPECS.PEACE_TREATY.description).toContain("45-turn truce");
     expect(GAME_VERSION).toBe("0.10.0-alpha");
+  });
+
+  it("prunes dead 0-count regiments and drops empty warbands after blizzard losses", () => {
+    const base = baseState(91005);
+    const factionMap = new Map(base.factions.map((f) => [f.id, f]));
+    let blizzardYear = 1;
+    let blizzardMonth = 9;
+    let found = false;
+    for (let y = 1; y <= 30 && !found; y++) {
+      for (const m of [9, 10, 11]) {
+        if (getWinterDisaster(base.seed, y, m) === "BLIZZARD") {
+          blizzardYear = y;
+          blizzardMonth = m;
+          found = true;
+          break;
+        }
+      }
+    }
+    expect(found).toBe(true);
+    const farTile = map.tiles.find(
+      (t) =>
+        !isWaterTerrain(t.terrain) &&
+        t.terrain !== "MOUNTAINS" &&
+        base.settlements.every((s) => Math.abs(s.coord.q - t.q) + Math.abs(s.coord.r - t.r) > 6)
+    )!;
+    const hird = base.warbands.find((w) => w.factionId === BJORN)!;
+    const tinyWarband = {
+      ...hird,
+      id: "wb-tiny",
+      coord: { q: farTile.q, r: farTile.r },
+      stance: "MARCH" as const,
+      regiments: [{ ...hird.regiments[0]!, count: 1 }]
+    };
+    const warbands = [tinyWarband];
+    const events: TurnEvent[] = [];
+    applyWinterDisaster(
+      { seed: base.seed, year: blizzardYear, monthIndex: blizzardMonth, turn: 10 },
+      factionMap,
+      [...base.settlements],
+      warbands,
+      [],
+      events
+    );
+    expect(warbands).toHaveLength(0);
+
+    // Direct pruneDeadRegiments strips 0-count entries while preserving survivors
+    const mixed = {
+      ...hird,
+      regiments: [
+        { ...hird.regiments[0]!, count: 0 },
+        { ...hird.regiments[0]!, id: "reg-alive", count: 5 }
+      ]
+    };
+    const pruned = pruneDeadRegiments(mixed);
+    expect(pruned?.regiments.map((r) => r.id)).toEqual(["reg-alive"]);
+    expect(
+      pruneDeadRegiments({
+        ...hird,
+        regiments: [{ ...hird.regiments[0]!, count: 0 }]
+      })
+    ).toBeNull();
   });
 });

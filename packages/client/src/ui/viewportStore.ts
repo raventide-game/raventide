@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 export interface ViewportStore<T> {
   get(): T;
   set(next: T): void;
@@ -21,4 +23,8 @@ export function createViewportStore<T>(initial: T): ViewportStore<T> {
       };
     }
   };
+}
+
+export function useViewportStore<T>(store: ViewportStore<T>): T {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }

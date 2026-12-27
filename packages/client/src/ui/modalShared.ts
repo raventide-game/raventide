@@ -1,4 +1,11 @@
+import type { MouseEvent as ReactMouseEvent } from "react";
 import type { MapClimate, MapSizePreset } from "@raventide/engine";
+
+export function onBackdropClose(onClose: () => void, canClose = true) {
+  return (ev: ReactMouseEvent<HTMLDivElement>): void => {
+    if (canClose && ev.target === ev.currentTarget) onClose();
+  };
+}
 
 export const MAX_MAP_IMPORT_BYTES = 2 * 1024 * 1024;
 

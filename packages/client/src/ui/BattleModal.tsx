@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BattleBoard, describeUnit, type BoardInteractionMode, type BoardMarker } from "./BattleBoard";
 import { Tooltip } from "./Tooltip";
-import { trapTabFocus } from "./modalShared";
+import { onBackdropClose, trapTabFocus } from "./modalShared";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
@@ -428,44 +428,47 @@ export function BattleModal({
     };
   }, [mustCommitLiveResult, onLockChange]);
 
-  useEffect(() => {
-    const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key === "Escape") {
-        if (mustCommitLiveResult) return;
-        onClose();
+  const battleKeyRef = useRef<(ev: KeyboardEvent) => void>(() => {});
+  battleKeyRef.current = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") {
+      if (mustCommitLiveResult) return;
+      onClose();
+      return;
+    }
+    if (activeResult && activeFrames.length > 0) {
+      const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
+      const inControl = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON";
+      if (!inControl && ev.key === " ") {
+        ev.preventDefault();
+        if (!isPlaying && frameIndex >= activeFrames.length - 1) {
+          setFrameIndex(0);
+          setIsPlaying(true);
+        } else {
+          setIsPlaying((p) => !p);
+        }
         return;
       }
-      if (activeResult && activeFrames.length > 0) {
-        const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
-        const inControl = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON";
-        if (!inControl && ev.key === " ") {
-          ev.preventDefault();
-          if (!isPlaying && frameIndex >= activeFrames.length - 1) {
-            setFrameIndex(0);
-            setIsPlaying(true);
-          } else {
-            setIsPlaying((p) => !p);
-          }
-          return;
-        }
-        if (!inControl && ev.key === "ArrowLeft") {
-          ev.preventDefault();
-          setIsPlaying(false);
-          setFrameIndex((i) => Math.max(0, i - 1));
-          return;
-        }
-        if (!inControl && ev.key === "ArrowRight") {
-          ev.preventDefault();
-          setIsPlaying(false);
-          setFrameIndex((i) => Math.min(activeFrames.length - 1, i + 1));
-          return;
-        }
+      if (!inControl && ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        setIsPlaying(false);
+        setFrameIndex((i) => Math.max(0, i - 1));
+        return;
       }
-      trapTabFocus(ev, dialogRef.current);
-    };
+      if (!inControl && ev.key === "ArrowRight") {
+        ev.preventDefault();
+        setIsPlaying(false);
+        setFrameIndex((i) => Math.min(activeFrames.length - 1, i + 1));
+        return;
+      }
+    }
+    trapTabFocus(ev, dialogRef.current);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => battleKeyRef.current(ev);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, mustCommitLiveResult, activeResult, activeFrames.length, isPlaying, frameIndex]);
+  }, []);
 
   useEffect(() => {
     if (!isPlaying || activeFrames.length === 0) return undefined;
@@ -950,9 +953,7 @@ export function BattleModal({
     <div
       className="settlement-overlay"
       data-testid="battle-modal"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget && !mustCommitLiveResult) onClose();
-      }}
+      onClick={onBackdropClose(onClose, !mustCommitLiveResult)}
     >
       <div
         className="settlement-modal battle-modal-box"
@@ -971,37 +972,39 @@ export function BattleModal({
               Same orders and seed, same result · {season} · Seed #{activeSeedDisplay}
             </div>
           </div>
-          <div className="battle-header-actions" role="tablist" aria-label="Battle domain">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "land"}
-              className={`hud-chip ${tab === "land" ? "active" : ""}`}
-              data-testid="battle-tab-land"
-              onClick={() => {
-                setTab("land");
-                setFrameIndex(0);
-                setIsPlaying(false);
-              }}
-            >
-              Land &amp; Siege
-            </button>
-            {!battleContext.isLiveSiege && (
+          <div className="battle-header-actions">
+            <div className="hud-chip-row" role="tablist" aria-label="Battle domain">
               <button
                 type="button"
                 role="tab"
-                aria-selected={tab === "naval"}
-                className={`hud-chip ${tab === "naval" ? "active" : ""}`}
-                data-testid="battle-tab-naval"
+                aria-selected={tab === "land"}
+                className={`hud-chip ${tab === "land" ? "active" : ""}`}
+                data-testid="battle-tab-land"
                 onClick={() => {
-                  setTab("naval");
+                  setTab("land");
                   setFrameIndex(0);
                   setIsPlaying(false);
                 }}
               >
-                Naval Engagement
+                Land &amp; Siege
               </button>
-            )}
+              {!battleContext.isLiveSiege && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "naval"}
+                  className={`hud-chip ${tab === "naval" ? "active" : ""}`}
+                  data-testid="battle-tab-naval"
+                  onClick={() => {
+                    setTab("naval");
+                    setFrameIndex(0);
+                    setIsPlaying(false);
+                  }}
+                >
+                  Naval Engagement
+                </button>
+              )}
+            </div>
             <button
               type="button"
               className="cam-btn"

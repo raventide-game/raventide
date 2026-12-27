@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef } from "react";
 import { Tooltip } from "./Tooltip";
-import { trapTabFocus } from "./modalShared";
+import { onBackdropClose, trapTabFocus } from "./modalShared";
 import { describeBuildingTier, garrisonStrength } from "./summaries";
 import { CostList } from "./CostList";
 import { HoldUpgradeCard } from "./HoldUpgradeCard";
@@ -206,9 +206,7 @@ export function SettlementDrawer({
     <div
       className="settlement-overlay"
       data-testid="settlement-drawer"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
+      onClick={onBackdropClose(onClose)}
     >
       <div
         className="settlement-modal"
@@ -646,7 +644,12 @@ export function SettlementDrawer({
               type="button"
               className="hud-btn-secondary"
               data-testid="sell-thrall-btn"
-              disabled={settlement.thralls < 1}
+              disabled={settlement.thralls < 1 || faction?.religion.faithPath === "CHRISTIAN"}
+              title={
+                faction?.religion.faithPath === "CHRISTIAN"
+                  ? "Christian doctrine forbids selling thralls"
+                  : undefined
+              }
               onClick={onSellThrall}
             >
               Sell 1 thrall for {computeEffectiveThrallSaleSilver(faction)} Silver

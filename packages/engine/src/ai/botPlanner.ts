@@ -43,7 +43,8 @@ import type {
   FactionState,
   GameCommand,
   GameState,
-  IBotPlanner
+  IBotPlanner,
+  Season
 } from "../state/types.js";
 import {
   computeEffectiveCovertCost,
@@ -188,6 +189,31 @@ export const BOT_PERSONALITY_SPECS: Readonly<Record<BotPersonality, BotPersonali
 
 const CONSTRUCTION_TRACKS: readonly ConstructionTrack[] = ["CIVIL", "MILITARY"];
 const RECRUIT_FOOD_FLOOR = 80;
+const seasonalRecruitFoodFloor = (season: Season): number =>
+  season === "Autumn" || season === "Winter" ? RECRUIT_FOOD_FLOOR + 35 : RECRUIT_FOOD_FLOOR;
+
+function sortedLandNeighbors(map: HexMap, origin: AxialCoord, sortToward: AxialCoord): AxialCoord[] {
+  return hexNeighbors(origin)
+    .filter((c) => {
+      const t = map.getTile(c);
+      return t !== undefined && isLandPassable(t);
+    })
+    .sort(
+      (a, b) =>
+        hexDistance(a, sortToward) - hexDistance(b, sortToward) ||
+        a.r - b.r ||
+        a.q - b.q
+    );
+}
+
+function canBotRecruitKind(
+  hasMilitaryBuilding: boolean,
+  kind: RecruitableRegimentKind,
+  turn: number
+): boolean {
+  const spec = REGIMENT_RECRUIT_SPECS[kind];
+  return spec.buildingKind !== null || (!hasMilitaryBuilding && turn >= 3);
+}
 const BOT_QUEUE_DEPTH = 2;
 const BOT_EXPLORE_PCT = 20;
 const BOT_WAR_GRACE_TURNS = 12;
@@ -2034,8 +2060,7 @@ export class TsBotPlanner implements IBotPlanner {
             !ownedWarbands.some(isScoutWarband) &&
             !ownedWarbands.some((w) => (w.recruitments ?? []).some((r) => r.regimentKind === "SCOUTS"));
           const hasMilitaryBuilding = supplyHold.buildings.some((b) => getBuildingTrack(b.kind) === "MILITARY");
-          const seasonalFoodFloor =
-            state.season === "Autumn" || state.season === "Winter" ? RECRUIT_FOOD_FLOOR + 35 : RECRUIT_FOOD_FLOOR;
+          const seasonalFoodFloor = seasonalRecruitFoodFloor(state.season);
           const canRecruitHere = (kind: RecruitableRegimentKind): boolean => {
             if (getRecruitmentLock(supplyHold, kind) !== null) return false;
             const cost = computeArmyRecruitCost(kind, wb.commander, shadowFactionForCap);
@@ -2048,11 +2073,9 @@ export class TsBotPlanner implements IBotPlanner {
           };
           const hasWantedUnit =
             (needsScoutNow && canRecruitHere("SCOUTS")) ||
-            profile.recruitOrder.some((kind) => {
-              const spec = REGIMENT_RECRUIT_SPECS[kind];
-              if (spec.buildingKind === null && (hasMilitaryBuilding || state.turn < 3)) return false;
-              return canRecruitHere(kind);
-            });
+            profile.recruitOrder.some(
+              (kind) => canBotRecruitKind(hasMilitaryBuilding, kind, state.turn) && canRecruitHere(kind)
+            );
           if (hasWantedUnit) {
             continue;
           }
@@ -2102,13 +2125,8 @@ export class TsBotPlanner implements IBotPlanner {
           .sort((a, b) => hexDistance(wb.coord, a) - hexDistance(wb.coord, b) || a.r - b.r || a.q - b.q);
         const targetBesieger = besiegerCoords[0];
         if (targetBesieger && hexDistance(wb.coord, targetBesieger) > 1) {
-          const adjToBesieger = hexNeighbors(targetBesieger)
-            .filter((c) => {
-              const t = map.getTile(c);
-              return t !== undefined && isLandPassable(t);
-            })
-            .sort((a, b) => hexDistance(wb.coord, a) - hexDistance(wb.coord, b) || a.r - b.r || a.q - b.q);
-          for (const goal of adjToBesieger.slice(0, 2)) {
+          let relieved = false;
+          for (const goal of sortedLandNeighbors(map, targetBesieger, wb.coord).slice(0, 2)) {
             const reliefPath = this.planPathToCoord(state, map, wb, effectiveRemainingMp, goal, shadow);
             if (reliefPath) {
               shadow.warbandCoords.set(wb.id, reliefPath[reliefPath.length - 1]!);
@@ -2118,12 +2136,11 @@ export class TsBotPlanner implements IBotPlanner {
                 warbandId: wb.id,
                 path: reliefPath
               });
+              relieved = true;
               break;
             }
           }
-          if (commands[commands.length - 1]?.type === "MOVE_WARBAND" && (commands[commands.length - 1] as { warbandId?: string }).warbandId === wb.id) {
-            continue;
-          }
+          if (relieved) continue;
         }
       }
 
@@ -2193,18 +2210,7 @@ export class TsBotPlanner implements IBotPlanner {
             shadow
           );
           if (!returnPath && shouldDisembark) {
-            const landNeighbors = hexNeighbors(wb.coord)
-              .filter((c) => {
-                const t = map.getTile(c);
-                return t !== undefined && isLandPassable(t);
-              })
-              .sort(
-                (a, b) =>
-                  hexDistance(a, homeSettlement.coord) - hexDistance(b, homeSettlement.coord) ||
-                  a.r - b.r ||
-                  a.q - b.q
-              );
-            for (const land of landNeighbors) {
+            for (const land of sortedLandNeighbors(map, wb.coord, homeSettlement.coord)) {
               returnPath = this.planPathToCoord(state, map, wb, effectiveRemainingMp, land, shadow);
               if (returnPath) break;
             }
@@ -2337,7 +2343,8 @@ export class TsBotPlanner implements IBotPlanner {
             remainingTreasury,
             reservedSlotsByWarband,
             s.isCapital && wantsScout && !scoutQueuedThisTurn,
-            state.turn
+            state.turn,
+            state.season
           );
           if (recCmds.some((c) => c.type === "RECRUIT_REGIMENT" && c.regimentType === "SCOUTS")) {
             scoutQueuedThisTurn = true;
@@ -3060,7 +3067,8 @@ export class TsBotPlanner implements IBotPlanner {
     treasury: MutableTreasury,
     reservedSlotsByWarband: Map<string, number>,
     wantsScout: boolean,
-    stateTurn: number
+    stateTurn: number,
+    season: Season
   ): GameCommand[] {
     const factionId = faction.id;
     const commands: GameCommand[] = [];
@@ -3093,6 +3101,7 @@ export class TsBotPlanner implements IBotPlanner {
         ? computeEffectiveBuildingCost(HALL_TIER_SPECS[2].upgradeCost, faction).silver
         : 0;
     const effectiveSilverReserve = Math.max(profile.recruitSilverReserve, hallUpgradeReserve);
+    const foodFloor = seasonalRecruitFoodFloor(season);
     const affordable = (regimentKind: RecruitableRegimentKind): boolean => {
       if (getRecruitmentLock(settlement, regimentKind) !== null) return false;
       const cost = computeArmyRecruitCost(regimentKind, warband.commander, faction);
@@ -3101,7 +3110,7 @@ export class TsBotPlanner implements IBotPlanner {
         queued < BOT_QUEUE_DEPTH &&
         totalUsed() < MAX_REGIMENTS_PER_WARBAND &&
         karls >= cost.karls &&
-        food - cost.food >= RECRUIT_FOOD_FLOOR &&
+        food - cost.food >= foodFloor &&
         treasury.silver - cost.silver >= effectiveSilverReserve &&
         treasury.iron >= cost.iron
       );
@@ -3110,8 +3119,7 @@ export class TsBotPlanner implements IBotPlanner {
     if (wantsScout && affordable("SCOUTS")) enqueue("SCOUTS");
     for (const regimentKind of profile.recruitOrder) {
       if (queued >= BOT_QUEUE_DEPTH || totalUsed() >= MAX_REGIMENTS_PER_WARBAND) break;
-      const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
-      if (spec.buildingKind === null && (hasMilitaryBuilding || stateTurn < 3)) continue;
+      if (!canBotRecruitKind(hasMilitaryBuilding, regimentKind, stateTurn)) continue;
       if (affordable(regimentKind)) {
         enqueue(regimentKind);
         break;

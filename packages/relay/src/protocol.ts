@@ -47,38 +47,66 @@ function reject(closeCode: FrameRejection["closeCode"], reason: string): FrameRe
   return { closeCode, reason };
 }
 
-export function checkSignalFrame(data: unknown, roomId: string): FrameRejection | null {
+export type ValidatedSignalFrame =
+  | { readonly ok: true; readonly from: string; readonly to?: string }
+  | { readonly ok: false; readonly rejection: FrameRejection };
+
+export function validateSignalFrame(
+  data: unknown,
+  roomId: string,
+  boundPeerId?: string,
+  otherBoundPeerIds?: Iterable<string | undefined>
+): ValidatedSignalFrame {
   if (typeof data !== "string") {
-    return reject(1003, "Only text frames are accepted");
+    return { ok: false, rejection: reject(1003, "Only text frames are accepted") };
   }
   if (
     data.length > MAX_SIGNAL_FRAME_BYTES ||
     textEncoder.encode(data).byteLength > MAX_SIGNAL_FRAME_BYTES
   ) {
-    return reject(1009, "Frame exceeds the size limit");
+    return { ok: false, rejection: reject(1009, "Frame exceeds the size limit") };
   }
   let envelope: unknown;
   try {
     envelope = JSON.parse(data);
   } catch {
-    return reject(1008, "Frame is not valid JSON");
+    return { ok: false, rejection: reject(1008, "Frame is not valid JSON") };
   }
   if (!isRecord(envelope)) {
-    return reject(1008, "Envelope must be a JSON object");
+    return { ok: false, rejection: reject(1008, "Envelope must be a JSON object") };
   }
   if (envelope.roomId !== roomId) {
-    return reject(1008, "Envelope roomId does not match the room");
+    return { ok: false, rejection: reject(1008, "Envelope roomId does not match the room") };
   }
   if (typeof envelope.kind !== "string" || !SIGNAL_KINDS.has(envelope.kind)) {
-    return reject(1008, "Envelope kind is unknown");
+    return { ok: false, rejection: reject(1008, "Envelope kind is unknown") };
   }
   if (!isValidPeerId(envelope.from)) {
-    return reject(1008, "Envelope from is invalid");
+    return { ok: false, rejection: reject(1008, "Envelope from is invalid") };
   }
   if (envelope.to !== undefined && !isValidPeerId(envelope.to)) {
-    return reject(1008, "Envelope to is invalid");
+    return { ok: false, rejection: reject(1008, "Envelope to is invalid") };
   }
-  return null;
+  if (boundPeerId !== undefined && boundPeerId !== envelope.from) {
+    return { ok: false, rejection: reject(1008, "Peer identity mismatch") };
+  }
+  if (boundPeerId === undefined && otherBoundPeerIds) {
+    for (const existing of otherBoundPeerIds) {
+      if (existing === envelope.from) {
+        return { ok: false, rejection: reject(1008, "Peer ID already connected") };
+      }
+    }
+  }
+  return {
+    ok: true,
+    from: envelope.from,
+    ...(envelope.to !== undefined ? { to: envelope.to } : {})
+  };
+}
+
+export function checkSignalFrame(data: unknown, roomId: string): FrameRejection | null {
+  const result = validateSignalFrame(data, roomId);
+  return result.ok ? null : result.rejection;
 }
 
 export interface RateState {

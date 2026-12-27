@@ -3,7 +3,7 @@ import { Xoshiro128StarStar } from "../prng.js";
 import { seasonIndexForMonth, MONTHS_PER_SEASON } from "../state/calendar.js";
 import { SEASONS, type FactionState, type GameState, type TurnEvent } from "../state/types.js";
 import type { Settlement } from "./economy.js";
-import { applyRegimentLosses } from "./expeditions.js";
+import { applyRegimentLosses, pruneDeadRegiments } from "./expeditions.js";
 import { computeFactionWinterDisasterBonuses } from "./progression.js";
 import { getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
 
@@ -77,11 +77,11 @@ export function applyWinterDisaster(
       const next = applyRegimentLosses(w, lossPct);
       const men = w.regiments.reduce((n, r, j) => n + r.count - next.regiments[j]!.count, 0);
       if (men === 0) continue;
-      const surviving = next.regiments.filter((r) => r.count > 0);
-      if (surviving.length === 0) {
+      const survived = pruneDeadRegiments(next);
+      if (survived === null) {
         warbands.splice(i, 1);
       } else {
-        warbands[i] = { ...next, regiments: surviving };
+        warbands[i] = survived;
       }
       lost.set(w.factionId, (lost.get(w.factionId) ?? 0) + men);
     }

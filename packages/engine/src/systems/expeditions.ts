@@ -302,6 +302,11 @@ export function beginExpedition(
   return { kind, startedTurn: view.turn };
 }
 
+export function pruneDeadRegiments(warband: Warband): Warband | null {
+  const surviving = warband.regiments.filter((r) => r.count > 0);
+  return surviving.length === 0 ? null : { ...warband, regiments: surviving };
+}
+
 export function applyRegimentLosses(warband: Warband, pct: number): Warband {
   if (pct <= 0) return warband;
   return {
@@ -380,13 +385,25 @@ export function resolveExpeditionsForTurn(input: {
       if (rng.nextInt(100) < option.repelPct) {
         const repelScale = computeFactionExpeditionBonuses(faction).repelLossScalePct;
         const repelLossPct = Math.max(1, Math.floor((RAID_REPEL_LOSS_PCT * repelScale) / 100));
-        const bloodied = applyRegimentLosses(landed, repelLossPct);
-        warbands[i] = withoutExpedition(bloodied);
-        events.push({
-          turn: input.turn,
-          kind: "EXPEDITION_RESOLVED",
-          message: `${settlement.name} repelled ${warband.name}'s raid; the raiders lost regiment strength`
-        });
+        const bloodied = pruneDeadRegiments(applyRegimentLosses(landed, repelLossPct));
+        if (bloodied === null) {
+          warbands.splice(i, 1);
+          i -= 1;
+          events.push({
+            turn: input.turn,
+            kind: "EXPEDITION_RESOLVED",
+            factionId: faction.id,
+            message: `${settlement.name} repelled ${warband.name}'s raid and wiped out the raiders`
+          });
+        } else {
+          warbands[i] = withoutExpedition(bloodied);
+          events.push({
+            turn: input.turn,
+            kind: "EXPEDITION_RESOLVED",
+            factionId: faction.id,
+            message: `${settlement.name} repelled ${warband.name}'s raid; the raiders lost regiment strength`
+          });
+        }
         continue;
       }
       const victim = factionMap.get(victimId);
@@ -482,18 +499,22 @@ export function resolveExpeditionsForTurn(input: {
         1,
         Math.floor((STORM_LOSS_PCT * expBonuses.stormLossScalePct) / 100)
       );
-      moved = applyRegimentLosses(moved, stormLossPct);
-      const survivors = moved.regiments.filter((r) => r.count > 0);
-      moved = { ...moved, regiments: survivors };
+      const survived = pruneDeadRegiments(applyRegimentLosses(moved, stormLossPct));
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",
         factionId: faction.id,
         message:
-          survivors.length === 0
+          survived === null
             ? `${warband.name} was lost in a fierce storm at sea`
             : `${warband.name} weathered a storm and lost regiment strength`
       });
+      if (survived === null) {
+        warbands.splice(i, 1);
+        i -= 1;
+        continue;
+      }
+      moved = survived;
     } else {
       events.push({
         turn: input.turn,
@@ -501,11 +522,6 @@ export function resolveExpeditionsForTurn(input: {
         factionId: faction.id,
         message: `${warband.name} sailed the coast and found nothing of note`
       });
-    }
-    if (moved.regiments.length === 0) {
-      warbands.splice(i, 1);
-      i -= 1;
-      continue;
     }
     if (moved.commander && discoveredNewTile) {
       const awarded = awardLordXp(moved.commander, Math.floor(LORD_XP_AWARDS.EXPEDITION_OR_VOYAGE / 3));

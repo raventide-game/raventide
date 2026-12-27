@@ -98,9 +98,7 @@ export class BotWorkerClient {
         if (!this.pending.has(requestId)) {
           return;
         }
-        this.workerFailures += 1;
-        this.terminateWorker();
-        this.fallbackAllPending();
+        this.handleWorkerFailure();
       }, this.timeoutMs);
 
       this.pending.set(requestId, {
@@ -142,8 +140,15 @@ export class BotWorkerClient {
     this.pending.clear();
   }
 
+  private handleWorkerFailure(): void {
+    this.workerFailures += 1;
+    this.terminateWorker();
+    this.fallbackAllPending();
+  }
+
   private createWorker(): Worker | null {
     if (typeof Worker === "undefined") {
+      this.workerFailures = MAX_WORKER_RESPAWNS + 1;
       return null;
     }
     try {
@@ -154,17 +159,14 @@ export class BotWorkerClient {
         this.handleMessage(event.data);
       };
       worker.onerror = () => {
-        this.workerFailures += 1;
-        this.terminateWorker();
-        this.fallbackAllPending();
+        this.handleWorkerFailure();
       };
       worker.onmessageerror = () => {
-        this.workerFailures += 1;
-        this.terminateWorker();
-        this.fallbackAllPending();
+        this.handleWorkerFailure();
       };
       return worker;
     } catch {
+      this.workerFailures = MAX_WORKER_RESPAWNS + 1;
       return null;
     }
   }

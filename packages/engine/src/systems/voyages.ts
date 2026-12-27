@@ -2,7 +2,7 @@ import { hexDistance } from "../hex/coords.js";
 import type { Xoshiro128StarStar } from "../prng.js";
 import type { FactionId, FactionState, Season, TurnEvent, UnlockedShipClass } from "../state/types.js";
 import { canAfford, computeSeasonalWarbandMaxMp, type ResourceBundle, type Settlement } from "./economy.js";
-import { applyRegimentLosses, assertWarbandCanSail } from "./expeditions.js";
+import { applyRegimentLosses, assertWarbandCanSail, pruneDeadRegiments } from "./expeditions.js";
 import { awardLordXp, computeLordRaidLootBonusPct, LORD_XP_AWARDS } from "./lords.js";
 import { computeFactionVoyageBonuses } from "./progression.js";
 import { computeWarbandPower, type Warband } from "./warbands.js";
@@ -290,7 +290,17 @@ export function resolveVoyagesForTurn(input: {
       factionMap.set(faction.id, { ...faction, renown: faction.renown + spec.renown });
       message = `${lostName} returned with renown: ${spec.renown}`;
     } else {
-      returned = { ...applyRegimentLosses(returned, VOYAGE_LOSS_PCT), remainingMp: returnMp };
+      const survived = pruneDeadRegiments(applyRegimentLosses(returned, VOYAGE_LOSS_PCT));
+      if (survived === null) {
+        events.push({
+          turn,
+          kind: "VOYAGE_LOST",
+          factionId: faction.id,
+          message: `${lostName} was lost to attrition on the voyage to ${spec.label}`
+        });
+        continue;
+      }
+      returned = { ...survived, remainingMp: returnMp };
       message = `${lostName} returned with losses: ${VOYAGE_LOSS_PCT}% of its strength lost`;
     }
 

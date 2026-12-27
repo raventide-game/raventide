@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createInitialState, HexMap, TWIN_FJORDS_MAP } from "@raventide/engine";
 import { createMusicPlayer } from "../audio/musicPlayer.js";
 import { createSfxPlayer, parseSfxSettings } from "../audio/sfxPlayer.js";
 import { BuildingTile } from "../ui/BuildingTile.js";
+import { CoalitionBanner } from "../ui/CoalitionBanner.js";
+import { DiplomacyModal } from "../ui/DiplomacyModal.js";
 import { MainMenu } from "../ui/MainMenu.js";
+import { SettlementDrawer } from "../ui/SettlementDrawer.js";
 import { TurnReport } from "../ui/TurnReport.js";
 import { VictoryOverlay } from "../ui/VictoryOverlay.js";
 import { createViewportStore } from "../ui/viewportStore.js";
@@ -155,5 +159,80 @@ describe("R11 Engagement, Audio & UI Polish", () => {
     unsub();
     store.set(99);
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps clickable CoalitionBanner button in a role=status container instead of overriding button semantics", () => {
+    const markup = renderToStaticMarkup(
+      createElement(CoalitionBanner, {
+        leaderName: "Clan Bjorn",
+        isActivePlayer: true,
+        onClick: vi.fn()
+      })
+    );
+    expect(markup).toContain('class="coalition-banner-wrap" role="status"');
+    expect(markup).not.toMatch(/<button[^>]*role="status"/);
+  });
+
+  it("disables Sell Thrall in SettlementDrawer for Christian realms and shows inline treachery warning in DiplomacyModal", () => {
+    const map = HexMap.fromDefinition(TWIN_FJORDS_MAP);
+    const state = createInitialState(
+      {
+        seed: 91011,
+        mapId: "twin-fjords",
+        factions: [
+          { id: "p1", name: "Clan One", isHuman: true },
+          { id: "p2", name: "Clan Two", isHuman: false, botPersonality: "MERCHANT_JARL" }
+        ]
+      },
+      map
+    );
+    const human = state.factions.find((f) => f.id === "p1")!;
+    const hold = state.settlements.find((s) => s.factionId === "p1")!;
+    const christian = { ...human, religion: { ...human.religion, faithPath: "CHRISTIAN" as const } };
+    const holdWithThralls = {
+      ...hold,
+      thralls: 3
+    };
+    const noop = () => undefined;
+    const drawerHtml = renderToStaticMarkup(
+      createElement(SettlementDrawer, {
+        settlement: holdWithThralls,
+        treasury: christian.treasury,
+        faction: christian,
+        season: state.season,
+        monthInSeason: 1,
+        currentTurn: state.turn,
+        onBuild: noop,
+        onUpgradeBuilding: noop,
+        onUpgradeHall: noop,
+        onCancelConstruction: noop,
+        onRecruitLord: noop,
+        onHoldFeast: noop,
+        onSellThrall: noop,
+        onFreeThrall: noop,
+        onClose: noop
+      })
+    );
+    expect(drawerHtml).toMatch(/data-testid="sell-thrall-btn"[^>]*disabled/);
+    expect(drawerHtml).toContain("Christian doctrine forbids selling thralls");
+
+    const alliedState = {
+      ...state,
+      diplomaticRelations: state.diplomaticRelations.map((r) => ({ ...r, treaties: ["ALLIANCE" as const] }))
+    };
+    const dipHtml = renderToStaticMarkup(
+      createElement(DiplomacyModal, {
+        state: alliedState,
+        humanFaction: human,
+        onProposeTreaty: noop,
+        onRespondTreaty: noop,
+        onDeclareWar: noop,
+        onBreakTreaty: noop,
+        onExecuteCovertOp: noop,
+        onClose: noop
+      })
+    );
+    expect(dipHtml).toContain('data-testid="declare-war-note-p2"');
+    expect(dipHtml).toContain("Treachery:");
   });
 });

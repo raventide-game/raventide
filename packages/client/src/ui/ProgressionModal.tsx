@@ -41,7 +41,7 @@ import {
   type TraditionId
 } from "@raventide/engine";
 import { Icon, type IconName } from "./icons";
-import { CAMERA_BLOCKED_KEYS, getFocusableElements } from "./modalShared";
+import { CAMERA_BLOCKED_KEYS, getFocusableElements, onBackdropClose } from "./modalShared";
 
 export interface ProgressionModalProps {
   readonly faction: FactionState;
@@ -694,9 +694,7 @@ export function ProgressionModal({
     <div
       className="settlement-overlay"
       data-testid="progression-modal"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
+      onClick={onBackdropClose(onClose)}
     >
       <div
         ref={dialogRef}

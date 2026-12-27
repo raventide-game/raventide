@@ -295,6 +295,19 @@ export function createSettlementOverlay(
     });
   };
 
+  let platesDirty = true;
+  let lastViewWidth = -1;
+  let lastViewHeight = -1;
+  const lastViewMatrix = new Float32Array(16);
+  const lastProjMatrix = new Float32Array(16);
+
+  const matrixChanged = (a: Float32Array, b: readonly number[]): boolean => {
+    for (let i = 0; i < 16; i++) {
+      if (a[i] !== b[i]) return true;
+    }
+    return false;
+  };
+
   return {
     group,
     borderMesh,
@@ -320,32 +333,55 @@ export function createSettlementOverlay(
       settlements = next;
       viewer = viewerFactionId;
       tiers = visibilityTiers;
+      platesDirty = true;
       if (platesChanged) rebuildPlates();
       rebuildBorders();
       rebuildBanners();
     },
     setVisibility(visibilityTiers: Uint8Array | null): void {
       tiers = visibilityTiers;
+      platesDirty = true;
       rebuildBorders();
       rebuildBanners();
     },
     updateLabels(camera: THREE.Camera, width: number, height: number): void {
       const now = performance.now();
       const checkOverlap = now - lastOverlapCheck >= OVERLAP_CHECK_MS;
+      const viewEls = camera.matrixWorldInverse.elements;
+      const projEls = camera.projectionMatrix.elements;
+      const layoutDirty =
+        platesDirty ||
+        width !== lastViewWidth ||
+        height !== lastViewHeight ||
+        matrixChanged(lastViewMatrix, viewEls) ||
+        matrixChanged(lastProjMatrix, projEls);
+      if (!layoutDirty && !checkOverlap) return;
+
+      if (layoutDirty) {
+        platesDirty = false;
+        lastViewWidth = width;
+        lastViewHeight = height;
+        lastViewMatrix.set(viewEls);
+        lastProjMatrix.set(projEls);
+      }
+
       for (const plate of plates) {
         if (!isSettlementNameplateVisible(plate.tileIndex, tiers, plate.isOwn)) {
           if (plate.el && !plate.el.hidden) plate.el.hidden = true;
           continue;
         }
         plate.el ??= createPlateElement(plate.settlement);
-        projected.copy(plate.anchor).project(camera);
-        const visible = projected.z > -1 && projected.z < 1;
-        if (visible) {
-          const x = ((projected.x + 1) / 2) * width;
-          const y = ((1 - projected.y) / 2) * height;
-          const nextTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-          if (plate.el.style.transform !== nextTransform) {
-            plate.el.style.transform = nextTransform;
+        let visible = true;
+        if (layoutDirty) {
+          projected.copy(plate.anchor).project(camera);
+          visible = projected.z > -1 && projected.z < 1;
+          if (visible) {
+            const x = ((projected.x + 1) / 2) * width;
+            const y = ((1 - projected.y) / 2) * height;
+            const nextTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+            if (plate.el.style.transform !== nextTransform) {
+              plate.el.style.transform = nextTransform;
+            }
           }
         }
         const nextHidden = !visible || (!checkOverlap && plate.occluded);

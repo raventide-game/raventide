@@ -9,7 +9,7 @@ import {
   type FactionState,
   type NorseCultFocus
 } from "@raventide/engine";
-import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements } from "./modalShared";
+import { CAMERA_BLOCKED_KEYS, formatSigned, getFocusableElements, onBackdropClose } from "./modalShared";
 
 export interface ReligionModalProps {
   readonly faction: FactionState;
@@ -127,9 +127,7 @@ export function ReligionModal({
     <div
       className="settlement-overlay"
       data-testid="religion-modal"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
+      onClick={onBackdropClose(onClose)}
     >
       <div
         ref={dialogRef}

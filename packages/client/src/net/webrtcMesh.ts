@@ -75,8 +75,12 @@ const textDecoder = new TextDecoder();
 
 const DC_BUFFERED_HIGH_WATER_BYTES = 256 * 1024;
 const DC_BUFFERED_LOW_WATER_BYTES = 64 * 1024;
+const DC_MAX_PENDING_FRAMES = 512;
+const DC_MAX_PENDING_BYTES = 4 * 1024 * 1024;
 const RELAY_RECONNECT_BASE_MS = 1000;
 const RELAY_RECONNECT_MAX_ATTEMPTS = 5;
+const RELAY_HEALTHY_DWELL_MS = 5000;
+const RELAY_FATAL_CLOSE_CODES = new Set([1003, 1008, 1009]);
 
 export interface RTCDataChannelLike {
   readonly label: string;
@@ -209,6 +213,7 @@ interface PeerEntry {
   chunkBuffers: Map<string, ChunkAssembly>;
   chunkBytesInFlight: number;
   pendingSendFrames: string[];
+  pendingSendBytes: number;
   handshakeTimer: ReturnType<typeof setTimeout> | null;
   iceDisconnectTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -714,8 +719,10 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
   private broadcastChannel: BroadcastChannelLike | null = null;
   private relaySocket: WebSocketLike | null = null;
+  private relayHasEverOpened = false;
   private relayReconnectAttempts = 0;
   private relayReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private relayHealthyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly peers = new Map<string, PeerEntry>();
   private readonly earlyIceCandidates = new Map<string, BufferedIceCandidate[]>();
   private readonly pendingManualOffers = new Map<string, PendingManualOffer>();
@@ -1063,6 +1070,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
       this.activeTimers.delete(this.relayReconnectTimer);
       this.relayReconnectTimer = null;
     }
+    if (this.relayHealthyTimer !== null) {
+      clearTimeout(this.relayHealthyTimer);
+      this.activeTimers.delete(this.relayHealthyTimer);
+      this.relayHealthyTimer = null;
+    }
+    this.relayHasEverOpened = false;
     this.relayReconnectAttempts = 0;
     if (this.relaySocket) {
       this.relaySocket.onopen = null;
@@ -1682,7 +1695,22 @@ export class WebRtcMeshTransport implements IPeerTransport {
       let opened = false;
       ws.onopen = () => {
         opened = true;
-        this.relayReconnectAttempts = 0;
+        this.relayHasEverOpened = true;
+        if (this.relayHealthyTimer !== null) {
+          clearTimeout(this.relayHealthyTimer);
+          this.activeTimers.delete(this.relayHealthyTimer);
+        }
+        const dwellTimer = setTimeout(() => {
+          this.activeTimers.delete(dwellTimer);
+          if (this.relayHealthyTimer === dwellTimer) {
+            this.relayHealthyTimer = null;
+          }
+          if (!this.disposed && this.connectEpoch === epoch && this.relaySocket === ws) {
+            this.relayReconnectAttempts = 0;
+          }
+        }, RELAY_HEALTHY_DWELL_MS);
+        this.relayHealthyTimer = dwellTimer;
+        this.activeTimers.add(dwellTimer);
         if (!this.disposed && this.connectEpoch === epoch) {
           this.sendPresence();
         }
@@ -1710,13 +1738,22 @@ export class WebRtcMeshTransport implements IPeerTransport {
       ws.onerror = () => {
         this.emitError(RELAY_UNAVAILABLE_MESSAGE);
       };
-      ws.onclose = () => {
+      ws.onclose = (ev?: { readonly code?: number }) => {
         if (this.relaySocket === ws) {
           this.relaySocket = null;
         }
+        if (this.relayHealthyTimer !== null) {
+          clearTimeout(this.relayHealthyTimer);
+          this.activeTimers.delete(this.relayHealthyTimer);
+          this.relayHealthyTimer = null;
+        }
         this.emitError(opened ? RELAY_UNAVAILABLE_MESSAGE : RELAY_CLOSED_BEFORE_OPEN_MESSAGE);
+        const closeCode = typeof ev?.code === "number" ? ev.code : 0;
+        if (RELAY_FATAL_CLOSE_CODES.has(closeCode)) {
+          return;
+        }
         if (
-          opened &&
+          this.relayHasEverOpened &&
           !this.disposed &&
           this.connectEpoch === epoch &&
           this.relayReconnectTimer === null &&
@@ -2771,6 +2808,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
       chunkBuffers: new Map(),
       chunkBytesInFlight: 0,
       pendingSendFrames: [],
+      pendingSendBytes: 0,
       handshakeTimer: null,
       iceDisconnectTimer: null
     };
@@ -3014,6 +3052,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     peer.chunkBuffers.clear();
     peer.chunkBytesInFlight = 0;
     peer.pendingSendFrames.length = 0;
+    peer.pendingSendBytes = 0;
     peer.pendingIceCandidates.length = 0;
     peer.pendingLocalIce.length = 0;
 
@@ -3107,10 +3146,25 @@ export class WebRtcMeshTransport implements IPeerTransport {
     if (!dc || dc.readyState !== "open") {
       return false;
     }
+    let addedBytes = 0;
+    for (let i = 0; i < frames.length; i += 1) {
+      const frame = frames[i];
+      if (frame !== undefined) {
+        addedBytes += frame.length;
+      }
+    }
+    if (
+      peer.pendingSendFrames.length + frames.length > DC_MAX_PENDING_FRAMES ||
+      peer.pendingSendBytes + addedBytes > DC_MAX_PENDING_BYTES
+    ) {
+      this.emitError(`P2P send queue overflow for ${peer.peerId}; dropping queued message`);
+      return false;
+    }
     for (let i = 0; i < frames.length; i += 1) {
       const frame = frames[i];
       if (frame !== undefined) {
         peer.pendingSendFrames.push(frame);
+        peer.pendingSendBytes += frame.length;
       }
     }
     return this.flushPendingFrames(peer);
@@ -3127,11 +3181,15 @@ export class WebRtcMeshTransport implements IPeerTransport {
         if (buffered > DC_BUFFERED_HIGH_WATER_BYTES) {
           return true;
         }
-        const nextFrame = peer.pendingSendFrames.shift()!;
+        const nextFrame = peer.pendingSendFrames[0]!;
         dc.send(nextFrame);
+        peer.pendingSendFrames.shift();
+        peer.pendingSendBytes = Math.max(0, peer.pendingSendBytes - nextFrame.length);
       }
       return true;
     } catch (err) {
+      peer.pendingSendFrames.length = 0;
+      peer.pendingSendBytes = 0;
       this.emitError(`Failed to send P2P frame to ${peer.peerId}: ${String(err)}`);
       return false;
     }

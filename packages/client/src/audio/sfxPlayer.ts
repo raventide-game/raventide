@@ -1,32 +1,23 @@
-export type SfxKind = "warHorn" | "build" | "march" | "turn" | "dilemma" | "victory" | "click";
+import {
+  browserAudioStorage,
+  createAudioSettingsStore,
+  parseAudioSettings,
+  type AudioSettings,
+  type AudioStorage
+} from "./audioSettings";
 
-export interface SfxSettings {
-  readonly volume: number;
-  readonly muted: boolean;
-}
+export type SfxKind = "warHorn" | "build" | "march" | "turn" | "dilemma" | "victory";
+export type SfxSettings = AudioSettings;
 
 export const SFX_STORAGE_KEY = "raventide.sfx";
 export const DEFAULT_SFX_SETTINGS: SfxSettings = { volume: 65, muted: false };
 
 export function parseSfxSettings(raw: string | null): SfxSettings {
-  let value: unknown = null;
-  try {
-    value = JSON.parse(raw ?? "null");
-  } catch {
-    return DEFAULT_SFX_SETTINGS;
-  }
-  const { volume, muted } = (value ?? {}) as Record<string, unknown>;
-  return {
-    volume:
-      typeof volume === "number" && Number.isFinite(volume)
-        ? Math.round(Math.min(100, Math.max(0, volume)))
-        : DEFAULT_SFX_SETTINGS.volume,
-    muted: typeof muted === "boolean" ? muted : DEFAULT_SFX_SETTINGS.muted
-  };
+  return parseAudioSettings(raw, DEFAULT_SFX_SETTINGS);
 }
 
 interface SfxPlayerDeps {
-  storage: Pick<Storage, "getItem" | "setItem">;
+  storage: AudioStorage;
 }
 
 function getAudioContextConstructor(): (new () => AudioContext) | null {
@@ -65,53 +56,35 @@ function playTone(
 }
 
 export function createSfxPlayer({ storage }: SfxPlayerDeps) {
-  let settings = parseSfxSettings(readStored());
+  const store = createAudioSettingsStore(storage, SFX_STORAGE_KEY, DEFAULT_SFX_SETTINGS);
   let ctx: AudioContext | null = null;
-  const subscribers = new Set<() => void>();
 
-  function readStored(): string | null {
-    try {
-      return storage.getItem(SFX_STORAGE_KEY);
-    } catch {
-      return null;
-    }
-  }
-
-  function ensureContext(): AudioContext | null {
-    if (ctx) {
-      if (ctx.state === "suspended") {
-        void ctx.resume().catch(() => undefined);
+  function ensureRunningContext(): AudioContext | null {
+    if (!ctx) {
+      const Ctor = getAudioContextConstructor();
+      if (!Ctor) return null;
+      try {
+        ctx = new Ctor();
+      } catch {
+        return null;
       }
-      return ctx;
     }
-    const Ctor = getAudioContextConstructor();
-    if (!Ctor) return null;
-    try {
-      ctx = new Ctor();
-      return ctx;
-    } catch {
-      return null;
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => undefined);
     }
+    return ctx.state === "running" ? ctx : null;
   }
 
   return {
-    getSettings: (): SfxSettings => settings,
+    getSettings: store.get,
     update(patch: Partial<SfxSettings>): void {
-      settings = { ...settings, ...patch };
-      try {
-        storage.setItem(SFX_STORAGE_KEY, JSON.stringify(settings));
-      } catch {
-        // Storage unavailable
-      }
-      subscribers.forEach((notify) => notify());
+      store.update(patch);
     },
-    subscribe(notify: () => void): () => void {
-      subscribers.add(notify);
-      return () => void subscribers.delete(notify);
-    },
+    subscribe: store.subscribe,
     play(kind: SfxKind): void {
+      const settings = store.get();
       if (settings.muted || settings.volume <= 0) return;
-      const audioCtx = ensureContext();
+      const audioCtx = ensureRunningContext();
       if (!audioCtx) return;
       const g = (settings.volume / 100) * 0.16;
       try {
@@ -141,9 +114,6 @@ export function createSfxPlayer({ storage }: SfxPlayerDeps) {
             playTone(audioCtx, 329.6, 329.6, 0.16, 0.22, g * 0.85, "triangle");
             playTone(audioCtx, 392.0, 392.0, 0.32, 0.36, g, "triangle");
             break;
-          case "click":
-            playTone(audioCtx, 420, 310, 0, 0.04, g * 0.45, "sine");
-            break;
         }
       } catch {
         // Ignore audio scheduling errors in restricted environments
@@ -152,11 +122,4 @@ export function createSfxPlayer({ storage }: SfxPlayerDeps) {
   };
 }
 
-export const sfxPlayer = createSfxPlayer({
-  storage: {
-    getItem: (key) => (typeof window !== "undefined" ? window.localStorage.getItem(key) : null),
-    setItem: (key, value) => {
-      if (typeof window !== "undefined") window.localStorage.setItem(key, value);
-    }
-  }
-});
+export const sfxPlayer = createSfxPlayer({ storage: browserAudioStorage });

@@ -834,9 +834,10 @@ fn compute_melee_kills(
         } else if def_feat == CellFeature::Woods {
             bonus_pct = bonus_pct * 75 / 100;
         }
-        let def_braced_stance = defender.is_braced()
-            || def_doctrine == BattleDoctrine::ShieldWall
-            || (defender.reaction.is_none() && defender.order == GroupOrder::Hold);
+        let def_braced_stance = !defender.routed
+            && (defender.is_braced()
+                || def_doctrine == BattleDoctrine::ShieldWall
+                || (defender.reaction.is_none() && defender.order == GroupOrder::Hold));
         if def_braced_stance {
             if defender.stats.anti_mounted_pct >= 20 {
                 bonus_pct = bonus_pct * 25 / 100;
@@ -3961,6 +3962,47 @@ mod tests {
         assert_eq!(
             k_flank, k_plain,
             "GroupOrder::Flank must not grant +16% melee attack while braced in HoldGround"
+        );
+    }
+
+    #[test]
+    fn routed_anti_large_unit_does_not_damp_wedge_charge() {
+        let cells = vec![CellFeature::Open; BOARD_CELLS];
+        let mut cav = SimRegiment::from_input(
+            &reg("cav", RegimentArchetype::HeavyCavalry, 300, GroupOrder::Flank),
+            BattleDoctrine::WedgeCharge,
+            0,
+            false,
+        )
+        .unwrap();
+        cav.side = 0;
+        cav.x = 10;
+        cav.y = 5;
+
+        let mut def_input = reg("def", RegimentArchetype::Shieldmaidens, 300, GroupOrder::Hold);
+        def_input.reaction = Some(UnitReaction::HoldGround);
+        let mut routed_def = SimRegiment::from_input(&def_input, BattleDoctrine::ShieldWall, 0, false).unwrap();
+        routed_def.side = 1;
+        routed_def.x = 11;
+        routed_def.y = 5;
+        routed_def.routed = true;
+
+        let mut braced_def = routed_def.clone();
+        braced_def.routed = false;
+
+        let mut rng_routed = Xoshiro128StarStar::from_seed(91);
+        let mut rng_braced = Xoshiro128StarStar::from_seed(91);
+        let kills_vs_routed = compute_melee_kills(
+            &cav, &routed_def, &cells, BattleDoctrine::WedgeCharge, BattleDoctrine::ShieldWall,
+            true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, true, false, &mut rng_routed,
+        );
+        let kills_vs_braced = compute_melee_kills(
+            &cav, &braced_def, &cells, BattleDoctrine::WedgeCharge, BattleDoctrine::ShieldWall,
+            true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, true, false, &mut rng_braced,
+        );
+        assert!(
+            kills_vs_routed > kills_vs_braced,
+            "routed Shieldmaidens must not retain braced charge damping (routed {kills_vs_routed} vs braced {kills_vs_braced})"
         );
     }
 }

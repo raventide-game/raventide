@@ -21,7 +21,7 @@ import {
   type LordSkillId,
   type LordSkillLine
 } from "@raventide/engine";
-import { trapTabFocus } from "./modalShared";
+import { onBackdropClose, trapTabFocus } from "./modalShared";
 
 export interface LordSkillTreeModalProps {
   readonly lord: Commander;
@@ -103,9 +103,7 @@ export function LordSkillTreeModal({
     <div
       className="settlement-overlay"
       data-testid="lord-skill-tree-modal"
-      onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
-      }}
+      onClick={onBackdropClose(onClose)}
     >
       <div
         className="settlement-modal lord-tree-modal"
