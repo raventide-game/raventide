@@ -591,9 +591,9 @@ export function foundSettlement(input: {
   if (block !== null) throw new Error(block);
 
   const cost = getFoundingCost(faction);
-  const used = new Set(state.settlements.map((s) => s.name));
+  const used = new Set(state.settlements.filter((s) => s.factionId === faction.id).map((s) => s.name));
   const name = uniqueName(
-    FOUNDED_NAMES[(state.turn + state.settlements.length) % FOUNDED_NAMES.length]!,
+    FOUNDED_NAMES[(state.turn + faction.settlementsFounded) % FOUNDED_NAMES.length]!,
     used
   );
   const settlements = state.settlements.map((s) =>

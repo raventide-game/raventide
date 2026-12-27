@@ -351,6 +351,25 @@ describe("founding", () => {
     expect(moveThenFound.settlements.some((s) => hexDistance(s.coord, near) === 0)).toBe(false);
   });
 
+  it("names a founded settlement from its own holds only, so the name tells nothing about rival holds or vision", () => {
+    const state = rich(newGame());
+    const site = foundingSite(state);
+    const atSite = withHirdAt(state, "a", site);
+    const tiers = computeFactionVisibility(map, [], getFactionObservers(atSite, map, "a")).tiers;
+    const hidden = state.settlements.find(
+      (s) => s.factionId !== "a" && tiers[map.getTileIndex(s.coord.q, s.coord.r)] !== VISIBILITY_VISIBLE
+    )!;
+    const nameAt = (s: GameState) => found(s, site).settlements.find((x) => hexDistance(x.coord, site) === 0)!.name;
+    const base = nameAt(state);
+    const renamed = { ...state, settlements: state.settlements.map((s) => (s.id === hidden.id ? { ...s, name: base } : s)) };
+    const fewer = { ...state, settlements: state.settlements.filter((s) => s.id !== hidden.id) };
+    expect(nameAt(renamed)).toBe(base);
+    expect(nameAt(fewer)).toBe(base);
+    expect(nameAt({ ...renamed, fogOfWar: false })).toBe(base);
+    const ownClash = { ...state, settlements: state.settlements.map((s) => (s.id === capital(state).id ? { ...s, name: base } : s)) };
+    expect(nameAt(ownClash)).toBe(`${base} 2`);
+  });
+
   it("is clearly more expensive than capturing an equal village", () => {
     const { state: beside, village } = besideVillage(rich(newGame()));
     const captured = applyCommand(

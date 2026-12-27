@@ -206,6 +206,7 @@ This document describes the game rules and the architecture. Keep it in line wit
 - The source settlement keeps at least 40 Karls.
 - A faction waits 24 turns between foundings.
 - A founded settlement starts with 40 Karls and grows like other colonies.
+- The name of a founded settlement comes from a fixed list. If one of your own settlements has the same name, the name gets a number. Rival settlements do not change the name, so a rival hold can have the same name.
 - Captured villages and founded settlements cannot hold feasts.
 - An order of another faction can make a founding invalid in the same turn. For example, a pillage takes the food of the settlers. The engine then skips the founding and logs a `COMMAND_SKIPPED` event with the reason. The founding costs nothing.
 
