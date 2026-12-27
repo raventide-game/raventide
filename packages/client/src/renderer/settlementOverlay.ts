@@ -39,6 +39,7 @@ interface Nameplate {
   readonly tileIndex: number;
   readonly anchor: THREE.Vector3;
   el: HTMLDivElement | null;
+  inFrustum: boolean;
   occluded: boolean;
 }
 
@@ -291,7 +292,15 @@ export function createSettlementOverlay(
               Math.max(WATER_LEVEL, field.tileCenters[tileIndex * 3 + 1]!) + NAMEPLATE_LIFT,
               field.tileCenters[tileIndex * 3 + 2]!
             );
-      return { settlement: s, isOwn: s.factionId === viewer, tileIndex, anchor, el: null, occluded: false };
+      return {
+        settlement: s,
+        isOwn: s.factionId === viewer,
+        tileIndex,
+        anchor,
+        el: null,
+        inFrustum: true,
+        occluded: false
+      };
     });
   };
 
@@ -371,11 +380,10 @@ export function createSettlementOverlay(
           continue;
         }
         plate.el ??= createPlateElement(plate.settlement);
-        let visible = true;
         if (layoutDirty) {
           projected.copy(plate.anchor).project(camera);
-          visible = projected.z > -1 && projected.z < 1;
-          if (visible) {
+          plate.inFrustum = projected.z > -1 && projected.z < 1;
+          if (plate.inFrustum) {
             const x = ((projected.x + 1) / 2) * width;
             const y = ((1 - projected.y) / 2) * height;
             const nextTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
@@ -384,7 +392,7 @@ export function createSettlementOverlay(
             }
           }
         }
-        const nextHidden = !visible || (!checkOverlap && plate.occluded);
+        const nextHidden = !plate.inFrustum || (!checkOverlap && plate.occluded);
         if (plate.el.hidden !== nextHidden) {
           plate.el.hidden = nextHidden;
         }
