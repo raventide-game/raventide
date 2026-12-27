@@ -1,7 +1,7 @@
 # Graph Report - raventide  (2026-12-27)
 
 ## Corpus Check
-- 361 files · ~752,855 words
+- 361 files · ~752,863 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 6 file(s) not represented in the graph (top: (none) 3, .ico 1, .css 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c2611c30`
+- Built from commit: `cba8df40`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -640,7 +640,7 @@ Cohesion: 0.67
 Nodes (3): cell_base_elev(), local_elev_advantage(), cell_elevation()
 
 ## Knowledge Gaps
-- **83 isolated node(s):** `Flank`, `FocusRanged`, `Hold`, `Skirmish`, `AmbushWait` (+78 more)
+- **83 isolated node(s):** `raventide-sim-wasm`, `Flank`, `FocusRanged`, `Hold`, `Skirmish` (+78 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1309 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -648,13 +648,13 @@ Nodes (3): cell_base_elev(), local_elev_advantage(), cell_elevation()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `vitest` connect `vitest` to `ArmyBar.tsx`, `App.tsx`, `coords.ts`, `terrainMath.ts`, `economy.ts`, `m24-renderer-minor.test.ts`, `m4-combat-siege.test.ts`, `DiplomacyModal.tsx`, `m10-expeditions.test.ts`, `minimap.ts`, `botPlanner.ts`, `devServer.ts`, `registry.ts`, `deployMemory.ts`, `m16-villages.test.ts`, `client/package.json`, `mpController.ts`, `turnReportLines.ts`, `turnSync.ts`, `worldProps.ts`, `m6-religion-dilemmas.test.ts`, `warbands.ts`, `hexNeighbors`, `combat-map.test.ts`, `HexMap`, `warbandLayout.ts`, `boardMap.ts`, `TopBand.tsx`, `summaries.ts`, `m10-undo.test.ts`, `GameSetupScreen.tsx`, `mpController.ts`, `SettlementDrawer.tsx`, `turnReportHistory.ts`, `m14-voyages.test.ts`, `m10-recruitment.test.ts`, `deployment.ts`, `BattleModal.tsx`, `package.json`, `r10-houses-recruit-queue.test.ts`, `m12-settlement-overlay.test.ts`, `computeSettlementCapacity`, `worldScene.ts`, `m8-maps-suite.test.ts`, `m11-income-projection.test.ts`, `m17-content.test.ts`, `VillageActions.tsx`, `m17-truce.test.ts`, `experience.ts`, `m14-seat-symmetry.test.ts`, `worker.test.ts`, `warbandRenderer.ts`, `m23-art-style.test.ts`?**
-  _High betweenness centrality (0.059) - this node is a cross-community bridge._
-- **What connects `Flank`, `FocusRanged`, `Hold` to the rest of the system?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **What connects `raventide-sim-wasm`, `Flank`, `FocusRanged` to the rest of the system?**
   _83 weakly-connected nodes found - possible missing edges._
 - **Should `ArmyBar.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.0379746835443038 - nodes in this community are weakly interconnected._
-- **Why does `isWaterTerrain()` connect `proceduralGen.ts` to `coords.ts`, `index.ts`, `reducer.ts`, `m14-voyages.test.ts`, `helpers.ts`, `expeditions.ts`, `m10-expeditions.test.ts`, `botPlanner.ts`, `warbands.ts`, `HexMap`, `scaledMap.ts`, `MapEditorModal.tsx`, `m8-maps-suite.test.ts`, `m10-undo.test.ts`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `WorldSceneHandle` connect `AxialCoord` to `App.tsx`, `worldScene.ts`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Should `App.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.024259113558877523 - nodes in this community are weakly interconnected._
 - **Why does `HexMap` connect `HexMap` to `coords.ts`, `reducer.ts`, `terrainMath.ts`, `economy.ts`, `helpers.ts`, `proceduralGen.ts`, `m4-combat-siege.test.ts`, `m10-expeditions.test.ts`, `minimap.ts`, `P2PTurnSyncSession`, `botPlanner.ts`, `registry.ts`, `m16-villages.test.ts`, `expeditions.ts`, `turnSync.ts`, `worldProps.ts`, `m6-religion-dilemmas.test.ts`, `warbands.ts`, `hexNeighbors`, `TopBand.tsx`, `m10-undo.test.ts`, `GameSetupScreen.tsx`, `index.ts`, `m14-voyages.test.ts`, `visibility.ts`, `m10-recruitment.test.ts`, `r10-houses-recruit-queue.test.ts`, `m12-settlement-overlay.test.ts`, `scaledMap.ts`, `worldScene.ts`, `MovementMode`, `m8-maps-suite.test.ts`, `m11-income-projection.test.ts`, `m17-content.test.ts`, `m17-truce.test.ts`, `vitest`, `experience.ts`, `.computeLocalTurnResolution`, `m14-seat-symmetry.test.ts`, `warbandRenderer.ts`, `m23-art-style.test.ts`?**
