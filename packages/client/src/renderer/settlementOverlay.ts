@@ -334,7 +334,7 @@ export function createSettlementOverlay(
       const checkOverlap = now - lastOverlapCheck >= OVERLAP_CHECK_MS;
       for (const plate of plates) {
         if (!isSettlementNameplateVisible(plate.tileIndex, tiers, plate.isOwn)) {
-          if (plate.el) plate.el.hidden = true;
+          if (plate.el && !plate.el.hidden) plate.el.hidden = true;
           continue;
         }
         plate.el ??= createPlateElement(plate.settlement);
@@ -343,22 +343,37 @@ export function createSettlementOverlay(
         if (visible) {
           const x = ((projected.x + 1) / 2) * width;
           const y = ((1 - projected.y) / 2) * height;
-          plate.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          const nextTransform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+          if (plate.el.style.transform !== nextTransform) {
+            plate.el.style.transform = nextTransform;
+          }
         }
-        plate.el.hidden = !visible || (!checkOverlap && plate.occluded);
+        const nextHidden = !visible || (!checkOverlap && plate.occluded);
+        if (plate.el.hidden !== nextHidden) {
+          plate.el.hidden = nextHidden;
+        }
       }
       if (!checkOverlap || typeof document.elementFromPoint !== "function") return;
       lastOverlapCheck = now;
+      // Read phase: compute all occlusion flags before mutating any DOM hidden state (prevents interleaved reflows)
+      const measured: Array<{ plate: (typeof plates)[number]; occluded: boolean }> = [];
       for (const plate of plates) {
         if (!plate.el || plate.el.hidden) continue;
         const rect = plate.el.getBoundingClientRect();
-        plate.occluded = !(
+        const occluded = !(
           isUnobstructed(container, rect.left, rect.top) &&
           isUnobstructed(container, rect.right - 1, rect.top) &&
           isUnobstructed(container, rect.left, rect.bottom - 1) &&
           isUnobstructed(container, rect.right - 1, rect.bottom - 1)
         );
-        plate.el.hidden = plate.occluded;
+        measured.push({ plate, occluded });
+      }
+      // Write phase: apply occlusion changes in a single batch
+      for (const { plate, occluded } of measured) {
+        plate.occluded = occluded;
+        if (plate.el && plate.el.hidden !== occluded) {
+          plate.el.hidden = occluded;
+        }
       }
     },
     dispose(): void {

@@ -198,13 +198,20 @@ export function createMinimap(
   ): void => {
     if (!baseCtx) return;
     const seats = viewerFactionId === null ? [] : seatsVisibleTo(field.hexMap, settlements, viewerFactionId, tiers);
-    const owners = viewerFactionId === null ? [] : minimapTileOwners(field.hexMap, settlements, tiers, viewerFactionId);
+    const owners =
+      viewerFactionId === null
+        ? []
+        : computeTerritoryOwners(field.hexMap, seats).map((owner, idx) =>
+            tiers === null || (tiers[idx] ?? 0) > 0 ? owner : null
+          );
     baseCtx.clearRect(0, 0, MINIMAP_PIXELS, MINIMAP_PIXELS);
     const size = tileSize();
     const half = size / 2;
+    const l = layout(extent, MINIMAP_PIXELS);
     for (let i = 0; i < field.hexMap.tiles.length; i++) {
       const tile = field.hexMap.tiles[i]!;
-      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[i * 3]!, field.tileCenters[i * 3 + 2]!);
+      const px = (field.tileCenters[i * 3]! - extent.minX) * l.scale + l.offsetX;
+      const py = (field.tileCenters[i * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
       const owner = owners[i];
       const unexplored = tiers !== null && (tiers[i] ?? 0) === 0;
       let colour = unexplored ? minimapUnexploredColor(i) : minimapTerrainColor(tile.terrain);
@@ -212,22 +219,24 @@ export function createMinimap(
         colour = mixColour(colour, factionPalette(owner).primary, 0.6);
       }
       baseCtx.fillStyle = cssColour(colour);
-      baseCtx.fillRect(p.x - half, p.y - half, size, size);
+      baseCtx.fillRect(px - half, py - half, size, size);
     }
     for (const s of seats) {
       const idx = field.hexMap.getTileIndex(s.coord.q, s.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
-      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      const px = (field.tileCenters[idx * 3]! - extent.minX) * l.scale + l.offsetX;
+      const py = (field.tileCenters[idx * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
       baseCtx.fillStyle = cssColour(factionPalette(s.factionId).accent);
-      baseCtx.fillRect(p.x - half * 1.4, p.y - half * 1.4, size * 1.4, size * 1.4);
+      baseCtx.fillRect(px - half * 1.4, py - half * 1.4, size * 1.4, size * 1.4);
     }
     for (const site of sites) {
       if (!site.village) continue;
       const idx = field.hexMap.getTileIndex(site.coord.q, site.coord.r);
       if (idx === -1 || (tiers !== null && (tiers[idx] ?? 0) === 0)) continue;
-      const p = worldToMinimap(extent, MINIMAP_PIXELS, field.tileCenters[idx * 3]!, field.tileCenters[idx * 3 + 2]!);
+      const px = (field.tileCenters[idx * 3]! - extent.minX) * l.scale + l.offsetX;
+      const py = (field.tileCenters[idx * 3 + 2]! - extent.minZ) * l.scale + l.offsetY;
       baseCtx.fillStyle = cssColour(VILLAGE_MINIMAP_COLOUR);
-      baseCtx.fillRect(p.x - half * 0.8, p.y - half * 0.8, size * 0.8, size * 0.8);
+      baseCtx.fillRect(px - half * 0.8, py - half * 0.8, size * 0.8, size * 0.8);
     }
     draw();
   };

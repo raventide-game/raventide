@@ -136,6 +136,46 @@ describe("RoomRelay", () => {
 
     expect(response.status).toBe(400);
   });
+
+  it("binds a socket to its first announced from peerId and rejects spoofing or duplicate claims", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 3);
+    const relay = new RoomRelay(state);
+
+    relay.webSocketMessage(sockets[0]!, frame("ROOM-A", "peer-alpha"));
+    expect(sockets[0]!.closed).toBeNull();
+
+    // Same socket attempting to impersonate another peerId is closed with 1008
+    relay.webSocketMessage(sockets[0]!, frame("ROOM-A", "peer-beta"));
+    expect(sockets[0]!.closed?.code).toBe(1008);
+
+    // Another socket attempting to claim peer-alpha while sockets[0] still holds it is rejected
+    relay.webSocketMessage(sockets[1]!, frame("ROOM-A", "peer-alpha"));
+    expect(sockets[1]!.closed?.code).toBe(1008);
+  });
+
+  it("routes unicast envelopes with a `to` field only to the matching peer socket", () => {
+    const { state, sockets } = joinedRoom("ROOM-A", 3);
+    const relay = new RoomRelay(state);
+
+    // Register peer IDs via PRESENCE
+    relay.webSocketMessage(sockets[0]!, frame("ROOM-A", "peer-a"));
+    relay.webSocketMessage(sockets[1]!, frame("ROOM-A", "peer-b"));
+    relay.webSocketMessage(sockets[2]!, frame("ROOM-A", "peer-c"));
+    for (const s of sockets) s.sent.length = 0;
+
+    const unicast = JSON.stringify({
+      roomId: "ROOM-A",
+      kind: "ICE",
+      from: "peer-a",
+      to: "peer-b",
+      candidate: { candidate: "candidate:1 1 UDP 1 192.0.2.1 5000 typ host" }
+    });
+    relay.webSocketMessage(sockets[0]!, unicast);
+
+    expect(sockets[0]!.sent).toEqual([]);
+    expect(sockets[1]!.sent).toEqual([unicast]);
+    expect(sockets[2]!.sent).toEqual([]);
+  });
 });
 
 describe("Worker fetch origin gate", () => {

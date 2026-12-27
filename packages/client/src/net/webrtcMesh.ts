@@ -1,3 +1,4 @@
+import { hasForbiddenKeys as hasForbiddenJsonKeys } from "@raventide/engine";
 import {
   canonicalizePublicKeyJwk,
   computePublicKeyFingerprint,
@@ -72,9 +73,17 @@ const VALID_SIGNAL_KINDS = new Set<SignalKind>(["PRESENCE", "OFFER", "ANSWER", "
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
+const DC_BUFFERED_HIGH_WATER_BYTES = 256 * 1024;
+const DC_BUFFERED_LOW_WATER_BYTES = 64 * 1024;
+const RELAY_RECONNECT_BASE_MS = 1000;
+const RELAY_RECONNECT_MAX_ATTEMPTS = 5;
+
 export interface RTCDataChannelLike {
   readonly label: string;
   readonly readyState: RTCDataChannelState;
+  readonly bufferedAmount?: number;
+  bufferedAmountLowThreshold?: number;
+  onbufferedamountlow?: ((this: any, ev: Event) => any) | null;
   onopen: ((this: any, ev: Event) => any) | null;
   onclose: ((this: any, ev: Event) => any) | null;
   onerror: ((this: any, ev: any) => any) | null;
@@ -199,6 +208,7 @@ interface PeerEntry {
   pendingLocalIce: RTCIceCandidateInit[];
   chunkBuffers: Map<string, ChunkAssembly>;
   chunkBytesInFlight: number;
+  pendingSendFrames: string[];
   handshakeTimer: ReturnType<typeof setTimeout> | null;
   iceDisconnectTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -228,13 +238,15 @@ interface ManualSdpPayload extends UnsignedManualSdpPayload {
   readonly sig?: string;
 }
 
-function hasWebCryptoSubtle(): boolean {
+export function hasWebCryptoSubtle(): boolean {
   return (
     typeof globalThis.crypto !== "undefined" &&
     typeof globalThis.crypto.subtle !== "undefined" &&
     typeof globalThis.crypto.subtle.generateKey === "function" &&
     typeof globalThis.crypto.subtle.sign === "function" &&
-    typeof globalThis.crypto.subtle.verify === "function"
+    typeof globalThis.crypto.subtle.verify === "function" &&
+    typeof globalThis.crypto.subtle.exportKey === "function" &&
+    typeof globalThis.crypto.subtle.digest === "function"
   );
 }
 
@@ -255,44 +267,7 @@ function isInternalFrameCandidate(value: unknown): boolean {
 }
 
 export function hasForbiddenKeys(value: unknown): boolean {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  const stack: Array<{ readonly node: unknown; readonly depth: number }> = [
-    { node: value, depth: 0 }
-  ];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    const { node, depth } = current;
-    if (node === null || typeof node !== "object") {
-      continue;
-    }
-    if (depth > MAX_FORBIDDEN_KEY_DEPTH) {
-      return true;
-    }
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i += 1) {
-        const child = node[i];
-        if (child !== null && typeof child === "object") {
-          stack.push({ node: child, depth: depth + 1 });
-        }
-      }
-      continue;
-    }
-    const obj = node as Record<string, unknown>;
-    const keys = Object.getOwnPropertyNames(obj);
-    for (let i = 0; i < keys.length; i += 1) {
-      const key = keys[i]!;
-      if (FORBIDDEN_KEYS.has(key)) {
-        return true;
-      }
-      const child = obj[key];
-      if (child !== null && typeof child === "object") {
-        stack.push({ node: child, depth: depth + 1 });
-      }
-    }
-  }
-  return false;
+  return hasForbiddenJsonKeys(value, MAX_FORBIDDEN_KEY_DEPTH);
 }
 
 function measureBoundedSignalValue(
@@ -739,6 +714,8 @@ export class WebRtcMeshTransport implements IPeerTransport {
 
   private broadcastChannel: BroadcastChannelLike | null = null;
   private relaySocket: WebSocketLike | null = null;
+  private relayReconnectAttempts = 0;
+  private relayReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly peers = new Map<string, PeerEntry>();
   private readonly earlyIceCandidates = new Map<string, BufferedIceCandidate[]>();
   private readonly pendingManualOffers = new Map<string, PendingManualOffer>();
@@ -1081,6 +1058,12 @@ export class WebRtcMeshTransport implements IPeerTransport {
       this.broadcastChannel = null;
     }
 
+    if (this.relayReconnectTimer !== null) {
+      clearTimeout(this.relayReconnectTimer);
+      this.activeTimers.delete(this.relayReconnectTimer);
+      this.relayReconnectTimer = null;
+    }
+    this.relayReconnectAttempts = 0;
     if (this.relaySocket) {
       this.relaySocket.onopen = null;
       this.relaySocket.onmessage = null;
@@ -1693,12 +1676,14 @@ export class WebRtcMeshTransport implements IPeerTransport {
   }
 
   private openRelaySocket(url: string): void {
+    const epoch = this.connectEpoch;
     try {
       const ws = this.createWebSocketFn(url);
       let opened = false;
       ws.onopen = () => {
         opened = true;
-        if (!this.disposed) {
+        this.relayReconnectAttempts = 0;
+        if (!this.disposed && this.connectEpoch === epoch) {
           this.sendPresence();
         }
       };
@@ -1730,6 +1715,27 @@ export class WebRtcMeshTransport implements IPeerTransport {
           this.relaySocket = null;
         }
         this.emitError(opened ? RELAY_UNAVAILABLE_MESSAGE : RELAY_CLOSED_BEFORE_OPEN_MESSAGE);
+        if (
+          opened &&
+          !this.disposed &&
+          this.connectEpoch === epoch &&
+          this.relayReconnectTimer === null &&
+          this.relayReconnectAttempts < RELAY_RECONNECT_MAX_ATTEMPTS
+        ) {
+          const delayMs = RELAY_RECONNECT_BASE_MS * Math.pow(2, this.relayReconnectAttempts);
+          this.relayReconnectAttempts += 1;
+          const timer = setTimeout(() => {
+            this.activeTimers.delete(timer);
+            if (this.relayReconnectTimer === timer) {
+              this.relayReconnectTimer = null;
+            }
+            if (!this.disposed && this.connectEpoch === epoch && this.relaySocket === null) {
+              this.openRelaySocket(url);
+            }
+          }, delayMs);
+          this.relayReconnectTimer = timer;
+          this.activeTimers.add(timer);
+        }
       };
       this.relaySocket = ws;
     } catch (err) {
@@ -2764,6 +2770,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
       pendingLocalIce: [],
       chunkBuffers: new Map(),
       chunkBytesInFlight: 0,
+      pendingSendFrames: [],
       handshakeTimer: null,
       iceDisconnectTimer: null
     };
@@ -2933,6 +2940,19 @@ export class WebRtcMeshTransport implements IPeerTransport {
     };
 
     dc.onopen = handleOpen;
+    if ("bufferedAmountLowThreshold" in dc) {
+      try {
+        dc.bufferedAmountLowThreshold = DC_BUFFERED_LOW_WATER_BYTES;
+      } catch {
+        // Ignore on test doubles / read-only properties
+      }
+    }
+    dc.onbufferedamountlow = () => {
+      if (this.disposed || this.peers.get(peer.peerId) !== peer) {
+        return;
+      }
+      this.flushPendingFrames(peer);
+    };
     dc.onclose = () => {
       if (this.peers.get(peer.peerId) === peer) {
         const tornDownNonce = peer.sessionNonce;
@@ -2993,6 +3013,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     peer.connected = false;
     peer.chunkBuffers.clear();
     peer.chunkBytesInFlight = 0;
+    peer.pendingSendFrames.length = 0;
     peer.pendingIceCandidates.length = 0;
     peer.pendingLocalIce.length = 0;
 
@@ -3012,6 +3033,7 @@ export class WebRtcMeshTransport implements IPeerTransport {
     dc.onclose = null;
     dc.onerror = null;
     dc.onmessage = null;
+    dc.onbufferedamountlow = null;
     try {
       dc.close();
     } catch {
@@ -3085,12 +3107,28 @@ export class WebRtcMeshTransport implements IPeerTransport {
     if (!dc || dc.readyState !== "open") {
       return false;
     }
+    for (let i = 0; i < frames.length; i += 1) {
+      const frame = frames[i];
+      if (frame !== undefined) {
+        peer.pendingSendFrames.push(frame);
+      }
+    }
+    return this.flushPendingFrames(peer);
+  }
+
+  private flushPendingFrames(peer: PeerEntry): boolean {
+    const dc = peer.dc;
+    if (!dc || dc.readyState !== "open") {
+      return false;
+    }
     try {
-      for (let i = 0; i < frames.length; i += 1) {
-        const frame = frames[i];
-        if (frame !== undefined) {
-          dc.send(frame);
+      while (peer.pendingSendFrames.length > 0) {
+        const buffered = typeof dc.bufferedAmount === "number" ? dc.bufferedAmount : 0;
+        if (buffered > DC_BUFFERED_HIGH_WATER_BYTES) {
+          return true;
         }
+        const nextFrame = peer.pendingSendFrames.shift()!;
+        dc.send(nextFrame);
       }
       return true;
     } catch (err) {

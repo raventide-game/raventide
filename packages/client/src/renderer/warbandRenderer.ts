@@ -16,6 +16,7 @@ import { samplePath, trimPathToDestination, type PathPoint } from "./pathAnimati
 import { layoutWarband, type WarbandLayout } from "./warbandLayout";
 import { EMBLEM_KINDS, type FactionEmblem } from "./factionEmblems";
 import { createEmblemGeometry } from "./emblemGeometry";
+import { mergeSimpleGeometries } from "./geometryUtils";
 
 const FIGURE_SCALE = 1.5;
 const PULSE_SECONDS = 1.2;
@@ -80,39 +81,6 @@ export function selectionPulse(elapsedSeconds: number): { scale: number; opacity
   return { scale: 1 + t * 0.55, opacity: 0.9 * (1 - t) };
 }
 
-function mergeWarbandGeometries(geoms: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const nonIndexed = geoms.map((g) => {
-    const out = g.index ? g.toNonIndexed() : g.clone();
-    if (!out.getAttribute("normal")) {
-      out.computeVertexNormals();
-    }
-    return out;
-  });
-
-  let totalVerts = 0;
-  for (const g of nonIndexed) {
-    totalVerts += g.getAttribute("position").count;
-  }
-
-  const posArr = new Float32Array(totalVerts * 3);
-  const normArr = new Float32Array(totalVerts * 3);
-  let offset = 0;
-  for (const g of nonIndexed) {
-    const pos = g.getAttribute("position") as THREE.BufferAttribute;
-    const norm = g.getAttribute("normal") as THREE.BufferAttribute;
-    posArr.set(pos.array as Float32Array, offset * 3);
-    normArr.set(norm.array as Float32Array, offset * 3);
-    offset += pos.count;
-    g.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
-  merged.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
 interface WarbandVisual {
   readonly root: THREE.Group;
   readonly stealthRing: THREE.Mesh;
@@ -156,7 +124,7 @@ export function createWarbandRenderer(
   spearShaft.translate(0.065, 0.2, 0.02);
   const spearTip = new THREE.ConeGeometry(0.022, 0.07, 4);
   spearTip.translate(0.065, 0.46, 0.02);
-  const spearGeom = track(mergeWarbandGeometries([spearShaft, spearTip]));
+  const spearGeom = track(mergeSimpleGeometries([spearShaft, spearTip]));
   spearShaft.dispose();
   spearTip.dispose();
   const bowGeom = track(new THREE.TorusGeometry(0.11, 0.009, 3, 8, Math.PI));
@@ -183,7 +151,7 @@ export function createWarbandRenderer(
   shipStern.translate(-0.33, 0.14, 0);
   const shipMast = new THREE.CylinderGeometry(0.018, 0.022, 0.56, 5);
   shipMast.translate(0, 0.34, 0);
-  const shipWoodGeom = track(mergeWarbandGeometries([shipHull, shipProw, shipStern, shipMast]));
+  const shipWoodGeom = track(mergeSimpleGeometries([shipHull, shipProw, shipStern, shipMast]));
   shipHull.dispose();
   shipProw.dispose();
   shipStern.dispose();
@@ -198,7 +166,7 @@ export function createWarbandRenderer(
   const portShield = new THREE.CylinderGeometry(0.095, 0.095, 0.025, 8);
   portShield.rotateX(Math.PI / 2);
   portShield.translate(-0.08, 0.12, 0.12);
-  const shipAccentsGeom = track(mergeWarbandGeometries([prowShield, portShield]));
+  const shipAccentsGeom = track(mergeSimpleGeometries([prowShield, portShield]));
   prowShield.dispose();
   portShield.dispose();
 

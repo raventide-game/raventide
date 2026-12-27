@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { hasRiverOnEdge, type HexDirection, type TerrainType } from "@raventide/engine";
+import { mergeSimpleGeometries } from "./geometryUtils";
 import { hashCoords, WATER_LEVEL, type TerrainField } from "./terrainMath";
 import type { TerrainPatternSet } from "./terrainPatterns";
 
@@ -90,44 +91,6 @@ function findSafePropPosition(
     return { x: px, y: py, z: pz };
   }
   return null;
-}
-
-/**
- * Merges a small array of non-indexed BufferGeometries (position + normal) into one geometry.
- * Keeps instanced prop draw calls minimal without pulling extra Three.js example utils.
- */
-function mergeSimpleGeometries(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const nonIndexed = geoms.map((g) => {
-    const out = g.index ? g.toNonIndexed() : g.clone();
-    if (!out.getAttribute("normal")) {
-      out.computeVertexNormals();
-    }
-    return out;
-  });
-
-  let totalVerts = 0;
-  for (const g of nonIndexed) {
-    totalVerts += g.getAttribute("position").count;
-  }
-
-  const posArr = new Float32Array(totalVerts * 3);
-  const normArr = new Float32Array(totalVerts * 3);
-  let offset = 0;
-
-  for (const g of nonIndexed) {
-    const pos = g.getAttribute("position") as THREE.BufferAttribute;
-    const norm = g.getAttribute("normal") as THREE.BufferAttribute;
-    posArr.set(pos.array as Float32Array, offset * 3);
-    normArr.set(norm.array as Float32Array, offset * 3);
-    offset += pos.count;
-    g.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
-  merged.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
-  merged.computeBoundingSphere();
-  return merged;
 }
 
 /**
@@ -1110,57 +1073,82 @@ export function createWorldProps(
     }
   }
 
+  const prevTiersBySet: Int8Array[] = [];
   const updateVisibility = (tiers: Uint8Array | null): void => {
     for (let s = 0; s < trackedSets.length; s++) {
       const set = trackedSets[s]!;
       const { tileIndices, pairIndices, meshes, baseMatrices, dimmableMeshes, minTier } = set;
       const count = tileIndices.length;
-
-      for (let m = 0; m < meshes.length; m++) {
-        const mesh = meshes[m]!;
-        const dst = mesh.instanceMatrix.array as Float32Array;
-        const src = baseMatrices[m]!;
-        for (let i = 0; i < count; i++) {
-          const tier =
-            tiers === null
-              ? 2
-              : Math.min(tiers[tileIndices[i]!] ?? 0, tiers[pairIndices[i]!] ?? 0);
-          const visible = tier >= minTier;
-          const off = i * 16;
-          if (visible) {
-            for (let k = 0; k < 16; k++) {
-              dst[off + k] = src[off + k]!;
-            }
-          } else {
-            for (let k = 0; k < 16; k++) {
-              dst[off + k] = 0;
-            }
-          }
-        }
-        mesh.instanceMatrix.needsUpdate = true;
+      let prevTiers = prevTiersBySet[s];
+      if (!prevTiers || prevTiers.length !== count) {
+        prevTiers = new Int8Array(count);
+        prevTiers.fill(-1);
+        prevTiersBySet[s] = prevTiers;
       }
 
-      for (let d = 0; d < dimmableMeshes.length; d++) {
-        const { mesh, baseColors } = dimmableMeshes[d]!;
-        if (!mesh.instanceColor) continue;
-        const dstCol = mesh.instanceColor.array as Float32Array;
-        for (let i = 0; i < count; i++) {
-          const tier =
-            tiers === null
-              ? 2
-              : Math.min(tiers[tileIndices[i]!] ?? 0, tiers[pairIndices[i]!] ?? 0);
-          const off3 = i * 3;
-          if (tier >= 2) {
-            dstCol[off3] = baseColors[off3]!;
-            dstCol[off3 + 1] = baseColors[off3 + 1]!;
-            dstCol[off3 + 2] = baseColors[off3 + 2]!;
-          } else {
-            dstCol[off3] = baseColors[off3]! * 0.42;
-            dstCol[off3 + 1] = baseColors[off3 + 1]! * 0.48;
-            dstCol[off3 + 2] = baseColors[off3 + 2]! * 0.58;
+      let anyMatrixChanged = false;
+      let anyColorChanged = false;
+      for (let i = 0; i < count; i++) {
+        const tier =
+          tiers === null
+            ? 2
+            : Math.min(tiers[tileIndices[i]!] ?? 0, tiers[pairIndices[i]!] ?? 0);
+        const prev = prevTiers[i]!;
+        if (prev === tier) continue;
+        prevTiers[i] = tier;
+
+        const wasVisible = prev >= minTier;
+        const visible = tier >= minTier;
+        if (prev === -1 || wasVisible !== visible) {
+          anyMatrixChanged = true;
+          const off = i * 16;
+          for (let m = 0; m < meshes.length; m++) {
+            const dst = meshes[m]!.instanceMatrix.array as Float32Array;
+            if (visible) {
+              const src = baseMatrices[m]!;
+              for (let k = 0; k < 16; k++) {
+                dst[off + k] = src[off + k]!;
+              }
+            } else {
+              for (let k = 0; k < 16; k++) {
+                dst[off + k] = 0;
+              }
+            }
           }
         }
-        mesh.instanceColor.needsUpdate = true;
+
+        const wasBright = prev >= 2;
+        const bright = tier >= 2;
+        if (prev === -1 || wasBright !== bright) {
+          anyColorChanged = true;
+          const off3 = i * 3;
+          for (let d = 0; d < dimmableMeshes.length; d++) {
+            const { mesh, baseColors } = dimmableMeshes[d]!;
+            if (!mesh.instanceColor) continue;
+            const dstCol = mesh.instanceColor.array as Float32Array;
+            if (bright) {
+              dstCol[off3] = baseColors[off3]!;
+              dstCol[off3 + 1] = baseColors[off3 + 1]!;
+              dstCol[off3 + 2] = baseColors[off3 + 2]!;
+            } else {
+              dstCol[off3] = baseColors[off3]! * 0.42;
+              dstCol[off3 + 1] = baseColors[off3 + 1]! * 0.48;
+              dstCol[off3 + 2] = baseColors[off3 + 2]! * 0.58;
+            }
+          }
+        }
+      }
+
+      if (anyMatrixChanged) {
+        for (let m = 0; m < meshes.length; m++) {
+          meshes[m]!.instanceMatrix.needsUpdate = true;
+        }
+      }
+      if (anyColorChanged) {
+        for (let d = 0; d < dimmableMeshes.length; d++) {
+          const { mesh } = dimmableMeshes[d]!;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
       }
     }
   };

@@ -22,11 +22,18 @@ export function parseClientFrame(buffer: Uint8Array, maxPayloadBytes: number): C
   }
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const fin = (buffer[0]! & 0x80) !== 0;
+  const rsv = buffer[0]! & 0x70;
   const opcode = buffer[0]! & 0x0f;
+  if (rsv !== 0) {
+    return { status: "error", closeCode: 1002, reason: "Reserved frame bits must be zero" };
+  }
   if ((buffer[1]! & 0x80) === 0) {
     return { status: "error", closeCode: 1002, reason: "Client frames must be masked" };
   }
   let length = buffer[1]! & 0x7f;
+  if (opcode >= 0x8 && (!fin || length > 125)) {
+    return { status: "error", closeCode: 1002, reason: "Control frames must be unfragmented and <= 125 bytes" };
+  }
   let offset = 2;
   if (length === 126) {
     if (buffer.length < 4) {

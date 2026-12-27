@@ -30,6 +30,7 @@ export interface Env {
 
 interface SocketAttachment {
   readonly room: string;
+  readonly peerId?: string;
   readonly rate?: RateState;
 }
 
@@ -59,9 +60,33 @@ export class RoomRelay {
       return;
     }
     let rejection = checkSignalFrame(message, attachment.room);
+    let fromPeerId: string | undefined;
+    let toPeerId: string | undefined;
+    if (rejection === null && typeof message === "string") {
+      const parsed = JSON.parse(message) as { from?: string; to?: string };
+      fromPeerId = parsed.from;
+      toPeerId = typeof parsed.to === "string" ? parsed.to : undefined;
+      if (attachment.peerId !== undefined && attachment.peerId !== fromPeerId) {
+        rejection = { closeCode: 1008, reason: "Peer identity mismatch" };
+      } else if (attachment.peerId === undefined && fromPeerId !== undefined) {
+        for (const other of this.state.getWebSockets()) {
+          if (other === socket) continue;
+          const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+          if (otherAtt?.peerId === fromPeerId) {
+            rejection = { closeCode: 1008, reason: "Peer ID already connected" };
+            break;
+          }
+        }
+      }
+    }
     if (rejection === null) {
       const budget = consumeRateBudget(attachment.rate, Date.now());
-      socket.serializeAttachment({ ...attachment, rate: budget.state } satisfies SocketAttachment);
+      const boundPeerId = attachment.peerId ?? fromPeerId;
+      socket.serializeAttachment({
+        ...attachment,
+        ...(boundPeerId !== undefined ? { peerId: boundPeerId } : {}),
+        rate: budget.state
+      } satisfies SocketAttachment);
       if (!budget.allowed) {
         rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
       }
@@ -71,11 +96,14 @@ export class RoomRelay {
       return;
     }
     for (const peer of this.state.getWebSockets()) {
-      if (peer !== socket) {
-        try {
-          peer.send(message);
-        } catch {}
+      if (peer === socket) continue;
+      if (toPeerId !== undefined) {
+        const peerAtt = peer.deserializeAttachment() as SocketAttachment | null;
+        if (peerAtt?.peerId !== toPeerId) continue;
       }
+      try {
+        peer.send(message);
+      } catch {}
     }
   }
 }

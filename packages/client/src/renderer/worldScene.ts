@@ -80,8 +80,6 @@ export interface WorldSceneHandle {
   setPathPreview(path: readonly AxialCoord[]): void;
   setKeyboardCursor(coord: AxialCoord | null): void;
   getKeyboardCursor(): AxialCoord | null;
-  setKeyboardCursor(coord: AxialCoord | null): void;
-  getKeyboardCursor(): AxialCoord | null;
   setVisibility(visibility: FactionVisibility | null): void;
   syncWarbands(
     warbands: readonly Warband[],
@@ -286,8 +284,8 @@ export function mountWorldScene(
   };
 
   try {
-    const width = Math.max(1, container.clientWidth || window.innerWidth);
-    const height = Math.max(1, container.clientHeight || window.innerHeight);
+    let viewWidth = Math.max(1, container.clientWidth || window.innerWidth);
+    let viewHeight = Math.max(1, container.clientHeight || window.innerHeight);
 
     const field = createTerrainField(hexMap, HEX_RADIUS);
     const spanX = field.bounds.maxX - field.bounds.minX;
@@ -300,7 +298,7 @@ export function mountWorldScene(
     scene.background = new THREE.Color(0x162738);
     scene.fog = new THREE.FogExp2(0x162738, fogDensity);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, cameraFar);
+    const camera = new THREE.PerspectiveCamera(40, viewWidth / viewHeight, 0.2, cameraFar);
 
     const isHeadlessAutomation =
       typeof navigator !== "undefined" && navigator.webdriver === true;
@@ -316,7 +314,7 @@ export function mountWorldScene(
     const isSoftwareWebGL =
       isHeadlessAutomation || /swiftshader|llvmpipe|software/i.test(rendererInfo);
     renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(width, height);
+    renderer.setSize(viewWidth, viewHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.domElement.setAttribute("role", "img");
@@ -386,8 +384,8 @@ export function mountWorldScene(
     const updatePointScale = (viewHeight: number): void => {
       atmosphere.setPointScale(pointScaleFor(viewHeight, renderer!.getPixelRatio(), camera.fov));
     };
-    updatePointScale(height);
-    warbandBundle.setTokenScale(unitTokenScale(width));
+    updatePointScale(viewHeight);
+    warbandBundle.setTokenScale(unitTokenScale(viewWidth));
     let menuPan = false;
     let menuPanOrigin: { x: number; z: number; startedAt: number } | null = null;
 
@@ -576,7 +574,7 @@ export function mountWorldScene(
     const defaultYaw = 0;
     const PITCH = 0.86;
     const LEFT_PANEL_INSET_PX = 344;
-    const worldPerPixelAt = (dist: number): number => (2 * dist * Math.tan((20 * Math.PI) / 180)) / height;
+    const worldPerPixelAt = (dist: number): number => (2 * dist * Math.tan((20 * Math.PI) / 180)) / viewHeight;
     const panelShift = (LEFT_PANEL_INSET_PX / 2) * worldPerPixelAt(defaultDistance);
     const defaultTargetX = field.bounds.centerX - Math.cos(defaultYaw) * panelShift;
     const defaultTargetZ = field.bounds.centerZ + Math.sin(defaultYaw) * panelShift;
@@ -605,16 +603,30 @@ export function mountWorldScene(
       emitCameraChange();
     };
 
+    const cornerVec = new THREE.Vector3();
+    const cornerBuf: Array<{ x: number; z: number }> = [
+      { x: 0, z: 0 },
+      { x: 0, z: 0 },
+      { x: 0, z: 0 },
+      { x: 0, z: 0 }
+    ];
+    const NDC_CORNERS: readonly (readonly [number, number])[] = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1]
+    ];
     const viewportGroundCorners = (): Array<{ x: number; z: number }> => {
-      const corners: Array<{ x: number; z: number }> = [];
-      const corner = new THREE.Vector3();
-      for (const [ndcX, ndcY] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-        corner.set(ndcX, ndcY, 0.5).unproject(camera).sub(camera.position);
-        if (corner.y >= 0) return [];
-        const t = (0.4 - camera.position.y) / corner.y;
-        corners.push({ x: camera.position.x + corner.x * t, z: camera.position.z + corner.z * t });
+      for (let i = 0; i < 4; i++) {
+        const [ndcX, ndcY] = NDC_CORNERS[i]!;
+        cornerVec.set(ndcX, ndcY, 0.5).unproject(camera).sub(camera.position);
+        if (cornerVec.y >= 0) return [];
+        const t = (0.4 - camera.position.y) / cornerVec.y;
+        const out = cornerBuf[i]!;
+        out.x = camera.position.x + cornerVec.x * t;
+        out.z = camera.position.z + cornerVec.z * t;
       }
-      return corners;
+      return cornerBuf;
     };
 
     const applyCamera = (): void => {
@@ -979,12 +991,25 @@ export function mountWorldScene(
       if (!renderer || disposed || contextLost) return;
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
+      viewWidth = w;
+      viewHeight = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
       updatePointScale(h);
       warbandBundle.setTokenScale(unitTokenScale(w));
+      wakeRenderLoop();
+    };
+
+    let minimapDirty = false;
+    const flushMinimapIfDirty = (): void => {
+      if (!minimapDirty) return;
+      minimapDirty = false;
+      minimap.update(minimapSettlements, currentVisibilityTiers, minimapSites, minimapViewer);
+    };
+    const scheduleMinimapUpdate = (): void => {
+      minimapDirty = true;
       wakeRenderLoop();
     };
 
@@ -1047,8 +1072,9 @@ export function mountWorldScene(
       waterBundle.update(elapsed, still);
       warbandBundle.update(elapsed, still);
       atmosphere.update(elapsed, targetX, targetZ, still, camera.position.x, camera.position.z);
+      flushMinimapIfDirty();
       renderer.render(scene, camera);
-      settlementOverlay.updateLabels(camera, dom.clientWidth, dom.clientHeight);
+      settlementOverlay.updateLabels(camera, viewWidth, viewHeight);
       frameId = 0;
       if (disposed || contextLost || document.hidden) {
         return;
@@ -1117,6 +1143,7 @@ export function mountWorldScene(
 
     removeListeners = (): void => {
       cancelHoverPick();
+      cancelLongPress();
       dom.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
@@ -1220,7 +1247,7 @@ export function mountWorldScene(
         settlementOverlay.setVisibility(tiers);
         villageMarkers.setVisibility(tiers);
         atmosphere.setVisibility(tiers);
-        minimap.update(minimapSettlements, tiers, minimapSites, minimapViewer);
+        scheduleMinimapUpdate();
         selectedRing.updateForCoord(
           currentSelectedCoord,
           field,
@@ -1230,6 +1257,21 @@ export function mountWorldScene(
           currentHoveredCoord,
           field,
           isCoordUnexplored(currentHoveredCoord)
+        );
+        cursorOutline.updateForCoord(
+          keyboardCursor,
+          field,
+          isCoordUnexplored(keyboardCursor)
+        );
+        cursorRing.updateForCoord(
+          keyboardCursor,
+          field,
+          isCoordUnexplored(keyboardCursor)
+        );
+        targetRing.updateForCoord(
+          targetHighlight,
+          field,
+          isCoordUnexplored(targetHighlight)
         );
       },
       syncWarbands(
@@ -1251,15 +1293,13 @@ export function mountWorldScene(
         atmosphere.sync(settlements, viewerFactionId, currentVisibilityTiers);
         minimapSettlements = settlements;
         minimapViewer = viewerFactionId;
-        minimap.update(settlements, currentVisibilityTiers, minimapSites, minimapViewer);
-        wakeRenderLoop();
+        scheduleMinimapUpdate();
       },
       syncVillages(sites: readonly KnownSite[], turn: number): void {
         if (disposed) return;
         villageMarkers.sync(sites, turn);
         minimapSites = sites;
-        minimap.update(minimapSettlements, currentVisibilityTiers, sites, minimapViewer);
-        wakeRenderLoop();
+        scheduleMinimapUpdate();
       },
       animateWarbandMove(warbandId: string, path: readonly AxialCoord[]): void {
         if (disposed) return;

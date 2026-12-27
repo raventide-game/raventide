@@ -58,6 +58,17 @@ describe("parseClientFrame", () => {
     const header = new Uint8Array([0x81, 0x80 | 127, 0, 0, 0, 0, 0, 0, 0x10, 0]);
     expect(parseClientFrame(header, 1024)).toMatchObject({ status: "error", closeCode: 1009 });
   });
+
+  it("rejects frames with non-zero RSV bits and fragmented or oversized control frames (RFC 6455)", () => {
+    const badRsv = new Uint8Array([0xc1, 0x80 | 1, 1, 2, 3, 4, 0x41]);
+    expect(parseClientFrame(badRsv, 1024)).toMatchObject({ status: "error", closeCode: 1002 });
+
+    const fragmentedPing = maskedFrame(new Uint8Array([1]), 0x9, false);
+    expect(parseClientFrame(fragmentedPing, 1024)).toMatchObject({ status: "error", closeCode: 1002 });
+
+    const oversizedPing = maskedFrame(new Uint8Array(126).fill(1), 0x9, true);
+    expect(parseClientFrame(oversizedPing, 1024)).toMatchObject({ status: "error", closeCode: 1002 });
+  });
 });
 
 describe("encodeServerFrame", () => {

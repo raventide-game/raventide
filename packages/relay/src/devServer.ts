@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type Socket } from "no
 import {
   checkSignalFrame,
   createRateLimiter,
+  isAllowedOrigin,
   MAX_PEERS_PER_ROOM,
   MAX_SIGNAL_FRAME_BYTES,
   parseRoomPath
@@ -28,6 +29,7 @@ interface Peer {
   readonly socket: Socket;
   readonly room: string;
   readonly allow: () => boolean;
+  peerId: string | undefined;
   buffer: Uint8Array;
   open: boolean;
 }
@@ -85,6 +87,23 @@ function handleFrame(peer: Peer, opcode: number, fin: boolean, payload: Uint8Arr
       return;
     }
     let rejection = checkSignalFrame(text, peer.room);
+    let fromPeerId: string | undefined;
+    let toPeerId: string | undefined;
+    if (rejection === null) {
+      const parsed = JSON.parse(text) as { from?: string; to?: string };
+      fromPeerId = parsed.from;
+      toPeerId = typeof parsed.to === "string" ? parsed.to : undefined;
+      if (peer.peerId !== undefined && peer.peerId !== fromPeerId) {
+        rejection = { closeCode: 1008, reason: "Peer identity mismatch" };
+      } else if (peer.peerId === undefined && fromPeerId !== undefined) {
+        for (const other of rooms.get(peer.room) ?? []) {
+          if (other !== peer && other.peerId === fromPeerId) {
+            rejection = { closeCode: 1008, reason: "Peer ID already connected" };
+            break;
+          }
+        }
+      }
+    }
     if (rejection === null && !peer.allow()) {
       rejection = { closeCode: 1008, reason: "Rate limit exceeded" };
     }
@@ -92,10 +111,17 @@ function handleFrame(peer: Peer, opcode: number, fin: boolean, payload: Uint8Arr
       closePeer(peer, rejection.closeCode, rejection.reason);
       return;
     }
+    if (peer.peerId === undefined && fromPeerId !== undefined) {
+      peer.peerId = fromPeerId;
+    }
     const frame = encodeServerFrame(WS_OPCODE_TEXT, payload);
     for (const other of rooms.get(peer.room) ?? []) {
-      if (other !== peer) {
+      if (other === peer || !other.open || !other.socket.writable) continue;
+      if (toPeerId !== undefined && other.peerId !== toPeerId) continue;
+      try {
         other.socket.write(frame);
+      } catch {
+        leave(other);
       }
     }
     return;
@@ -140,7 +166,18 @@ function rejectUpgrade(socket: Socket, status: number, message: string): void {
 }
 
 function handleUpgrade(req: IncomingMessage, socket: Socket, head: Uint8Array): void {
-  const room = parseRoomPath(new URL(req.url ?? "/", "http://localhost").pathname);
+  if (!isAllowedOrigin(header(req, "origin") ?? null)) {
+    rejectUpgrade(socket, 403, "Forbidden");
+    return;
+  }
+  let pathname: string;
+  try {
+    pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    rejectUpgrade(socket, 400, "Bad Request");
+    return;
+  }
+  const room = parseRoomPath(pathname);
   const key = header(req, "sec-websocket-key");
   if (header(req, "upgrade")?.toLowerCase() !== "websocket" || key === undefined) {
     rejectUpgrade(socket, 426, "Upgrade Required");
@@ -163,6 +200,7 @@ function handleUpgrade(req: IncomingMessage, socket: Socket, head: Uint8Array): 
     socket,
     room,
     allow: createRateLimiter(),
+    peerId: undefined,
     buffer: head,
     open: true
   };

@@ -9,6 +9,7 @@ import {
 import type { BotWorkerRequest, BotWorkerResponse } from "./botWorker.js";
 
 const DEFAULT_TIMEOUT_MS = 5000;
+const MAX_WORKER_RESPAWNS = 2;
 
 export interface BotWorkerResult {
   readonly commands: readonly GameCommand[];
@@ -34,6 +35,7 @@ export class BotWorkerClient {
   private lastSentMapDefRef: MapDefinition | null = null;
   private lastSentMapId: string | null = null;
   private lastSentMapVersion: number | null = null;
+  private workerFailures = 0;
   private disposed = false;
 
   constructor(timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -54,6 +56,9 @@ export class BotWorkerClient {
       return Promise.reject(new Error("BotWorkerClient has been disposed"));
     }
 
+    if (this.worker === null && this.workerFailures <= MAX_WORKER_RESPAWNS) {
+      this.worker = this.createWorker();
+    }
     const worker = this.worker;
     if (worker === null) {
       return Promise.resolve(this.runSync(state, fallbackMap));
@@ -93,6 +98,7 @@ export class BotWorkerClient {
         if (!this.pending.has(requestId)) {
           return;
         }
+        this.workerFailures += 1;
         this.terminateWorker();
         this.fallbackAllPending();
       }, this.timeoutMs);
@@ -148,10 +154,12 @@ export class BotWorkerClient {
         this.handleMessage(event.data);
       };
       worker.onerror = () => {
+        this.workerFailures += 1;
         this.terminateWorker();
         this.fallbackAllPending();
       };
       worker.onmessageerror = () => {
+        this.workerFailures += 1;
         this.terminateWorker();
         this.fallbackAllPending();
       };
@@ -177,6 +185,7 @@ export class BotWorkerClient {
       return;
     }
 
+    this.workerFailures = 0;
     entry.resolve({
       commands: data.commands,
       elapsedMs: data.elapsedMs,

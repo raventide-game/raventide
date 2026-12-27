@@ -40,6 +40,7 @@ import {
 import {
   WebRtcMeshTransport,
   createSignedPeerIdentity,
+  hasWebCryptoSubtle,
   type PeerSigningIdentity,
   type WebRtcMeshOptions
 } from "./webrtcMesh";
@@ -78,16 +79,6 @@ export interface JoinRoomParams {
 export interface MultiplayerControllerOptions {
   readonly createTransport?: (options: WebRtcMeshOptions) => IPeerTransport;
   readonly allowPreferredPeerIdForTesting?: boolean;
-}
-
-function hasWebCryptoSubtle(): boolean {
-  return (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.subtle !== "undefined" &&
-    typeof globalThis.crypto.subtle.generateKey === "function" &&
-    typeof globalThis.crypto.subtle.exportKey === "function" &&
-    typeof globalThis.crypto.subtle.digest === "function"
-  );
 }
 
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/g;
