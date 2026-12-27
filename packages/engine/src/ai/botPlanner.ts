@@ -293,7 +293,8 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "IRON_MINE",
       "GRANARY",
       "TRAINING_YARD",
-      "ARCHERY_RANGE"
+      "ARCHERY_RANGE",
+      "SHIPYARD"
     ],
     hallUpgradePriority: false,
     recruitOrder: [
@@ -334,9 +335,12 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "FARMSTEAD",
       "LUMBER_CAMP",
       "GRANARY",
+      "TRAINING_YARD",
+      "ARCHERY_RANGE",
       "HOUSES",
       "PALISADE",
       "IRON_MINE",
+      "SHIPYARD",
       "WHARF",
       "THING_ASSEMBLY"
     ],
@@ -421,6 +425,7 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "PALISADE",
       "FARMSTEAD",
       "GRANARY",
+      "ARCHERY_RANGE",
       "HOUSES",
       "STABLES",
       "LUMBER_CAMP",
@@ -1837,8 +1842,8 @@ export class TsBotPlanner implements IBotPlanner {
 
       const isBesieging = shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id);
       if (isBesieging) {
-        const assault = this.planBotAssault(state, map, wb, profile, shadow);
-        if (assault) commands.push(assault);
+        const siegeAction = this.planBotAssault(state, map, wb, profile, shadow, myHoldUnderSiege);
+        if (siegeAction) commands.push(siegeAction);
         continue;
       }
 
@@ -2027,12 +2032,15 @@ export class TsBotPlanner implements IBotPlanner {
             supplyHold.isCapital &&
             !ownedWarbands.some(isScoutWarband) &&
             !ownedWarbands.some((w) => (w.recruitments ?? []).some((r) => r.regimentKind === "SCOUTS"));
+          const hasMilitaryBuilding = supplyHold.buildings.some((b) => getBuildingTrack(b.kind) === "MILITARY");
+          const seasonalFoodFloor =
+            state.season === "Autumn" || state.season === "Winter" ? RECRUIT_FOOD_FLOOR + 35 : RECRUIT_FOOD_FLOOR;
           const canRecruitHere = (kind: RecruitableRegimentKind): boolean => {
             if (getRecruitmentLock(supplyHold, kind) !== null) return false;
             const cost = computeArmyRecruitCost(kind, wb.commander, shadowFactionForCap);
             return (
               supplyHold.karls >= cost.karls &&
-              supplyHold.food - cost.food >= RECRUIT_FOOD_FLOOR &&
+              supplyHold.food - cost.food >= seasonalFoodFloor &&
               remainingTreasury.silver - cost.silver >= profile.recruitSilverReserve &&
               remainingTreasury.iron >= cost.iron
             );
@@ -2041,7 +2049,7 @@ export class TsBotPlanner implements IBotPlanner {
             (needsScoutNow && canRecruitHere("SCOUTS")) ||
             profile.recruitOrder.some((kind) => {
               const spec = REGIMENT_RECRUIT_SPECS[kind];
-              if (spec.buildingKind === null && (supplyHold.buildings.length > 0 || state.turn < 3)) return false;
+              if (spec.buildingKind === null && (hasMilitaryBuilding || state.turn < 3)) return false;
               return canRecruitHere(kind);
             });
           if (hasWantedUnit) {
@@ -2079,6 +2087,43 @@ export class TsBotPlanner implements IBotPlanner {
           });
         }
         continue;
+      }
+
+      // Relief march: if one of our holds is under siege, prioritize marching toward the besieger
+      if (myHoldUnderSiege && !wb.embarked) {
+        const besiegerCoords = shadow.sieges
+          .filter((sg) => ownedSettlements.some((s) => s.id === sg.settlementId))
+          .map((sg) => {
+            const bwb = state.warbands.find((w) => w.id === sg.besiegerWarbandId);
+            return bwb ? (shadow.warbandCoords.get(bwb.id) ?? bwb.coord) : null;
+          })
+          .filter((c): c is AxialCoord => c !== null)
+          .sort((a, b) => hexDistance(wb.coord, a) - hexDistance(wb.coord, b) || a.r - b.r || a.q - b.q);
+        const targetBesieger = besiegerCoords[0];
+        if (targetBesieger && hexDistance(wb.coord, targetBesieger) > 1) {
+          const adjToBesieger = hexNeighbors(targetBesieger)
+            .filter((c) => {
+              const t = map.getTile(c);
+              return t !== undefined && isLandPassable(t);
+            })
+            .sort((a, b) => hexDistance(wb.coord, a) - hexDistance(wb.coord, b) || a.r - b.r || a.q - b.q);
+          for (const goal of adjToBesieger.slice(0, 2)) {
+            const reliefPath = this.planPathToCoord(state, map, wb, effectiveRemainingMp, goal, shadow);
+            if (reliefPath) {
+              shadow.warbandCoords.set(wb.id, reliefPath[reliefPath.length - 1]!);
+              commands.push({
+                type: "MOVE_WARBAND",
+                factionId,
+                warbandId: wb.id,
+                path: reliefPath
+              });
+              break;
+            }
+          }
+          if (commands[commands.length - 1]?.type === "MOVE_WARBAND" && (commands[commands.length - 1] as { warbandId?: string }).warbandId === wb.id) {
+            continue;
+          }
+        }
       }
 
       // Combat warband: offensive march vs defensive posture
@@ -2131,11 +2176,14 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
-      // Defensive / peacetime behavior: return within recruitment & replenishment range (<= 1 hex) of home hold
+      // Defensive / peacetime behavior: disembark stranded coastal fleets or return within <= 1 hex of home hold
       if (homeSettlement) {
         const distHome = hexDistance(wb.coord, homeSettlement.coord);
-        if (distHome > 1) {
-          const returnPath = this.planPathToCoord(
+        const shouldDisembark =
+          wb.embarked &&
+          (isSeaIced(state) || wb.regiments.length < 7 || distHome <= 2);
+        if (distHome > 1 || shouldDisembark) {
+          let returnPath = this.planPathToCoord(
             state,
             map,
             wb,
@@ -2143,6 +2191,23 @@ export class TsBotPlanner implements IBotPlanner {
             homeSettlement.coord,
             shadow
           );
+          if (!returnPath && shouldDisembark) {
+            const landNeighbors = hexNeighbors(wb.coord)
+              .filter((c) => {
+                const t = map.getTile(c);
+                return t !== undefined && isLandPassable(t);
+              })
+              .sort(
+                (a, b) =>
+                  hexDistance(a, homeSettlement.coord) - hexDistance(b, homeSettlement.coord) ||
+                  a.r - b.r ||
+                  a.q - b.q
+              );
+            for (const land of landNeighbors) {
+              returnPath = this.planPathToCoord(state, map, wb, effectiveRemainingMp, land, shadow);
+              if (returnPath) break;
+            }
+          }
           if (returnPath) {
             shadow.warbandCoords.set(wb.id, returnPath[returnPath.length - 1]!);
             commands.push({
@@ -2419,10 +2484,13 @@ export class TsBotPlanner implements IBotPlanner {
       missionOrder = ["GATHER_INTEL", "SABOTAGE_STORES"];
     }
 
+    const actingFaction = state.factions.find((f) => f.id === factionId);
     for (const mission of missionOrder) {
-      const spec = COVERT_MISSION_SPECS[mission];
-      if (availableSilver < spec.silverCost) continue;
-      if (personality === "CUNNING_OPPORTUNIST" && availableSilver - spec.silverCost < 20) {
+      const effectiveCost = actingFaction
+        ? computeEffectiveCovertCost(mission, actingFaction)
+        : COVERT_MISSION_SPECS[mission].silverCost;
+      if (availableSilver < effectiveCost) continue;
+      if (personality === "CUNNING_OPPORTUNIST" && availableSilver - effectiveCost < 20) {
         continue;
       }
 
@@ -2575,7 +2643,8 @@ export class TsBotPlanner implements IBotPlanner {
     map: HexMap,
     wb: Warband,
     profile: PersonalityProfile,
-    shadow: BatchShadow
+    shadow: BatchShadow,
+    myHoldUnderSiege = false
   ): GameCommand | null {
     const siege = state.sieges.find((sg) => sg.besiegerWarbandId === wb.id);
     if (
@@ -2584,12 +2653,34 @@ export class TsBotPlanner implements IBotPlanner {
       wb.fieldDrill ||
       wb.remainingMp <= 0 ||
       shadow.engagedWarbandIds.has(wb.id) ||
-      siege.turnsUnderSiege < minSiegeTurns(state) ||
       !hasSiegeDefenders(state, siege)
     ) {
       return null;
     }
     const hold = state.settlements.find((s) => s.id === siege.settlementId)!;
+    const input = buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL");
+    const strengths = computeBattleStrengths(input);
+
+    // Lift a hopeless siege (severely outmatched) or lift to defend our own besieged capital
+    const hopelessSiege =
+      strengths.defender > 0 && strengths.attacker < strengths.defender * 0.75;
+    const myCapitalBesieged =
+      myHoldUnderSiege &&
+      state.settlements.some(
+        (s) => s.factionId === wb.factionId && s.isCapital && shadow.sieges.some((sg) => sg.settlementId === s.id)
+      );
+    if (hopelessSiege || (myCapitalBesieged && strengths.attacker < strengths.defender * profile.attackRatio)) {
+      shadow.sieges = shadow.sieges.filter((sg) => sg.id !== siege.id);
+      return {
+        type: "LIFT_SIEGE",
+        factionId: wb.factionId,
+        siegeId: siege.id
+      };
+    }
+
+    if (siege.turnsUnderSiege < minSiegeTurns(state)) {
+      return null;
+    }
     const garrisonChanged = state.warbands.some(
       (w) =>
         w.factionId === hold.factionId &&
@@ -2600,8 +2691,6 @@ export class TsBotPlanner implements IBotPlanner {
     if (hold.lastAssaultedTurn === state.turn || garrisonChanged) {
       return null;
     }
-    const input = buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL");
-    const strengths = computeBattleStrengths(input);
     if (strengths.attacker < strengths.defender * (profile.attackRatio + BOT_ASSAULT_EXTRA_RATIO)) {
       return null;
     }
@@ -3014,11 +3103,12 @@ export class TsBotPlanner implements IBotPlanner {
         treasury.iron >= cost.iron
       );
     };
+    const hasMilitaryBuilding = settlement.buildings.some((b) => getBuildingTrack(b.kind) === "MILITARY");
     if (wantsScout && affordable("SCOUTS")) enqueue("SCOUTS");
     for (const regimentKind of profile.recruitOrder) {
       if (queued >= BOT_QUEUE_DEPTH || totalUsed() >= MAX_REGIMENTS_PER_WARBAND) break;
       const spec = REGIMENT_RECRUIT_SPECS[regimentKind];
-      if (spec.buildingKind === null && (settlement.buildings.length > 0 || stateTurn < 3)) continue;
+      if (spec.buildingKind === null && (hasMilitaryBuilding || stateTurn < 3)) continue;
       if (affordable(regimentKind)) {
         enqueue(regimentKind);
         break;
@@ -3270,7 +3360,11 @@ export class TsBotPlanner implements IBotPlanner {
   ): GameCommand[] {
     const factionId = faction.id;
     const commands: GameCommand[] = [];
-    if (personality === "MERCHANT_JARL" && availableThralls > BOT_THRALL_SELL_KEEP) {
+    if (
+      personality === "MERCHANT_JARL" &&
+      faction.religion.faithPath !== "CHRISTIAN" &&
+      availableThralls > BOT_THRALL_SELL_KEEP
+    ) {
       commands.push({
         type: "SELL_THRALLS",
         factionId,

@@ -59,7 +59,7 @@ export function rememberDeployment(
 
 export function recallDeployment(input: LandBattleInput, store: StoreLike | null = defaultStore()): LandBattleInput {
   const memory = read(store);
-  const ambush = isAmbushing(input.terrain, input.attackerDoctrine);
+  const ambush = isAmbushing(input.terrain, input.attackerDoctrine, input.attackerAmbushStance === true);
   const map = generateBattleMap(input);
   const used = new Set<string>();
   const attackers = input.attackers.map((r) => {

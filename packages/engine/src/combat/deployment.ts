@@ -93,9 +93,15 @@ export function botBattleDoctrine(
   personality: BotPersonality,
   terrain: CombatTerrainKind,
   regiments: readonly CombatRegimentInput[],
-  side: BoardSide = 0
+  side: BoardSide = 0,
+  fromAmbushStance = false
 ): BattleDoctrine {
-  if (terrain === "DENSE_FOREST" && personality === "CUNNING_OPPORTUNIST") return "FOREST_AMBUSH";
+  if (
+    (terrain === "DENSE_FOREST" && personality === "CUNNING_OPPORTUNIST") ||
+    (side === 0 && fromAmbushStance && isAmbushing(terrain, "FOREST_AMBUSH", true))
+  ) {
+    return "FOREST_AMBUSH";
+  }
   const { doctrine } = battleStyle(personality, side);
   if (doctrine === "HIT_AND_RUN" && !regiments.some((r) => BOARD_UNIT_STATS[r.kind].ranged)) {
     return "SHIELD_WALL";
@@ -165,8 +171,9 @@ export function applyBotBattlePlan(
 ): LandBattleInput {
   const style = battleStyle(personality, side);
   const own = side === 0 ? input.attackers : input.defenders;
-  const doctrine = botBattleDoctrine(personality, input.terrain, own, side);
-  const ambush = isAmbushing(input.terrain, doctrine);
+  const fromAmbushStance = side === 0 && input.attackerAmbushStance === true;
+  const doctrine = botBattleDoctrine(personality, input.terrain, own, side, fromAmbushStance);
+  const ambush = isAmbushing(input.terrain, doctrine, fromAmbushStance);
 
   const map = generateBattleMap(input);
   const fordRows = input.riverCrossing ? findFordRows(map) : new Set<number>();
@@ -224,6 +231,10 @@ export function applyBotBattlePlan(
       reaction = "HOLD_GROUND";
     } else {
       reaction = ranged ? style.rangedReaction : style.meleeReaction;
+      // Attackers without waypoints must never stall in HOLD_GROUND or AMBUSH_WAIT
+      if (side === 0 && (reaction === "HOLD_GROUND" || reaction === "AMBUSH_WAIT")) {
+        reaction = ranged ? "RETREAT_ON_CONTACT" : "ENGAGE_NEAREST";
+      }
     }
     const pos = pickCell(ranged);
     return {

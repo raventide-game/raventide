@@ -172,7 +172,7 @@ export function outcomePreview(input: LandBattleInput, enemyHidden: boolean): Ou
   const unscouted = (rows: readonly CombatRegimentInput[]) => rows.map((r) => ({ ...r, xp: 0, gearTier: 0 }));
   const { attacker, defender } = computeBattleStrengths({
     ...input,
-    attackers: unscouted(input.attackers),
+    attackers: input.attackers,
     defenders: unscouted(input.defenders)
   });
   const share = Math.round((attacker / defender) * 100);
@@ -185,9 +185,9 @@ export function outcomePreview(input: LandBattleInput, enemyHidden: boolean): Ou
   return {
     verdict: share >= 125 ? "Likely victory" : share <= 80 ? "Likely defeat" : "Even fight",
     why:
-      `Your strength is about ${share}% of the enemy's, from soldiers and unit types` +
+      `Your strength is about ${share}% of the enemy's, from soldiers, your gear & veterans, and unit types` +
       (modifiers.length > 0 ? `, with ${modifiers.join(", ")}` : "") +
-      ". Experience, gear, doctrine and orders are not counted."
+      ". Enemy experience, gear, doctrine and orders are not counted."
   };
 }
 

@@ -63,4 +63,20 @@ describe("deployment memory", () => {
     store.setItem("raventide.deployMemory", JSON.stringify({ a: [1, 2], pad: "x".repeat(70_000) }));
     expect(recallDeployment(input([reg("a")]), store).attackers[0]!.x).toBeUndefined();
   });
+
+  it("recalls forward ambush cells in LIGHT_FOREST when attackerAmbushStance is active", () => {
+    const store = memoryStore();
+    rememberDeployment([reg("a", 10, 4)], store);
+    const out = recallDeployment(
+      {
+        ...input([reg("a")]),
+        terrain: "LIGHT_FOREST",
+        attackerDoctrine: "FOREST_AMBUSH",
+        attackerAmbushStance: true
+      },
+      store
+    );
+    expect(out.attackers[0]!.x).toBe(10);
+    expect(out.attackers[0]!.y).toBe(4);
+  });
 });

@@ -142,6 +142,11 @@ describe("battle view helpers", () => {
     expect(outcomePreview(veteran, false)).toEqual(outcomePreview(battle(80, 80), false));
   });
 
+  it("counts the player's own experience and gear in the outcome preview", () => {
+    const playerVets = battle(80, 80, { attackers: side(80, 700, 3) });
+    expect(outcomePreview(playerVets, false).verdict).toBe("Likely victory");
+  });
+
   it("says nothing about a hidden enemy", () => {
     const hidden = outcomePreview(battle(100, 10, { fortificationPct: 20 }), true);
     expect(hidden.verdict).toBe("Unknown");

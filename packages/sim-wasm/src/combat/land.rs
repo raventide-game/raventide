@@ -834,10 +834,13 @@ fn compute_melee_kills(
         } else if def_feat == CellFeature::Woods {
             bonus_pct = bonus_pct * 75 / 100;
         }
-        if defender.is_braced() {
-            if defender.kind == RegimentArchetype::Spearmen {
+        let def_braced_stance = defender.is_braced()
+            || def_doctrine == BattleDoctrine::ShieldWall
+            || (defender.reaction.is_none() && defender.order == GroupOrder::Hold);
+        if def_braced_stance {
+            if defender.stats.anti_mounted_pct >= 20 {
                 bonus_pct = bonus_pct * 25 / 100;
-            } else {
+            } else if defender.is_braced() {
                 bonus_pct /= 2;
             }
         }
@@ -845,7 +848,7 @@ fn compute_melee_kills(
     if bonus_pct > 0 {
         atk = atk * (100 + bonus_pct) / 100;
     }
-    if attacker.order == GroupOrder::Flank {
+    if attacker.order == GroupOrder::Flank && !attacker.is_braced() {
         atk = atk * 116 / 100;
     }
     if elev_advantage > 0 {
@@ -1181,6 +1184,16 @@ fn refresh_spotting_from(regs: &mut [SimRegiment], cells: &[CellFeature], mover_
             && (d <= 1 || has_line_of_sight(cells, regs[j].x, regs[j].y, mover_x, mover_y))
     });
     regs[mover_idx].concealed = !spotted;
+}
+
+fn facing_target(regs: &[SimRegiment], map_cells: &[CellFeature], i: usize) -> Option<usize> {
+    if !regs[i].is_active() || !regs[i].on_board() {
+        return None;
+    }
+    if let Some(melee_foe) = pick_strike_target(regs, map_cells, i, 1, 1) {
+        return Some(melee_foe);
+    }
+    nearest_enemy(regs, i)
 }
 
 fn nearest_enemy(regs: &[SimRegiment], i: usize) -> Option<usize> {
@@ -2103,7 +2116,7 @@ pub fn simulate_land_battle(input: &LandBattleInput) -> Result<LandBattleResult,
                 continue;
             }
             regs[i].target = nearest_enemy(&regs, i);
-            if let Some(t) = regs[i].target {
+            if let Some(t) = facing_target(&regs, map_cells, i) {
                 let (tx, ty) = (regs[t].x, regs[t].y);
                 regs[i].facing = (step_sign(regs[i].x, tx), step_sign(regs[i].y, ty));
             }
@@ -3826,5 +3839,128 @@ mod tests {
         regs[0].moved = false;
         move_unit(&mut regs, &cells, &mut occ, &mut cache, 0, BattleDoctrine::HitAndRun, TerrainKind::Farmland);
         assert_eq!((regs[0].x, regs[0].y), (9, 5), "changing goal must clear last_pos");
+    }
+
+    #[test]
+    fn focus_ranged_melee_unit_faces_adjacent_melee_enemy_instead_of_turning_back() {
+        // Place FocusRanged Huskarl at (3,5) attacking east, while Outriders intercept from the north/west
+        // and a distant archer sits in the south-east. Directly check facing selection when locked in melee.
+        let mut focus_huskarl = reg("a1", RegimentArchetype::Huskarls, 120, GroupOrder::FocusRanged);
+        focus_huskarl.reaction = Some(UnitReaction::EngageNearest);
+        let mut a = SimRegiment::from_input(&focus_huskarl, BattleDoctrine::ShieldWall, 0, false).unwrap();
+        a.side = 0;
+        a.x = 10;
+        a.y = 5;
+
+        let mut adjacent_foe = sim_reg("d1", 1, 9, 5, (1, 0));
+        adjacent_foe.count = 120;
+        let mut distant_archer = SimRegiment::from_input(
+            &reg("d2", RegimentArchetype::Archers, 60, GroupOrder::Hold),
+            BattleDoctrine::ShieldWall,
+            0,
+            false,
+        )
+        .unwrap();
+        distant_archer.side = 1;
+        distant_archer.x = 22;
+        distant_archer.y = 5;
+
+        let cells = vec![CellFeature::Open; BOARD_CELLS];
+        let regs = vec![a, adjacent_foe, distant_archer];
+        let face_target = facing_target(&regs, &cells, 0);
+        assert_eq!(
+            face_target,
+            Some(1),
+            "FocusRanged melee unit locked in melee must face its adjacent melee attacker (index 1), not turn its back toward a distant archer (index 2)"
+        );
+    }
+
+    #[test]
+    fn shieldmaidens_and_valkyrie_guard_damp_wedge_charge_like_spearmen() {
+        let cells = vec![CellFeature::Open; BOARD_CELLS];
+        let mut cav = SimRegiment::from_input(
+            &reg("cav", RegimentArchetype::HeavyCavalry, 300, GroupOrder::Flank),
+            BattleDoctrine::WedgeCharge,
+            0,
+            false,
+        )
+        .unwrap();
+        cav.side = 0;
+        cav.x = 10;
+        cav.y = 5;
+
+        let make_def = |kind: RegimentArchetype| {
+            let mut input = reg("def", kind, 300, GroupOrder::Hold);
+            input.reaction = Some(UnitReaction::HoldGround);
+            let mut r = SimRegiment::from_input(&input, BattleDoctrine::ShieldWall, 0, false).unwrap();
+            r.side = 1;
+            r.x = 11;
+            r.y = 5;
+            r
+        };
+
+        for kind in [RegimentArchetype::Shieldmaidens, RegimentArchetype::ValkyrieGuard] {
+            let def = make_def(kind);
+            let mut rng_charge = Xoshiro128StarStar::from_seed(77);
+            let mut rng_plain = Xoshiro128StarStar::from_seed(77);
+            let charge_kills = compute_melee_kills(
+                &cav, &def, &cells, BattleDoctrine::WedgeCharge, BattleDoctrine::ShieldWall,
+                true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, true, false, &mut rng_charge,
+            );
+            let plain_kills = compute_melee_kills(
+                &cav, &def, &cells, BattleDoctrine::ShieldWall, BattleDoctrine::ShieldWall,
+                true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, true, false, &mut rng_plain,
+            );
+            // With 75% damping of WedgeCharge (+35% -> +8%), charge_kills should be <= plain * 1.12; buggy 50% gives +17%.
+            let max_allowed = (plain_kills as u64 * 112 / 100) as u32;
+            assert!(
+                charge_kills <= max_allowed,
+                "{kind:?} braced anti-large must damp WedgeCharge by 75% (got {charge_kills} vs plain {plain_kills}, max {max_allowed})"
+            );
+        }
+    }
+
+    #[test]
+    fn flank_order_does_not_stack_bonus_while_braced_in_hold_ground() {
+        let cells = vec![CellFeature::Open; BOARD_CELLS];
+        let mut flank_hold = reg("a1", RegimentArchetype::Huskarls, 300, GroupOrder::Flank);
+        flank_hold.reaction = Some(UnitReaction::HoldGround);
+        let mut atk_flank_braced = SimRegiment::from_input(&flank_hold, BattleDoctrine::ShieldWall, 0, false).unwrap();
+        atk_flank_braced.side = 0;
+        atk_flank_braced.x = 10;
+        atk_flank_braced.y = 5;
+
+        let mut plain_hold = reg("a2", RegimentArchetype::Huskarls, 300, GroupOrder::Hold);
+        plain_hold.reaction = Some(UnitReaction::HoldGround);
+        let mut atk_plain_braced = SimRegiment::from_input(&plain_hold, BattleDoctrine::ShieldWall, 0, false).unwrap();
+        atk_plain_braced.side = 0;
+        atk_plain_braced.x = 10;
+        atk_plain_braced.y = 5;
+
+        let mut def = SimRegiment::from_input(
+            &reg("d1", RegimentArchetype::Huskarls, 300, GroupOrder::Hold),
+            BattleDoctrine::ShieldWall,
+            0,
+            false,
+        )
+        .unwrap();
+        def.side = 1;
+        def.x = 11;
+        def.y = 5;
+
+        let mut rng1 = Xoshiro128StarStar::from_seed(55);
+        let mut rng2 = Xoshiro128StarStar::from_seed(55);
+        let k_flank = compute_melee_kills(
+            &atk_flank_braced, &def, &cells, BattleDoctrine::ShieldWall, BattleDoctrine::ShieldWall,
+            true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, false, false, &mut rng1,
+        );
+        let k_plain = compute_melee_kills(
+            &atk_plain_braced, &def, &cells, BattleDoctrine::ShieldWall, BattleDoctrine::ShieldWall,
+            true, TerrainKind::Farmland, SeasonKind::Summer, 0, false, 0, 0, 0, false, false, false, &mut rng2,
+        );
+        assert_eq!(
+            k_flank, k_plain,
+            "GroupOrder::Flank must not grant +16% melee attack while braced in HoldGround"
+        );
     }
 }
