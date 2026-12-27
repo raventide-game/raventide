@@ -93,7 +93,7 @@ import {
 
 import type { Faith } from "../maps/schema.js";
 import { isFaith, isRealmName } from "../maps/validator.js";
-import { VILLAGE_CONSTANTS, villageMilitiaMax } from "../systems/villages.js";
+import { VILLAGE_CONSTANTS, villageMilitiaMax, type Village } from "../systems/villages.js";
 import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
 
 export const SAVE_FORMAT_VERSION = 4;
@@ -123,9 +123,19 @@ export interface SavedMarchOrder {
   readonly turn: number;
 }
 
+export type SavedKnownVillage = Pick<Village, "id" | "name" | "coord" | "lastRaidedTurn"> &
+  Partial<Pick<Village, "tributaryOf" | "faith" | "realm" | "population" | "militia">>;
+
+export interface SavedSightMemory {
+  readonly factionId: string;
+  readonly holds: readonly Settlement[];
+  readonly sites: readonly { readonly coord: AxialCoord; readonly village: SavedKnownVillage | null }[];
+}
+
 export interface EncodeSaveOptions {
   readonly mode?: "sp" | "mp";
   readonly marchOrder?: SavedMarchOrder;
+  readonly sightMemory?: readonly SavedSightMemory[];
   readonly turnHashChain?: readonly TurnHashChainEntry[];
   readonly salt?: Uint8Array;
   readonly nonce?: Uint8Array;
@@ -141,6 +151,7 @@ export interface DecodedSaveFile {
   readonly state: GameState;
   readonly turnHashChain?: readonly TurnHashChainEntry[];
   readonly marchOrder?: SavedMarchOrder;
+  readonly sightMemory?: readonly SavedSightMemory[];
 }
 
 const utf8Encoder = new TextEncoder();
@@ -164,7 +175,9 @@ const MP_HEADER_KEYS = new Set<string>([
   "finalChainHash",
   "chainLength"
 ]);
-const SP_PAYLOAD_KEYS = new Set<string>(["state", "marchOrder"]);
+const SP_PAYLOAD_KEYS = new Set<string>(["state", "marchOrder", "sightMemory"]);
+const SIGHT_MEMORY_KEYS = new Set<string>(["factionId", "holds", "sites"]);
+const KNOWN_SITE_KEYS = new Set<string>(["coord", "village"]);
 const MP_PAYLOAD_KEYS = new Set<string>(["state", "turnHashChain", "marchOrder"]);
 const MARCH_ORDER_KEYS = new Set<string>(["warbandId", "destination", "turn"]);
 const COORD_KEYS = new Set<string>(["q", "r"]);
@@ -798,20 +811,63 @@ function isValidLand(
     return true;
   };
   for (const v of villages) {
-    if (!isPlainObject(v) || !isNonEmptyString(v.id) || !isNonEmptyString(v.name)) return false;
+    if (!isValidVillage(v, turn, factionIds, false)) return false;
     if (ids.has(v.id)) return false;
     ids.add(v.id);
-    if (!isValidIntCoord(v.coord) || !claim(v.coord)) return false;
-    if (!isBoundedInt(v.population, VILLAGE_CONSTANTS.populationMax)) return false;
-    if (v.faith !== undefined && !isFaith(v.faith)) return false;
-    if (v.realm !== undefined && !isRealmName(v.realm)) return false;
-    if (!isBoundedInt(v.militia, villageMilitiaMax(v as { faith?: Faith }))) return false;
-    if (!isBoundedInt(v.lastRaidedTurn, turn)) return false;
-    if (v.tributaryOf !== undefined && !(typeof v.tributaryOf === "string" && factionIds.has(v.tributaryOf))) {
-      return false;
-    }
+    if (!claim(v.coord as AxialCoord)) return false;
   }
   return ruins.every((r) => isValidIntCoord(r) && claim(r));
+}
+
+function isValidVillage(
+  v: unknown,
+  turn: number,
+  factionIds: ReadonlySet<string>,
+  remembered: boolean
+): v is Record<string, unknown> & { id: string } {
+  if (!isPlainObject(v) || !isNonEmptyString(v.id) || !isNonEmptyString(v.name)) return false;
+  if (!isValidIntCoord(v.coord)) return false;
+  const optional = (value: unknown) => remembered && value === undefined;
+  if (!optional(v.population) && !isBoundedInt(v.population, VILLAGE_CONSTANTS.populationMax)) return false;
+  if (v.faith !== undefined && !isFaith(v.faith)) return false;
+  if (v.realm !== undefined && !isRealmName(v.realm)) return false;
+  if (!optional(v.militia) && !isBoundedInt(v.militia, villageMilitiaMax(v as { faith?: Faith }))) return false;
+  if (!isBoundedInt(v.lastRaidedTurn, turn)) return false;
+  return v.tributaryOf === undefined || (typeof v.tributaryOf === "string" && factionIds.has(v.tributaryOf));
+}
+
+function isValidSightMemory(value: unknown, state: GameState): value is readonly SavedSightMemory[] {
+  const factionById = new Map(state.factions.map((f) => [f.id, f]));
+  const factionIds = new Set(factionById.keys());
+  if (!Array.isArray(value) || value.length > factionIds.size) return false;
+  const viewers = new Set<string>();
+  for (const entry of value) {
+    if (!isPlainObject(entry) || !hasOnlyAllowedKeys(entry, SIGHT_MEMORY_KEYS)) return false;
+    const viewer = entry.factionId;
+    if (typeof viewer !== "string" || !factionIds.has(viewer) || viewers.has(viewer)) return false;
+    viewers.add(viewer);
+    const { holds, sites } = entry;
+    if (!Array.isArray(holds) || holds.length > MAX_LAND_ENTRIES) return false;
+    if (!Array.isArray(sites) || sites.length > MAX_LAND_ENTRIES) return false;
+    const holdsValid = holds.every(
+      (h) =>
+        isValidSettlement(h, state.turn, factionById) &&
+        (h as Settlement).factionId !== viewer &&
+        factionIds.has((h as Settlement).factionId)
+    );
+    if (!holdsValid) return false;
+    const sitesValid = sites.every(
+      (site) =>
+        isPlainObject(site) &&
+        hasOnlyAllowedKeys(site, KNOWN_SITE_KEYS) &&
+        isValidIntCoord(site.coord) &&
+        (site.village === null ||
+          (isValidVillage(site.village, state.turn, factionIds, true) &&
+            compareAxial(site.village.coord as AxialCoord, site.coord) === 0))
+    );
+    if (!sitesValid) return false;
+  }
+  return true;
 }
 
 export function isValidGameState(state: unknown): state is GameState {
@@ -1277,8 +1333,12 @@ export function encodeSaveFile(
   if (options.marchOrder !== undefined && !isValidMarchOrder(options.marchOrder, state)) {
     throw new Error("Invalid march order: unknown warband, bad destination, or future turn");
   }
+  if (options.sightMemory !== undefined && (mode === "mp" || !isValidSightMemory(options.sightMemory, state))) {
+    throw new Error("Invalid fog memory: only single-player saves carry valid remembered holds and sites");
+  }
   const stateHash = computeStateHash(state);
   const marchOrder = options.marchOrder;
+  const sightMemory = options.sightMemory;
 
   let header: SaveFileHeader;
   let payloadJson: string;
@@ -1325,7 +1385,11 @@ export function encodeSaveFile(
       stateHash,
       mode
     };
-    payloadJson = canonicalStringify({ state, ...(marchOrder ? { marchOrder } : {}) });
+    payloadJson = canonicalStringify({
+      state,
+      ...(marchOrder ? { marchOrder } : {}),
+      ...(sightMemory ? { sightMemory } : {})
+    });
   }
 
   const headerBytes = utf8Encoder.encode(canonicalStringify(header));
@@ -1473,10 +1537,15 @@ export function decodeSaveFile(
   if (spMarchOrder !== undefined && !isValidMarchOrder(spMarchOrder, spState)) {
     throw new Error("Save file corrupted or tampered: invalid march order");
   }
+  const spSightMemory = parsedPayload.sightMemory;
+  if (spSightMemory !== undefined && !isValidSightMemory(spSightMemory, spState)) {
+    throw new Error("Save file corrupted or tampered: invalid fog memory");
+  }
 
   return {
     header: parsedHeader,
     state: spState,
-    ...(spMarchOrder !== undefined ? { marchOrder: spMarchOrder } : {})
+    ...(spMarchOrder !== undefined ? { marchOrder: spMarchOrder } : {}),
+    ...(spSightMemory !== undefined ? { sightMemory: spSightMemory } : {})
   };
 }

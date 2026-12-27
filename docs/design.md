@@ -477,7 +477,8 @@ Other budgets that tests guard:
 ### 4.3 Tamper-Resistant Save Format (`.raventide`)
 - **Pipeline inside `packages/sim-wasm`**:
   1. Canonicalize the payload JSON + attach metadata header (`formatVersion`, `gameVersion`, `turn`, `year`, `season`, `mapId`, `stateHash`, `mode: sp|mp`, optional MP chain fields `genesisChainHash`, `finalChainHash`, `chainLength`).
-     - The payload is an envelope. Single-player: `{ state, marchOrder? }`. Multiplayer: `{ state, turnHashChain, marchOrder? }`.
+     - The payload is an envelope. Single-player: `{ state, marchOrder?, sightMemory? }`. Multiplayer: `{ state, turnHashChain, marchOrder? }`.
+     - `sightMemory` is a list of `{ factionId, holds, sites }`, one entry for each viewing faction. `holds` are the last seen rival settlements. `sites` are `{ coord, village }` entries for the remembered villages and ruins. A site in fog that you never saw clearly is stored as a village named "Village". Decode rejects an unknown or repeated faction, an own hold, an invalid settlement or village, a village that is not on its site, or an unknown key.
      - `marchOrder` is `{ warbandId, destination, turn }`. Decode rejects an order for an unknown warband, a bad coordinate, a turn after the save turn, or an unknown key.
      - The current `formatVersion` is 4. The `GameState` `schemaVersion` is 4. Older saves do not load.
   2. Compress payload (`flate2` deflate).

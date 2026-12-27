@@ -61,7 +61,9 @@ export {
   type DecodedSaveFile,
   type EncodeSaveOptions,
   type SaveFileHeader,
-  type SavedMarchOrder
+  type SavedKnownVillage,
+  type SavedMarchOrder,
+  type SavedSightMemory
 } from "./storage/saveCodec.js";
 
 export {
