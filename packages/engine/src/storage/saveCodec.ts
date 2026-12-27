@@ -104,7 +104,7 @@ import {
 } from "../net/jsonGuards.js";
 
 export const SAVE_FORMAT_VERSION = 4;
-export const GAME_VERSION = "0.10.0-alpha";
+export const GAME_VERSION = "0.11.0-alpha";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
 export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
