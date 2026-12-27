@@ -90,6 +90,33 @@ function allocAndWrite(exports: RawWasmExports, bytes: Uint8Array): number {
   return ptr;
 }
 
+function callJsonCombatExport<TReq, TRes>(
+  exports: RawWasmExports,
+  exportName: "rw_combat_generate_map" | "rw_combat_simulate_land" | "rw_combat_simulate_naval",
+  label: string,
+  payload: TReq
+): TRes {
+  const fn = exports[exportName];
+  if (!fn) {
+    throw new Error(`sim-wasm export ${exportName} is unavailable`);
+  }
+  const reqBytes = utf8Encoder.encode(JSON.stringify(payload));
+  if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
+    throw new RangeError(
+      `${label} payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
+    );
+  }
+  let reqPtr = 0;
+  try {
+    reqPtr = allocAndWrite(exports, reqBytes);
+    const outPtr = fn(reqPtr, reqBytes.byteLength);
+    const resBytes = readFramedBytes(exports, outPtr);
+    return JSON.parse(utf8Decoder.decode(resBytes)) as TRes;
+  } finally {
+    if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
+  }
+}
+
 export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<ISimEngine> {
   const source: BufferSource =
     wasmBytes instanceof ArrayBuffer
@@ -228,66 +255,15 @@ export async function loadSimWasm(wasmBytes: ArrayBuffer | Uint8Array): Promise<
     },
 
     generateBattleMap(spec: BattleMapSpec): BattleMap {
-      if (!exports.rw_combat_generate_map) {
-        throw new Error("sim-wasm export rw_combat_generate_map is unavailable");
-      }
-      const reqBytes = utf8Encoder.encode(JSON.stringify(spec));
-      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
-        throw new RangeError(
-          `Battle map payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
-        );
-      }
-      let reqPtr = 0;
-      try {
-        reqPtr = allocAndWrite(exports, reqBytes);
-        const outPtr = exports.rw_combat_generate_map(reqPtr, reqBytes.byteLength);
-        const resBytes = readFramedBytes(exports, outPtr);
-        return JSON.parse(utf8Decoder.decode(resBytes)) as BattleMap;
-      } finally {
-        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
-      }
+      return callJsonCombatExport(exports, "rw_combat_generate_map", "Battle map", spec);
     },
 
     simulateLandBattle(input: LandBattleInput): LandBattleResult {
-      if (!exports.rw_combat_simulate_land) {
-        throw new Error("sim-wasm export rw_combat_simulate_land is unavailable");
-      }
-      const reqBytes = utf8Encoder.encode(JSON.stringify(input));
-      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
-        throw new RangeError(
-          `Land battle payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
-        );
-      }
-      let reqPtr = 0;
-      try {
-        reqPtr = allocAndWrite(exports, reqBytes);
-        const outPtr = exports.rw_combat_simulate_land(reqPtr, reqBytes.byteLength);
-        const resBytes = readFramedBytes(exports, outPtr);
-        return JSON.parse(utf8Decoder.decode(resBytes)) as LandBattleResult;
-      } finally {
-        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
-      }
+      return callJsonCombatExport(exports, "rw_combat_simulate_land", "Land battle", input);
     },
 
     simulateNavalBattle(input: NavalBattleInput): NavalBattleResult {
-      if (!exports.rw_combat_simulate_naval) {
-        throw new Error("sim-wasm export rw_combat_simulate_naval is unavailable");
-      }
-      const reqBytes = utf8Encoder.encode(JSON.stringify(input));
-      if (reqBytes.byteLength === 0 || reqBytes.byteLength > MAX_COMBAT_REQ_BYTES) {
-        throw new RangeError(
-          `Naval battle payload size out of bounds (${reqBytes.byteLength}, max ${MAX_COMBAT_REQ_BYTES})`
-        );
-      }
-      let reqPtr = 0;
-      try {
-        reqPtr = allocAndWrite(exports, reqBytes);
-        const outPtr = exports.rw_combat_simulate_naval(reqPtr, reqBytes.byteLength);
-        const resBytes = readFramedBytes(exports, outPtr);
-        return JSON.parse(utf8Decoder.decode(resBytes)) as NavalBattleResult;
-      } finally {
-        if (reqPtr !== 0) exports.rw_dealloc(reqPtr, reqBytes.byteLength);
-      }
+      return callJsonCombatExport(exports, "rw_combat_simulate_naval", "Naval battle", input);
     }
   };
 }

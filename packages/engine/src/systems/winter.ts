@@ -5,7 +5,7 @@ import { SEASONS, type FactionState, type GameState, type TurnEvent } from "../s
 import type { Settlement } from "./economy.js";
 import { applyRegimentLosses } from "./expeditions.js";
 import { computeFactionWinterDisasterBonuses } from "./progression.js";
-import type { Warband } from "./warbands.js";
+import { getWarbandStance, WARBAND_STANCE_SPECS, type Warband } from "./warbands.js";
 
 export const WINTER_DISASTERS = ["BLIZZARD", "SEA_ICE", "HARD_FROST"] as const;
 export type WinterDisaster = (typeof WINTER_DISASTERS)[number];
@@ -60,8 +60,9 @@ export function applyWinterDisaster(
   const disaster = getWinterDisaster(state.seed, state.year, state.monthIndex);
   if (disaster === "BLIZZARD") {
     const lost = new Map<string, number>();
-    for (let i = 0; i < warbands.length; i++) {
+    for (let i = warbands.length - 1; i >= 0; i--) {
       const w = warbands[i]!;
+      if (WARBAND_STANCE_SPECS[getWarbandStance(w)].winterAttritionImmune) continue;
       const wbFaction = factionMap.get(w.factionId);
       const wbWinter = wbFaction ? computeFactionWinterDisasterBonuses(wbFaction) : null;
       const shelterRadius = WINTER_CONSTANTS.shelterRadius + (wbWinter?.shelterRadiusBonus ?? 0);
@@ -76,13 +77,19 @@ export function applyWinterDisaster(
       const next = applyRegimentLosses(w, lossPct);
       const men = w.regiments.reduce((n, r, j) => n + r.count - next.regiments[j]!.count, 0);
       if (men === 0) continue;
-      warbands[i] = next;
+      const surviving = next.regiments.filter((r) => r.count > 0);
+      if (surviving.length === 0) {
+        warbands.splice(i, 1);
+      } else {
+        warbands[i] = { ...next, regiments: surviving };
+      }
       lost.set(w.factionId, (lost.get(w.factionId) ?? 0) + men);
     }
     for (const [factionId, men] of lost) {
       events.push({
         turn: state.turn,
         kind: "BLIZZARD",
+        factionId,
         message: `${factionMap.get(factionId)!.name} lost ${men} men to a blizzard`
       });
     }
@@ -101,6 +108,7 @@ export function applyWinterDisaster(
       events.push({
         turn: state.turn,
         kind: "HARD_FROST",
+        factionId,
         message: `${factionMap.get(factionId)!.name} lost ${spoiled} food to a hard frost`
       });
     }

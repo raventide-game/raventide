@@ -1,5 +1,11 @@
 import { TsBotPlanner } from "../ai/botPlanner.js";
 import { canonicalStringify, computeStateHash, sha256Hex, compareCodeUnits } from "../hash.js";
+import {
+  hasForbiddenKeys as hasForbiddenJsonKeys,
+  hasOnlyAllowedKeys,
+  isPlainObject,
+  isSafeInt
+} from "./jsonGuards.js";
 import { HexMap } from "../maps/grid.js";
 import { VOYAGE_DESTINATIONS } from "../systems/voyages.js";
 import { getBuiltinMap, parseMapJson, serializeMapJson } from "../maps/registry.js";
@@ -230,66 +236,8 @@ const WIRE_MESSAGE_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> =
   ])
 };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value) as unknown;
-  return proto === Object.prototype || proto === null;
-}
-
-function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
-  for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) return false;
-  }
-  return true;
-}
-
 function hasForbiddenKeys(value: unknown, maxDepth = MAX_WIRE_JSON_DEPTH): boolean {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  const stack: Array<{ readonly node: unknown; readonly depth: number }> = [
-    { node: value, depth: 0 }
-  ];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    const node = current.node;
-    if (node === null || typeof node !== "object") {
-      continue;
-    }
-    if (current.depth > maxDepth) {
-      return true;
-    }
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i++) {
-        const child = node[i];
-        if (child !== null && typeof child === "object") {
-          if (current.depth + 1 > maxDepth) return true;
-          stack.push({ node: child, depth: current.depth + 1 });
-        }
-      }
-    } else {
-      for (const key of FORBIDDEN_KEYS) {
-        if (Object.prototype.hasOwnProperty.call(node, key)) {
-          return true;
-        }
-      }
-      const rec = node as Record<string, unknown>;
-      for (const key of Object.keys(rec)) {
-        const child = rec[key];
-        if (child !== null && typeof child === "object") {
-          if (current.depth + 1 > maxDepth) return true;
-          stack.push({ node: child, depth: current.depth + 1 });
-        }
-      }
-    }
-  }
-  return false;
-}
-
-function isSafeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value);
+  return hasForbiddenJsonKeys(value, maxDepth);
 }
 
 function isValidHex64(value: unknown): value is string {

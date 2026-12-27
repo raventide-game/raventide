@@ -974,11 +974,13 @@ function executeCommandInPlace(
         ? {
             turn: state.turn,
             kind: "THRALLS_SOLD",
+            factionId: cmd.factionId,
             message: `${settlement.name} sold ${cmd.count} thralls for ${(result as ReturnType<typeof sellThralls>).silverEarned} Silver`
           }
         : {
             turn: state.turn,
             kind: "THRALLS_EMANCIPATED",
+            factionId: cmd.factionId,
             message: `${settlement.name} freed ${cmd.count} thralls into freemen for ${(result as ReturnType<typeof freeThralls>).renownGained} renown`
           }
     );
@@ -997,6 +999,7 @@ function executeCommandInPlace(
     events.push({
       turn: state.turn,
       kind: "FEAST_HELD",
+      factionId: cmd.factionId,
       message: `${settlement.name} held a feast: +${result.renownGained} renown and +${result.cohesionGained} cohesion`
     });
     return false;

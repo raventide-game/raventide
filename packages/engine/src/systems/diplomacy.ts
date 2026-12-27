@@ -99,7 +99,7 @@ export const TREATY_SPECS: Readonly<Record<TreatyKind, TreatySpec>> = {
     kind: "PEACE_TREATY",
     label: "Peace Treaty",
     description:
-      "Ends an active war and enforces a 15-turn truce forbidding hostile actions between both realms."
+      "Ends an active war and enforces a 45-turn truce forbidding hostile actions between both realms."
   }
 };
 

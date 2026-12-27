@@ -2152,6 +2152,9 @@ export function sellThralls(
   if (settlement.factionId !== faction.id) {
     throw new Error(`Faction ${faction.id} does not own settlement ${settlement.id}`);
   }
+  if (faction.religion.faithPath === "CHRISTIAN") {
+    throw new Error("Christian doctrine forbids selling thralls");
+  }
   assertThrallCount(settlement, count);
   const proceeds = count * computeEffectiveThrallSaleSilver(faction);
   return {
@@ -2623,6 +2626,7 @@ export function resolveRecruitmentForTurn(
       events.push({
         turn,
         kind: "RECRUITMENT_COMPLETED",
+        factionId: s.factionId,
         message: `${s.name} recruited ${regSpec.label}`
       });
     }
@@ -2692,6 +2696,7 @@ export function resolveEconomyAndSeasonTurn(
         events.push({
           turn,
           kind: "CONSTRUCTION_COMPLETED",
+          factionId: currentFaction.id,
           message: `${s.name} upgraded to ${HALL_TIER_SPECS[hallTier].label}`
         });
       } else if (construction.buildingKind) {
@@ -2703,6 +2708,7 @@ export function resolveEconomyAndSeasonTurn(
           events.push({
             turn,
             kind: "CONSTRUCTION_CANCELLED",
+            factionId: currentFaction.id,
             message: `${s.name} cancelled disallowed ${kind} construction (50% refunded)`
           });
         } else {
@@ -2711,6 +2717,7 @@ export function resolveEconomyAndSeasonTurn(
           events.push({
             turn,
             kind: "CONSTRUCTION_COMPLETED",
+            factionId: currentFaction.id,
             message: `${s.name} completed ${spec?.label ?? kind}`
           });
         }
@@ -2752,6 +2759,7 @@ export function resolveEconomyAndSeasonTurn(
         events.push({
           turn,
           kind: "FAMINE",
+          factionId: currentFaction.id,
           message: `${s.name} suffered famine (empty granary)`
         });
       } else if (nextCohesion < yieldInfo.cohesionTarget) {
@@ -2787,17 +2795,19 @@ export function resolveEconomyAndSeasonTurn(
           )
         );
         nextKarls += growth;
-        const thrallRoom = Math.max(
-          0,
-          Math.min(
-            computeThrallCap(draftAfterBuild) - nextThralls,
-            cap.popCap - (nextKarls + nextThralls + nextRefugees)
-          )
-        );
-        nextThralls += Math.min(
-          thrallRoom,
-          seasonalShare(computeThrallGrowth(draftAfterBuild), resolvingMonthInSeason)
-        );
+        if (currentFaction.religion.faithPath !== "CHRISTIAN") {
+          const thrallRoom = Math.max(
+            0,
+            Math.min(
+              computeThrallCap(draftAfterBuild) - nextThralls,
+              cap.popCap - (nextKarls + nextThralls + nextRefugees)
+            )
+          );
+          nextThralls += Math.min(
+            thrallRoom,
+            seasonalShare(computeThrallGrowth(draftAfterBuild), resolvingMonthInSeason)
+          );
+        }
       }
 
       if (nextRefugees > 0 && nextCohesion >= 50) {
@@ -3046,6 +3056,7 @@ export function resolveEconomyAndSeasonTurn(
     events.push({
       turn,
       kind: "WINTER_ATTRITION",
+      factionId,
       message: `${faction.name} lost ${loss.men} men to winter attrition (${loss.warbands} ${loss.warbands === 1 ? "warband" : "warbands"})`
     });
   }

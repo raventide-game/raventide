@@ -453,6 +453,7 @@ export function resolveDelayedConsequencesForTurn(
     events.push({
       turn: nextTurn,
       kind: "DELAYED_CONSEQUENCE",
+      factionId: c.factionId,
       message: `${faction.name}: ${c.headline}`
     });
   }
@@ -556,6 +557,7 @@ export function resolveReligionAndDilemmasForTurn(
         events.push({
           turn: nextTurn,
           kind: "THRALLS_EMANCIPATED",
+          factionId,
           message: `${s.name} emancipated ${freed} thralls into freemen under Christian law`
         });
       }
@@ -580,6 +582,7 @@ export function resolveReligionAndDilemmasForTurn(
       events.push({
         turn: nextTurn,
         kind: "CHRISTIAN_ARRIVAL",
+        factionId,
         message: `Christian missionaries and envoys have reached ${faction.name}'s fjords!`
       });
       if (
@@ -599,6 +602,7 @@ export function resolveReligionAndDilemmasForTurn(
         events.push({
           turn: nextTurn,
           kind: "DILEMMA_TRIGGERED",
+          factionId,
           message: `${faction.name} faces a crisis: The Coming of the White Christ`
         });
       }
@@ -694,6 +698,7 @@ export function resolveReligionAndDilemmasForTurn(
           events.push({
             turn: nextTurn,
             kind: "DILEMMA_TRIGGERED",
+            factionId,
             message: `${faction.name} encountered '${chosen.spec.title}' at ${chosen.target.name}`
           });
           faction = {

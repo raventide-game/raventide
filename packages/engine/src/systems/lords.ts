@@ -1,5 +1,5 @@
-import type { RegimentKind } from "./warbands.js";
-import { REGIMENT_SPECS } from "./warbands.js";
+import type { RegimentKind } from "./regimentSpecs.js";
+import { REGIMENT_SPECS } from "./regimentSpecs.js";
 
 export const LORD_ARCHETYPES = [
   "WARLORD",

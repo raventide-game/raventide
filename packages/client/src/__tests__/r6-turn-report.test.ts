@@ -63,4 +63,22 @@ describe("turn report events", () => {
     expect(lines).toContain("Clan Two defeated Clan Three at the ford.");
     expect(lines).not.toContain("Blizzard hits Clan Two.");
   });
+
+  it("reports famine, delayed consequences, and treaties while filtering other factions' private economic events", () => {
+    const events: TurnReportEvent[] = [
+      { kind: "FAMINE", message: "Hrafnsvik suffered famine", factionId: "p1" },
+      { kind: "FAMINE", message: "Ulfheim suffered famine", factionId: "p2" },
+      { kind: "DELAYED_CONSEQUENCE", message: "Clan One: The oath comes due", factionId: "p1" },
+      { kind: "CONSTRUCTION_COMPLETED", message: "Ulfheim completed Farmstead", factionId: "p2" },
+      { kind: "TREATY_ACCEPTED", message: "Clan One and Clan Two signed a Trade Pact" },
+      { kind: "EXPEDITION_DISCOVERY", message: "Hird made a discovery", factionId: "p1" }
+    ];
+    const lines = buildTurnReportLines(flat, flat, events, "p1");
+    expect(lines).toContain("Hrafnsvik suffered famine");
+    expect(lines).toContain("Clan One: The oath comes due");
+    expect(lines).toContain("Clan One and Clan Two signed a Trade Pact");
+    expect(lines).toContain("Hird made a discovery");
+    expect(lines).not.toContain("Ulfheim suffered famine");
+    expect(lines).not.toContain("Ulfheim completed Farmstead");
+  });
 });

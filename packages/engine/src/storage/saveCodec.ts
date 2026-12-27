@@ -95,9 +95,16 @@ import type { Faith } from "../maps/schema.js";
 import { isFaith, isRealmName } from "../maps/validator.js";
 import { VILLAGE_CONSTANTS, villageMilitiaMax, type Village } from "../systems/villages.js";
 import { getMaxHallTier, SETTLEMENT_KINDS, type SettlementKind } from "../systems/economy.js";
+import {
+  hasForbiddenKeys as hasForbiddenJsonKeys,
+  hasOnlyAllowedKeys,
+  isNonEmptyString,
+  isPlainObject,
+  isSafeInt
+} from "../net/jsonGuards.js";
 
 export const SAVE_FORMAT_VERSION = 4;
-export const GAME_VERSION = "0.3.0";
+export const GAME_VERSION = "0.10.0-alpha";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
 export const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
@@ -157,7 +164,6 @@ export interface DecodedSaveFile {
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const HEX_64_RE = /^[0-9a-f]{64}$/;
-const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"] as const;
 const MAX_SAVE_JSON_DEPTH = 64;
 const SP_HEADER_KEYS = new Set<string>([
   "formatVersion",
@@ -197,66 +203,8 @@ function getRandomBytes(length: number): Uint8Array {
   throw new Error("CSPRNG (crypto.getRandomValues) is required to generate save salt/nonce");
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isSafeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
 function hasForbiddenKeys(value: unknown, maxDepth = MAX_SAVE_JSON_DEPTH): boolean {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  const stack: Array<{ readonly node: unknown; readonly depth: number }> = [
-    { node: value, depth: 0 }
-  ];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    const node = current.node;
-    if (node === null || typeof node !== "object") {
-      continue;
-    }
-    if (current.depth > maxDepth) {
-      return true;
-    }
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i++) {
-        const child = node[i];
-        if (child !== null && typeof child === "object") {
-          if (current.depth + 1 > maxDepth) return true;
-          stack.push({ node: child, depth: current.depth + 1 });
-        }
-      }
-    } else {
-      for (const key of FORBIDDEN_KEYS) {
-        if (Object.prototype.hasOwnProperty.call(node, key)) {
-          return true;
-        }
-      }
-      const rec = node as Record<string, unknown>;
-      for (const key of Object.keys(rec)) {
-        const child = rec[key];
-        if (child !== null && typeof child === "object") {
-          if (current.depth + 1 > maxDepth) return true;
-          stack.push({ node: child, depth: current.depth + 1 });
-        }
-      }
-    }
-  }
-  return false;
-}
-
-function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
-  for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) return false;
-  }
-  return true;
+  return hasForbiddenJsonKeys(value, maxDepth);
 }
 
 function isValidCoord(value: unknown): boolean {

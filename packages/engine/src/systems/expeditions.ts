@@ -303,12 +303,17 @@ export function beginExpedition(
 }
 
 export function applyRegimentLosses(warband: Warband, pct: number): Warband {
+  if (pct <= 0) return warband;
   return {
     ...warband,
-    regiments: warband.regiments.map((r) => ({
-      ...r,
-      count: r.count - Math.floor((r.count * pct) / 100)
-    }))
+    regiments: warband.regiments.map((r) => {
+      if (r.count <= 0) return r;
+      const loss = Math.max(1, Math.floor((r.count * pct) / 100));
+      return {
+        ...r,
+        count: Math.max(0, r.count - loss)
+      };
+    })
   };
 }
 
@@ -429,11 +434,17 @@ export function resolveExpeditionsForTurn(input: {
       if (observer) observers.push(observer);
     }
     const prev = input.exploredByFaction[faction.id] ?? [];
-    input.exploredByFaction[faction.id] = computeFactionVisibility(map, prev, observers).exploredIndices;
+    const nextExplored = computeFactionVisibility(map, prev, observers).exploredIndices;
+    const discoveredNewTile = nextExplored.length > prev.length;
+    input.exploredByFaction[faction.id] = nextExplored;
     const destination = reach[destinationIndex]!.coord;
 
     const expBonuses = computeFactionExpeditionBonuses(faction);
-    const outcome = rollOutcome(EXPLORE_OUTCOME_WEIGHTS[input.season], rng.nextInt(100));
+    const rawOutcome = rollOutcome(EXPLORE_OUTCOME_WEIGHTS[input.season], rng.nextInt(100));
+    const outcome: ExploreOutcome =
+      !discoveredNewTile && (rawOutcome === "TREASURE" || rawOutcome === "DISCOVERY")
+        ? "NOTHING"
+        : rawOutcome;
     let moved: Warband = { ...warband, coord: destination };
     if (outcome === "TREASURE") {
       const live = factionMap.get(faction.id)!;
@@ -448,6 +459,7 @@ export function resolveExpeditionsForTurn(input: {
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",
+        factionId: faction.id,
         message: `${warband.name} returned with treasure: ${silver} Silver and ${EXPLORE_TREASURE_RENOWN} renown`
       });
     } else if (outcome === "DISCOVERY") {
@@ -460,6 +472,7 @@ export function resolveExpeditionsForTurn(input: {
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_DISCOVERY",
+        factionId: faction.id,
         message: queued
           ? `${warband.name} made a discovery: ${DILEMMA_BY_ID[dilemmaId]!.title}`
           : `${warband.name} sighted an uncharted coast`
@@ -470,20 +483,32 @@ export function resolveExpeditionsForTurn(input: {
         Math.floor((STORM_LOSS_PCT * expBonuses.stormLossScalePct) / 100)
       );
       moved = applyRegimentLosses(moved, stormLossPct);
+      const survivors = moved.regiments.filter((r) => r.count > 0);
+      moved = { ...moved, regiments: survivors };
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",
-        message: `${warband.name} weathered a storm and lost regiment strength`
+        factionId: faction.id,
+        message:
+          survivors.length === 0
+            ? `${warband.name} was lost in a fierce storm at sea`
+            : `${warband.name} weathered a storm and lost regiment strength`
       });
     } else {
       events.push({
         turn: input.turn,
         kind: "EXPEDITION_RESOLVED",
+        factionId: faction.id,
         message: `${warband.name} sailed the coast and found nothing of note`
       });
     }
-    if (moved.commander) {
-      const awarded = awardLordXp(moved.commander, LORD_XP_AWARDS.EXPEDITION_OR_VOYAGE);
+    if (moved.regiments.length === 0) {
+      warbands.splice(i, 1);
+      i -= 1;
+      continue;
+    }
+    if (moved.commander && discoveredNewTile) {
+      const awarded = awardLordXp(moved.commander, Math.floor(LORD_XP_AWARDS.EXPEDITION_OR_VOYAGE / 3));
       moved = { ...moved, commander: awarded.lord };
       if (awarded.levelsGained > 0) {
         events.push({

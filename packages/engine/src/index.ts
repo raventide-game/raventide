@@ -1,6 +1,14 @@
 export { Xoshiro128StarStar, type PrngState } from "./prng.js";
 export { MAX_CANONICAL_DEPTH, canonicalStringify, compareCodeUnits, computeStateHash, sha256Hex } from "./hash.js";
 export {
+  FORBIDDEN_JSON_KEYS,
+  hasForbiddenKeys,
+  hasOnlyAllowedKeys,
+  isNonEmptyString,
+  isPlainObject,
+  isSafeInt
+} from "./net/jsonGuards.js";
+export {
   BOT_PERSONALITIES,
   SEASONS,
   type BotPersonality,

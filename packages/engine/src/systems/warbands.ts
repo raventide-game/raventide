@@ -24,8 +24,20 @@ import {
   type Commander
 } from "./lords.js";
 import { computeFactionVisionBonus } from "./progression.js";
+import {
+  REGIMENT_SPECS,
+  type RegimentKind
+} from "./regimentSpecs.js";
 
 export type { Commander } from "./lords.js";
+export {
+  REGIMENT_FAMILIES,
+  REGIMENT_FAMILY_LABELS,
+  REGIMENT_SPECS,
+  type RegimentFamily,
+  type RegimentKind,
+  type RegimentSpec
+} from "./regimentSpecs.js";
 
 export const WARBAND_STANCES = [
   "MARCH",
@@ -116,255 +128,6 @@ export const WARBAND_STANCE_SPECS: Readonly<Record<WarbandStance, WarbandStanceS
 export const MAX_REGIMENTS_PER_WARBAND = 12;
 export const MAX_REGIMENT_XP = 850;
 export const QUARTER_TURNS_PER_TURN = 4;
-
-export const REGIMENT_FAMILIES = [
-  "SHIELD_LINE",
-  "HEAVY_INFANTRY",
-  "RANGED",
-  "MOUNTED",
-  "RECON",
-  "SEAFARERS"
-] as const;
-
-export type RegimentFamily = (typeof REGIMENT_FAMILIES)[number];
-
-export const REGIMENT_FAMILY_LABELS: Readonly<Record<RegimentFamily, string>> = {
-  SHIELD_LINE: "Shield Line",
-  HEAVY_INFANTRY: "Heavy Infantry",
-  RANGED: "Ranged",
-  MOUNTED: "Mounted",
-  RECON: "Recon",
-  SEAFARERS: "Seafarers"
-};
-
-export type RegimentKind =
-  | "HIRD_WARRIORS"
-  | "SPEARMEN"
-  | "SHIELDMAIDENS"
-  | "VALKYRIE_GUARD"
-  | "AXEMEN"
-  | "HUSKARLS"
-  | "BERSERKERS"
-  | "ARCHERS"
-  | "HUNTERS"
-  | "OUTRIDERS"
-  | "HEAVY_CAVALRY"
-  | "SLEIPNIR_RIDERS"
-  | "SCOUTS"
-  | "SHIP_CREW"
-  | "DRAKKAR_MARINES";
-
-export interface RegimentSpec {
-  readonly kind: RegimentKind;
-  readonly label: string;
-  readonly family: RegimentFamily;
-  readonly evolutionTier: 1 | 2 | 3;
-  readonly baseMp: number;
-  readonly maxCount: number;
-  readonly visionBonus: number;
-  readonly detectsStealth: boolean;
-  readonly mounted: boolean;
-  readonly upkeepSilver: number;
-  readonly powerWeight: number;
-}
-
-export const REGIMENT_SPECS: Readonly<Record<RegimentKind, RegimentSpec>> = {
-  HIRD_WARRIORS: {
-    kind: "HIRD_WARRIORS",
-    label: "Hird Warriors",
-    family: "HEAVY_INFANTRY",
-    evolutionTier: 1,
-    baseMp: 40,
-    maxCount: 80,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 0,
-    powerWeight: 100
-  },
-  SPEARMEN: {
-    kind: "SPEARMEN",
-    label: "Fyrd Spearmen",
-    family: "SHIELD_LINE",
-    evolutionTier: 1,
-    baseMp: 35,
-    maxCount: 80,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 0,
-    powerWeight: 100
-  },
-  SHIELDMAIDENS: {
-    kind: "SHIELDMAIDENS",
-    label: "Shieldmaidens",
-    family: "SHIELD_LINE",
-    evolutionTier: 2,
-    baseMp: 40,
-    maxCount: 70,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 2,
-    powerWeight: 135
-  },
-  VALKYRIE_GUARD: {
-    kind: "VALKYRIE_GUARD",
-    label: "Valkyrie Chosen",
-    family: "SHIELD_LINE",
-    evolutionTier: 3,
-    baseMp: 42,
-    maxCount: 60,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 5,
-    powerWeight: 190
-  },
-  AXEMEN: {
-    kind: "AXEMEN",
-    label: "Dane-Axe Raiders",
-    family: "HEAVY_INFANTRY",
-    evolutionTier: 2,
-    baseMp: 36,
-    maxCount: 70,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 2,
-    powerWeight: 130
-  },
-  HUSKARLS: {
-    kind: "HUSKARLS",
-    label: "Royal Huskarls",
-    family: "HEAVY_INFANTRY",
-    evolutionTier: 3,
-    baseMp: 36,
-    maxCount: 60,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 5,
-    powerWeight: 195
-  },
-  BERSERKERS: {
-    kind: "BERSERKERS",
-    label: "Ulfhednar Berserkers",
-    family: "HEAVY_INFANTRY",
-    evolutionTier: 3,
-    baseMp: 42,
-    maxCount: 60,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 4,
-    powerWeight: 185
-  },
-  ARCHERS: {
-    kind: "ARCHERS",
-    label: "Norse Archers",
-    family: "RANGED",
-    evolutionTier: 1,
-    baseMp: 45,
-    maxCount: 60,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 0,
-    powerWeight: 100
-  },
-  HUNTERS: {
-    kind: "HUNTERS",
-    label: "Fjord Longbowmen",
-    family: "RANGED",
-    evolutionTier: 2,
-    baseMp: 46,
-    maxCount: 60,
-    visionBonus: 1,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 3,
-    powerWeight: 145
-  },
-  OUTRIDERS: {
-    kind: "OUTRIDERS",
-    label: "Steppe Outriders",
-    family: "MOUNTED",
-    evolutionTier: 1,
-    baseMp: 60,
-    maxCount: 45,
-    visionBonus: 1,
-    detectsStealth: false,
-    mounted: true,
-    upkeepSilver: 2,
-    powerWeight: 130
-  },
-  HEAVY_CAVALRY: {
-    kind: "HEAVY_CAVALRY",
-    label: "Jarl's Cataphracts",
-    family: "MOUNTED",
-    evolutionTier: 2,
-    baseMp: 55,
-    maxCount: 40,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: true,
-    upkeepSilver: 4,
-    powerWeight: 190
-  },
-  SLEIPNIR_RIDERS: {
-    kind: "SLEIPNIR_RIDERS",
-    label: "Valkyrie Lancers",
-    family: "MOUNTED",
-    evolutionTier: 3,
-    baseMp: 62,
-    maxCount: 36,
-    visionBonus: 1,
-    detectsStealth: false,
-    mounted: true,
-    upkeepSilver: 6,
-    powerWeight: 250
-  },
-  SCOUTS: {
-    kind: "SCOUTS",
-    label: "Raven Scouts",
-    family: "RECON",
-    evolutionTier: 1,
-    baseMp: 60,
-    maxCount: 30,
-    visionBonus: 2,
-    detectsStealth: true,
-    mounted: false,
-    upkeepSilver: 0,
-    powerWeight: 100
-  },
-  SHIP_CREW: {
-    kind: "SHIP_CREW",
-    label: "Ship Crews",
-    family: "SEAFARERS",
-    evolutionTier: 1,
-    baseMp: 40,
-    maxCount: 50,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 0,
-    powerWeight: 105
-  },
-  DRAKKAR_MARINES: {
-    kind: "DRAKKAR_MARINES",
-    label: "Drakkar Reavers",
-    family: "SEAFARERS",
-    evolutionTier: 2,
-    baseMp: 44,
-    maxCount: 55,
-    visionBonus: 0,
-    detectsStealth: false,
-    mounted: false,
-    upkeepSilver: 3,
-    powerWeight: 155
-  }
-};
 
 export const RECRUITABLE_REGIMENT_KINDS = [
   "SPEARMEN",
@@ -644,6 +407,7 @@ export interface WarbandExpedition {
 export function computeWarbandPower(warband: {
   readonly regiments: readonly (Pick<Regiment, "count" | "gearTier"> & {
     readonly kind?: RegimentKind;
+    readonly xp?: number;
     readonly attackBonusPct?: number;
     readonly defenseBonusPct?: number;
     readonly rangedBonusPct?: number;
@@ -654,16 +418,20 @@ export function computeWarbandPower(warband: {
   for (let i = 0; i < warband.regiments.length; i++) {
     const r = warband.regiments[i]!;
     const kindWeight = r.kind ? REGIMENT_SPECS[r.kind].powerWeight : 100;
+    const xp = r.xp ?? 0;
+    // Matches RANK_SPECS attack/defense progression (0% / +8% / +16% / +26% / +36%)
+    const xpRankBonusPct =
+      xp >= 700 ? 36 : xp >= 450 ? 26 : xp >= 250 ? 16 : xp >= 100 ? 8 : 0;
     let atkBonus = r.attackBonusPct ?? 0;
     let defBonus = r.defenseBonusPct ?? 0;
     let rngBonus = r.rangedBonusPct ?? 0;
     if (warband.commander && r.kind && atkBonus === 0 && defBonus === 0 && rngBonus === 0) {
-      const lordBonus = computeLordCombatBonuses(warband.commander, r.kind, i === 0);
+      const lordBonus = computeLordCombatBonuses(warband.commander, r.kind, i === 0, xp);
       atkBonus = lordBonus.attackBonusPct;
       defBonus = lordBonus.defenseBonusPct;
       rngBonus = lordBonus.rangedBonusPct;
     }
-    const bonusPct = Math.floor((atkBonus + defBonus + rngBonus) / 2);
+    const bonusPct = xpRankBonusPct + Math.floor((atkBonus + defBonus + rngBonus) / 2);
     power += Math.floor((r.count * kindWeight * (100 + r.gearTier * 15) * (100 + bonusPct)) / 10_000);
   }
   return Math.floor(power / 100);

@@ -345,11 +345,14 @@ export function canBuildFaithBuilding(
     return { allowed: true };
   }
 
-  if (kind === "THRALL_QUARTERS") {
+  if (kind === "THRALL_QUARTERS" || kind === "HOUSES") {
     if (religion.faithPath === "CHRISTIAN") {
       return {
         allowed: false,
-        reason: "Christian doctrine forbids new Thrall Quarters"
+        reason:
+          kind === "HOUSES"
+            ? "Christian doctrine forbids new Thrall Huts"
+            : "Christian doctrine forbids new Thrall Quarters"
       };
     }
     return { allowed: true };
