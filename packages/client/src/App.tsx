@@ -618,7 +618,6 @@ export function App() {
       const loaded = loadedFogRef.current;
       if (loaded?.villages === gameState.villages) {
         restoreFogMemory(store, hexMap, loaded.memory);
-        loadedFogRef.current = null;
       }
       landMemoryRef.current = store;
     }
