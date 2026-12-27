@@ -5033,9 +5033,9 @@ export function App() {
               </select>
             )}
             <div className="hud-muted">
-              Right-click, Shift+click, or tap a highlighted hex to preview a march or embark. Confirm sends the warband.
+              Right-click, Shift+click, or tap a highlighted hex to preview a march or embark.
               <br />
-              Keys: N cycles idle warbands, arrows move the cursor, Enter plans/confirms march, Esc cancels, Ctrl+Enter ends turn.
+              Keys: arrows move the cursor; Enter plans the route, Enter again or Confirm march moves the warband. N cycles idle warbands, Esc cancels, Ctrl+Enter ends turn.
             </div>
             {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
               const expedition = activeWarband.expedition;

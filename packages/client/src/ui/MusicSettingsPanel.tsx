@@ -31,6 +31,19 @@ export function MusicSettingsPanel() {
         >
           {muted ? "Unmute music" : "Mute music"}
         </button>
+      </div>
+      <label className="music-volume">
+        Music volume
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={volume}
+          data-testid="music-volume"
+          onChange={(e) => musicPlayer.update({ volume: Number(e.target.value) })}
+        />
+      </label>
+      <div className="hud-chip-row">
         <button
           type="button"
           className="hud-chip"
@@ -44,17 +57,6 @@ export function MusicSettingsPanel() {
       <div className="hud-subtitle" data-testid="music-now-playing">
         Playing: {currentTrack.title}
       </div>
-      <label className="music-volume">
-        Music volume
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={volume}
-          data-testid="music-volume"
-          onChange={(e) => musicPlayer.update({ volume: Number(e.target.value) })}
-        />
-      </label>
       <div className="hud-chip-row">
         <button
           type="button"
