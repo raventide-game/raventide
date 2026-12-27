@@ -124,7 +124,13 @@ export function ReligionModal({
       : 0;
 
   return (
-    <div className="settlement-overlay" data-testid="religion-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="religion-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}

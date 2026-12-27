@@ -1,3 +1,5 @@
+export type MusicMood = "world" | "battle";
+
 export interface MusicTrack {
   readonly file: string;
   readonly title: string;
@@ -6,6 +8,7 @@ export interface MusicTrack {
   readonly licenseName: string;
   readonly licenseUrl: string;
   readonly authorUrl?: string;
+  readonly mood: MusicMood;
 }
 
 const CC0 = {
@@ -19,6 +22,7 @@ export const PLAYLIST: readonly MusicTrack[] = [
     title: "Vikings at Shore (from Viking Tales)",
     author: "Eldritch Grim",
     sourceUrl: "https://opengameart.org/content/viking-tales",
+    mood: "world",
     ...CC0
   },
   {
@@ -28,13 +32,15 @@ export const PLAYLIST: readonly MusicTrack[] = [
     authorUrl: "https://www.youtube.com/@AlexandrZhelanovsMusic",
     sourceUrl: "https://opengameart.org/content/blood-rage",
     licenseName: "CC BY 3.0",
-    licenseUrl: "https://creativecommons.org/licenses/by/3.0/"
+    licenseUrl: "https://creativecommons.org/licenses/by/3.0/",
+    mood: "battle"
   },
   {
     file: "viking-march.mp3",
     title: "Viking March",
     author: "nightm4re",
     sourceUrl: "https://opengameart.org/content/viking-march",
+    mood: "world",
     ...CC0
   },
   {
@@ -43,7 +49,8 @@ export const PLAYLIST: readonly MusicTrack[] = [
     author: "William Hector",
     sourceUrl: "https://opengameart.org/content/ragnar%C3%B6k-epic-fight-music",
     licenseName: "CC BY 4.0",
-    licenseUrl: "https://creativecommons.org/licenses/by/4.0/"
+    licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+    mood: "battle"
   }
 ];
 

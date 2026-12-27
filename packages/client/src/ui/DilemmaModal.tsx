@@ -210,7 +210,13 @@ export function DilemmaModal({
   const isChristian = faction.religion.faithPath === "CHRISTIAN";
 
   return (
-    <div className="settlement-overlay" data-testid="dilemma-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="dilemma-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}

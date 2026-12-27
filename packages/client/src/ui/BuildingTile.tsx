@@ -51,9 +51,20 @@ export interface BuildingTileProps {
   locked: boolean;
   unavailable: boolean;
   requirement?: string | undefined;
+  yieldSummary?: string | undefined;
 }
 
-export function BuildingTile({ kind, label, tier, cost, have, locked, unavailable, requirement }: BuildingTileProps) {
+export function BuildingTile({
+  kind,
+  label,
+  tier,
+  cost,
+  have,
+  locked,
+  unavailable,
+  requirement,
+  yieldSummary
+}: BuildingTileProps) {
   const state = locked ? " is-locked" : unavailable ? " is-unavailable" : "";
   return (
     <div className={`building-tile${state}`} data-testid={`tile-${kind}-${tier}`}>
@@ -67,6 +78,7 @@ export function BuildingTile({ kind, label, tier, cost, have, locked, unavailabl
         )}
       </div>
       <div className="building-name">{label}</div>
+      {yieldSummary && <div className="building-tile-yield">{yieldSummary}</div>}
       <CostList cost={cost} have={have} />
       {requirement && <div className="building-requirement">{requirement}</div>}
     </div>

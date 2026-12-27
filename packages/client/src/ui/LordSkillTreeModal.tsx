@@ -100,7 +100,13 @@ export function LordSkillTreeModal({
     );
 
   return (
-    <div className="settlement-overlay" data-testid="lord-skill-tree-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="lord-skill-tree-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         className="settlement-modal lord-tree-modal"
         ref={dialogRef}

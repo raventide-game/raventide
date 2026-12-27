@@ -5,6 +5,7 @@ import { trapTabFocus } from "./modalShared";
 import { RegimentSummary } from "./UnitSummary";
 import { buildRegimentStats } from "./summaries";
 import { rememberDeployment } from "./deployMemory";
+import { sfxPlayer } from "../audio/sfxPlayer";
 import { UnitGlyph } from "./battleIcons";
 import {
   REACTION_LABELS,
@@ -90,7 +91,7 @@ const DOCTRINE_LABELS: Readonly<Record<BattleDoctrine, { readonly name: string; 
   },
   FOREST_AMBUSH: {
     name: "Forest Ambush",
-    hint: "Dense forest only: deploy almost up to the enemy line, stay hidden from foes without scouts, skip the opening volley, strike 45% harder."
+    hint: "Dense forest (or Light Forest / Hills from Ambush stance): deploy forward, stay hidden from foes without scouts, skip the opening volley, strike 45% harder."
   },
   FEIGNED_RETREAT: {
     name: "Feigned Retreat",
@@ -359,6 +360,7 @@ export function BattleModal({
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [frameIndex, setFrameIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [replaySpeed, setReplaySpeed] = useState<1 | 2 | 4>(1);
 
   const activeResult = tab === "land" ? landResult : navalResult;
   const activeFrames = activeResult?.frames ?? [];
@@ -431,12 +433,39 @@ export function BattleModal({
       if (ev.key === "Escape") {
         if (mustCommitLiveResult) return;
         onClose();
+        return;
+      }
+      if (activeResult && activeFrames.length > 0) {
+        const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
+        const inControl = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON";
+        if (!inControl && ev.key === " ") {
+          ev.preventDefault();
+          if (!isPlaying && frameIndex >= activeFrames.length - 1) {
+            setFrameIndex(0);
+            setIsPlaying(true);
+          } else {
+            setIsPlaying((p) => !p);
+          }
+          return;
+        }
+        if (!inControl && ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          setIsPlaying(false);
+          setFrameIndex((i) => Math.max(0, i - 1));
+          return;
+        }
+        if (!inControl && ev.key === "ArrowRight") {
+          ev.preventDefault();
+          setIsPlaying(false);
+          setFrameIndex((i) => Math.min(activeFrames.length - 1, i + 1));
+          return;
+        }
       }
       trapTabFocus(ev, dialogRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, mustCommitLiveResult]);
+  }, [onClose, mustCommitLiveResult, activeResult, activeFrames.length, isPlaying, frameIndex]);
 
   useEffect(() => {
     if (!isPlaying || activeFrames.length === 0) return undefined;
@@ -446,9 +475,9 @@ export function BattleModal({
     }
     const id = window.setTimeout(() => {
       setFrameIndex((prev) => Math.min(activeFrames.length - 1, prev + 1));
-    }, 650);
+    }, Math.max(120, Math.round(650 / replaySpeed)));
     return () => window.clearTimeout(id);
-  }, [isPlaying, frameIndex, activeFrames.length]);
+  }, [isPlaying, frameIndex, activeFrames.length, replaySpeed]);
 
   const applyLiveSiegeScenario = (): void => {
     if (!initialLandInput || mustCommitLiveResult) return;
@@ -814,6 +843,7 @@ export function BattleModal({
     setErrorMsg("");
     try {
       const res = sim.simulateLandBattle(landInput);
+      sfxPlayer.play("warHorn");
       setLandResult(res);
       setReplaySelectedId(null);
       setCommittedOutcome(false);
@@ -837,6 +867,7 @@ export function BattleModal({
         defenders: DEFAULT_NAVAL_DEFENDERS
       };
       const res = sim.simulateNavalBattle(req);
+      sfxPlayer.play("warHorn");
       setNavalResult(res);
       setFrameIndex(0);
       setIsPlaying(true);
@@ -873,12 +904,20 @@ export function BattleModal({
           }
         ])
   ];
+  const startCountById = new Map<string, number>([
+    ...attackers.map((r) => [r.id, r.count] as const),
+    ...defenders.map((r) => [r.id, r.count] as const)
+  ]);
   const regimentReport = (outcomes: LandBattleResult["attackers"]) => {
     const { shown, concealed } = concealHidden(outcomes, hiddenEnemyIds);
     return (
       <>
         {shown.map((r) => {
           const info = kindById.get(r.id);
+          const started = startCountById.get(r.id);
+          const lost = started !== undefined ? Math.max(0, started - r.remainingCount) : null;
+          const moralePct = Math.round((r.remainingMoraleBp ?? 0) / 100);
+          const staminaPct = Math.round((r.remainingStaminaBp ?? 0) / 100);
           return (
             <div key={r.id} className="regiment-order-row">
               <span className="building-name">
@@ -891,7 +930,8 @@ export function BattleModal({
                 )}
               </span>
               <span className="building-meta">
-                Left {r.remainingCount} · Kills {r.kills} · +{r.xpGained} XP
+                Left {r.remainingCount}
+                {lost !== null ? ` (-${lost})` : ""} · Kills {r.kills} · Morale {moralePct}% · Stam {staminaPct}% · +{r.xpGained} XP
                 {r.routed ? " · ROUTED" : ""}
               </span>
             </div>
@@ -907,7 +947,13 @@ export function BattleModal({
   };
 
   return (
-    <div className="settlement-overlay" data-testid="battle-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="battle-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget && !mustCommitLiveResult) onClose();
+      }}
+    >
       <div
         className="settlement-modal battle-modal-box"
         ref={dialogRef}
@@ -925,9 +971,11 @@ export function BattleModal({
               Same orders and seed, same result · {season} · Seed #{activeSeedDisplay}
             </div>
           </div>
-          <div className="battle-header-actions">
+          <div className="battle-header-actions" role="tablist" aria-label="Battle domain">
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "land"}
               className={`hud-chip ${tab === "land" ? "active" : ""}`}
               data-testid="battle-tab-land"
               onClick={() => {
@@ -941,6 +989,8 @@ export function BattleModal({
             {!battleContext.isLiveSiege && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={tab === "naval"}
                 className={`hud-chip ${tab === "naval" ? "active" : ""}`}
                 data-testid="battle-tab-naval"
                 onClick={() => {
@@ -1042,6 +1092,16 @@ export function BattleModal({
                   )}
                   {battleContext.riverCrossing && <span><strong>River Crossing (Fords -18% Atk)</strong></span>}
                   {battleContext.hasRoad && <span><strong>Road / Bridge</strong></span>}
+                  {battleContext.attackerAmbushStance && (
+                    <span className="ambush-pill" data-testid="env-ambush-stance">
+                      Ambush Stance
+                    </span>
+                  )}
+                  {battleContext.defenderExhausted && (
+                    <span className="ambush-pill" data-testid="env-defender-exhausted">
+                      Defender Exhausted
+                    </span>
+                  )}
                   {battleContext.attackerElevation !== battleContext.defenderElevation && (
                     <span>
                       Elevation:{" "}
@@ -1638,6 +1698,30 @@ export function BattleModal({
                   >
                     Next ▶
                   </button>
+                  <button
+                    type="button"
+                    className="cam-btn"
+                    data-testid="replay-skip-btn"
+                    disabled={frameIndex >= activeFrames.length - 1}
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setFrameIndex(Math.max(0, activeFrames.length - 1));
+                    }}
+                  >
+                    Skip ⏭
+                  </button>
+                  {([1, 2, 4] as const).map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={`hud-chip ${replaySpeed === spd ? "active" : ""}`}
+                      data-testid={`replay-speed-${spd}`}
+                      aria-pressed={replaySpeed === spd}
+                      onClick={() => setReplaySpeed(spd)}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
                   <input
                     type="range"
                     min={0}

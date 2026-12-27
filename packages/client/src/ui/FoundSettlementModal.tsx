@@ -55,8 +55,8 @@ export function FoundSettlementModal({
       }
       trapTabFocus(event, dialogRef.current);
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown, false);
+    return () => window.removeEventListener("keydown", onKeyDown, false);
   }, [onClose]);
 
   const source = sources.find((s) => s.id === sourceId) ?? sources[0] ?? null;
@@ -70,7 +70,12 @@ export function FoundSettlementModal({
   const hall = HALL_TIER_SPECS[1];
 
   return (
-    <div className="found-modal-overlay">
+    <div
+      className="found-modal-overlay"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         className="settlement-modal"
         ref={dialogRef}

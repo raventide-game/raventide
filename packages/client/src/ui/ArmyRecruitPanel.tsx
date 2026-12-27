@@ -242,11 +242,12 @@ export function ArmyRecruitPanel({
         </div>
       </div>
 
-      <div className="army-recruit-filters" role="tablist" aria-label="Filter unit families">
+      <div className="army-recruit-filters" role="group" aria-label="Filter unit families">
         <button
           type="button"
           className={`army-filter-chip${familyFilter === "ALL" ? " is-active" : ""}`}
           data-testid="recruit-filter-ALL"
+          aria-pressed={familyFilter === "ALL"}
           onClick={() => setFamilyFilter("ALL")}
         >
           All
@@ -257,6 +258,7 @@ export function ArmyRecruitPanel({
             type="button"
             className={`army-filter-chip${familyFilter === family ? " is-active" : ""}`}
             data-testid={`recruit-filter-${family}`}
+            aria-pressed={familyFilter === family}
             onClick={() => setFamilyFilter(family)}
           >
             {REGIMENT_FAMILY_LABELS[family]}

@@ -7,6 +7,7 @@ import {
   hexDistance,
   hexNeighbors,
   HexMap,
+  isSeaIced,
   isWaterTerrain,
   TsBotPlanner,
   TWIN_FJORDS_MAP,
@@ -74,10 +75,23 @@ describe("R11 Combat & AI fixes", () => {
       return tile !== undefined && isWaterTerrain(tile.terrain);
     })!;
     const botHird = base.warbands.find((w) => w.factionId === "bot1" && w.regiments.length >= 2)!;
+    // Find a winter month where sea ice is active so voyages/expeditions are blocked
+    let icedYear = 1;
+    let icedMonth = 9;
+    outer: for (let y = 1; y <= 30; y++) {
+      for (const m of [9, 10, 11]) {
+        if (isSeaIced({ seed: base.seed, year: y, monthIndex: m })) {
+          icedYear = y;
+          icedMonth = m;
+          break outer;
+        }
+      }
+    }
     const state: GameState = {
       ...base,
+      year: icedYear,
       season: "Winter",
-      monthIndex: 9,
+      monthIndex: icedMonth,
       warbands: base.warbands.map((w) =>
         w.id === botHird.id ? { ...w, coord: adjWater, embarked: true, remainingMp: 40 } : w
       )
@@ -171,7 +185,7 @@ describe("R11 Combat & AI fixes", () => {
           settlementId: p1Hold.id,
           besiegerFactionId: "bot1",
           besiegerWarbandId: botHird.id,
-          turnsUnderSiege: 3,
+          turnsUnderSiege: 8,
           rationing: "FULL",
           coastalBlockaded: false,
           rams: 0,

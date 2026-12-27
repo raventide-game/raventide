@@ -397,7 +397,13 @@ export function DiplomacyModal({
   };
 
   return (
-    <div className="settlement-overlay" data-testid="diplomacy-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="diplomacy-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}

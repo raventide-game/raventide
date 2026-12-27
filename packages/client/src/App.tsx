@@ -133,7 +133,18 @@ import {
   getCoalitionLeader,
   isSeaIced
 } from "@raventide/engine";
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent
+} from "react";
+import { musicPlayer } from "./audio/musicPlayer";
+import { sfxPlayer } from "./audio/sfxPlayer";
+import { createViewportStore, type ViewportStore } from "./ui/viewportStore";
 import {
   mountWorldScene,
   type CameraViewState,
@@ -191,12 +202,13 @@ import {
   observeLand,
   restoreFogMemory,
   saveFogMemory,
-  type FogMemory
+  type FogMemory,
+  type KnownSite
 } from "./ui/villageView";
 import { isSettlementNameplateVisible, rememberSeats } from "./renderer/territory";
 import { Icon } from "./ui/icons";
 import { TopBand } from "./ui/TopBand";
-import { VictoryOverlay } from "./ui/VictoryOverlay";
+import { VictoryOverlay, type VictoryCampaignSummary } from "./ui/VictoryOverlay";
 import { buildVictoryProgressRows } from "./ui/victoryProgress";
 import { HoverCard } from "./ui/HoverCard";
 import { FactionBadge } from "./ui/FactionBadge";
@@ -243,6 +255,129 @@ const CHRISTIAN_ARRIVAL_OPTION_BY_FAITH: Readonly<Record<ChosenFaithPath, string
 };
 
 const CAMERA_CONTROLS_KEY = "raventide.cameraControls.visible";
+
+function SplitArrow({
+  cameraStore,
+  arrow
+}: {
+  readonly cameraStore: ViewportStore<CameraViewState>;
+  readonly arrow: string;
+}) {
+  const cam = useSyncExternalStore(cameraStore.subscribe, cameraStore.get, cameraStore.get);
+  return (
+    <span className="hud-split-arrow" style={{ transform: `rotate(${cam.yaw}rad)` }}>
+      {arrow}
+    </span>
+  );
+}
+
+function CameraReadout({ cameraStore }: { readonly cameraStore: ViewportStore<CameraViewState> }) {
+  const cam = useSyncExternalStore(cameraStore.subscribe, cameraStore.get, cameraStore.get);
+  return (
+    <div className="camera-readout" data-testid="camera-state">
+      Cam ({cam.targetX.toFixed(1)}, {cam.targetZ.toFixed(1)}) · Zoom {cam.distance.toFixed(1)} · Yaw{" "}
+      {cam.yaw.toFixed(2)}
+    </div>
+  );
+}
+
+function HoverHexLine({
+  hoverStore,
+  fogEnabled,
+  hexMap,
+  visibilityTiers
+}: {
+  readonly hoverStore: ViewportStore<MapTile | null>;
+  readonly fogEnabled: boolean;
+  readonly hexMap: HexMap;
+  readonly visibilityTiers: Uint8Array;
+}) {
+  const hoveredTile = useSyncExternalStore(hoverStore.subscribe, hoverStore.get, hoverStore.get);
+  if (!hoveredTile) return null;
+  const idx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
+  const unexplored = fogEnabled && (idx === -1 || (visibilityTiers[idx] ?? 0) === 0);
+  return (
+    <div className="hud-hover-line" data-testid="hover-hex">
+      Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
+      {unexplored
+        ? "Unexplored"
+        : `${hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}${hoveredTile.hasRoad ? " · Road" : ""}`}
+    </div>
+  );
+}
+
+function ConnectedHoverCard({
+  hoverStore,
+  hexMap,
+  playerVisibility,
+  fogEnabled,
+  gameState,
+  activeFactionId,
+  knownSites
+}: {
+  readonly hoverStore: ViewportStore<MapTile | null>;
+  readonly hexMap: HexMap;
+  readonly playerVisibility: FactionVisibility;
+  readonly fogEnabled: boolean;
+  readonly gameState: GameState;
+  readonly activeFactionId: FactionId;
+  readonly knownSites: readonly KnownSite[];
+}) {
+  const hoveredTile = useSyncExternalStore(hoverStore.subscribe, hoverStore.get, hoverStore.get);
+  const data = useMemo(() => {
+    if (!hoveredTile) return null;
+    const tileIdx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
+    const tileVisible =
+      !fogEnabled || (tileIdx !== -1 && playerVisibility.tiers[tileIdx] === VISIBILITY_VISIBLE);
+    const sameHex = (c: AxialCoord): boolean => c.q === hoveredTile.q && c.r === hoveredTile.r;
+    const ownerName = (factionId: FactionId): string =>
+      gameState.factions.find((f) => f.id === factionId)?.name ?? factionId;
+    const settlement = gameState.settlements.find((s) => sameHex(s.coord));
+    const settlementOwner = settlement
+      ? gameState.factions.find((f) => f.id === settlement.factionId)
+      : undefined;
+    const settlementStats = settlement
+      ? buildSettlementSummary(settlement, {
+          owner: ownerName(settlement.factionId),
+          viewerFactionId: activeFactionId,
+          visible: tileVisible,
+          faction: settlementOwner,
+          religiousUnrestTurns: settlementOwner?.religion.religiousUnrestTurns ?? 0
+        })
+      : null;
+    const warbands = gameState.warbands.flatMap((wb) => {
+      if (!sameHex(wb.coord)) return [];
+      const wbOwner = gameState.factions.find((f) => f.id === wb.factionId);
+      const stats = buildWarbandSummary(wb, {
+        owner: ownerName(wb.factionId),
+        viewerFactionId: activeFactionId,
+        visible:
+          !fogEnabled || isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility),
+        faction: wbOwner,
+        stealthed: isWarbandStealthed(hexMap, wb),
+        season: gameState.season
+      });
+      return stats ? [stats] : [];
+    });
+    const site = knownSites.find((s) => sameHex(s.coord));
+    return {
+      settlement: settlementStats,
+      warbands,
+      village: site?.village ? buildVillageSummary(site.village, gameState.turn) : null,
+      ruin: site !== undefined && site.village === null
+    };
+  }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId, knownSites]);
+
+  if (!data) return null;
+  return (
+    <HoverCard
+      settlement={data.settlement}
+      warbands={data.warbands}
+      village={data.village}
+      ruin={data.ruin}
+    />
+  );
+}
 
 function readCameraControlsVisible(): boolean {
   try {
@@ -507,16 +642,43 @@ export function App() {
   const [foundSourceId, setFoundSourceId] = useState<string | null>(null);
   const [cursorTile, setCursorTile] = useState<MapTile | null>(null);
   const [targetTile, setTargetTile] = useState<MapTile | null>(null);
-  const [marchOrder, setMarchOrder] = useState<SavedMarchOrder | null>(null);
-  const marchOrderRef = useRef<SavedMarchOrder | null>(null);
-  marchOrderRef.current = marchOrder;
+  const [marchOrders, setMarchOrders] = useState<Readonly<Record<string, SavedMarchOrder>>>({});
+  const marchOrdersRef = useRef<Readonly<Record<string, SavedMarchOrder>>>({});
+  marchOrdersRef.current = marchOrders;
+  const setWarbandMarchOrder = useCallback(
+    (warbandId: string, nextOrder: SavedMarchOrder | null) => {
+      setMarchOrders((prev) => {
+        if (nextOrder === null) {
+          if (!(warbandId in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[warbandId];
+          return copy;
+        }
+        return { ...prev, [warbandId]: nextOrder };
+      });
+    },
+    []
+  );
+  const clearAllMarchOrders = useCallback(() => {
+    setMarchOrders({});
+  }, []);
+  const marchOrder: SavedMarchOrder | null = useMemo(() => {
+    if (selectedWarbandId && marchOrders[selectedWarbandId]) {
+      return marchOrders[selectedWarbandId]!;
+    }
+    const entries = Object.values(marchOrders);
+    return entries[0] ?? null;
+  }, [marchOrders, selectedWarbandId]);
   const landMemoryRef = useRef<(FogMemory & { matchNonce: number; hexMap: HexMap }) | null>(null);
   const loadedFogRef = useRef<{ villages: readonly Village[]; memory: readonly SavedSightMemory[] } | null>(null);
   const encodeSpSave = (sim: ISimEngine, state: GameState): Uint8Array => {
-    const order = marchOrderRef.current;
+    const order =
+      Object.values(marchOrdersRef.current).find((o) =>
+        state.warbands.some((w) => w.id === o.warbandId)
+      ) ?? null;
     const options: EncodeSaveOptions = {
       mode: "sp",
-      ...(order && state.warbands.some((w) => w.id === order.warbandId) ? { marchOrder: order } : {})
+      ...(order ? { marchOrder: order } : {})
     };
     const fog = landMemoryRef.current;
     try {
@@ -526,7 +688,17 @@ export function App() {
       return encodeSaveFile(sim, state, options);
     }
   };
-  const [hoveredTile, setHoveredTile] = useState<MapTile | null>(null);
+  const hoverStore = useMemo(() => createViewportStore<MapTile | null>(null), []);
+  const cameraStore = useMemo(
+    () =>
+      createViewportStore<CameraViewState>({
+        targetX: 0,
+        targetZ: 0,
+        distance: 28,
+        yaw: 0
+      }),
+    []
+  );
   const [movementMode, setMovementMode] = useState<MovementMode>("land");
   const [hexGridMode, setHexGridMode] = useState<HexGridMode>("subtle");
   const fogEnabled = gameState.fogOfWar !== false;
@@ -541,12 +713,6 @@ export function App() {
       return;
     }
   };
-  const [cameraState, setCameraState] = useState<CameraViewState>({
-    targetX: 0,
-    targetZ: 0,
-    distance: 28,
-    yaw: 0
-  });
 
   const stateHash = useMemo(() => computeStateHash(gameState), [gameState]);
 
@@ -984,7 +1150,8 @@ export function App() {
         setMoveFeedback(outcome.message);
         if (outcome.ok) {
           setTargetTile(null);
-          setMarchOrder(nextOrder);
+          setWarbandMarchOrder(warband.id, nextOrder);
+          sfxPlayer.play("march");
           return true;
         }
         return false;
@@ -1013,7 +1180,8 @@ export function App() {
         setSelectedTile(hexMap.getTile(walked[walked.length - 1]!) ?? destTile);
         setSelectedWarbandId(warband.id);
         setTargetTile(null);
-        setMarchOrder(halted ? null : nextOrder);
+        setWarbandMarchOrder(warband.id, halted ? null : nextOrder);
+        sfxPlayer.play("march");
         const spent = ((warband.remainingMp - (moved?.remainingMp ?? warband.remainingMp)) / MOVE_COST_SCALE).toFixed(1);
         setMoveFeedback(
           halted
@@ -1044,17 +1212,18 @@ export function App() {
   );
 
   useEffect(() => {
-    if (marchOrder === null || marchOrder.turn >= gameState.turn) return;
-    const warband = gameState.warbands.find((w) => w.id === marchOrder.warbandId);
-    const destTile = hexMap.getTile(marchOrder.destination);
-    if (!warband || !destTile || axialEquals(warband.coord, marchOrder.destination)) {
-      setMarchOrder(null);
+    const due = Object.values(marchOrders).find((o) => o.turn < gameState.turn);
+    if (!due) return;
+    const warband = gameState.warbands.find((w) => w.id === due.warbandId);
+    const destTile = hexMap.getTile(due.destination);
+    if (!warband || !destTile || axialEquals(warband.coord, due.destination)) {
+      setWarbandMarchOrder(due.warbandId, null);
       return;
     }
     if (!executeWarbandMove(warband, destTile, { partial: true })) {
-      setMarchOrder(null);
+      setWarbandMarchOrder(due.warbandId, null);
     }
-  }, [marchOrder, gameState.turn, gameState.warbands, hexMap, executeWarbandMove]);
+  }, [marchOrders, gameState.turn, gameState.warbands, hexMap, executeWarbandMove, setWarbandMarchOrder]);
 
   // Keep latest handlers in a ref so mountWorldScene doesn't remount on state changes
   const selectHandlerRef = useRef<(tile: MapTile | null, isPathClick: boolean, isRightClick?: boolean, isTouch?: boolean) => void>(
@@ -1201,10 +1370,10 @@ export function App() {
           setCursorTile(tile);
         },
         onHoverHex: (tile) => {
-          setHoveredTile(tile);
+          hoverStore.set(tile);
         },
         onCameraChange: (next) => {
-          setCameraState(next);
+          cameraStore.set(next);
         },
         onGridModeChange: (mode) => {
           setHexGridMode(mode);
@@ -1365,12 +1534,12 @@ export function App() {
         setMatchNonce((n) => n + 1);
         setActiveMapDef(TWIN_FJORDS_MAP);
         setGameState(resetState);
-        setMarchOrder(null);
+        clearAllMarchOrders();
         const start0 = resetHexMap.starts[0];
         setSelectedTile(null);
         setSelectedWarbandId(null);
         setTargetTile(null);
-        setHoveredTile(null);
+        hoverStore.set(null);
         setMoveFeedback("");
         setSiegeFeedback({ kind: "", message: "" });
         setSaveStatus({ kind: "", message: "" });
@@ -1418,7 +1587,7 @@ export function App() {
     stateGenRef.current += 1;
     if (enteringMatch) setMatchNonce((n) => n + 1);
     setGameState(session.state);
-    setMarchOrder(null);
+    clearAllMarchOrders();
     setMpQueuedCommandsSynced([]);
     setTargetTile(null);
     setMoveFeedback("");
@@ -1911,9 +2080,6 @@ export function App() {
 
   const handleReturnToMainMenu = () => {
     if (advancingTurnRef.current || (battleModalOpen && battleModalLocked)) return;
-    if (!window.confirm("Return to the main menu? Progress since the last save will be lost.")) {
-      return;
-    }
     closeAllOverlays();
     setMenuOverGame(true);
     setScreen("menu");
@@ -1949,12 +2115,12 @@ export function App() {
     });
     setAutoSaveMeta(null);
     setMatchNonce((n) => n + 1);
-    setHoveredTile(null);
+    hoverStore.set(null);
     closeAllOverlays();
     setScreen("game");
     setActiveMapDef(definition);
     setGameState(nextState);
-    setMarchOrder(null);
+    clearAllMarchOrders();
     setSelectedTile(null);
     setSelectedWarbandId(null);
     setTargetTile(null);
@@ -2686,7 +2852,7 @@ export function App() {
       (res) => {
         setMoveFeedback(res.events[0]?.message ?? "Regiments transferred");
         if (!res.state.warbands.some((w) => w.id === from.id)) {
-          if (marchOrderRef.current?.warbandId === from.id) setMarchOrder(null);
+          setWarbandMarchOrder(from.id, null);
           setSelectedWarbandId(to.id);
           setSelectedTile(hexMap.getTile(to.coord) ?? null);
         }
@@ -3331,11 +3497,11 @@ export function App() {
     setSiegeFeedback({ kind: "", message: "" });
     setGameState(loaded);
     const loadedOrder = decoded.marchOrder;
-    setMarchOrder(
+    setMarchOrders(
       loadedOrder &&
         loaded.warbands.some((w) => w.id === loadedOrder.warbandId && w.factionId === activeFactionId)
-        ? loadedOrder
-        : null
+        ? { [loadedOrder.warbandId]: loadedOrder }
+        : {}
     );
     setTargetTile(null);
     setMoveFeedback("");
@@ -3503,26 +3669,88 @@ export function App() {
     executeWarbandMove(activeWarband, targetTile, { partial: true });
   };
 
+  // Reactive music mode for tactical battles vs world map
   useEffect(() => {
-    if (targetTile === null) return;
-    const onKeyDown = (ev: KeyboardEvent): void => {
-      const modalOpen = isModalDialogOpen();
-      if (ev.key === "Escape") {
-        if (modalOpen) return;
-        setTargetTile(null);
-        if (activeWarband) sceneRef.current?.setKeyboardCursor(activeWarband.coord);
-        return;
-      }
-      if (ev.key !== "Enter" || !marchPlan || modalOpen || ownsActivationKeys(ev.target)) return;
-      const cursor = sceneRef.current?.getKeyboardCursor() ?? null;
-      if (cursor && cursor.q === targetTile.q && cursor.r === targetTile.r) {
-        ev.preventDefault();
-        handleMarchSelected();
-      }
-    };
+    musicPlayer.setMode(battleModalOpen ? "battle" : "world");
+  }, [battleModalOpen]);
+
+  // SFX cues on turn advance, victory, and newly opened dilemmas
+  const prevTurnForSfxRef = useRef<number>(gameState.turn);
+  useEffect(() => {
+    if (gameState.turn > prevTurnForSfxRef.current) {
+      sfxPlayer.play("turn");
+    }
+    prevTurnForSfxRef.current = gameState.turn;
+  }, [gameState.turn]);
+
+  useEffect(() => {
+    if (pendingVictory) sfxPlayer.play("victory");
+  }, [pendingVictory]);
+
+  useEffect(() => {
+    if (dilemmaModalOpen) sfxPlayer.play("dilemma");
+  }, [dilemmaModalOpen]);
+
+  const targetKeyHandlerRef = useRef<(ev: KeyboardEvent) => void>(() => {});
+  targetKeyHandlerRef.current = (ev: KeyboardEvent) => {
+    const modalOpen = isModalDialogOpen();
+    if (ev.key === "Escape") {
+      if (modalOpen) return;
+      setTargetTile(null);
+      if (activeWarband) sceneRef.current?.setKeyboardCursor(activeWarband.coord);
+      return;
+    }
+    if (ev.key !== "Enter" || !marchPlan || modalOpen || ownsActivationKeys(ev.target)) return;
+    const cursor = sceneRef.current?.getKeyboardCursor() ?? null;
+    if (cursor && cursor.q === targetTile?.q && cursor.r === targetTile?.r) {
+      ev.preventDefault();
+      handleMarchSelected();
+    }
+  };
+
+  const hasTargetTile = targetTile !== null;
+  useEffect(() => {
+    if (!hasTargetTile) return;
+    const onKeyDown = (ev: KeyboardEvent): void => targetKeyHandlerRef.current(ev);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [hasTargetTile]);
+
+  // Global gameplay shortcuts: Tab cycles idle warbands, Ctrl+Enter / Cmd+Enter ends turn
+  const shortcutRef = useRef<(ev: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (ev: KeyboardEvent) => {
+    if (screen !== "game" || isModalDialogOpen() || advancingTurnRef.current) return;
+    const tag = ev.target instanceof HTMLElement ? ev.target.tagName : "";
+    const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (inEditable) return;
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter" && !isMpMatch) {
+      if (!(battleModalOpen && battleModalLocked)) {
+        ev.preventDefault();
+        void handleAdvanceSeason();
+      }
+      return;
+    }
+    if (ev.key === "Tab" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.target === document.body) {
+      const idle = orderState.warbands.filter(
+        (w) =>
+          w.factionId === activeFactionId &&
+          w.remainingMp > 0 &&
+          !w.fieldDrill &&
+          !w.expedition &&
+          !gameState.sieges.some((sg) => sg.besiegerWarbandId === w.id)
+      );
+      if (idle.length === 0) return;
+      ev.preventDefault();
+      const idx = idle.findIndex((w) => w.id === selectedWarbandId);
+      const next = idle[(idx + (ev.shiftKey ? idle.length - 1 : 1)) % idle.length]!;
+      handleSelectWarbandChip(next);
+    }
+  };
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent): void => shortcutRef.current(ev);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const inspectedTile = cursorTile ?? selectedTile;
   const selectedSpec = inspectedTile ? TERRAIN_SPECS[inspectedTile.terrain] : null;
@@ -3538,64 +3766,20 @@ export function App() {
 
   const isSelectedUnexplored = fogEnabled && selectedVisibilityLabel === "UNEXPLORED";
 
-  const isHoveredUnexplored = useMemo(() => {
-    if (!fogEnabled || !hoveredTile) return false;
-    const idx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
-    return idx === -1 || (playerVisibility.tiers[idx] ?? 0) === 0;
-  }, [fogEnabled, hoveredTile, hexMap, playerVisibility]);
-
-  const shownSieges = gameState.sieges.filter((sg) => {
-    const target = gameState.settlements.find((s) => s.id === sg.settlementId);
-    if (sg.besiegerFactionId === activeFactionId || target?.factionId === activeFactionId) return true;
-    if (!fogEnabled) return true;
-    const idx = target ? hexMap.getTileIndex(target.coord.q, target.coord.r) : -1;
-    return idx !== -1 && playerVisibility.tiers[idx] === VISIBILITY_VISIBLE;
-  });
+  const shownSieges = useMemo(
+    () =>
+      gameState.sieges.filter((sg) => {
+        const target = gameState.settlements.find((s) => s.id === sg.settlementId);
+        if (sg.besiegerFactionId === activeFactionId || target?.factionId === activeFactionId) return true;
+        if (!fogEnabled) return true;
+        const idx = target ? hexMap.getTileIndex(target.coord.q, target.coord.r) : -1;
+        return idx !== -1 && playerVisibility.tiers[idx] === VISIBILITY_VISIBLE;
+      }),
+    [gameState.sieges, gameState.settlements, activeFactionId, fogEnabled, hexMap, playerVisibility]
+  );
 
   const ownerNameOf = (factionId: FactionId): string =>
     gameState.factions.find((f) => f.id === factionId)?.name ?? factionId;
-
-  const hoverCardData = useMemo(() => {
-    if (!hoveredTile) return null;
-    const tileIdx = hexMap.getTileIndex(hoveredTile.q, hoveredTile.r);
-    const tileVisible =
-      !fogEnabled || (tileIdx !== -1 && playerVisibility.tiers[tileIdx] === VISIBILITY_VISIBLE);
-    const sameHex = (c: AxialCoord): boolean => c.q === hoveredTile.q && c.r === hoveredTile.r;
-    const settlement = gameState.settlements.find((s) => sameHex(s.coord));
-    const settlementOwner = settlement
-      ? gameState.factions.find((f) => f.id === settlement.factionId)
-      : undefined;
-    const settlementStats = settlement
-      ? buildSettlementSummary(settlement, {
-          owner: ownerNameOf(settlement.factionId),
-          viewerFactionId: activeFactionId,
-          visible: tileVisible,
-          faction: settlementOwner,
-          religiousUnrestTurns: settlementOwner?.religion.religiousUnrestTurns ?? 0
-        })
-      : null;
-    const warbands = gameState.warbands.flatMap((wb) => {
-      if (!sameHex(wb.coord)) return [];
-      const wbOwner = gameState.factions.find((f) => f.id === wb.factionId);
-      const stats = buildWarbandSummary(wb, {
-        owner: ownerNameOf(wb.factionId),
-        viewerFactionId: activeFactionId,
-        visible:
-          !fogEnabled || isWarbandVisibleToFaction(hexMap, wb, activeFactionId, playerVisibility),
-        faction: wbOwner,
-        stealthed: isWarbandStealthed(hexMap, wb),
-        season: gameState.season
-      });
-      return stats ? [stats] : [];
-    });
-    const site = knownSites.find((s) => sameHex(s.coord));
-    return {
-      settlement: settlementStats,
-      warbands,
-      village: site?.village ? buildVillageSummary(site.village, gameState.turn) : null,
-      ruin: site !== undefined && site.village === null
-    };
-  }, [hoveredTile, hexMap, playerVisibility, fogEnabled, gameState, activeFactionId, knownSites]);
 
   const activeWarbandStats = useMemo(
     () =>
@@ -3784,7 +3968,35 @@ export function App() {
             onClick: () => toggleBandPanel("army")
           };
         })()}
-        holds={{ label: "Holds", disabled: navDisabled, onClick: () => toggleBandPanel("holds") }}
+        holds={(() => {
+          const pendingDilemmaCount = humanFaction?.pendingDilemmas.length ?? 0;
+          const besiegedOwnCount = gameState.sieges.filter((sg) =>
+            gameState.settlements.some((s) => s.id === sg.settlementId && s.factionId === activeFactionId)
+          ).length;
+          const holdAlerts = pendingDilemmaCount + besiegedOwnCount;
+          return {
+            label: "Holds",
+            status:
+              holdAlerts > 0
+                ? [
+                    pendingDilemmaCount > 0
+                      ? `${pendingDilemmaCount} ${pendingDilemmaCount === 1 ? "dilemma" : "dilemmas"}`
+                      : "",
+                    besiegedOwnCount > 0 ? `${besiegedOwnCount} besieged` : ""
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : undefined,
+            disabled: navDisabled,
+            badge:
+              holdAlerts > 0 ? (
+                <span className="hud-ready-badge" data-testid="holds-alert-count">
+                  {holdAlerts}
+                </span>
+              ) : null,
+            onClick: () => toggleBandPanel("holds")
+          };
+        })()}
         progression={{
           label: "Progression",
           status: totalReadyProgressions > 0 ? `${totalReadyProgressions} ready` : undefined,
@@ -3996,6 +4208,33 @@ export function App() {
               (s) => s.factionId === humanFaction.id && s.isCapital
             )
           }
+          summary={(() => {
+            const holdingsByFaction = new Map<string, number>();
+            for (const s of gameState.settlements) {
+              if (s.kind === undefined) {
+                holdingsByFaction.set(s.factionId, (holdingsByFaction.get(s.factionId) ?? 0) + 1);
+              }
+            }
+            const summary: VictoryCampaignSummary = {
+              yearsReigned: Math.max(1, gameState.year),
+              holdsHeld: holdingsByFaction.get(activeFactionId) ?? 0,
+              renown: humanFaction?.renown ?? 0,
+              faithLabel,
+              standings: [...gameState.factions]
+                .sort(
+                  (a, b) =>
+                    (holdingsByFaction.get(b.id) ?? 0) - (holdingsByFaction.get(a.id) ?? 0) ||
+                    b.renown - a.renown
+                )
+                .map((f) => ({
+                  name: f.name,
+                  holds: holdingsByFaction.get(f.id) ?? 0,
+                  renown: f.renown,
+                  isPlayer: f.id === activeFactionId
+                }))
+            };
+            return summary;
+          })()}
           onKeepPlaying={dismissVictory}
           onMainMenu={handleReturnToMainMenu}
         />
@@ -4818,9 +5057,9 @@ export function App() {
               </select>
             )}
             <div className="hud-muted">
-              Tap or click a highlighted hex to preview a march or embark. Confirm sends the warband.
+              Right-click, Shift+click, or tap a highlighted hex to preview a march or embark. Confirm sends the warband.
               <br />
-              Keys: with a warband selected, arrows move the cursor, Enter plans the route, Enter again or Confirm march moves the warband, Esc cancels. Otherwise arrows pan.
+              Keys: Tab cycles idle warbands, arrows move the cursor, Enter plans/confirms march, Esc cancels, Ctrl+Enter ends turn.
             </div>
             {activeWarband.embarked && activeWarband.factionId === activeFactionId && (() => {
               const expedition = activeWarband.expedition;
@@ -5050,12 +5289,10 @@ export function App() {
                             disabled={advancingTurn || block !== undefined}
                             onClick={() => handleSplitWarband(plannedWarband, reorganiseIds, to)}
                           >
-                            <span
-                              className="hud-split-arrow"
-                              style={{ transform: `rotate(${cameraState.yaw}rad)` }}
-                            >
-                              {SPLIT_DIRECTIONS[dir]!.arrow}
-                            </span>
+                            <SplitArrow
+                              cameraStore={cameraStore}
+                              arrow={SPLIT_DIRECTIONS[dir]!.arrow}
+                            />
                           </button>
                         );
                       })}
@@ -5181,7 +5418,7 @@ export function App() {
               type="button"
               className="hud-chip"
               data-testid="cancel-march-order-btn"
-              onClick={() => setMarchOrder(null)}
+              onClick={() => setWarbandMarchOrder(marchOrder.warbandId, null)}
             >
               Cancel order
             </button>
@@ -5199,7 +5436,12 @@ export function App() {
           </div>
         )}
 
-        <div className="hud-section-label">Route Preview (Shift+Click)</div>
+        <div className="hud-section-label">
+          Route Preview (Shift+Click)
+          {activeWarband && selectedTile && axialEquals(activeWarband.coord, selectedTile)
+            ? ` · Using ${effectivePathModeLabel}`
+            : ""}
+        </div>
         <div className="hud-chip-row">
           {MOVEMENT_MODES.map((m) => (
             <button
@@ -5342,30 +5584,31 @@ export function App() {
         </>
         )}
 
-        {hoveredTile && (
-          <div className="hud-hover-line" data-testid="hover-hex">
-            Hover: ({hoveredTile.q}, {hoveredTile.r}) ·{" "}
-            {isHoveredUnexplored
-              ? "Unexplored"
-              : `${hoveredTile.settlementName ?? TERRAIN_SPECS[hoveredTile.terrain].label}${hoveredTile.hasRoad ? " · Road" : ""}`}
-          </div>
-        )}
+        <HoverHexLine
+          hoverStore={hoverStore}
+          fogEnabled={fogEnabled}
+          hexMap={hexMap}
+          visibilityTiers={playerVisibility.tiers}
+        />
         </SessionSection>
       </aside>
       )}
 
-      {hoverCardData && (
-        <HoverCard
-          settlement={hoverCardData.settlement}
-          warbands={hoverCardData.warbands}
-          village={hoverCardData.village}
-          ruin={hoverCardData.ruin}
-        />
-      )}
+      <ConnectedHoverCard
+        hoverStore={hoverStore}
+        hexMap={hexMap}
+        playerVisibility={playerVisibility}
+        fogEnabled={fogEnabled}
+        gameState={gameState}
+        activeFactionId={activeFactionId}
+        knownSites={knownSites}
+      />
 
       {coalitionLeaderId !== null && (
         <CoalitionBanner
           leaderName={gameState.factions.find((f) => f.id === coalitionLeaderId)?.name ?? coalitionLeaderId}
+          isActivePlayer={coalitionLeaderId === activeFactionId}
+          onClick={openDiplomacyModal}
         />
       )}
       <div className="hud-bottom-bar">
@@ -5468,10 +5711,7 @@ export function App() {
             </button>
           </div>
         )}
-        <div className="camera-readout" data-testid="camera-state">
-          Cam ({cameraState.targetX.toFixed(1)}, {cameraState.targetZ.toFixed(1)}) · Zoom{" "}
-          {cameraState.distance.toFixed(1)} · Yaw {cameraState.yaw.toFixed(2)}
-        </div>
+        <CameraReadout cameraStore={cameraStore} />
       </div>
 
       {screen === "game" &&

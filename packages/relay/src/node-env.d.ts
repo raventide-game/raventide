@@ -6,6 +6,7 @@ declare module "node:http" {
     readonly headers: Record<string, string | string[] | undefined>;
   }
   export interface Socket {
+    readonly writable?: boolean;
     write(data: Uint8Array | string): boolean;
     end(): void;
     destroy(): void;

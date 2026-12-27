@@ -691,7 +691,13 @@ export function ProgressionModal({
   };
 
   return (
-    <div className="settlement-overlay" data-testid="progression-modal">
+    <div
+      className="settlement-overlay"
+      data-testid="progression-modal"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}

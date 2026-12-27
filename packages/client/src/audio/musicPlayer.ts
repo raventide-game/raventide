@@ -3,7 +3,9 @@ import {
   nextTrackIndex,
   parseMusicSettings,
   PLAYLIST,
-  type MusicSettings
+  type MusicMood,
+  type MusicSettings,
+  type MusicTrack
 } from "./musicState";
 
 type AudioLike = Pick<HTMLAudioElement, "src" | "volume" | "muted" | "play" | "addEventListener">;
@@ -19,7 +21,12 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
   let settings = parseMusicSettings(readStored());
   let audio: AudioLike | null = null;
   let trackIndex = 0;
+  let mode: "all" | MusicMood = "all";
   const subscribers = new Set<() => void>();
+
+  function notifyAll(): void {
+    subscribers.forEach((notify) => notify());
+  }
 
   function readStored(): string | null {
     try {
@@ -39,13 +46,32 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
     element.src = `${import.meta.env.BASE_URL}audio/${PLAYLIST[trackIndex]!.file}`;
   }
 
+  function pickNextIndex(current: number): number {
+    if (mode === "all") return nextTrackIndex(current, PLAYLIST.length);
+    for (let step = 1; step <= PLAYLIST.length; step++) {
+      const idx = (current + step) % PLAYLIST.length;
+      if (PLAYLIST[idx]!.mood === mode) return idx;
+    }
+    return nextTrackIndex(current, PLAYLIST.length);
+  }
+
+  function switchToTrack(index: number): void {
+    trackIndex = index;
+    if (audio) {
+      loadTrack(audio);
+      audio.play().catch(() => undefined);
+    }
+    notifyAll();
+  }
+
   function createElement(): AudioLike {
     const element = createAudio();
     let failures = 0;
     const advance = (): void => {
-      trackIndex = nextTrackIndex(trackIndex, PLAYLIST.length);
+      trackIndex = pickNextIndex(trackIndex);
       loadTrack(element);
       element.play().catch(() => undefined);
+      notifyAll();
     };
     element.addEventListener("ended", advance);
     element.addEventListener("playing", () => {
@@ -77,6 +103,17 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
       START_EVENTS.forEach((type) => target.addEventListener(type, start, true));
     },
     getSettings: (): MusicSettings => settings,
+    getCurrentTrack: (): MusicTrack => PLAYLIST[trackIndex]!,
+    setMode(nextMode: "all" | MusicMood): void {
+      if (mode === nextMode) return;
+      mode = nextMode;
+      if (nextMode !== "all" && PLAYLIST[trackIndex]!.mood !== nextMode) {
+        switchToTrack(pickNextIndex(trackIndex));
+      }
+    },
+    nextTrack(): void {
+      switchToTrack(pickNextIndex(trackIndex));
+    },
     update(patch: Partial<MusicSettings>): void {
       settings = { ...settings, ...patch };
       applySettings();
@@ -85,7 +122,7 @@ export function createMusicPlayer({ createAudio, storage }: MusicPlayerDeps) {
       } catch {
         // ponytail: settings last for this page load only when storage is blocked
       }
-      subscribers.forEach((notify) => notify());
+      notifyAll();
     },
     subscribe(notify: () => void): () => void {
       subscribers.add(notify);

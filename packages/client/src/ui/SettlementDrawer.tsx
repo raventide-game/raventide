@@ -203,7 +203,13 @@ export function SettlementDrawer({
     : capacity.defenseBonusPct;
 
   return (
-    <div className="settlement-overlay" data-testid="settlement-drawer">
+    <div
+      className="settlement-overlay"
+      data-testid="settlement-drawer"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+    >
       <div
         className="settlement-modal"
         ref={dialogRef}
@@ -574,7 +580,7 @@ export function SettlementDrawer({
                                   </>
                                 }
                               >
-                                <div className="building-tile-trigger">
+                                <div className="building-tile-trigger" tabIndex={0}>
                                   <BuildingTile
                                     kind={kind}
                                     label={tierSpec.label}
@@ -583,6 +589,7 @@ export function SettlementDrawer({
                                     have={treasury}
                                     locked={index > 0 || !faithCheck.allowed}
                                     unavailable={index === 0 && faithCheck.allowed && disabledReasons.length > 0}
+                                    yieldSummary={index === 0 ? describeBuildingTier(tierSpec)[0] : undefined}
                                     requirement={
                                       index > 0
                                         ? `Upgrade from ${chain.tiers[index - 1]!.label}`

@@ -100,10 +100,23 @@ export function MainMenu({
         <div id="main-menu-title" className="hud-title main-menu-title">
           Raventide
         </div>
+        <div className="hud-subtitle main-menu-tagline">
+          Settle, raid, and rule the Viking Age fjords
+        </div>
         <div className="main-menu-actions">
+          {onClose && (
+            <button
+              type="button"
+              className="hud-btn"
+              data-testid="main-menu-resume-btn"
+              onClick={onClose}
+            >
+              Resume Game
+            </button>
+          )}
           <button
             type="button"
-            className="hud-btn"
+            className={onClose ? "hud-btn-secondary" : "hud-btn"}
             data-testid="main-menu-new-game-btn"
             onClick={onNewGame}
           >

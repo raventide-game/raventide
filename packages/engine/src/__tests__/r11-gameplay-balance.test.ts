@@ -13,7 +13,8 @@ import {
   TRAINING_CAP_YARD,
   TREATY_SPECS,
   TWIN_FJORDS_MAP,
-  type GameState
+  type GameState,
+  type TurnEvent
 } from "../index.js";
 import { applyRegimentLosses } from "../systems/expeditions.js";
 import { applyWinterDisaster } from "../systems/winter.js";
@@ -168,7 +169,7 @@ describe("R11 Gameplay & Systems Balance", () => {
     const encamped = { ...hird, id: "wb-encamp", coord: { q: farTile.q, r: farTile.r }, stance: "ENCAMP" as const };
     const marching = { ...hird, id: "wb-march", coord: { q: farTile.q, r: farTile.r }, stance: "MARCH" as const };
     const warbands = [encamped, marching];
-    const events: GameState["events"][number][] = [];
+    const events: TurnEvent[] = [];
     applyWinterDisaster(
       { seed: base.seed, year: blizzardYear, monthIndex: blizzardMonth, turn: 10 },
       factionMap,

@@ -116,7 +116,7 @@ function handleFrame(peer: Peer, opcode: number, fin: boolean, payload: Uint8Arr
     }
     const frame = encodeServerFrame(WS_OPCODE_TEXT, payload);
     for (const other of rooms.get(peer.room) ?? []) {
-      if (other === peer || !other.open || !other.socket.writable) continue;
+      if (other === peer || !other.open || other.socket.writable === false) continue;
       if (toPeerId !== undefined && other.peerId !== toPeerId) continue;
       try {
         other.socket.write(frame);

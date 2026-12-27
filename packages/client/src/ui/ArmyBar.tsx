@@ -330,6 +330,7 @@ export function ArmyBar({
                     type="button"
                     className={`army-stance-btn${stance === st ? " is-active" : ""}`}
                     data-testid={`stance-btn-${st}`}
+                    aria-pressed={stance === st}
                     disabled={busy || (blocked !== null && stance !== st)}
                     onClick={() => onSetStance(st)}
                   >

@@ -31,7 +31,7 @@ export function TurnReport({
         Turn report
       </button>
       {entry && (
-        <section className="turn-report" data-testid="turn-report" role="status" aria-label="Turn report">
+        <section className="turn-report" data-testid="turn-report" aria-label="Turn report">
           <div className="turn-report-head">
             <span className="hud-title">Turn report</span>
             <button
@@ -67,7 +67,7 @@ export function TurnReport({
               Next
             </button>
           </div>
-          <ul className="turn-report-lines">
+          <ul className="turn-report-lines" aria-live="polite">
             {entry.lines.map((line, index) => (
               <li key={index}>{line}</li>
             ))}

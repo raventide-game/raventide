@@ -193,7 +193,7 @@ const BOT_EXPLORE_PCT = 20;
 const BOT_WAR_GRACE_TURNS = 12;
 const BOT_DUEL_WAR_GRACE_TURNS = 42;
 const BOT_STEADFAST_MARCH_STRENGTH = 420;
-const BOT_VOYAGE_PCT = 20;
+const BOT_VOYAGE_PCT = 35;
 const BOT_BOARD_PCT = 40;
 const BOT_VOYAGE_SILVER_RESERVE = 60;
 const BOT_VOYAGE_FOOD_RESERVE = 120;
@@ -335,14 +335,14 @@ const PERSONALITY_PROFILES: Readonly<Record<BotPersonality, PersonalityProfile>>
       "FARMSTEAD",
       "LUMBER_CAMP",
       "GRANARY",
-      "TRAINING_YARD",
-      "ARCHERY_RANGE",
+      "THING_ASSEMBLY",
       "HOUSES",
       "PALISADE",
       "IRON_MINE",
-      "SHIPYARD",
       "WHARF",
-      "THING_ASSEMBLY"
+      "TRAINING_YARD",
+      "ARCHERY_RANGE",
+      "SHIPYARD"
     ],
     hallUpgradePriority: false,
     recruitOrder: [
@@ -2014,11 +2014,12 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
+      const landRecruitTarget = personality === "MERCHANT_JARL" ? 5 : 7;
       if (
         !wb.embarked &&
         wb.commander &&
         faction.pendingDilemmas.length === 0 &&
-        wb.regiments.length < 7 &&
+        wb.regiments.length < landRecruitTarget &&
         WARBAND_STANCE_SPECS[getWarbandStance(wb)].canRecruit &&
         !shadow.sieges.some((sg) => sg.besiegerWarbandId === wb.id)
       ) {
@@ -2176,12 +2177,12 @@ export class TsBotPlanner implements IBotPlanner {
         }
       }
 
-      // Defensive / peacetime behavior: disembark stranded coastal fleets or return within <= 1 hex of home hold
+      // Defensive / peacetime behavior: disembark coastal fleets blocked by sea ice/war or critically depleted
       if (homeSettlement) {
         const distHome = hexDistance(wb.coord, homeSettlement.coord);
         const shouldDisembark =
           wb.embarked &&
-          (isSeaIced(state) || wb.regiments.length < 7 || distHome <= 2);
+          (isSeaIced(state) || activeWarIds.size > 0 || wb.regiments.length <= 1);
         if (distHome > 1 || shouldDisembark) {
           let returnPath = this.planPathToCoord(
             state,
@@ -2661,9 +2662,11 @@ export class TsBotPlanner implements IBotPlanner {
     const input = buildSiegeAssaultInput(state, siege, map, "SHIELD_WALL", "SHIELD_WALL");
     const strengths = computeBattleStrengths(input);
 
-    // Lift a hopeless siege (severely outmatched) or lift to defend our own besieged capital
+    // Lift a stalled, severely outmatched siege (after >= 6 turns) or lift to defend our own besieged capital
     const hopelessSiege =
-      strengths.defender > 0 && strengths.attacker < strengths.defender * 0.75;
+      siege.turnsUnderSiege >= 6 &&
+      strengths.defender > 0 &&
+      strengths.attacker < strengths.defender * 0.5;
     const myCapitalBesieged =
       myHoldUnderSiege &&
       state.settlements.some(

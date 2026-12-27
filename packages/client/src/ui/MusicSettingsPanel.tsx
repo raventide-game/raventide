@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { musicPlayer } from "../audio/musicPlayer";
 import { PLAYLIST } from "../audio/musicState";
+import { sfxPlayer } from "../audio/sfxPlayer";
 
 export function MusicSettingsPanel() {
   const { volume, muted } = useSyncExternalStore(
@@ -8,17 +9,41 @@ export function MusicSettingsPanel() {
     musicPlayer.getSettings,
     musicPlayer.getSettings
   );
+  const currentTrack = useSyncExternalStore(
+    musicPlayer.subscribe,
+    musicPlayer.getCurrentTrack,
+    musicPlayer.getCurrentTrack
+  );
+  const sfx = useSyncExternalStore(
+    sfxPlayer.subscribe,
+    sfxPlayer.getSettings,
+    sfxPlayer.getSettings
+  );
 
   return (
     <div className="music-settings">
-      <button
-        type="button"
-        className={muted ? "hud-chip active" : "hud-chip"}
-        data-testid="music-mute-btn"
-        onClick={() => musicPlayer.update({ muted: !muted })}
-      >
-        {muted ? "Unmute music" : "Mute music"}
-      </button>
+      <div className="hud-chip-row">
+        <button
+          type="button"
+          className={muted ? "hud-chip active" : "hud-chip"}
+          data-testid="music-mute-btn"
+          onClick={() => musicPlayer.update({ muted: !muted })}
+        >
+          {muted ? "Unmute music" : "Mute music"}
+        </button>
+        <button
+          type="button"
+          className="hud-chip"
+          data-testid="music-next-btn"
+          onClick={() => musicPlayer.nextTrack()}
+          title={`Now playing: ${currentTrack.title}`}
+        >
+          Next track
+        </button>
+      </div>
+      <div className="hud-subtitle" data-testid="music-now-playing">
+        Playing: {currentTrack.title}
+      </div>
       <label className="music-volume">
         Music volume
         <input
@@ -28,6 +53,27 @@ export function MusicSettingsPanel() {
           value={volume}
           data-testid="music-volume"
           onChange={(e) => musicPlayer.update({ volume: Number(e.target.value) })}
+        />
+      </label>
+      <div className="hud-chip-row">
+        <button
+          type="button"
+          className={sfx.muted ? "hud-chip active" : "hud-chip"}
+          data-testid="sfx-mute-btn"
+          onClick={() => sfxPlayer.update({ muted: !sfx.muted })}
+        >
+          {sfx.muted ? "Unmute SFX" : "Mute SFX"}
+        </button>
+      </div>
+      <label className="music-volume">
+        SFX volume
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={sfx.volume}
+          data-testid="sfx-volume"
+          onChange={(e) => sfxPlayer.update({ volume: Number(e.target.value) })}
         />
       </label>
       <details data-testid="music-credits">

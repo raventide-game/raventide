@@ -232,6 +232,12 @@ body,
   margin-bottom: 4px;
 }
 
+.turn-report-lines {
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
 .first-turn-guide button,
 .turn-report-head button,
 .turn-report-resolve {
@@ -4313,6 +4319,87 @@ body,
   pointer-events: none;
 }
 
+.coalition-banner-btn {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.coalition-banner-btn:hover {
+  background: #3d2418;
+  border-color: #d94136;
+}
+
+.app-shell:has(.turn-report-reopen) .coalition-banner {
+  top: calc(var(--band-height) + 44px);
+}
+
+@media (min-width: 1024px) {
+  .app-shell:has(.army-bar-shell) .turn-report-reopen {
+    top: calc(var(--band-height) + 46px);
+  }
+  .app-shell:has(.army-bar-shell) .coalition-banner {
+    top: calc(var(--band-height) + 46px);
+  }
+  .app-shell:has(.army-bar-shell):has(.turn-report-reopen) .coalition-banner {
+    top: calc(var(--band-height) + 82px);
+  }
+}
+
+.building-tile-yield {
+  font-size: 0.72rem;
+  color: #b7d7a8;
+  line-height: 1.2;
+}
+
+.main-menu-tagline {
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.victory-epilogue {
+  font-style: italic;
+  color: #d7c49e;
+  margin: 6px 0;
+}
+
+.victory-summary {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(16, 24, 34, 0.72);
+  border: 1px solid rgba(196, 158, 94, 0.35);
+  text-align: left;
+  font-size: 0.84rem;
+}
+
+.victory-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.victory-standings {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.victory-standings li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.victory-standings li.is-player {
+  color: #f3d285;
+  font-weight: 700;
+}
+
 .battle-board {
   position: relative;
   display: grid;
@@ -5301,7 +5388,17 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  outline: none;
+}
+
+@media (pointer: coarse) {
+  .army-card-disband {
+    opacity: 1;
+    width: 32px;
+    height: 32px;
+    top: -8px;
+    right: -8px;
+    font-size: 14px;
+  }
 }
 
 .army-unit-card-top {
@@ -6028,12 +6125,15 @@ body,
   color: #f09e98;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1080px) and (min-width: 1024px) {
   .army-bar-shell {
-    left: 12px;
+    left: 196px;
     right: 296px;
     bottom: 8px;
   }
+}
+
+@media (max-width: 1080px) {
   .army-bar-main {
     grid-template-columns: 184px minmax(0, 1fr) 92px;
     gap: 8px;
