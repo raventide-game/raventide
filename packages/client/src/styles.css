@@ -3719,9 +3719,12 @@ body,
 }
 
 .main-menu-emblem {
-  width: 104px;
-  height: 104px;
+  width: 120px;
+  height: 120px;
   align-self: center;
+  display: block;
+  object-fit: contain;
+  border-radius: 14px;
 }
 
 .main-menu-box {

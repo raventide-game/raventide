@@ -79,6 +79,8 @@ describe("R11 Engagement, Audio & UI Polish", () => {
     );
     expect(paused).toContain('data-testid="main-menu-resume-btn"');
     expect(paused).toContain("Resume Game");
+    expect(paused).toMatch(/<img[^>]*class="main-menu-emblem"[^>]*src="[^"]*logo\.png"/);
+    expect(paused).not.toContain('<svg class="main-menu-emblem"');
 
     const titleOnly = renderToStaticMarkup(
       createElement(MainMenu, {
