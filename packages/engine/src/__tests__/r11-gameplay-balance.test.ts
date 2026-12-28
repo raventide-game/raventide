@@ -193,7 +193,7 @@ describe("R11 Gameplay & Systems Balance", () => {
     });
     expect(veteran).toBeGreaterThan(rookie);
     expect(TREATY_SPECS.PEACE_TREATY.description).toContain("45-turn truce");
-    expect(GAME_VERSION).toBe("0.11.0-alpha");
+    expect(GAME_VERSION).toBe("0.11.1-alpha");
   });
 
   it("prunes dead 0-count regiments and drops empty warbands after blizzard losses", () => {
